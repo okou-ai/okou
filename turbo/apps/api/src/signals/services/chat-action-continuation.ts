@@ -60,6 +60,12 @@ export interface ActionWrite {
   readonly continuation: SQL;
 }
 
+export function supportsActionContinuation(
+  contextType: typeof chatEvents.$inferSelect.contextType,
+) {
+  return contextType === "web" || contextType === "slack";
+}
+
 function wasDenied(decision: ChatActionDecision) {
   const denied =
     decision.choice === "deny" ||
@@ -107,7 +113,7 @@ export const decisionWrite$ = command(
           ),
         );
       signal.throwIfAborted();
-      if (!source || (source.type !== "web" && source.type !== "slack")) {
+      if (!source || !supportsActionContinuation(source.type)) {
         return;
       }
       const text = continuationText(row, denied);

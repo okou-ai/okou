@@ -1,4 +1,7 @@
-import { submitDriveUpload$ } from "../services/drive-upload-action";
+import {
+  notifyDriveUpload$,
+  submitDriveUpload$,
+} from "../services/drive-upload-action";
 import { openChannelAction$ } from "../services/chat-action-channels";
 import { dispatchChatAction$ } from "../services/dispatch-chat-action";
 import {
@@ -492,11 +495,16 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!final?.row.outcome) {
     return changed;
   }
-  if (won && row.chatThreadId && final.view.continued) {
-    await set(dispatchChatAction$, owner.orgId, row.chatThreadId, signal);
-  }
   if (won && row.chatThreadId) {
-    await set(publishChatThreadDetailChangedSafely$, owner, row.chatThreadId);
+    if (final.view.continued) {
+      await set(dispatchChatAction$, owner.orgId, row.chatThreadId, signal);
+      signal.throwIfAborted();
+    }
+    if (row.actionType === "drive.upload") {
+      await set(notifyDriveUpload$, owner, actionId);
+    } else {
+      await set(publishChatThreadDetailChangedSafely$, owner, row.chatThreadId);
+    }
   }
   return { status: 200 as const, body: final.view };
 });

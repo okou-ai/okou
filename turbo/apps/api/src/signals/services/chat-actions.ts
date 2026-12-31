@@ -61,6 +61,7 @@ import { accountGuard, checkPermissions$ } from "./chat-action-grants";
 import {
   ownerCondition,
   sourceQuery,
+  supportsActionContinuation,
   type ActionOwner,
   type ActionRow,
 } from "./chat-action-continuation";
@@ -1001,7 +1002,14 @@ export const createChatAction$ = command(
     if (runId && !source) {
       return;
     }
-    if (input.resumePrompt && !source) {
+    // A batch can finish writing originals before the callback is queued.
+    // Reject an unsupported continuation before offering that delivery.
+    if (
+      input.resumePrompt &&
+      (!source ||
+        (input.request.actionType === "drive.upload" &&
+          !supportsActionContinuation(source.contextType)))
+    ) {
       return;
     }
     return set(

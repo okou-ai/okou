@@ -8,11 +8,13 @@ import {
   BrandGoogleDrive,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@okouai/ui";
 import { useGet } from "ccstate-react";
 import { ArrowUpRight } from "lucide-react";
@@ -150,7 +152,7 @@ function FileList({
     refused: check,
   };
   return (
-    <ul className="min-h-9 max-h-64 divide-y divide-border overflow-y-auto text-sm max-sm:border-y max-sm:border-border">
+    <ul className="divide-y divide-border text-sm max-sm:border-y max-sm:border-border">
       {batch.files.map((file) => {
         const status = states[file.id];
         return (
@@ -227,99 +229,103 @@ export function DriveUploadCard(props: CardProps) {
     useBatchState(props);
   return (
     <>
-      <ChatActionCardBody
-        icon={<BrandGoogleDrive size={22} />}
-        title={title}
-        description={
-          <span role="status">
-            {label} · <bdi>{batch.email}</bdi>
-          </span>
-        }
-        error={notice}
-      >
-        <Button
-          variant="neutral"
-          disabled={pending}
-          pending={pending}
-          onClick={() => {
-            show(true);
-          }}
-        >
-          {t(($) => {
-            return active ? $.chat.approval.review : $.chat.approval.details;
-          })}
-        </Button>
-      </ChatActionCardBody>
       <Dialog open={open} onOpenChange={show}>
+        <ChatActionCardBody
+          icon={<BrandGoogleDrive size={22} />}
+          title={title}
+          description={
+            <span role="status">
+              {label} · <bdi>{batch.email}</bdi>
+            </span>
+          }
+          error={notice}
+        >
+          <DialogTrigger
+            disabled={pending}
+            render={<Button variant="neutral" pending={pending} />}
+          >
+            {t(($) => {
+              return active ? $.chat.approval.review : $.chat.approval.details;
+            })}
+          </DialogTrigger>
+        </ChatActionCardBody>
         <DialogContent
           maxWidth="md"
-          contentClassName="flex flex-col max-sm:gap-3 max-sm:px-4 max-sm:pb-4"
+          scrollable={false}
+          contentClassName="flex flex-col gap-2 max-sm:px-4 max-sm:pb-4"
         >
           <DialogHeader className="pr-8 text-left">
             <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
-            <DialogDescription className="wrap-anywhere">
-              {label}
-              <span className="hidden sm:inline"> · </span>
-              <bdi className="block sm:inline">{view.dialog.description}</bdi>
-            </DialogDescription>
           </DialogHeader>
-          <DriveFolderLink batch={batch} />
-          <FileList batch={batch} states={states} />
-          {view.dialog.details.length > 0 && (
-            <ul className="space-y-2 text-sm wrap-anywhere">
-              {view.dialog.details.map((detail) => {
-                return <li key={detail}>{detail}</li>;
-              })}
-            </ul>
-          )}
-          {view.dialog.groups && <ApprovalGroups groups={view.dialog.groups} />}
-          {notice && (
-            <p role="alert" className="text-sm text-destructive wrap-anywhere">
-              {notice}
-            </p>
-          )}
-          {active && (
-            <>
-              {!progress && (
-                <p className="text-sm text-muted-foreground">
-                  {t(($) => {
-                    return $.artifacts.googleDrive.batchNotice;
+          <DialogBody className="-mx-1 max-h-108 flex-auto px-1">
+            <div className="space-y-4 max-sm:space-y-3">
+              <DialogDescription className="pr-8 wrap-anywhere">
+                {label}
+                <span className="hidden sm:inline"> · </span>
+                <bdi className="block sm:inline">{view.dialog.description}</bdi>
+              </DialogDescription>
+              <DriveFolderLink batch={batch} />
+              <FileList batch={batch} states={states} />
+              {view.dialog.details.length > 0 && (
+                <ul className="space-y-2 text-sm wrap-anywhere">
+                  {view.dialog.details.map((detail) => {
+                    return <li key={detail}>{detail}</li>;
                   })}
+                </ul>
+              )}
+              {view.dialog.groups && (
+                <ApprovalGroups groups={view.dialog.groups} />
+              )}
+              {notice && (
+                <p
+                  role="alert"
+                  className="text-sm text-destructive wrap-anywhere"
+                >
+                  {notice}
                 </p>
               )}
-              <DialogFooter>
-                {!progress && (
-                  <Button
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() => {
-                      decide({ choice: "deny" });
-                    }}
-                  >
-                    {t(($) => {
-                      return $.chat.actions.cancel;
-                    })}
-                  </Button>
-                )}
+            </div>
+            {active && !progress && (
+              <p className="bottom-0 bg-card pt-4 text-sm text-muted-foreground max-sm:pt-3 [@media(min-height:32rem)]:sticky">
+                {t(($) => {
+                  return $.artifacts.googleDrive.batchNotice;
+                })}
+              </p>
+            )}
+          </DialogBody>
+          {active && (
+            <DialogFooter className="mt-2 max-sm:mt-1">
+              {!progress && (
                 <Button
+                  variant="outline"
                   disabled={pending}
-                  pending={pending}
                   onClick={() => {
-                    decide(driveReply({ revision: progress?.revision ?? 0 }));
+                    decide({ choice: "deny" });
                   }}
                 >
-                  {failed
-                    ? t(($) => {
-                        return $.artifacts.actions.retry;
-                      })
-                    : progress
-                      ? t(($) => {
-                          return $.chat.actions.continue;
-                        })
-                      : title}
+                  {t(($) => {
+                    return $.chat.actions.cancel;
+                  })}
                 </Button>
-              </DialogFooter>
-            </>
+              )}
+              <Button
+                disabled={pending}
+                pending={pending}
+                onClick={() => {
+                  decide(driveReply({ revision: progress?.revision ?? 0 }));
+                }}
+              >
+                {failed
+                  ? t(($) => {
+                      return $.artifacts.actions.retry;
+                    })
+                  : progress
+                    ? t(($) => {
+                        return $.chat.actions.continue;
+                      })
+                    : title}
+              </Button>
+            </DialogFooter>
           )}
         </DialogContent>
       </Dialog>

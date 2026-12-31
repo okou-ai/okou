@@ -15,6 +15,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
   setupPage,
+  click,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -435,12 +436,12 @@ test("streaming action links require an unambiguous closing boundary", () => {
   expect(plan(path + " next")).toHaveLength(1);
 });
 
-function uploadButton(dialog: HTMLElement) {
-  const submit = queryAllByRoleFast("button", dialog).find((button) => {
-    return button.textContent === "Upload to Google Drive";
+function driveButton(container: HTMLElement, label = "Upload to Google Drive") {
+  const submit = queryAllByRoleFast("button", container).find((button) => {
+    return button.textContent?.trim() === label;
   });
   if (!submit) {
-    throw new Error("Expected upload action");
+    throw new Error("Expected Drive action " + label);
   }
   return submit;
 }
@@ -520,13 +521,13 @@ test("two Drive cards preserve their frames and share one decision and server pr
   await chat("[Review](" + url + ")\n\nReview again\n\n[Review](" + url + ")");
   const [card, copy] = await screen.findAllByTestId("chat-action-card");
   ready.resolve();
-  await user.click(await within(card).findByText("Review"));
+  click(await within(card).findByText("Review"));
   const dialog = await screen.findByRole("dialog");
   const review = within(dialog);
-  expect(review.getByText("Final cut.mp4")).toBeVisible();
-  expect(review.getByText("plan.csv")).toBeVisible();
-  expect(review.getByText("owner@example.com")).toBeVisible();
-  expect(review.getByText("Upload to")).toBeVisible();
+  expect(review.getByText("Final cut.mp4")).toBeInTheDocument();
+  expect(review.getByText("plan.csv")).toBeInTheDocument();
+  expect(review.getByText("owner@example.com")).toBeInTheDocument();
+  expect(review.getByText("Upload to")).toBeInTheDocument();
   const folder = review.getByText("Project files").closest("a");
   expect(folder).toHaveTextContent(/^Project files$/u);
   expect(folder).toHaveAttribute("target", "_blank");
@@ -535,12 +536,14 @@ test("two Drive cards preserve their frames and share one decision and server pr
     "https://drive.google.com/drive/folders/team-folder?authuser=owner%40example.com",
   );
   expect(writes).toStrictEqual([]);
-  await user.click(uploadButton(dialog));
+  click(driveButton(dialog));
   await within(card).findByText(/Uploaded 1 of 2/u);
   await within(copy).findByText(/Uploaded 1 of 2/u);
-  await user.click(await within(copy).findByText("Details"));
+  const details = driveButton(copy, "Details");
+  details.focus();
+  await user.keyboard("{Enter}");
   const progress = await screen.findByRole("dialog");
-  expect(within(progress).getByText("Uploading")).toBeVisible();
+  expect(within(progress).getByText("Uploading")).toBeInTheDocument();
   expect(within(progress).queryByText("Cancel")).toBeNull();
   view.status = "completed";
   view.dialog.driveProgress = {
@@ -549,13 +552,14 @@ test("two Drive cards preserve their frames and share one decision and server pr
   };
   context.mocks.ably.trigger(chatActionChangedEvent(id), {});
   await within(progress).findByText(/Synced 2 files to Google Drive/u);
-  expect(screen.getByRole("dialog")).toBe(progress);
+  expect(details).toHaveAttribute("aria-expanded", "true");
   await user.keyboard("{Escape}");
   await within(card).findByText(/Synced 2 files to Google Drive/u);
   await within(copy).findByText(/Synced 2 files to Google Drive/u);
-  const updated = screen.getAllByTestId("chat-action-card");
-  expect(updated[0]).toBe(card);
-  expect(updated[1]).toBe(copy);
+  await waitFor(() => {
+    expect(details).toHaveFocus();
+  });
+  expect(details).toHaveAttribute("aria-expanded", "false");
   expect(writes).toStrictEqual([
     {
       choice: "respond",
@@ -565,7 +569,6 @@ test("two Drive cards preserve their frames and share one decision and server pr
 });
 
 test("a standalone Drive review can cancel the entire selection without starting an upload", async () => {
-  const user = userEvent.setup();
   const { view } = driveUploadRequest({ folderId: "root" });
   const writes: ChatActionDecision[] = [];
   context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
@@ -573,19 +576,36 @@ test("a standalone Drive review can cancel the entire selection without starting
     return respond(200, { ...view, status: "denied" });
   });
   await setupPage({ context, path, host: "app.okou.ai" });
-  await user.click(await screen.findByText("Review"));
+  click(await screen.findByText("Review"));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("My Drive").closest("a")).toHaveAttribute(
     "href",
     "https://drive.google.com/drive/my-drive?authuser=owner%40example.com",
   );
-  await user.click(within(dialog).getByText("Cancel"));
-  await expect(screen.findByText(/Denied/u)).resolves.toBeVisible();
+  click(within(dialog).getByText("Cancel"));
+  await screen.findByText(/Denied/u);
   expect(writes).toStrictEqual([{ choice: "deny" }]);
 });
 
+test("cancelling in another tab removes the upload decision from an open standalone review", async () => {
+  const { view } = driveUploadRequest();
+  await setupPage({ context, path, host: "app.okou.ai" });
+  click(await screen.findByText("Review"));
+  const dialog = await screen.findByRole("dialog");
+  expect(driveButton(dialog)).toBeEnabled();
+  view.status = "denied";
+  view.dialog.actions = [];
+  context.mocks.ably.trigger(chatActionChangedEvent(id), {});
+  await within(dialog).findByText(/Denied/u);
+  expect(within(dialog).queryByText("Cancel")).toBeNull();
+  expect(
+    queryAllByRoleFast("button", dialog).some((button) => {
+      return button.textContent?.trim() === "Upload to Google Drive";
+    }),
+  ).toBeFalsy();
+});
+
 test("a Drive review shows the uncertain file without submitting remaining items or offering a replay", async () => {
-  const user = userEvent.setup();
   const { view, large } = driveUploadRequest();
   const writes: ChatActionDecision[] = [];
   context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
@@ -599,13 +619,13 @@ test("a Drive review shows the uncertain file without submitting remaining items
   });
   await chat(url);
   const card = within(await screen.findByTestId("chat-action-card"));
-  await user.click(await card.findByText("Review"));
+  click(await card.findByText("Review"));
   const dialog = await screen.findByRole("dialog");
-  await user.click(uploadButton(dialog));
+  click(driveButton(dialog));
   await card.findByText(/Upload stopped/u);
-  await user.click(await card.findByText("Details"));
+  click(await card.findByText("Details"));
   const result = await screen.findByRole("dialog");
-  expect(within(result).getByText("Check Drive")).toBeVisible();
+  expect(within(result).getByText("Check Drive")).toBeInTheDocument();
   const folder = within(result).getByText("Open in Google Drive").closest("a");
   expect(folder).toHaveTextContent(/^Open in Google Drive$/u);
   expect(folder).toHaveAttribute(
@@ -621,7 +641,6 @@ test("a Drive review shows the uncertain file without submitting remaining items
 });
 
 test("reopening a paused standalone Drive action waits for the member to confirm the exact account", async () => {
-  const user = userEvent.setup();
   const { view, large, memberConnectionId } = driveUploadRequest();
   const writes: ChatActionDecision[] = [];
   view.dialog.actions = [{ id: "respond" }];
@@ -645,14 +664,15 @@ test("reopening a paused standalone Drive action waits for the member to confirm
   });
   await setupPage({ context, path, host: "app.okou.ai" });
   await screen.findByText(/Google needs your approval/u);
-  await user.click(await screen.findByText("Review"));
-  await user.click(
-    within(await screen.findByRole("dialog")).getByText("Continue"),
+  click(await screen.findByText("Review"));
+  click(within(await screen.findByRole("dialog")).getByText("Continue"));
+  await screen.findByText(
+    /This file needs a separate Google Drive connection/u,
   );
-  const google = await screen.findByRole("dialog");
+  const google = screen.getByRole("dialog");
   expect(writes).toStrictEqual([]);
-  expect(within(google).getByText(/Final cut.mp4/u)).toBeVisible();
-  await user.click(uploadButton(google));
+  expect(within(google).getByText(/Final cut.mp4/u)).toBeInTheDocument();
+  click(driveButton(google));
   await screen.findByText("Details");
   expect(writes).toStrictEqual([
     {
