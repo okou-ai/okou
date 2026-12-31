@@ -60,7 +60,9 @@ export const syncUserArtifacts$ = command(
           order by seq_id limit 500) changes`),
       );
       signal.throwIfAborted();
-      if (!page) throw new Error("Missing favorite event head");
+      if (!page) {
+        throw new Error("Missing favorite event head");
+      }
       const throughSeq = since + page.events.length;
       if (
         throughSeq <= page.head &&
@@ -82,8 +84,11 @@ export const syncUserArtifacts$ = command(
           deletes: [],
         };
         for (const [artifactId, createdAt] of latest) {
-          if (createdAt) result.upserts.push({ artifactId, createdAt });
-          else result.deletes.push(artifactId);
+          if (createdAt) {
+            result.upserts.push({ artifactId, createdAt });
+          } else {
+            result.deletes.push(artifactId);
+          }
         }
         return result;
       }
@@ -98,7 +103,9 @@ export const syncUserArtifacts$ = command(
         and s.through_seq=d.head`),
     );
     signal.throwIfAborted();
-    if (!baseline) throw new Error("Missing favorite snapshot");
+    if (!baseline) {
+      throw new Error("Missing favorite snapshot");
+    }
     return {
       reset: true,
       more: false,

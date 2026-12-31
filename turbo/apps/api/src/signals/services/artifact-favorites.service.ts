@@ -16,6 +16,7 @@ import type {
 import { artifacts } from "@okouai/db/schema/artifact";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { artifactFavorites } from "@okouai/db/schema/artifact-favorite";
+import { parseRawRows } from "../../lib/db-raw-rows";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -110,7 +111,7 @@ export function artifactFavoriteStatus(
 
 // A duplicate add or missing remove returns no row and consumes no sequence.
 // The member's sequence row serializes publication in commit order.
-function changeFavorite(favorited: boolean) {
+function changeFavorite<T extends boolean>(favorited: T) {
   return command(
     async (
       { set },
@@ -141,7 +142,9 @@ function changeFavorite(favorited: boolean) {
               ),
             )
             .returning();
-      const result = await db.execute(sql`
+      const [changed] = parseRawRows(
+        object({ artifactId: uuid() }),
+        await db.execute(sql`
       with changed as (${change.getSQL()}),
       position as (
         insert into user_artifact_event_sequences (user_id, org_id, last_seq_id)
@@ -154,9 +157,11 @@ function changeFavorite(favorited: boolean) {
         (user_id, org_id, seq_id, artifact_id, favorited_at, created_at)
       select user_id, org_id, last_seq_id, artifact_id,
         case when ${favorited} then created_at end, ${now.toISOString()}::timestamp
-      from changed cross join position`);
+      from changed cross join position
+      returning artifact_id as "artifactId"`),
+      );
       signal.throwIfAborted();
-      if (result.rowCount) {
+      if (changed) {
         await set(publishMemberSignal$, args, artifactChangedTopic, {
           artifactId: args.artifactId,
         });
