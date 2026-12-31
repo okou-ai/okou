@@ -26,7 +26,7 @@ import { RAIL_BOUNDARY_INPUTS } from "./rail-boundary.ts";
  * so a rail can be nested inside another one without a pager reaching past its
  * own row.
  */
-export function RailPager({
+function RailPager({
   side,
   label,
   className,

@@ -684,7 +684,7 @@ function WorkflowPage({
   );
 }
 
-export function slashSubmenuOptionId(actionId: string, itemId: string) {
+function slashSubmenuOptionId(actionId: string, itemId: string) {
   return `submenu-${actionId}-${itemId}`;
 }
 
@@ -1067,7 +1067,7 @@ function secondLevelPage({
   ) : null;
 }
 
-export interface SlashActionsMenu {
+interface SlashActionsMenu {
   /** The overview's model while the token is bare; null otherwise. */
   readonly overview: SlashActionsOverview | null;
   /** The actions a typed query names, listed beside its other matches. */

@@ -55,7 +55,7 @@ import {
 import { ChatCard } from "./components/chat-card.tsx";
 import { PermissionResult } from "./components/permission-card.tsx";
 
-export type BrowserUserActionCardVariant = "inline" | "standalone";
+type BrowserUserActionCardVariant = "inline" | "standalone";
 
 function BrowserActionSurface({
   children,

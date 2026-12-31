@@ -191,7 +191,7 @@ function hasAllowAlwaysPolicy(
   return policy === "allow" && !(grant?.action === "allow" && grant.expiresAt);
 }
 
-export function PermissionAllowDurationDropdown({
+function PermissionAllowDurationDropdown({
   permission,
   label,
   selected,

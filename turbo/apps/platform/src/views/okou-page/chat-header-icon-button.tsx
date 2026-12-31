@@ -19,7 +19,7 @@ import { useChatHeaderTransitioning } from "./chat-header-actions.ts";
  * - `popup` opens a popover or menu below itself and is open while it shows
  *   (Emails, Artifacts, More). It must sit inside that Popover or menu root.
  */
-export type ChatHeaderIconButtonUsage =
+type ChatHeaderIconButtonUsage =
   | { readonly kind: "action"; readonly onClick: () => void }
   | {
       readonly kind: "sidebar";

@@ -259,10 +259,7 @@ export function auditFilterActionLabel(action: AuditAction): string {
   }
 }
 
-export function auditDeviceFallback(
-  id: string | null,
-  savedName?: string,
-): string {
+function auditDeviceFallback(id: string | null, savedName?: string): string {
   const label =
     savedName ??
     i18n.t(($) => {

@@ -151,7 +151,7 @@ import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
 import { Link } from "../router/link.tsx";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
 
-export const directoryParams = Object.freeze({ scope: "remote-control" });
+const directoryParams = Object.freeze({ scope: "remote-control" });
 
 export function deviceLink(deviceId?: string) {
   const searchParams = new URLSearchParams(directoryParams);

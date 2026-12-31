@@ -226,7 +226,7 @@ export function PermissionResult({
   );
 }
 
-export function PermissionReviewDialogContent({
+function PermissionReviewDialogContent({
   title,
   children,
 }: {

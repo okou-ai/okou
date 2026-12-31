@@ -74,7 +74,7 @@ export type SharedDisplayAttachment = SharedMessageAttachment & {
   readonly artifact: SharedThreadArtifactSignals;
 };
 
-export type SharedDisplayMessage = Omit<SharedMessage, "attachments"> & {
+type SharedDisplayMessage = Omit<SharedMessage, "attachments"> & {
   readonly tree?: Root;
   readonly attachments?: readonly SharedDisplayAttachment[];
 };
