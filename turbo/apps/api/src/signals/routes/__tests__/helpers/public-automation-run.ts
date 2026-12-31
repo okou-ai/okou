@@ -122,7 +122,7 @@ export function createPublicAutomationRunApi(context: TestContext) {
     actor: ApiTestUser,
     runId: string,
     runnerGroup: string,
-    args: { readonly output?: string; readonly exitCode?: number } = {},
+    args: { readonly output?: string } = {},
   ): Promise<void> {
     const run = track(actor, runId);
     await runs.heartbeatRunner(runnerGroup);
@@ -151,7 +151,7 @@ export function createPublicAutomationRunApi(context: TestContext) {
     await webhooks.requestAgentComplete(
       {
         runId,
-        exitCode: args.exitCode ?? 0,
+        exitCode: 0,
         ...(args.output === undefined ? {} : { lastEventSequence: 1 }),
         completion: {},
       },

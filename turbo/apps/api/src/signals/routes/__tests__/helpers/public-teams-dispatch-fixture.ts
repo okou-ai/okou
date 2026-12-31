@@ -1,21 +1,17 @@
 import { connectTeamsAccountForTest } from "./teams-account";
 import { randomUUID } from "node:crypto";
 
-import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { http, HttpResponse } from "msw";
 import { expect } from "vitest";
 
-import { accept, type TestContext } from "../../../../__tests__/test-context";
-import { setupApp } from "../../../../__tests__/test-helpers";
+import type { TestContext } from "../../../../__tests__/test-context";
 import { env, mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
-import { teamsConnectRoutes } from "../../teams-connect";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
 import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import { deleteFeatureSwitchesForUser } from "./feature-switches";
 import { createFixtureOperationOwner } from "./fixture-operation-owner";
-import { createRouteMocks } from "./route-test";
 import {
   installTeamsForTest,
   postTeamsActivityForTest,
@@ -29,7 +25,6 @@ import {
 interface OwnedTeamsDispatch {
   readonly installation: TeamsConnectFixture;
   readonly actor: ApiTestUser;
-  readonly customerId: string;
   readonly subscriptionId: string;
   readonly kmsKeyId: string | undefined;
   readonly storageBucket: string;
@@ -67,7 +62,6 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
   const owned: OwnedTeamsDispatch[] = [];
   const bdd = createBddApi(context);
   const runs = createRunsApi(context);
-  const routes = createRouteMocks(context);
 
   function configureExternalMocks(fixture: OwnedTeamsDispatch): void {
     setupTeamsConnectTestEnv();
@@ -109,17 +103,6 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
           return HttpResponse.json({ id: "reply-activity" });
         },
       ),
-    );
-  }
-
-  function connectClient(fixture: OwnedTeamsDispatch) {
-    routes.clerk.session(
-      fixture.actor.userId,
-      fixture.installation.orgId,
-      "org:admin",
-    );
-    return setupApp({ context, routes: teamsConnectRoutes })(
-      teamsConnectContract,
     );
   }
 
@@ -191,7 +174,6 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
     run: owner.run,
     async create(options: {
       readonly onboarded: boolean;
-      readonly paidNative?: boolean;
     }): Promise<OwnedTeamsDispatch> {
       const installation = teamsConnectFixture();
       const fixture: OwnedTeamsDispatch = {
@@ -200,7 +182,6 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
           userId: installation.userId,
           orgId: installation.orgId,
         }),
-        customerId: `cus_teams_dispatch_${randomUUID()}`,
         subscriptionId: `sub_teams_dispatch_${randomUUID()}`,
         kmsKeyId: env("SECRETS_KMS_KEY_ID"),
         storageBucket: env("R2_USER_STORAGES_BUCKET_NAME"),
@@ -210,7 +191,7 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
       // Register the UUID owner before onboarding, billing, or installation.
       owned.push(fixture);
       configureExternalMocks(fixture);
-      if (options.onboarded && !options.paidNative) {
+      if (options.onboarded) {
         await bdd.bootstrapLimitedFreeOnboarding(fixture.actor);
       }
       await runs.configureRunnerGroup({
@@ -225,38 +206,11 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
           });
         },
       });
-      if (options.paidNative) {
-        await runs.grantProEntitlement(fixture.actor, {
-          customerId: fixture.customerId,
-          subscriptionId: fixture.subscriptionId,
-        });
-        await runs.ensurePersonalSubscriptionModel(fixture.actor, {
-          model: "claude-fable-5-1",
-        });
-      }
       await installTeamsForTest(context.signal, installation);
       await connectTeamsAccountForTest(context, installation, {
         displayName: "Teams User",
       });
       return fixture;
-    },
-    async status(fixture: OwnedTeamsDispatch) {
-      const response = await accept(
-        connectClient(fixture).getStatus({
-          headers: { authorization: "Bearer clerk-session" },
-        }),
-        [200],
-      );
-      return response.body;
-    },
-    async disconnect(fixture: OwnedTeamsDispatch): Promise<void> {
-      await accept(
-        connectClient(fixture).disconnect({
-          headers: { authorization: "Bearer clerk-session" },
-          query: {},
-        }),
-        [200],
-      );
     },
     async dispatch(fixture: OwnedTeamsDispatch, text: string): Promise<void> {
       const installation = fixture.installation;

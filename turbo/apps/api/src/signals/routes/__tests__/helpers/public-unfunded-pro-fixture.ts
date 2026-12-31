@@ -7,7 +7,6 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
-import { settleIncludingAbort } from "../../../utils";
 import { billingStatusRoutes } from "../../billing-status";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
@@ -18,9 +17,6 @@ import { createRouteMocks } from "./route-test";
 export function createPublicUnfundedProFixture(
   context: TestContext,
   actor: ApiTestUser,
-  options: {
-    readonly beforeOrganizationCleanup?: () => Promise<void>;
-  } = {},
 ) {
   const orgId = actor.orgId;
   if (!orgId) {
@@ -54,9 +50,6 @@ export function createPublicUnfundedProFixture(
   }
 
   const owner = createFixtureOperationOwner(async () => {
-    const beforeCleanup = await settleIncludingAbort(
-      options.beforeOrganizationCleanup?.() ?? Promise.resolve(),
-    );
     mockEnv("R2_USER_STORAGES_BUCKET_NAME", storageBucket);
     mockEnv("SECRETS_KMS_KEY_ID", kmsKeyId);
     context.mocks.s3.send.mockResolvedValue({
@@ -97,13 +90,9 @@ export function createPublicUnfundedProFixture(
     await webhooks.requestClerkWebhook("{}", {}, [200]);
 
     // The deleted organization is not authenticated again for private readback.
-    if (!beforeCleanup.ok) {
-      throw beforeCleanup.error;
-    }
   });
 
   return {
-    customerId,
     run: owner.run,
     async initialize(): Promise<void> {
       await owner.run(async () => {

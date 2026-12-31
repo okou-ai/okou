@@ -178,7 +178,6 @@ export function createRunCompletionFixture(context: TestContext) {
     readonly runnerHostname: string;
     readonly group: string;
     readonly snapshotGeneration?: number;
-    readonly maxConcurrent?: number;
   }): RunnerHeartbeatBody {
     return {
       runnerId: args.runnerId,
@@ -188,7 +187,7 @@ export function createRunCompletionFixture(context: TestContext) {
       snapshotSequence: 1,
       totalVcpu: 16,
       totalMemoryMb: 32_768,
-      maxConcurrent: args.maxConcurrent ?? 4,
+      maxConcurrent: 4,
       allocatedVcpu: 0,
       allocatedMemoryMb: 0,
       runningCount: 0,
@@ -486,7 +485,6 @@ export function createRunCompletionFixture(context: TestContext) {
 
     return {
       actor,
-      group,
       runner,
       launchChatRun,
       readRunOutcome,

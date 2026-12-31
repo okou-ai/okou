@@ -32,7 +32,6 @@ export function createPublicBillingZeroFixture(
     readonly retainExternalState?: () => () => void;
     readonly continueAcceptedOperations?: boolean;
     readonly beforeOrganizationCleanup?: () => Promise<void>;
-    readonly afterOrganizationCleanup?: () => Promise<void>;
   } = {},
 ) {
   const orgId = actor.orgId;
@@ -126,10 +125,7 @@ export function createPublicBillingZeroFixture(
         // Immutable financial receipts remain under this unique owner. Do not
         // authenticate the deleted identity to observe them after deletion.
       });
-      const released = await settleIncludingAbort(() => {
-        return options.afterOrganizationCleanup?.() ?? Promise.resolve();
-      });
-      const errors = [additional, deleted, released].flatMap((result) => {
+      const errors = [additional, deleted].flatMap((result) => {
         return result.ok ? [] : [result.error];
       });
       if (errors.length === 1) {

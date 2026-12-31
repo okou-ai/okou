@@ -48,7 +48,6 @@ export async function purchaseUsagePacks(
     readonly customerId?: string;
     readonly tier?: "pro" | "team";
     readonly completeCheckout?: boolean;
-    readonly paidOutOfBand?: boolean;
   } = {},
 ) {
   if (options.stripeTransport === "http") {
@@ -249,7 +248,7 @@ export async function purchaseUsagePacks(
         metadata,
         status: "paid",
         paid: true,
-        paid_out_of_band: options.paidOutOfBand ?? false,
+        paid_out_of_band: false,
         currency: "usd",
         amount_paid:
           options.amountPaid ??

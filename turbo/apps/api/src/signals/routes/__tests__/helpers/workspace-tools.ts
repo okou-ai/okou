@@ -393,7 +393,6 @@ export function createWorkspaceToolsFixture(
       threadId: run.threadId,
       execution,
       runId: run.runId,
-      runnerGroup,
       actor,
     };
   }
