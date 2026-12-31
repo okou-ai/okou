@@ -1,4 +1,4 @@
-import type { ChatResponseFeedbackRequest } from "@okouai/api-contracts/contracts/chat-response-feedback";
+import type { ChatResponseFeedback } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { BILLING_FEEDBACK_SURVEYS } from "@okouai/core/billing-feedback";
 import type { SuggestionFeedbackRequest } from "@okouai/api-contracts/contracts/feed";
 import type { SuggestionPreset } from "@okouai/api-contracts/validators/chat-threads";
@@ -314,7 +314,7 @@ export function captureChatResponseFeedback(
   orgId: string,
   threadId: string,
   runId: string,
-  feedback: ChatResponseFeedbackRequest | null,
+  feedback: ChatResponseFeedback | null,
 ): void {
   runPostHog(() => {
     posthog.capture("chat_response_feedback_changed", {

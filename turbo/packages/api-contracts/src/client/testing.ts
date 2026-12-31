@@ -109,8 +109,6 @@ import { chatRelationsContract as OriginalChatRelationsContract } from "../contr
 import { chatRelationsContract } from "./chat-relations";
 import { chatRemoteAccessContract as OriginalChatRemoteAccessContract } from "../contracts/chat-remote-access";
 import { chatRemoteAccessContract } from "./chat-remote-access";
-import { chatResponseFeedbackContract as OriginalChatResponseFeedbackContract } from "../contracts/chat-response-feedback";
-import { chatResponseFeedbackContract } from "./chat-response-feedback";
 import { chatThreadActivitySummaryContract as OriginalChatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
 import { chatThreadActivitySummaryContract } from "./chat-thread-activity-summary";
 import { chatThreadFollowupContract as OriginalChatThreadFollowupContract } from "../contracts/chat-thread-followup";
@@ -852,7 +850,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [chatInputStatusContract, OriginalChatInputStatusContract],
   [chatRelationsContract, OriginalChatRelationsContract],
   [chatRemoteAccessContract, OriginalChatRemoteAccessContract],
-  [chatResponseFeedbackContract, OriginalChatResponseFeedbackContract],
   [
     chatThreadActivitySummaryContract,
     OriginalChatThreadActivitySummaryContract,

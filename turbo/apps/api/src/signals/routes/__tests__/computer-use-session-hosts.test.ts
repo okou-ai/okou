@@ -1554,7 +1554,7 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect((await readListedHost(api, owner, hostId)).status).toBe("online");
-    const upgradedAndroidVersion = "0.238.0";
+    const upgradedAndroidVersion = "0.239.0";
     androidClientCompatibility.minimumSupportedVersion = upgradedAndroidVersion;
     expect((await readListedHost(api, owner, hostId)).status).toBe("offline");
     signInDesktop(owner);

@@ -72,7 +72,6 @@ import {
 } from "../contracts/chat-event-send";
 import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
-import { chatResponseFeedbackContract } from "../contracts/chat-response-feedback";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 import { nodeTunnelContract } from "../contracts/node-tunnel";
@@ -1387,22 +1386,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   ...chatReadBindings,
   ...historyReadBindings,
-  {
-    name: "chatResponseFeedback",
-    response: "ChatResponseFeedbackList",
-    route: chatResponseFeedbackContract.list,
-  },
-  {
-    name: "saveChatResponseFeedback",
-    request: "ChatResponseFeedbackRequest",
-    response: "ChatResponseFeedback",
-    route: chatResponseFeedbackContract.upsert,
-  },
-  {
-    name: "removeChatResponseFeedback",
-    response: "Unit",
-    route: chatResponseFeedbackContract.remove,
-  },
   {
     name: "markAllRead",
     request: "MarkAllReadRequest",
@@ -3033,22 +3016,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "ChatThreadUsageRequest",
     schema: chatThreadUsageContract.read.body,
     direction: "input",
-  },
-  {
-    name: "ChatResponseFeedbackRequest",
-    schema: chatResponseFeedbackContract.upsert.body,
-    direction: "input",
-  },
-  {
-    name: "ChatResponseFeedback",
-    schema: chatResponseFeedbackContract.upsert.responses[200],
-    direction: "output",
-    reusableOutput: true,
-  },
-  {
-    name: "ChatResponseFeedbackList",
-    schema: chatResponseFeedbackContract.list.responses[200],
-    direction: "output",
   },
   {
     name: "SettledRunUsage",
