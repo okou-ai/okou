@@ -54,7 +54,6 @@ import { now } from "../../lib/time.ts";
 import { directoryDeviceTabs$ } from "../../signals/chat-page/panel-tabs.ts";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSearchParams$ } from "../../signals/route.ts";
-import { artifactPreviewKind } from "../../signals/artifacts-page/artifact-location.ts";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
 import {
   displayCalendarDayFormat$,
@@ -481,7 +480,6 @@ function ArtifactRow({
           type: artifact.kind === "shared-thread" ? "sharedThread" : "artifact",
           artifactId: artifact.id,
           artifactSource: entry.favoritedAt ? "favorite" : undefined,
-          previewKind: artifactPreviewKind(artifact),
         });
       }}
     />

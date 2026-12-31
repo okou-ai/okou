@@ -5433,6 +5433,13 @@
       "when": 1798700351329,
       "tag": "1854_user_artifact_events",
       "breakpoints": true
+    },
+    {
+      "idx": 1855,
+      "version": "7",
+      "when": 1798706137911,
+      "tag": "1855_default_chat_images_to_sidebar",
+      "breakpoints": true
     }
   ]
 }

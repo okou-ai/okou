@@ -38,7 +38,7 @@ export function orgMembersMetadataColumns() {
     imagePreviewMode: text("image_preview_mode")
       .$type<ImagePreviewMode>()
       .notNull()
-      .default("dialog"),
+      .default("sidebar"),
     theme: text("theme").$type<ThemePreference>(),
     colorTheme: text("color_theme").$type<ColorTheme>(),
     /** Null uses the default For you cover. */
