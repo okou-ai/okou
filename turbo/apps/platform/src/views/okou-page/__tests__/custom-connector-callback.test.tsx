@@ -76,6 +76,9 @@ test.each(["success", "error"] as const)(
       "src",
       iconDataUrl,
     );
+    expect(
+      screen.queryByText("Reconnect", { selector: "a" })?.getAttribute("href"),
+    ).toBe(status === "error" ? "/connectors?scope=custom" : undefined);
     await expect(findButton("Close window")).resolves.toBeInTheDocument();
   },
 );

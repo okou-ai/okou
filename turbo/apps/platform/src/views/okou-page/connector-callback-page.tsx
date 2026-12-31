@@ -40,6 +40,7 @@ export function CustomConnectorCallbackPage(props: ConnectorCallbackPageProps) {
   return (
     <ConnectorCallbackPage
       {...props}
+      custom
       connectorLabel={connector?.displayName ?? props.connectorLabel}
       iconContent={
         connector ? (
@@ -62,6 +63,7 @@ export function CustomConnectorCallbackPage(props: ConnectorCallbackPageProps) {
 }
 
 export function ConnectorCallbackPage({
+  custom = false,
   connectorIcon,
   iconContent,
   connectorSlug,
@@ -70,7 +72,9 @@ export function ConnectorCallbackPage({
   username,
   errorMessage,
   nativeReturnUrl,
-}: ConnectorCallbackPageProps): React.JSX.Element {
+}: ConnectorCallbackPageProps & {
+  readonly custom?: boolean;
+}): React.JSX.Element {
   const { t } = useTranslation();
   const title =
     status === "success"
@@ -127,7 +131,7 @@ export function ConnectorCallbackPage({
         <ConnectorFlowActions
           primary={
             status === "error" &&
-            (connectorSlug || iconContent) &&
+            (connectorSlug || custom) &&
             connectorSlug !== "link" && (
               <ConnectorRetryLink slug={connectorSlug} />
             )
