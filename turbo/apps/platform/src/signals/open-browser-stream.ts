@@ -94,22 +94,39 @@ export const openBrowserStream$ = command(
 export function createStreamWriter<Packet>(
   write: (packet: Packet) => Promise<void>,
   signal: AbortSignal,
+  strategy?: QueuingStrategy<Packet>,
 ) {
   let queued: ReadableStreamDefaultController<Packet> | undefined;
-  const packets = new ReadableStream<Packet>({
-    start(controller) {
-      queued = controller;
+  const packets = new ReadableStream<Packet>(
+    {
+      start(controller) {
+        queued = controller;
+      },
+      cancel() {
+        queued = undefined;
+      },
     },
-    cancel() {
-      queued = undefined;
-    },
-  });
+    strategy,
+  );
   return {
     enqueue(packet: Packet) {
-      if (!signal.aborted) {
-        queued?.enqueue(packet);
+      if (signal.aborted || !queued || queued.desiredSize === null) {
+        return;
       }
+      if (strategy?.size && strategy.size(packet) > queued.desiredSize) {
+        queued.error(new Error("Interactive stream write queue full"));
+        return;
+      }
+      queued.enqueue(packet);
     },
-    done: packets.pipeTo(new WritableStream<Packet>({ write }), { signal }),
+    done: packets.pipeTo(
+      new WritableStream<Packet>({
+        write(packet) {
+          signal.throwIfAborted();
+          return write(packet);
+        },
+      }),
+      { signal },
+    ),
   };
 }

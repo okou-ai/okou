@@ -80,6 +80,7 @@ async function openComputersSidebar(mobile = false) {
         {
           id: "b2000000-0000-4000-8000-000000000002",
           displayName: "Lab",
+          services: [{ service: "exec", action: "ask", expiresAt: null }],
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [],
@@ -150,11 +151,7 @@ test("Find a computer in a chat and inspect the scope of device access without l
       "remoteDevice=b2000000-0000-4000-8000-000000000002",
     ),
   );
-  expect(
-    sidebar.getByText(
-      "Revocation blocks new access across chats. Existing connections may stay open.",
-    ),
-  ).toBeInTheDocument();
+  expect(sidebar.getByText("Ask every time")).toBeInTheDocument();
   click(await findFastControl("button", "Close remote devices", panel));
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();

@@ -3,9 +3,6 @@
     "close": "關閉"
   },
   "activity": {
-    "context": {
-      "access": "存取權限"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -4902,7 +4899,6 @@
       "noResults": "沒有相符的工作階段",
       "offline": "離線",
       "pending": "{{n}} 個待處理",
-      "retry": "重試",
       "search": "搜尋工作階段、電腦、資料夾或工具",
       "syncing": "同步中…",
       "title": "Agent 工作階段",

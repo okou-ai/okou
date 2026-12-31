@@ -3,9 +3,6 @@
     "close": "Schließen"
   },
   "activity": {
-    "context": {
-      "access": "Zugriff"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -4919,7 +4916,6 @@
       "noResults": "Keine passenden Sitzungen",
       "offline": "Offline",
       "pending": "{{n}} offen",
-      "retry": "Erneut versuchen",
       "search": "Sitzungen, Computer, Ordner oder Tools suchen",
       "syncing": "Synchronisierung…",
       "title": "Agent-Sitzungen",

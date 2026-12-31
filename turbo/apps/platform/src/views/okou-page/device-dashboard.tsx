@@ -1,3 +1,4 @@
+import { useNodePanel } from "./use-node-panel.ts";
 import { Meter } from "@base-ui/react/meter";
 import { PanelHeader, Skeleton, cn } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
@@ -13,7 +14,6 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { terminalTheme$ } from "../../signals/terminal-themes.ts";
-import { nodePanel } from "../../signals/remote-node.ts";
 import {
   usedPercent,
   type ResourceSample,
@@ -150,6 +150,7 @@ export function SystemUsage({
   readonly name: string;
   readonly supported: boolean;
 }) {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const data = useGet(nodePanel.dashboard.sample$);
   const expanded = useGet(nodePanel.expandedUsage$);
@@ -243,6 +244,7 @@ export function SessionSurface({
   readonly live: boolean;
   readonly children: ReactNode;
 }) {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const select = useSet(nodePanel.select$);
   const create = useSet(nodePanel.newTerminal$);

@@ -3,9 +3,6 @@
     "close": "बंद करें"
   },
   "activity": {
-    "context": {
-      "access": "ऐक्सेस"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -4919,7 +4916,6 @@
       "noResults": "कोई सत्र नहीं मिला",
       "offline": "ऑफ़लाइन",
       "pending": "{{n}} पर ध्यान दें",
-      "retry": "फिर से कोशिश करें",
       "search": "सत्र, कंप्यूटर, फ़ोल्डर या टूल खोजें",
       "syncing": "सिंक हो रहा है…",
       "title": "एजेंट सत्र",

@@ -3,9 +3,6 @@
     "close": "Close"
   },
   "activity": {
-    "context": {
-      "access": "Access"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -4919,7 +4916,6 @@
       "noResults": "No matching sessions",
       "offline": "Offline",
       "pending": "Needs attention · {{n}}",
-      "retry": "Retry",
       "search": "Search sessions, computers, folders or tools",
       "syncing": "Syncing…",
       "title": "Agent sessions",

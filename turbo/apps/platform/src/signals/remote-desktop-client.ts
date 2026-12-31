@@ -59,7 +59,6 @@ export interface DesktopClient {
   selectDisplay(id: number): void;
   selectPrivacy(style: PrivacyStyle): void;
   changeResolution(height: CaptureHeight): "reconnect" | "changed" | "busy";
-  monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
 
 // Serialize input and bound the queue if the link stops draining.
@@ -358,6 +357,7 @@ interface DesktopOptions {
   readonly watching: boolean;
   resetSurface(): AbortSignal;
   displays(menu: DisplayMenu): void;
+  stats(value: DesktopStats): void;
   readonly savedPrivacy: PrivacyStyle | undefined;
   rememberPrivacy(style: PrivacyStyle): void;
 }
@@ -443,7 +443,6 @@ function startSurface(
     },
     canvas,
     input,
-    signal,
     get ready() {
       return ready;
     },
@@ -453,43 +452,6 @@ function startSurface(
       }
       first = false;
       return decode.picture(data, key, elapsed);
-    },
-  };
-}
-
-function desktopServices(
-  options: DesktopOptions,
-  { element, session }: SurfaceOptions,
-  traffic: ReturnType<typeof desktopTraffic>,
-  lifetime: AbortSignal,
-  current: () => ReturnType<typeof startSurface> | undefined,
-): Pick<DesktopClient, "clipboard" | "monitor"> {
-  return {
-    clipboard(owner, events) {
-      const surface = current();
-      if (!surface?.ready) {
-        return;
-      }
-      startClipboard(
-        {
-          session,
-          grantId: options.grantId,
-          ensureFresh: options.ensureFresh,
-          canvas: surface.canvas,
-          input: surface.input,
-          ...events,
-        },
-        AbortSignal.any([surface.signal, owner]),
-      );
-    },
-    monitor(owner, publish) {
-      monitorDesktop(
-        element,
-        session,
-        traffic,
-        AbortSignal.any([owner, lifetime]),
-        publish,
-      );
     },
   };
 }
@@ -655,6 +617,28 @@ function displayControls(
   };
 }
 
+function connectClipboard(
+  options: DesktopOptions,
+  surface: ReturnType<typeof startSurface> | undefined,
+  events: ClipboardEvents,
+  owner: AbortSignal,
+) {
+  if (!surface?.ready) {
+    return;
+  }
+  startClipboard(
+    {
+      session: options.session,
+      grantId: options.grantId,
+      ensureFresh: options.ensureFresh,
+      canvas: surface.canvas,
+      input: surface.input,
+      ...events,
+    },
+    owner,
+  );
+}
+
 async function streamDesktop(
   options: DesktopOptions,
   settings: SurfaceOptions,
@@ -662,9 +646,10 @@ async function streamDesktop(
   lifetime: AbortSignal,
   update: (phase: DesktopPhase, client?: DesktopClient) => void,
 ) {
-  const { width, height, codec, send, switching } = settings;
+  const { width, height, codec, send, switching, element, session } = settings;
   let signal = options.resetSurface();
   const traffic = desktopTraffic(channel, { width, height, codec });
+  monitorDesktop(element, session, traffic, lifetime, options.stats);
   let controlling = settings.inherited !== undefined || !options.watching;
   const { targets, commands, receivePrivacy, recover } = displayControls(
     options,
@@ -684,9 +669,14 @@ async function streamDesktop(
   const client: DesktopClient = {
     resolution: options.resolution,
     ...commands,
-    ...desktopServices(options, settings, traffic, lifetime, () => {
-      return surface;
-    }),
+    clipboard(owner, events) {
+      connectClipboard(
+        options,
+        surface,
+        events,
+        AbortSignal.any([signal, owner]),
+      );
+    },
     control(enabled) {
       controlling = enabled;
       surface?.control(enabled);
@@ -777,10 +767,16 @@ async function streamDesktop(
 export async function runDesktopClient(
   options: DesktopOptions,
   element: HTMLElement,
-  { lifetime, stop }: { lifetime: AbortSignal; stop: () => void },
+  { lifetime, stop: closeViewer }: { lifetime: AbortSignal; stop: () => void },
   update: (phase: DesktopPhase, client?: DesktopClient) => void,
 ) {
   let failure: DesktopPhase = "connectionFailed";
+  function stop() {
+    if (!lifetime.aborted) {
+      update(failure);
+      closeViewer();
+    }
+  }
   async function run() {
     const { session, stream, close } = options;
     if (lifetime.aborted) {
@@ -837,8 +833,5 @@ export async function runDesktopClient(
       ),
     ]);
   }
-  await run().finally(() => {
-    stop();
-    update(failure);
-  });
+  await run().finally(stop);
 }

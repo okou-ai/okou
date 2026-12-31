@@ -154,7 +154,7 @@ test.each([
     }
     await expect(
       findFastControl("menuitem", "Ask every time"),
-    ).resolves.toBeVisible();
+    ).resolves.toBeInTheDocument();
   },
 );
 

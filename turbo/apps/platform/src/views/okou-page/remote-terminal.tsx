@@ -1,5 +1,4 @@
 import { RemoteViewport } from "./remote-viewport.tsx";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   Button,
   DropdownMenuItem,
@@ -15,7 +14,6 @@ import {
   type TerminalSignals,
 } from "../../signals/remote-terminal.ts";
 import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
-import { TerminalLink } from "./terminal-link.tsx";
 
 interface TerminalProps {
   readonly deviceId: string;
@@ -127,13 +125,11 @@ function TerminalHeader({ deviceId, signals, onClose }: TerminalProps) {
   );
 }
 export function RemoteTerminal(props: TerminalProps) {
-  const { deviceId, signals } = props;
+  const { signals } = props;
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
   const view = useGet(signals.terminalView$);
-  const signal = useViewSignal();
-
-  const reconnect = useSet(signals.open$);
+  const reconnect = useSet(signals.retry$);
   const { phase, id } = view;
   const online = phase === "ready" || phase === "unavailable";
   return (
@@ -144,7 +140,6 @@ export function RemoteTerminal(props: TerminalProps) {
       })}
     >
       {!props.embedded && <TerminalHeader {...props} />}
-      {id && <TerminalLink signals={signals} />}
       {phase !== "ready" && (
         <div role="status" className="flex items-center gap-2 p-3 text-sm">
           {phase === "connecting" &&
@@ -164,12 +159,7 @@ export function RemoteTerminal(props: TerminalProps) {
               return $.webTerminal.unavailable;
             })}
           {!online && phase !== "connecting" && (
-            <Button
-              size="sm"
-              onClick={() => {
-                reconnect(deviceId, signal);
-              }}
-            >
+            <Button size="sm" onClick={reconnect}>
               {t(($) => {
                 return $.webTerminal.retry;
               })}

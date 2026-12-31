@@ -30,7 +30,7 @@ export const availableMacUpdate$ = computed((get) => {
 export const setupDesktopComputer$ = command(
   (
     { get, set },
-    syncViewers$: Command<void, []>,
+    syncViewers$: Command<void, [boolean]>,
     openSettings$: Command<Promise<void>, [AbortSignal]>,
     signal: AbortSignal,
   ) => {
@@ -71,7 +71,7 @@ export const setupDesktopComputer$ = command(
           set(chromeDraft$, null);
         }
         set(native$, computer);
-        set(syncViewers$);
+        set(syncViewers$, previous === null);
         if (previous && previous.deviceId !== computer.deviceId) {
           set(invalidateRemoteDeviceDirectory$);
         }

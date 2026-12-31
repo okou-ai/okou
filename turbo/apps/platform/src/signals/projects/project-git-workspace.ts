@@ -1,3 +1,4 @@
+import { selectedGitFolder$ } from "../remote-node.ts";
 import { computed, command } from "ccstate";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { bindGitWorkspace$, folderKey, type Folder } from "./project-git.ts";
@@ -74,7 +75,12 @@ const visibleGitFolders$ = computed(async (get) => {
 export const setupProjectGit$ = command(({ set }, signal: AbortSignal) => {
   set(
     bindGitWorkspace$,
-    { hasLocalProjects$, threadProjects$, visibleGitFolders$, projectsById$ },
+    {
+      hasLocalProjects$,
+      threadProjects$,
+      visibleGitFolders$,
+      selectedGitFolder$,
+    },
     signal,
   );
 });

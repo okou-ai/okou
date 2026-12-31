@@ -15,7 +15,7 @@ import { panelParams } from "./panel-location.ts";
 
 import { projects$ } from "../projects/projects.ts";
 
-import { nodePanel } from "../remote-node.ts";
+import { nodePanel$, requestSelectedViewer$ } from "../remote-node.ts";
 import { command, computed } from "ccstate";
 import {
   currentLeftThread$,
@@ -315,8 +315,9 @@ export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
   detach(set(restoreNarrowPanelScroll$, signal), Reason.DomCallback);
 });
 
-export const popOutMacAgent$ = command(({ set }, signal: AbortSignal) => {
-  if (!signal.aborted && set(nodePanel.popOutAgent$)) {
+export const popOutMacAgent$ = command(({ get, set }, signal: AbortSignal) => {
+  const node = get(nodePanel$);
+  if (!signal.aborted && node && set(node.popOutAgent$)) {
     set(closeWorkspacePanel$, signal);
   }
 });
@@ -335,7 +336,7 @@ export const openThreadRemote$ = command(
       }),
     );
     if (target.type === "desktop" || target.type === "terminal") {
-      set(nodePanel.select$, target.type);
+      set(requestSelectedViewer$);
     }
   },
 );

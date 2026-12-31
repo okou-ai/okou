@@ -3,9 +3,6 @@
     "close": "Fechar"
   },
   "activity": {
-    "context": {
-      "access": "Acesso"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -4960,7 +4957,6 @@
       "noResults": "Nenhuma sessão encontrada",
       "offline": "Offline",
       "pending": "{{n}} pendentes",
-      "retry": "Tentar de novo",
       "search": "Buscar sessões, computadores, pastas ou ferramentas",
       "syncing": "Sincronizando…",
       "title": "Sessões de agentes",

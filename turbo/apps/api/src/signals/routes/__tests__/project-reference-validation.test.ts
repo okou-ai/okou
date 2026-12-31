@@ -457,11 +457,13 @@ describe("project reference admission through chat send", () => {
     expect(execution.prompt).toContain(
       `Compare with [Local Agent deviceId=${deviceId} name=${second.name}]`,
     );
-    expect(execution.prompt).toContain("okou remote show <deviceId>");
+    expect(execution.prompt).toContain("okou remote agent read");
     expect(execution.prompt).toContain(
-      "okou remote exec --device-id <deviceId>",
+      "okou remote agent send --device-id <deviceId> --name <name> --text <text> --wait --json",
     );
-    expect(execution.prompt).toContain("kantutani read <name>");
+    expect(execution.prompt).toContain(
+      "A mention alone never authorizes input",
+    );
 
     const followup = { ...first, deviceId: randomUUID() };
     await accept(
@@ -487,7 +489,7 @@ describe("project reference admission through chat send", () => {
     expect(input?.prompt).toContain(
       `deviceId=${followup.deviceId} name=${followup.name}`,
     );
-    expect(input?.prompt).toContain("okou remote exec");
+    expect(input?.prompt).toContain("okou remote agent status");
     expect(input?.prompt).not.toContain(second.name);
   });
 

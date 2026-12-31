@@ -1,3 +1,4 @@
+import { useFolderBrowser } from "../components/desktop-folder-picker.tsx";
 import type { ReactNode } from "react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -126,6 +127,7 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
   const [creation, create] = useLoadableSet(createProject$);
   const [renaming, rename] = useLoadableSet(renameProject$);
   const signal = useGet(pageSignal$);
+  const folders = useFolderBrowser(projectEditorFolderBrowser, signal);
   const creationSignal = useGet(rootSignal$);
   const pending = creation.state === "loading" || renaming.state === "loading";
   const error = creation.state === "hasError" || renaming.state === "hasError";
@@ -163,7 +165,7 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
       >
         <ProjectEditorHeader dialog={dialog} />
         {picking ? (
-          <ProjectFolderPicker />
+          <ProjectFolderPicker folders={folders} />
         ) : (
           <form
             className="flex min-w-0 flex-col gap-5"
@@ -186,7 +188,9 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
               className="flex min-w-0 flex-col gap-5"
             >
               <ProjectNameField />
-              {!dialog.projectId && <ProjectLocalFolderSection />}
+              {!dialog.projectId && (
+                <ProjectLocalFolderSection folders={folders} />
+              )}
             </fieldset>
             {error && (
               <p role="alert" className="text-sm text-destructive">
