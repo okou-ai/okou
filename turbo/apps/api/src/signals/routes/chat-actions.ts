@@ -459,9 +459,8 @@ export const chatActionsRoutes: readonly RouteEntry[] = [
       {
         ...ownerAuth,
         agentAccess: true,
-        remoteAgent: true,
         acceptAnySandboxCapability: true,
-        accept: ["session", "agent", "sandbox", "remote-agent", "pat"],
+        accept: ["session", "agent", "sandbox", "pat"],
       },
       create$,
     ),

@@ -56,16 +56,6 @@ export interface AgentIdentity {
   readonly capabilities: readonly Capability[];
 }
 
-interface RemoteAgentCredential {
-  readonly tokenType: "remote-agent";
-  readonly userId: string;
-  readonly orgId: string;
-  readonly orgRole: ApiOrgRole;
-  readonly capabilities: readonly Capability[];
-  readonly browserSessionId: string;
-  readonly expiresAt: number;
-}
-
 export type RunAgentAuthContext =
   | {
       readonly tokenType: "agent";
@@ -101,7 +91,6 @@ export type AuthContext =
   | SessionAuthContext
   | PatAuthContext
   | SandboxAuthContext
-  | RemoteAgentCredential
   | RunAgentAuthContext;
 
 export type AuthTokenType = AuthContext["tokenType"];

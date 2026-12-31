@@ -7,11 +7,7 @@ import {
 
 import { REMOTE_GUIDE } from "./remote-guide";
 import { isIPv6, type Server } from "node:net";
-import { getOkouToken } from "../lib/okou-env";
-import {
-  REMOTE_AGENT_TOKEN_PREFIX,
-  remoteDevicesContract,
-} from "@okouai/api-contracts/contracts/remote-devices";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   readDirectoryItem,
@@ -50,11 +46,8 @@ import { printCallbackTurnInstruction } from "./shared/action-link-instruction";
 
 async function readDirectory(inspect?: string) {
   const client = initClient(remoteDevicesContract, await getClientConfig());
-  const standalone = getOkouToken()?.startsWith(REMOTE_AGENT_TOKEN_PREFIX);
-  const result = standalone
-    ? await client.listForAgent({ query: { inspect } })
-    : await client.listForRun({ query: { inspect } });
-  if (result.status === 404 && !standalone) {
+  const result = await client.listForRun({ query: { inspect } });
+  if (result.status === 404) {
     throw new Error(
       "Remote device discovery is unavailable for this Run. Start a new Run with remote access enabled.",
     );
@@ -62,12 +55,8 @@ async function readDirectory(inspect?: string) {
   if (result.status !== 200) {
     handleError(result, "Cannot list remote devices");
   }
-  const { chatThreadId, devices } = standalone
-    ? {
-        chatThreadId: undefined,
-        ...remoteDevicesContract.listForAgent.responses[200].parse(result.body),
-      }
-    : remoteDevicesContract.listForRun.responses[200].parse(result.body);
+  const { chatThreadId, devices } =
+    remoteDevicesContract.listForRun.responses[200].parse(result.body);
   const connections = devices.map((entry) => {
     const item = readDirectoryItem(entry);
     const [connection] = item.connections;
@@ -366,7 +355,7 @@ async function requestAccess(
   }
   const items = remoteBatchItems.parse([...pending.values()]);
   const callback = resolveActionCallback(options.callbackPrompt, () => {
-    return chatThreadId ?? undefined;
+    return chatThreadId;
   });
   const authorizationUrl = await requestChatAction(
     { actionType: "remote.access", arguments: { items } },
@@ -500,7 +489,7 @@ function assertDeviceAccess(
     }
     if (policy.action !== "allow") {
       throw new Error(
-        `Request access with \`okou remote request-access ${resolved.id}${required === "network" ? " --service network" : ""} --reason "<purpose>"${getOkouToken()?.startsWith(REMOTE_AGENT_TOKEN_PREFIX) ? "" : ' --callback-prompt "<next step>"'}\`.`,
+        `Request access with \`okou remote request-access ${resolved.id}${required === "network" ? " --service network" : ""} --reason "<purpose>" --callback-prompt "<next step>"\`.`,
       );
     }
     return;
@@ -664,7 +653,9 @@ export function createRemoteCommand(): Command {
 
   remote
     .command("list")
-    .description("List available connections with status and sharing details")
+    .description(
+      "List connections available to this Run with status and sharing details",
+    )
     .option("--json", "Print connection inventory as JSON")
     .action(
       withErrorHandler(async (options: { readonly json?: boolean }) => {
@@ -810,29 +801,6 @@ export function createRemoteCommand(): Command {
       }),
     );
   remote
-    .command("access-status")
-    .description("Check the decision on a standalone device access request")
-    .argument("<action-id>")
-    .action(
-      withErrorHandler(async (id: string) => {
-        const client = initClient(
-          remoteDevicesContract,
-          await getClientConfig(),
-        );
-        const result = await client.accessRequest({
-          params: { actionId: uuid().parse(id) },
-        });
-        if (result.status !== 200)
-          handleError(result, "Cannot read remote approval");
-        console.log(
-          JSON.stringify({
-            actionId: result.body.actionId,
-            status: result.body.status,
-          }),
-        );
-      }),
-    );
-  remote
     .command("request-access")
     .description(
       "Ask the user to choose how long to allow Control or Network across chats",
@@ -848,7 +816,7 @@ export function createRemoteCommand(): Command {
     )
     .option(
       "--callback-prompt <prompt>",
-      "Required in Chat. Describe the task and next step after approval (max 200 characters)",
+      "Required. Describe the task and next step after approval (max 200 characters)",
     )
     .option("--json", "Print the exact review URL as JSON")
     .option(
