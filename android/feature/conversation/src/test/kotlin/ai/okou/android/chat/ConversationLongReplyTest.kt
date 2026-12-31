@@ -187,7 +187,7 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         text("Back to reference 1").assertIsDisplayed().performClick()
 
         text("First[1]").assertIsDisplayed()
-        text("Again[1]").assertIsNotDisplayed()
+        text("Again[1]").assertDoesNotExist()
     }
 
     @Test

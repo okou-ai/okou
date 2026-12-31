@@ -2135,7 +2135,7 @@ internal fun LazyListState.replyMarkdownDemand(
             return MarkdownDemand.Pinned
     }
     // Coming from an older message exposes the top first.
-    if (first > itemIndex) return MarkdownDemand.Full
+    if (first > itemIndex) return MarkdownDemand.Full(0)
     val offset = if (first == itemIndex) firstVisibleItemScrollOffset.coerceAtLeast(0) else 0
     return MarkdownDemand.Viewport(viewportHeight, offset)
 }

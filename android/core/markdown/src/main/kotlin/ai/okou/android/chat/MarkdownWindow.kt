@@ -38,21 +38,28 @@ private fun MarkdownBlock?.sameLayoutAs(other: MarkdownBlock?): Boolean =
     else this == other
 
 sealed interface MarkdownDemand {
+    // Keep tracking the bottom inset during temporary expansion. A footnote jump
+    // can end at the first block without another scroll after the reference appears.
+    val offset: Int
+
     // A top pin must keep the current blocks for one measure. Changing the top would
     // move the reader before the reverse list publishes its new bottom offset.
-    data object Pinned : MarkdownDemand
+    data object Pinned : MarkdownDemand {
+        override val offset = 0
+    }
 
-    data object Full : MarkdownDemand
+    data class Full(override val offset: Int) : MarkdownDemand
 
     // Fill one screen beyond what is visible. Refill when less than half remains.
-    data class Viewport(val height: Int, val offset: Int = 0) : MarkdownDemand {
+    data class Viewport(val height: Int, override val offset: Int = 0) : MarkdownDemand {
         val through = offset + height * 2
     }
 }
 
 fun (() -> MarkdownDemand).expandMarkdownWhen(requested: () -> Boolean): () -> MarkdownDemand = {
     val demand = this()
-    if (demand != MarkdownDemand.Pinned && requested()) MarkdownDemand.Full else demand
+    if (demand is MarkdownDemand.Viewport && requested()) MarkdownDemand.Full(demand.offset)
+    else demand
 }
 
 // The list consumes a drag or fling before publishing its offset. Cover both ends
@@ -157,7 +164,7 @@ internal class MeasuredBlocks : RemeasurementModifier {
     }
 
     fun placed(node: LayoutCoordinates, demand: MarkdownDemand) {
-        if (demand !is MarkdownDemand.Viewport || demand.offset == 0) return
+        if (demand.offset == 0) return
         // Actions and artifact cards can account for part of the list offset.
         // Until the Markdown itself clips at the bottom we cannot skip any of it.
         val visible = node.boundsInRoot()
@@ -182,7 +189,7 @@ internal class MeasuredBlocks : RemeasurementModifier {
         val outside = { request: MarkdownDemand, advance: Int ->
             when (request) {
                 MarkdownDemand.Pinned -> false
-                MarkdownDemand.Full -> first > 0 || skipped > 0
+                is MarkdownDemand.Full -> first > 0 || skipped > 0
                 is MarkdownDemand.Viewport -> {
                     val below = belowViewport(request)
                     first > 0 &&
