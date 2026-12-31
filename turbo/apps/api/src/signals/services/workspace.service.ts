@@ -143,7 +143,6 @@ export const upsertWorkspace$ = command(
         id: computerUseHosts.id,
         hostKind: computerUseHosts.hostKind,
         endpointId: registeredEndpointSql,
-        status: computerUseHosts.status,
       })
       .from(computerUseHosts)
       .where(activeOwnedHostWhere(params))

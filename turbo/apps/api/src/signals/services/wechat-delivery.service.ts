@@ -30,7 +30,6 @@ interface WechatReplyRequest {
   readonly orgId: string;
   readonly userId: string;
   readonly target: WechatDeliveryTarget;
-  readonly content?: string;
 }
 
 export const sendWechatChatReply$ = command(
@@ -107,19 +106,16 @@ export const sendWechatChatReply$ = command(
     if (!reply?.content) {
       return;
     }
-    let content = args.content;
-    if (content === undefined) {
-      content = await set(
-        formatIntegrationChatMessage$,
-        {
-          ...owner,
-          ...reply,
-          content: reply.content,
-          chatEventId: args.chatEventId,
-        },
-        signal,
-      );
-    }
+    const content = await set(
+      formatIntegrationChatMessage$,
+      {
+        ...owner,
+        ...reply,
+        content: reply.content,
+        chatEventId: args.chatEventId,
+      },
+      signal,
+    );
 
     recordWechatDeliveryPhase({
       phase: "reply_prepare",

@@ -1,4 +1,3 @@
-import { performance } from "node:perf_hooks";
 import type {
   ConnectorAccountSelection,
   ConnectorAccountTarget,
@@ -354,7 +353,6 @@ function createConnectorPreparationSignals(
       return {
         connectorCatalogSelection,
         connectorScope,
-        readyAt: performance.now(),
       };
     },
   );
@@ -875,7 +873,6 @@ function customConnectorNewRunRowIsAdmissible(
 export interface RunConnectorSelection {
   readonly connectorCatalogSelection: RunConnectorCatalogSelection;
   readonly connectorScope: RunConnectorScope;
-  readonly readyAt: number;
 }
 
 export interface RunConnectorContextSnapshot {

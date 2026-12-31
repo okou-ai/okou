@@ -130,7 +130,6 @@ function slackAccountStatus(
   account:
     | {
         readonly connection: typeof slackOrgConnections.$inferSelect;
-        readonly installation: typeof slackOrgInstallations.$inferSelect | null;
       }
     | undefined,
   installation: typeof slackOrgInstallations.$inferSelect | undefined,
@@ -198,7 +197,7 @@ export function slackOrgStatus(
 function slackOrgInstallation(
   input$: Computed<{
     readonly orgId: string;
-    readonly userId?: string;
+    readonly userId: string;
   }>,
 ): Computed<
   Promise<{
@@ -207,16 +206,9 @@ function slackOrgInstallation(
     readonly workspaceName: string | null;
   } | null>
 > {
-  const identity$ = computed((get) => {
-    const args = get(input$);
-    return { orgId: args.orgId, userId: args.userId ?? "" };
-  });
-  const account$ = slackAccountConnection(identity$);
+  const account$ = slackAccountConnection(input$);
   const overrides$ = computed(async (get) => {
     const { orgId, userId } = get(input$);
-    if (!userId) {
-      return undefined;
-    }
     const db = get(db$);
     const rows = await db
       .select({
@@ -230,9 +222,6 @@ function slackOrgInstallation(
   const featureContext$ = computed(
     async (get): Promise<FeatureSwitchContext> => {
       const { orgId, userId } = get(input$);
-      if (!userId) {
-        return { orgId };
-      }
       return { orgId, userId, overrides: await get(overrides$) };
     },
   );
@@ -253,28 +242,26 @@ function slackOrgInstallation(
 
     const botToken = await decryptPersistentSecretValue(
       installation.encryptedBotToken,
-      args.userId ? await get(featureContext$) : { orgId: args.orgId },
+      await get(featureContext$),
     );
 
-    if (args.userId) {
-      const account = await get(account$);
-      if (
-        !account ||
-        account.connection.slackWorkspaceId !== installation.slackWorkspaceId
-      ) {
-        return null;
-      }
-      const member = await createSlackClient(botToken).fetchUserIdentity(
-        account.connection.slackUserId,
-      );
-      if (
-        !member ||
-        member.deleted ||
-        member.isBot ||
-        member.teamId !== installation.slackWorkspaceId
-      ) {
-        return null;
-      }
+    const account = await get(account$);
+    if (
+      !account ||
+      account.connection.slackWorkspaceId !== installation.slackWorkspaceId
+    ) {
+      return null;
+    }
+    const member = await createSlackClient(botToken).fetchUserIdentity(
+      account.connection.slackUserId,
+    );
+    if (
+      !member ||
+      member.deleted ||
+      member.isBot ||
+      member.teamId !== installation.slackWorkspaceId
+    ) {
+      return null;
     }
     return {
       workspaceId: installation.slackWorkspaceId,
