@@ -1114,8 +1114,6 @@ export {
 } from "./teams-bot";
 export {
   teamsConnectContract,
-  type TeamsConnectBody,
-  type TeamsConnectResponse,
   type TeamsConnectStatus,
   type TeamsDisconnectResponse,
   type TeamsConnectContract,
