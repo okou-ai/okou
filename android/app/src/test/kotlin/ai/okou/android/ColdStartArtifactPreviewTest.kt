@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.*
 import java.time.*
 import java.util.concurrent.*
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -68,6 +69,14 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             val fixture = ArtifactApiFixture(api)
             fixture.favoriteIds = setOf(fixture.checklist.id, fixture.summary.id)
             fixture.install()
+            // The standalone model has no workspace observer. Load the directory to
+            // establish that this server still authorizes favorites on each read.
+            runBlocking {
+                api.service.artifacts.refreshDirectory(
+                    api.identity.userId,
+                    api.identity.workspaceId,
+                )
+            }
             val model = artifactOwner(api)
             val ime = TestImeController()
             val query = ime.composeArtifactQuery(model, "Favorites", fixture.checklist.title, "bu")
