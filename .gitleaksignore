@@ -16,3 +16,6 @@ c29542a016748d9eb38f5b2853e300346afb80cb:turbo/packages/db/src/migrations/1753_d
 # JSON field names clientSecretEnv and invertInDarkMode in the initial compact SQL fixture.
 35e7c57b9b44c6211936e1eef2da4a0cff1a5438:turbo/apps/api/src/test-fixtures/seeds/connector-catalog.sql:dropbox-api-token:30
 35e7c57b9b44c6211936e1eef2da4a0cff1a5438:turbo/apps/api/src/test-fixtures/seeds/connector-catalog.sql:linkedin-client-secret:52
+# Sidebar shortcut label IDs in the original PR commit, not API credentials.
+d031805061f82c9de445747dd7308b9323e34e56:turbo/apps/platform/src/views/okou-page/chat-shortcut-help-dialog.tsx:generic-api-key:101
+d031805061f82c9de445747dd7308b9323e34e56:turbo/apps/platform/src/views/okou-page/chat-shortcut-help-dialog.tsx:generic-api-key:102
