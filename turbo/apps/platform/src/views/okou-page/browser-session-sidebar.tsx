@@ -22,6 +22,7 @@ import {
   type BrowserSessionSignals,
 } from "../../signals/chat-page/browser-session-block.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { inPanelControls } from "../../signals/chat-page/panel-controls.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { BrowserSessionPanel } from "./browser-session-panel.tsx";
@@ -120,7 +121,7 @@ export function BrowserSessionSidebar({
         const target = event.target;
         if (
           !(target instanceof Element) ||
-          !event.currentTarget.contains(target) ||
+          !(event.currentTarget.contains(target) || inPanelControls(target)) ||
           target.matches(
             "input:not([data-browser-input]), textarea, [contenteditable=true]",
           )

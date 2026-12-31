@@ -1,4 +1,4 @@
-import { panelControls$ } from "../../signals/chat-page/panel-tabs.ts";
+import { panelControls$ } from "../../signals/chat-page/panel-controls.ts";
 import { PanelTabs } from "./panel-tabs.tsx";
 import type { ComponentProps } from "react";
 import { PanelRight } from "lucide-react";

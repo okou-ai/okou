@@ -2473,6 +2473,37 @@ test("A computer's tab follows its agent while another item is open", async () =
   });
 });
 
+test("Escape leaves full screen while focus stays on the panel's corner button", async () => {
+  const session = liveAgent("home", "docs");
+  const { id } = agentComputers([session]);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  const path = completedMarkdownReply(context, "The build is waiting.");
+  await setupPage({
+    context,
+    path: path + "?pnl_type=node&pnl_connectionId=" + id,
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  const user = userEvent.setup();
+  const panel = await screen.findByTestId("chat-thread-sidebar-pane");
+  const leaveWithEscape = async () => {
+    await user.click(
+      await findFastControl("button", "Enter fullscreen", panel),
+    );
+    await expect(
+      findFastControl("button", "Exit fullscreen", panel),
+    ).resolves.toHaveFocus();
+    await user.keyboard("{Escape}");
+    await findFastControl("button", "Enter fullscreen", panel);
+  };
+  await leaveWithEscape();
+  click(await findFastControl("button", "Open in the right panel", panel));
+  click(await findFastControl("menuitem", "Cloud browser"));
+  await findFastControl("tab", "Cloud browser", panel);
+  await leaveWithEscape();
+});
+
 test("Agent switches between filtered live instances and retires only the device that lost its last session", async () => {
   const first = liveAgent("one", "private-source");
   const last = liveAgent("two", "private-source");

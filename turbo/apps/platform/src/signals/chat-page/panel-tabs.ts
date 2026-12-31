@@ -5,7 +5,7 @@ import { now } from "../../lib/time.ts";
 import { command, computed, state } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { focusAfterTabClose } from "../view-router.ts";
-import { onDomEventFn, onRef } from "../utils.ts";
+import { onDomEventFn } from "../utils.ts";
 import { catalogComputers$ } from "../agent-catalog.ts";
 import {
   authenticatedSessionKey$,
@@ -301,26 +301,6 @@ export function panelTabState(tab: PanelTab, states: AgentStates) {
   const id = new URLSearchParams(tab.query).get("pnl_connectionId");
   return tab.icon === "node" && id ? states.get(id) : undefined;
 }
-
-// Tools render their fullscreen button into the panel's own controls.
-const controls$ = state<HTMLElement | null>(null);
-export const panelControls$ = computed((get) => {
-  return get(controls$);
-});
-export const mountPanelControls$ = onRef(
-  command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
-    set(controls$, element);
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(controls$) === element) {
-          set(controls$, null);
-        }
-      },
-      { once: true },
-    );
-  }),
-);
 
 // Keep the row stable. Only the all-tabs picker follows recency.
 const search$ = state("");

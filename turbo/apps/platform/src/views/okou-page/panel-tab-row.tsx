@@ -39,11 +39,11 @@ import {
   activePanelTabId$,
   agentStates$,
   closeOtherPanelTabs$,
-  mountPanelControls$,
   panelFullscreen$,
   panelTabs$,
   panelTabState,
 } from "../../signals/chat-page/panel-tabs.ts";
+import { mountPanelControls$ } from "../../signals/chat-page/panel-controls.ts";
 import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import type { PanelTab } from "../../signals/external/panel-tab-store.ts";
 import { currentLocalProjectId$ } from "../../signals/projects/project-git-workspace.ts";
@@ -407,8 +407,10 @@ function WindowControls() {
   });
   return (
     <div
+      data-panel-controls=""
       className={cn(
         "absolute top-0 right-2 z-30 flex h-(--panel-header-height) items-center gap-1 border-b border-transparent mac-control:[app-region:no-drag]",
+        // Cover FullscreenPanel (z-40), its sibling in the panel frame.
         fullscreen && "fixed top-(--sat) right-[calc(var(--sar)+0.5rem)] z-41",
       )}
     >
