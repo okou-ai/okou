@@ -319,12 +319,8 @@ class MarkdownLayoutTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun resizingAndUpdatingAPinnedReplyKeepDistantGalleriesRecycled() {
         val lines = (1..40).joinToString("\n\n") { "Line $it" }
-        val initial =
-            markdownBlocks(
-                "$lines\n\n![Lake](lake)\n\nCaption\n\n![Hill](hill)\n\nTail",
-                inlineImages = true,
-            )
-        var blocks by mutableStateOf(initial)
+        var source by mutableStateOf("$lines\n\n![Lake](lake)\n\nCaption\n\n![Hill](hill)\n\nTail")
+        val initial = markdownBlocks(source, inlineImages = true)
         fun gallery(index: Int, vararg names: String): Pair<String, List<MarkdownMediaSpan>> {
             val image = (initial[index] as MarkdownBlock.Paragraph).content.images.single()
             val items = names.map { MarkdownMediaItem(it, it, it) }
@@ -335,14 +331,21 @@ class MarkdownLayoutTest {
         var viewport by mutableStateOf(96.dp)
         var lakeCompositions = 0
         val position = LazyListState()
+        fun pinReply() {
+            val reply = position.layoutInfo.visibleItemsInfo.single { it.index == 0 }
+            position.requestScrollToItem(1, -(reply.offset + reply.size))
+        }
         compose.setContent {
             OkouTheme {
                 val height = with(LocalDensity.current) { viewport.roundToPx() }
                 val scroll = remember(height) { MarkdownScrollAhead(height) }
-                val current = blocks
                 CompositionLocalProvider(LocalMarkdownScrollAhead provides scroll) {
                     LazyColumn(Modifier.height(viewport), state = position, reverseLayout = true) {
                         item {
+                            val current =
+                                rememberMarkdownLayout(source, beforeUpdate = ::pinReply) {
+                                    markdownBlocks(it, inlineImages = true)
+                                }
                             MarkdownBlocks(
                                 current,
                                 MaterialTheme.typography.bodyLarge,
@@ -400,11 +403,9 @@ class MarkdownLayoutTest {
         // Pin the line the reader now sees when the next parse is published.
         val reading = compose.onNodeWithText(visibleLine())
         val readingTop = reading.assertIsDisplayed().getUnclippedBoundsInRoot().top
-        val next = initial + markdownBlocks("Next")
-        compose.runOnIdle {
-            val reply = position.layoutInfo.visibleItemsInfo.single { it.index == 0 }
-            position.requestScrollToItem(1, -(reply.offset + reply.size))
-            blocks = next
+        compose.runOnIdle { source += "\n\nNext" }
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { position.firstVisibleItemScrollOffset > 6 * screen }
         }
         assertEquals(readingTop, reading.assertIsDisplayed().getUnclippedBoundsInRoot().top)
         compose.runOnIdle { assertEquals(compositions, lakeCompositions) }

@@ -360,7 +360,11 @@ internal fun MarkdownLayout(
             if (skipped > 0 && heights.endsInFrame) mapOf(ConversationFrameBottom to height)
             else emptyMap()
         layout(constraints.constrainWidth(width), constraints.constrainHeight(height), lines) {
-            if (trimAfterPlacement != null) measured.trimPass = trimAfterPlacement
+            // The timeline can place us early to query ConversationFrameBottom. Reading
+            // coordinates also requests a real placement so retained blocks get fresh
+            // screen bounds when the first block changes. Only trim on that final pass.
+            if (coordinates != null && trimAfterPlacement != null)
+                measured.trimPass = trimAfterPlacement
             var top = 0
             for (index in placeables.indices.reversed()) {
                 val child = placeables[index]
