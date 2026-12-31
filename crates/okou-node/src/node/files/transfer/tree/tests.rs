@@ -3833,7 +3833,7 @@ async fn tree_reuse_in_place_touch_rejects_concurrent_mutations_forged_tags_and_
         assert_eq!(fs::metadata(&victim_path).unwrap().modified().unwrap(), t1);
     }
 
-    // Case 6: Read-only 0o444 destination rejects touch_mtime with permission_denied.
+    // Case 7: Read-only 0o444 destination rejects touch_mtime with permission_denied.
     {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("src");

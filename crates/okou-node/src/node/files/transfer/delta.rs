@@ -220,7 +220,7 @@ impl BlockTable {
 pub(super) enum Signature {
     Missing,
     WholeHash {
-        basis_size: u64,
+        basis_size: u16,
         whole_digest: [u8; DIGEST_LEN],
     },
     Blocks(BlockTable),
@@ -238,7 +238,7 @@ impl Signature {
     pub(super) fn basis_size(&self) -> u64 {
         match self {
             Self::Missing => 0,
-            Self::WholeHash { basis_size, .. } => *basis_size,
+            Self::WholeHash { basis_size, .. } => u64::from(*basis_size),
             Self::Blocks(table) => table.basis_size,
         }
     }
@@ -257,7 +257,7 @@ impl Signature {
             Self::WholeHash {
                 basis_size,
                 whole_digest,
-            } => *basis_size == source_size && whole_digest == source_digest,
+            } => u64::from(*basis_size) == source_size && whole_digest == source_digest,
             Self::Blocks(table) => {
                 table.basis_size == source_size
                     && table.whole_digest.as_ref() == Some(source_digest)
@@ -269,7 +269,7 @@ impl Signature {
         match self {
             Self::Missing => true,
             Self::WholeHash { basis_size, .. } => {
-                source_size < MIN_DELTA_BYTES && *basis_size == source_size
+                source_size < MIN_DELTA_BYTES && u64::from(*basis_size) == source_size
             }
             Self::Blocks(table) => {
                 table.whole_digest.is_some() == (source_size == table.basis_size)
@@ -292,13 +292,15 @@ impl Signature {
         }
         if basis_size < MIN_DELTA_BYTES {
             native::check_active(cancelled)?;
+            let size = u16::try_from(basis_size)
+                .map_err(|_| Error::Internal("Whole-hash signature size overflow".into()))?;
             let mut buf = [0u8; MIN_DELTA_BYTES as usize];
             let slice = buf
-                .get_mut(..basis_size as usize)
+                .get_mut(..usize::from(size))
                 .ok_or_else(|| Error::Internal("Whole-hash signature buffer unavailable".into()))?;
             reader.read_exact(slice)?;
             return Ok(Self::WholeHash {
-                basis_size,
+                basis_size: size,
                 whole_digest: sha256_bytes(slice),
             });
         }
@@ -356,7 +358,7 @@ impl Signature {
                 whole_digest,
             } => {
                 out.push(SIG_WHOLE_HASH);
-                out.extend_from_slice(&(*basis_size as u16).to_be_bytes());
+                out.extend_from_slice(&basis_size.to_be_bytes());
                 out.extend_from_slice(whole_digest);
             }
             Self::Blocks(table) => {
@@ -389,15 +391,15 @@ impl Signature {
             SIG_MISSING => Ok(Self::Missing),
             SIG_WHOLE_HASH => {
                 let size_bytes = take_bytes(input, 2)?;
-                let basis_size = u64::from(u16::from_be_bytes([
+                let basis_size = u16::from_be_bytes([
                     *size_bytes
                         .first()
                         .ok_or(Error::BadRequest("Truncated whole-hash size"))?,
                     *size_bytes
                         .get(1)
                         .ok_or(Error::BadRequest("Truncated whole-hash size"))?,
-                ]));
-                if basis_size >= MIN_DELTA_BYTES {
+                ]);
+                if u64::from(basis_size) >= MIN_DELTA_BYTES {
                     return Err(Error::BadRequest("Invalid whole-hash signature size"));
                 }
                 let digest_slice = take_bytes(input, DIGEST_LEN)?;
@@ -1291,54 +1293,102 @@ pub(super) enum StreamOutcome {
     Written(Box<Upload>),
 }
 
-async fn copy_basis_range_to_stage(
-    stage: &mut Upload,
-    basis: &mut Option<fs::File>,
-    basis_pos: &mut Option<u64>,
-    copy_buf: &mut Vec<u8>,
-    mut digest: Context,
-    offset: u64,
-    mut left: u64,
-) -> files::Result<Context> {
-    let mut basis_file = basis
-        .take()
-        .ok_or(Error::BadRequest("Delta referenced missing basis"))?;
-    let mut cur_off = offset;
-    let mut cur_pos = *basis_pos;
-    while left > 0 {
-        let step = left.min(TARGET_DELTA_CHUNK as u64) as usize;
-        let mut buf = std::mem::take(copy_buf);
-        let (returned_file, returned_buf, returned_digest) =
-            tokio::task::spawn_blocking(move || {
-                if cur_pos != Some(cur_off) {
-                    basis_file.seek(SeekFrom::Start(cur_off))?;
-                }
-                if buf.len() < step {
-                    buf.resize(step, 0);
-                }
-                let dst = buf
-                    .get_mut(..step)
-                    .ok_or_else(|| io::Error::other("Delta copy buffer unavailable"))?;
-                basis_file.read_exact(dst)?;
-                digest.update(dst);
-                Ok::<_, io::Error>((basis_file, buf, digest))
-            })
-            .await
-            .map_err(io::Error::other)??;
-        basis_file = returned_file;
-        *copy_buf = returned_buf;
-        digest = returned_digest;
-        let chunk = copy_buf
-            .get(..step)
-            .ok_or_else(|| Error::Internal("Delta copy buffer unavailable".into()))?;
-        stage.write(chunk).await?;
-        cur_off += step as u64;
-        cur_pos = Some(cur_off);
-        left -= step as u64;
+struct StreamBasis {
+    file: Option<fs::File>,
+    pos: Option<u64>,
+    buf: Vec<u8>,
+}
+
+impl StreamBasis {
+    async fn copy_range(
+        &mut self,
+        stage: &mut Upload,
+        mut digest: Context,
+        offset: u64,
+        mut left: u64,
+    ) -> files::Result<Context> {
+        let mut basis_file = self
+            .file
+            .take()
+            .ok_or(Error::BadRequest("Delta referenced missing basis"))?;
+        let mut cur_off = offset;
+        let mut cur_pos = self.pos;
+        while left > 0 {
+            let step = left.min(TARGET_DELTA_CHUNK as u64) as usize;
+            let mut buf = std::mem::take(&mut self.buf);
+            let (returned_file, returned_buf, returned_digest) =
+                tokio::task::spawn_blocking(move || {
+                    if cur_pos != Some(cur_off) {
+                        basis_file.seek(SeekFrom::Start(cur_off))?;
+                    }
+                    if buf.len() < step {
+                        buf.resize(step, 0);
+                    }
+                    let dst = buf
+                        .get_mut(..step)
+                        .ok_or_else(|| io::Error::other("Delta copy buffer unavailable"))?;
+                    basis_file.read_exact(dst)?;
+                    digest.update(dst);
+                    Ok::<_, io::Error>((basis_file, buf, digest))
+                })
+                .await
+                .map_err(io::Error::other)??;
+            basis_file = returned_file;
+            self.buf = returned_buf;
+            digest = returned_digest;
+            let chunk = self
+                .buf
+                .get(..step)
+                .ok_or_else(|| Error::Internal("Delta copy buffer unavailable".into()))?;
+            stage.write(chunk).await?;
+            cur_off += step as u64;
+            cur_pos = Some(cur_off);
+            left -= step as u64;
+        }
+        self.file = Some(basis_file);
+        self.pos = cur_pos;
+        Ok(digest)
     }
-    *basis = Some(basis_file);
-    *basis_pos = cur_pos;
-    Ok(digest)
+}
+
+async fn ensure_stage<'a, F, Fut>(
+    stage: &'a mut Option<Upload>,
+    open_stage: &mut Option<F>,
+) -> files::Result<&'a mut Upload>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = files::Result<Upload>>,
+{
+    match stage {
+        Some(upload) => Ok(upload),
+        None => {
+            let opener = open_stage
+                .take()
+                .ok_or_else(|| Error::Internal("Streaming stage opener exhausted".into()))?;
+            Ok(stage.insert(opener().await?))
+        }
+    }
+}
+
+async fn materialize_stage<'a, F, Fut>(
+    stage: &'a mut Option<Upload>,
+    open_stage: &mut Option<F>,
+    basis: &mut StreamBasis,
+    deferred_identity: &mut u64,
+    mut digest: Context,
+) -> files::Result<(&'a mut Upload, Context)>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = files::Result<Upload>>,
+{
+    let target = ensure_stage(stage, open_stage).await?;
+    if *deferred_identity > 0 {
+        digest = basis
+            .copy_range(target, digest, 0, *deferred_identity)
+            .await?;
+        *deferred_identity = 0;
+    }
+    Ok((target, digest))
 }
 
 /// Stream-apply chunked delta frames from `io` into a lazily opened stage,
@@ -1350,7 +1400,7 @@ pub(super) async fn apply_stream<F, Fut>(
     io: &mut (impl AsyncRead + Unpin),
     open_stage: F,
     sig: &Signature,
-    mut basis: Option<fs::File>,
+    basis: Option<fs::File>,
     expected_size: u64,
     allow_in_place: bool,
 ) -> files::Result<(u64, Option<fs::File>, StreamOutcome)>
@@ -1361,7 +1411,6 @@ where
     let mut open_stage = Some(open_stage);
     let mut stage: Option<Upload> = None;
     let mut decompressor: Option<zstd::bulk::Decompressor<'static>> = None;
-    let mut copy_buf: Vec<u8> = Vec::new();
     let mut digest = Context::new(&SHA256);
     let mut written = 0u64;
     let mut deferred_identity = 0u64;
@@ -1369,8 +1418,12 @@ where
         && basis.is_some()
         && sig.whole_digest().is_some()
         && sig.basis_size() == expected_size;
+    let mut basis = StreamBasis {
+        file: basis,
+        pos: None,
+        buf: Vec::new(),
+    };
     let mut payload_bytes = 0u64;
-    let mut basis_pos: Option<u64> = None;
 
     loop {
         let raw_len = io.read_u32().await? as usize;
@@ -1433,38 +1486,16 @@ where
                         continue;
                     }
                     identity_mode = false;
-                    let target = match &mut stage {
-                        Some(s) => s,
-                        None => {
-                            let opener = open_stage.take().ok_or_else(|| {
-                                Error::Internal("Streaming stage opener exhausted".into())
-                            })?;
-                            stage.insert(opener().await?)
-                        }
-                    };
-                    if deferred_identity > 0 {
-                        digest = copy_basis_range_to_stage(
-                            target,
-                            &mut basis,
-                            &mut basis_pos,
-                            &mut copy_buf,
-                            digest,
-                            0,
-                            deferred_identity,
-                        )
-                        .await?;
-                        deferred_identity = 0;
-                    }
-                    digest = copy_basis_range_to_stage(
-                        target,
+                    let target;
+                    (target, digest) = materialize_stage(
+                        &mut stage,
+                        &mut open_stage,
                         &mut basis,
-                        &mut basis_pos,
-                        &mut copy_buf,
+                        &mut deferred_identity,
                         digest,
-                        offset,
-                        len,
                     )
                     .await?;
+                    digest = basis.copy_range(target, digest, offset, len).await?;
                     written = new_written;
                 }
                 OP_LITERAL => {
@@ -1480,28 +1511,15 @@ where
                     }
                     let lit = take_bytes(&mut ops, len)?;
                     identity_mode = false;
-                    let target = match &mut stage {
-                        Some(s) => s,
-                        None => {
-                            let opener = open_stage.take().ok_or_else(|| {
-                                Error::Internal("Streaming stage opener exhausted".into())
-                            })?;
-                            stage.insert(opener().await?)
-                        }
-                    };
-                    if deferred_identity > 0 {
-                        digest = copy_basis_range_to_stage(
-                            target,
-                            &mut basis,
-                            &mut basis_pos,
-                            &mut copy_buf,
-                            digest,
-                            0,
-                            deferred_identity,
-                        )
-                        .await?;
-                        deferred_identity = 0;
-                    }
+                    let target;
+                    (target, digest) = materialize_stage(
+                        &mut stage,
+                        &mut open_stage,
+                        &mut basis,
+                        &mut deferred_identity,
+                        digest,
+                    )
+                    .await?;
                     digest.update(lit);
                     target.write(lit).await?;
                     written = new_written;
@@ -1520,23 +1538,18 @@ where
         if sig.whole_digest() != Some(&expected_digest) {
             return Err(Error::BadRequest("Reconstructed file digest mismatch"));
         }
-        return Ok((payload_bytes, basis, StreamOutcome::Unchanged));
+        return Ok((payload_bytes, basis.file, StreamOutcome::Unchanged));
     }
     if finish_digest(digest) != expected_digest {
         return Err(Error::BadRequest("Reconstructed file digest mismatch"));
     }
-    let upload = match stage {
-        Some(upload) => upload,
-        None => {
-            let opener = open_stage
-                .take()
-                .ok_or_else(|| Error::Internal("Streaming stage opener exhausted".into()))?;
-            opener().await?
-        }
-    };
+    let _ = ensure_stage(&mut stage, &mut open_stage).await?;
+    let upload = stage
+        .take()
+        .ok_or_else(|| Error::Internal("Streaming stage unavailable".into()))?;
     Ok((
         payload_bytes,
-        basis,
+        basis.file,
         StreamOutcome::Written(Box::new(upload)),
     ))
 }
@@ -2101,6 +2114,76 @@ mod tests {
         };
         stage.finish(None).await.unwrap();
         assert_eq!(fs::read(&dest_path).unwrap(), tail_edited);
+
+        // Case 4: Matching prefix followed by reordered full blocks exits identity mode
+        // via OP_COPY_BLOCKS, materializing the deferred prefix before copying the moved block.
+        let bs = block_size(base.len() as u64).unwrap();
+        let full_blocks = base.len() / bs;
+        assert!(full_blocks >= 3);
+        let mut reordered = base.clone();
+        let a_start = (full_blocks - 2) * bs;
+        let b_start = (full_blocks - 1) * bs;
+        reordered[a_start..b_start].copy_from_slice(&base[b_start..b_start + bs]);
+        reordered[b_start..b_start + bs].copy_from_slice(&base[a_start..b_start]);
+        fs::write(&source_path, &reordered).unwrap();
+        let basis_file = fs::File::open(&basis_path).unwrap();
+        let dest = crate::node::files::native::Destination::inspect(dest_path.clone())
+            .await
+            .unwrap();
+        let (mut sender_io, mut receiver_io) = tokio::io::duplex(64 * 1024);
+        let src_file = fs::File::open(&source_path).unwrap();
+        let (sent, applied) = tokio::join!(
+            send_stream(
+                src_file,
+                reordered.len() as u64,
+                sig.clone(),
+                &mut sender_io
+            ),
+            apply_stream(
+                &mut receiver_io,
+                || dest.stage(None),
+                &sig,
+                Some(basis_file),
+                reordered.len() as u64,
+                true,
+            ),
+        );
+        sent.unwrap();
+        let (_, _, outcome) = applied.unwrap();
+        let StreamOutcome::Written(stage) = outcome else {
+            panic!("expected staged write on block reorder");
+        };
+        stage.finish(None).await.unwrap();
+        assert_eq!(fs::read(&dest_path).unwrap(), reordered);
+
+        // Case 5: Identity block stream with a mismatched final digest fails closed
+        // without opening the lazy stage.
+        let basis_file = fs::File::open(&basis_path).unwrap();
+        let (ops, mut bad_digest) = encode_slice(&base, sig.clone());
+        bad_digest[0] ^= 0xff;
+        let (mut sender_io, mut receiver_io) = tokio::io::duplex(64 * 1024);
+        let send_bad = async {
+            sender_io.write_u32(ops.len() as u32).await.unwrap();
+            sender_io.write_u32(ops.len() as u32).await.unwrap();
+            sender_io.write_all(&ops).await.unwrap();
+            sender_io.write_u32(0).await.unwrap();
+            sender_io.write_all(&bad_digest).await.unwrap();
+        };
+        let ((), applied) = tokio::join!(
+            send_bad,
+            apply_stream(
+                &mut receiver_io,
+                || async { Err(Error::Internal("Stage must not be opened".into())) },
+                &sig,
+                Some(basis_file),
+                base.len() as u64,
+                true,
+            ),
+        );
+        assert!(
+            matches!(applied, Err(Error::BadRequest(msg)) if msg.contains("digest mismatch")),
+            "expected digest mismatch on identity stream"
+        );
     }
 
     #[tokio::test]

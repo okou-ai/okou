@@ -1856,14 +1856,6 @@ impl Prepared {
                 .await?;
                 delta::write_signature_frame(io, &raw_sig, sig_compressor).await?;
                 let allow_in_place = old.st_nlink == 1;
-                let deferred_parent = match &file.parent {
-                    FileParent::RootParent(_) => None,
-                    FileParent::Dir(parent) => Some(parent.clone()),
-                };
-                let deferred_target = matches!(
-                    &file.parent,
-                    FileParent::Dir(parent) if !fits_single && !parent.is_existing()
-                );
                 let file_ref = &file;
                 let (payload, basis, outcome) = delta::apply_stream(
                     io,
@@ -1888,7 +1880,11 @@ impl Prepared {
                         Pending::TouchSingle(Box::new(file), fits_single)
                     }
                     delta::StreamOutcome::Written(stage) => {
-                        Pending::Single(stage, file.attrs, deferred_parent, deferred_target)
+                        let deferred_parent = match file.parent {
+                            FileParent::RootParent(_) => None,
+                            FileParent::Dir(parent) => Some(parent),
+                        };
+                        Pending::Single(stage, file.attrs, deferred_parent, false)
                     }
                 }
             } else if has_reuse {
@@ -2359,53 +2355,41 @@ impl Pending {
                 #[cfg(target_os = "macos")]
                 let mut sync_dirs = Vec::new();
                 for op in wave {
-                    match op {
-                        BufferedOp::Write(file, bytes) => {
-                            let directory = match file.parent {
-                                FileParent::RootParent(directory) => directory,
-                                FileParent::Dir(parent) => {
-                                    let directory = parent.materialize(cancelled, &open)?;
-                                    completed_parents.push(parent);
-                                    directory
-                                }
-                            };
-                            #[cfg(target_os = "macos")]
-                            {
-                                if file.existing.is_none() {
-                                    new_mode_union |= file.attrs.mode;
-                                    if probe_dir.is_none() {
-                                        probe_dir = Some(directory.clone());
-                                    }
-                                }
-                                if seen_dirs.insert(Arc::as_ptr(&directory))
-                                    && seen_devs.insert(directory.dev())
-                                {
-                                    sync_dirs.push(directory.clone());
+                    let (file, bytes) = match op {
+                        BufferedOp::Write(file, bytes) => (file, Some(bytes)),
+                        BufferedOp::Touch(file) => (file, None),
+                    };
+                    let directory = match file.parent {
+                        FileParent::RootParent(directory) => directory,
+                        FileParent::Dir(parent) => {
+                            let directory = parent.materialize(cancelled, &open)?;
+                            completed_parents.push(parent);
+                            directory
+                        }
+                    };
+                    let dest = Destination {
+                        path: file.path,
+                        existing: file.existing,
+                        directory,
+                    };
+                    if let Some(bytes) = bytes {
+                        #[cfg(target_os = "macos")]
+                        {
+                            if dest.existing.is_none() {
+                                new_mode_union |= file.attrs.mode;
+                                if probe_dir.is_none() {
+                                    probe_dir = Some(dest.directory.clone());
                                 }
                             }
-                            let dest = Destination {
-                                path: file.path,
-                                existing: file.existing,
-                                directory,
-                            };
-                            writes.push((dest, file.attrs, bytes));
+                            if seen_dirs.insert(Arc::as_ptr(&dest.directory))
+                                && seen_devs.insert(dest.directory.dev())
+                            {
+                                sync_dirs.push(dest.directory.clone());
+                            }
                         }
-                        BufferedOp::Touch(file) => {
-                            let directory = match file.parent {
-                                FileParent::RootParent(directory) => directory,
-                                FileParent::Dir(parent) => {
-                                    let directory = parent.materialize(cancelled, &open)?;
-                                    completed_parents.push(parent);
-                                    directory
-                                }
-                            };
-                            let dest = Destination {
-                                path: file.path,
-                                existing: file.existing,
-                                directory,
-                            };
-                            touches.push((dest, file.attrs.modified));
-                        }
+                        writes.push((dest, file.attrs, bytes));
+                    } else {
+                        touches.push((dest, file.attrs.modified));
                     }
                 }
                 #[cfg(target_os = "macos")]
