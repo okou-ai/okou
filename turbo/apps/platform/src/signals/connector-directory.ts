@@ -147,6 +147,11 @@ export const startConnectorDirectory$ = command(
           wake();
           return { ...stored, grantsBySlug: indexGrants(stored) };
         }
+        // The cold request covers hints received while opening storage.
+        // Hints after dispatch still need a separate cursor read.
+        if (pending.settled()) {
+          pending = createDeferredPromise<void>(signal);
+        }
       }
       const base = get(saved$);
       const result = await accept(

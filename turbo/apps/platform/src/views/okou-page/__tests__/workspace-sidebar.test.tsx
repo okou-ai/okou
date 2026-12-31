@@ -1847,7 +1847,7 @@ test.each(["directory", "disabled", "older API"])(
 );
 
 test("A local account manager checks setup by ID without reading the old membership, account list or policies", async () => {
-  const { options, storageKey } = syncedDirectory("github");
+  const { options, storageKey, server } = syncedDirectory("github");
   const reads: string[] = [];
   context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
     reads.push("connected");
@@ -1912,6 +1912,7 @@ test("A local account manager checks setup by ID without reading the old members
   await within(manager).findByText("Work identity");
   expect(within(manager).getByText("Personal identity")).toBeInTheDocument();
   expect(reads).toContain("setup");
+  expect(server.cursors).toStrictEqual([[undefined, undefined]]);
   expect(
     reads.filter((read) => {
       return read !== "setup" && read !== "custom";
@@ -1949,6 +1950,10 @@ test("A reloaded sidebar restores both accounts before reconnecting and applies 
   await expect(screen.findByText("Work identity")).resolves.toBeInTheDocument();
   expect(screen.queryByText("Personal identity")).not.toBeInTheDocument();
   await expect(button("GitHub")).resolves.not.toHaveTextContent("+1");
+  expect(server.cursors).toStrictEqual([
+    [undefined, undefined],
+    [2, 1],
+  ]);
 });
 
 test("A permission draft survives an account change and a revoked saved rule returns to its default", async () => {
