@@ -410,20 +410,21 @@ private class OkouDecoratedScene<T : Any>(
             } else {
                 null
             }
-        // Animate the signed distance from rest so a scene can change roles mid-flight.
-        // Motion and decoration read the same value without placing the page on every frame.
-        val standardSlideOffset =
+        // Keep the same animation when a slide reverses. A third page replaces the pair:
+        // the middle page must cover the viewport as soon as the old page is hidden, even
+        // if its previous enter transition still reports PreEnter.
+        val standardSlideAway =
             if (standardSlideTop || standardSlideUnderlay) {
-                val awayState =
-                    if (targetsPostExit) EnterExitState.PostExit else EnterExitState.PreEnter
-                navTransition.animateFloat(
-                    transitionSpec = { OkouMotion.page() },
-                    label = "standardSlideOffset",
-                ) { state ->
-                    when {
-                        state != awayState -> 0f
-                        standardSlideTop -> 1f
-                        else -> -SlideOverUnderlayParallaxFraction
+                key(layerState.slideOverTopSceneKey, layerState.slideOverUnderlaySceneKey) {
+                    navTransition.animateFloat(
+                        transitionSpec = { OkouMotion.page() },
+                        label = "standardSlideAway",
+                    ) { state ->
+                        when (state) {
+                            EnterExitState.PreEnter -> if (isCurrent) 1f else 0f
+                            EnterExitState.Visible -> 0f
+                            EnterExitState.PostExit -> if (targetsPostExit) 1f else 0f
+                        }
                     }
                 }
             } else {
@@ -449,11 +450,12 @@ private class OkouDecoratedScene<T : Any>(
         // clearing predictiveTopProgress places the wrapped coordinator back at (0, 0) instead of
         // detaching the outer coordinator and leaving RectManager's outerToInnerOffset stale.
         val motionEffectModifier =
-            if (standardSlideOffset != null) {
+            if (standardSlideAway != null) {
+                val distance = if (standardSlideTop) 1f else -SlideOverUnderlayParallaxFraction
                 Modifier.graphicsLayer {
                     val sign = if (layerState.slideOverLeadingRightEdge) -1 else 1
-                    translationX =
-                        (size.width * standardSlideOffset.value * sign).roundToInt().toFloat()
+                    val offset = size.width * distance * standardSlideAway.value * sign
+                    translationX = offset.roundToInt().toFloat()
                 }
             } else if (predictiveUnderlayAway != null) {
                 Modifier.graphicsLayer {
@@ -504,12 +506,12 @@ private class OkouDecoratedScene<T : Any>(
                         }
                     }
                 // Keep live page content in its own layer while the shadow or scrim changes.
-                standardSlideTop && standardSlideOffset != null ->
+                standardSlideTop && standardSlideAway != null ->
                     Modifier.drawWithCache {
                             val edgeShadow = slideOverEdgeShadowBrushes()
                             onDrawBehind {
                                 drawRect(layerState.background)
-                                val away = standardSlideOffset.value
+                                val away = standardSlideAway.value
                                 if (away > 0.001f && away < 0.999f) {
                                     drawSlideOverEdgeShadow(
                                         brushes = edgeShadow,
@@ -520,11 +522,10 @@ private class OkouDecoratedScene<T : Any>(
                             }
                         }
                         .graphicsLayer()
-                standardSlideUnderlay && standardSlideOffset != null ->
+                standardSlideUnderlay && standardSlideAway != null ->
                     Modifier.drawWithContent {
                             drawContent()
-                            val away =
-                                -standardSlideOffset.value / SlideOverUnderlayParallaxFraction
+                            val away = standardSlideAway.value
                             if (away > 0f) {
                                 drawRect(Color.Black.copy(alpha = SlideOverScrimMaxAlpha * away))
                             }
