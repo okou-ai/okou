@@ -3,6 +3,8 @@ import { initContract } from "./base";
 
 const c = initContract();
 
+export const MCP_VOICE_UPLOAD_TOOL = "upload_voice_chunk";
+
 // The MCP SDK owns JSON-RPC validation and JSON/SSE serialization. These are
 // registration contracts, not a second HTTP business API.
 const responses = {
