@@ -7,15 +7,13 @@ export interface ClientTypeSlots {
   readonly response: unknown;
 }
 
-interface ClientRouteBase {
-  readonly method: HttpMethod;
-  readonly path: string;
-  readonly contentType?: string;
-  readonly __types?: ClientTypeSlots;
-}
+type ClientRouteMetadata<R extends AppRoute> = Readonly<
+  Pick<R, keyof R & ("method" | "path" | "contentType" | "responseMode")>
+>;
 
-export type ClientRoute = ClientRouteBase &
-  (
+export type ClientRoute = ClientRouteMetadata<AppRoute> & {
+  readonly __types?: ClientTypeSlots;
+} & (
     | { readonly statuses: Readonly<Record<number, true> & { default?: true }> }
     | { readonly responses: AppRoute["responses"] }
   );
@@ -31,10 +29,7 @@ type StatusOf<TRoute extends AppRoute> = NonNullable<
   : never;
 
 export type ClientDescriptor<TContract extends AppRouter> = {
-  readonly [Key in keyof TContract]: {
-    readonly method: TContract[Key]["method"];
-    readonly path: TContract[Key]["path"];
-    readonly contentType?: string;
+  readonly [Key in keyof TContract]: ClientRouteMetadata<TContract[Key]> & {
     readonly statuses: Readonly<Record<StatusOf<TContract[Key]>, true>>;
     readonly __types?: {
       readonly clientRequest: NonNullable<

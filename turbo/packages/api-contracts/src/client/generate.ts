@@ -182,6 +182,9 @@ function renderRoutes(contract: AppRouter): string[] {
     if (route.contentType !== undefined) {
       lines.push(`    contentType: ${JSON.stringify(route.contentType)},`);
     }
+    if (route.responseMode !== undefined) {
+      lines.push(`    responseMode: ${JSON.stringify(route.responseMode)},`);
+    }
     lines.push("    statuses: {");
     // Integer keys are enumerated in ascending order, before the optional default.
     for (const status of Object.keys(route.responses)) {

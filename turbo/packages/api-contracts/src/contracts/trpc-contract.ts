@@ -66,6 +66,8 @@ export interface AppRouteSpec {
   readonly pathParams?: ContractSchema;
   readonly body?: ContractSchema;
   readonly contentType?: string;
+  /** Preserve upstream redirects and allow empty JSON acknowledgements. */
+  readonly responseMode?: "proxy";
   readonly responses: ResponseMap;
   readonly summary?: string;
 }
@@ -194,20 +196,8 @@ export interface AnyRouteTypeSlots {
   readonly response: unknown;
 }
 
-type RuntimeRouteSpec = {
-  readonly method: HttpMethod;
-  readonly path: string;
-  readonly headers?: ContractSchema;
-  readonly query?: ContractSchema;
-  readonly pathParams?: ContractSchema;
-  readonly body?: ContractSchema;
-  readonly contentType?: string;
-  readonly responses: ResponseMap;
-  readonly summary?: string;
-};
-
 export type AppRoute<TTypes extends AnyRouteTypeSlots = AnyRouteTypeSlots> =
-  RuntimeRouteSpec & {
+  AppRouteSpec & {
     readonly __types?: TTypes;
   };
 

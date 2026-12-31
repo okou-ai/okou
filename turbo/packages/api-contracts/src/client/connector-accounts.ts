@@ -53,6 +53,7 @@ export const connectorAccountsContract: ClientDescriptor<
   proxy: {
     method: "POST",
     path: "/api/connector-accounts/:connectionId/proxy",
+    responseMode: "proxy",
     statuses: {
       default: true,
     },

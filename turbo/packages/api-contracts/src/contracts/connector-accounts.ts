@@ -266,6 +266,7 @@ export const connectorAccountsContract = c.router({
     headers: authHeadersSchema,
     pathParams: connectorAccountPathParamsSchema,
     body: connectorAccountProxyBodySchema,
+    responseMode: "proxy",
     // A provider can return any status, including the same status as a
     // local error with an entirely different body.
     responses: { default: c.type<unknown>() },

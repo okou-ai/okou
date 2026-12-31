@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { number, object, string } from "zod";
+import { connectorAccountsContract as fullAccounts } from "../../contracts/connector-accounts";
 import {
   initClient as initContractClient,
   initContract,
@@ -323,7 +324,57 @@ function dataRequest(
   };
 }
 
-describe("native fetch transport", () => {
+const ordinary = c.router({
+  get: {
+    method: "GET",
+    path: "/result",
+    responses: { default: c.type<unknown>() },
+  },
+});
+const ordinaryDescriptor: ClientDescriptor<typeof ordinary> = {
+  get: { method: "GET", path: "/result", statuses: { default: true } },
+};
+
+describe.each([
+  { name: "full contract", get: ordinary.get, proxy: fullAccounts.proxy },
+  {
+    name: "descriptor",
+    get: ordinaryDescriptor.get,
+    proxy: connectorAccountsContract.proxy,
+  },
+])("response handling with $name", ({ get, proxy }) => {
+  const baseUrl = "https://api.example.test";
+  const client = initClient(
+    { get, proxy },
+    { baseUrl, throwOnUnknownStatus: true },
+  );
+
+  it("follows redirects on ordinary routes with a default response", async () => {
+    const server = setupServer(
+      http.get(baseUrl + get.path, () => {
+        return HttpResponse.redirect(baseUrl + "/done");
+      }),
+      http.get(baseUrl + "/done", () => {
+        return HttpResponse.json({ done: true }, { status: 201 });
+      }),
+    );
+    server.listen({ onUnhandledRequest: "error" });
+    try {
+      await expect(client.get()).resolves.toMatchObject({
+        status: 201,
+        body: { done: true },
+      });
+    } finally {
+      server.close();
+    }
+  });
+
+  it("rejects empty JSON on ordinary routes with a default response", async () => {
+    await expect(
+      trpcRestFetchApi(dataRequest("data:application/json,", get)),
+    ).rejects.toThrow(SyntaxError);
+  });
+
   it.each([
     { status: 302, message: "Found" },
     { status: 307, message: "Temporary Redirect" },
@@ -331,22 +382,28 @@ describe("native fetch transport", () => {
   ])(
     "preserves provider status $status and its body through the strict proxy client",
     async ({ status, message }) => {
-      const baseUrl = "https://api.example.test";
       const server = setupServer(
-        http.post(baseUrl + connectorAccountsContract.proxy.path, () => {
+        http.post(baseUrl + proxy.path, () => {
           // The proxy strips Location, even for provider redirects.
-          return HttpResponse.json(
-            { message },
-            { status, headers: { "Cache-Control": "no-store" } },
-          );
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              const encoder = new TextEncoder();
+              controller.enqueue(encoder.encode('{"message":'));
+              controller.enqueue(encoder.encode(JSON.stringify(message) + "}"));
+              controller.close();
+            },
+          });
+          return new HttpResponse(stream, {
+            status,
+            headers: {
+              "Content-Type": "application/json",
+              "Cache-Control": "no-store",
+            },
+          });
         }),
       );
       server.listen({ onUnhandledRequest: "error" });
       try {
-        const client = initClient(connectorAccountsContract, {
-          baseUrl,
-          throwOnUnknownStatus: true,
-        });
         const response = await client.proxy({
           params: { connectionId: "00000000-0000-4000-8000-000000276861" },
           headers: {},
@@ -373,7 +430,7 @@ describe("native fetch transport", () => {
       const response = await trpcRestFetchApi(
         dataRequest(
           "data:application/json," + encodeURIComponent(payload),
-          connectorAccountsContract.proxy,
+          proxy,
         ),
       );
       expect(response.status).toBe(200);
@@ -381,26 +438,14 @@ describe("native fetch transport", () => {
     },
   );
 
-  it("still rejects malformed provider JSON and empty JSON for a declared status", async () => {
+  it("rejects malformed provider JSON", async () => {
     await expect(
-      trpcRestFetchApi(
-        dataRequest(
-          "data:application/json,not-json",
-          connectorAccountsContract.proxy,
-        ),
-      ),
-    ).rejects.toThrow(SyntaxError);
-    await expect(
-      trpcRestFetchApi(
-        dataRequest("data:application/json,", {
-          method: "GET",
-          path: "/result",
-          statuses: { 200: true, default: true },
-        }),
-      ),
+      trpcRestFetchApi(dataRequest("data:application/json,not-json", proxy)),
     ).rejects.toThrow(SyntaxError);
   });
+});
 
+describe("native fetch transport", () => {
   it.each([
     { type: "application/json", body: '{"value":12}', expected: { value: 12 } },
     { type: "text/plain", body: "plain text", expected: "plain text" },

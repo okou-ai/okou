@@ -1137,6 +1137,12 @@ test("connector-account-proxy-021 preserves provider write statuses, empty bodie
     http.post(url, () => {
       return HttpResponse.json({ id: 7 }, { status: 201 });
     }),
+    http.patch(url + "/bug", () => {
+      return new HttpResponse(null, {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
     http.delete(url + "/bug", () => {
       return new HttpResponse(null, { status: 204 });
     }),
@@ -1159,6 +1165,16 @@ test("connector-account-proxy-021 preserves provider write statuses, empty bodie
   );
   expect(created.body).toStrictEqual({ id: 7 });
   const label = { connectorSlug: "github", path: path + "/bug" };
+  const accepted = await accept(
+    accounts.proxy({
+      headers,
+      params,
+      body: { ...label, method: "PATCH", body: { color: "ff0000" } },
+    }),
+    [202],
+  );
+  expect(accepted.headers.get("content-type")).toBe("application/json");
+  expect(accepted.body).toBeUndefined();
   const deleted = await accept(
     accounts.proxy({ headers, params, body: { ...label, method: "DELETE" } }),
     [204],

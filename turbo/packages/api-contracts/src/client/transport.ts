@@ -95,21 +95,14 @@ function mergeHeaders(
   return headers;
 }
 
-function responseStatuses(route: ClientRoute) {
-  return "statuses" in route ? route.statuses : route.responses;
+function hasResponseStatus(route: ClientRoute, status: number): boolean {
+  const statuses = "statuses" in route ? route.statuses : route.responses;
+  return Object.hasOwn(statuses, status) || Object.hasOwn(statuses, "default");
 }
 
-function responseStatusKey(route: ClientRoute, status: number) {
-  const statuses = responseStatuses(route);
-  if (Object.hasOwn(statuses, status)) {
-    return status;
-  }
-  return Object.hasOwn(statuses, "default") ? "default" : undefined;
-}
-
-async function parseResponseBody(
+export async function parseResponseBody(
   response: Response,
-  { headers, route }: ApiFetcherArgs,
+  { headers, route }: Partial<Pick<ApiFetcherArgs, "headers" | "route">>,
 ): Promise<unknown> {
   if (
     response.status === 204 ||
@@ -129,8 +122,7 @@ async function parseResponseBody(
   }
   if (contentType.includes("application/json")) {
     // A provider can acknowledge a write with no body but still label it JSON.
-    // Explicit status contracts keep their normal JSON parsing requirements.
-    if (responseStatusKey(route, response.status) === "default") {
+    if (route?.responseMode === "proxy") {
       const text = await response.text();
       return text === "" ? undefined : (JSON.parse(text) as unknown);
     }
@@ -163,7 +155,7 @@ export async function trpcRestFetchApi(
   if (
     init.redirect === undefined &&
     nodeProcess?.versions?.undici &&
-    Object.hasOwn(responseStatuses(args.route), "default")
+    args.route.responseMode === "proxy"
   ) {
     init.redirect = "manual";
   }
@@ -213,7 +205,7 @@ function createClientMethod<R extends ClientRoute>(
 
     if (
       config.throwOnUnknownStatus &&
-      responseStatusKey(route, result.status) === undefined
+      !hasResponseStatus(route, result.status)
     ) {
       throw new Error(
         `Unknown response status ${result.status} for ${route.method} ${route.path}`,
