@@ -278,6 +278,15 @@ export const localFavorites$ = computed(async (get) => {
 const directory$ = computed((get) => {
   return get(activeDirectoryId$) ? get(current$)?.directory : undefined;
 });
+// Headers can name an artifact from the current workspace before its preview loads.
+export const artifactTitles$ = computed((get) => {
+  return new Map(
+    get(directory$)?.rows.map(({ artifact }) => {
+      return [artifact.id, artifact.title];
+    }),
+  );
+});
+
 export const localArtifactRows$ = computed(async (get) => {
   if (!get(directory$)) {
     await get(opening$)?.read;

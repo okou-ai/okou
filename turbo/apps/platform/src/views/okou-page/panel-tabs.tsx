@@ -1,7 +1,7 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Input,
@@ -36,7 +36,9 @@ import {
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   activatePanelTab$,
-  activePanelTabId$,
+  panelDirectoryTitle$,
+  panelDetailTitle$,
+  savedPanelTitles$,
   closePanelTab$,
   panelTabState,
   type PanelTabState,
@@ -143,15 +145,12 @@ function TabMenuTrigger({
   );
 }
 
-function TabMenu({
-  tabs,
-  recent,
-}: {
-  readonly tabs: readonly PanelTab[];
-  readonly recent: readonly PanelTab[];
-}) {
+function PanelTabList() {
+  const selection = useLastResolved(panelTabs$);
+  const activeId = selection?.active?.id;
+  const name = usePanelTabName();
+  const tabs = selection?.recent ?? [];
   const { t } = useTranslation();
-  const activeId = useGet(activePanelTabId$);
   const activate = useSet(activatePanelTab$);
   const states = useGet(agentStates$);
   const close = useClosePanelTab();
@@ -165,7 +164,7 @@ function TabMenu({
   });
   const searchable = tabs.length > 6;
   const term = searchable ? search.trim().toLocaleLowerCase() : "";
-  const entries = recent.filter((tab) => {
+  const entries = tabs.map(name).filter((tab) => {
     return tab.title.toLocaleLowerCase().includes(term);
   });
   return (
@@ -267,11 +266,20 @@ function TabMenu({
   );
 }
 
-function PanelTabList() {
-  const result = useLastLoadable(panelTabs$);
-  return result.state === "hasData" ? (
-    <TabMenu tabs={result.data.tabs} recent={result.data.recent} />
-  ) : null;
+// Resolve labels separately from selection, just like the main tabs. The
+// menu and the strip must agree even during the first preview of a file.
+export function usePanelTabName() {
+  const directoryTitle = useGet(panelDirectoryTitle$);
+  const detail = useLastResolved(panelDetailTitle$);
+  const saved = useLastResolved(savedPanelTitles$);
+  return (tab: PanelTab) => {
+    const title =
+      directoryTitle(tab) ||
+      (detail?.query === tab.query && detail.title) ||
+      saved?.get(tab.query) ||
+      tab.title;
+    return { ...tab, title };
+  };
 }
 
 /** Every open tab, most recent first. */

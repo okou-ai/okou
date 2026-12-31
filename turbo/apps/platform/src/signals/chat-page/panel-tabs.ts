@@ -26,9 +26,10 @@ import {
 } from "../okou-page/workspace-directory-panel.ts";
 import { isPanel, panelPath, type PanelType } from "../panel-routes.ts";
 import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
-import { panelRouteParams$, panelRouter, sideChatId } from "../route.ts";
+import { panelRouter, sideChatId } from "../route.ts";
+import { artifactTitles$ } from "../artifacts-page/owned-artifacts.ts";
+import { savedComputers$ } from "../owned-computers.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
-import { currentRightThread$ } from "./chat-thread-pane-state.ts";
 import {
   imageFullscreen$,
   imageGallery$,
@@ -74,21 +75,12 @@ function panelTabId(params: URLSearchParams) {
 }
 
 const activePanelTab$ = computed((get) => {
-  const params = get(panelRouteParams$);
+  const params = get(panelRouter.searchParams$);
   const icon = params.get("pnl_type");
   if (!get(panelSession$) || !isPanel(icon) || icon === "start") {
     return null;
   }
-  const query = new URLSearchParams(params);
-  query.delete("pnl_fullscreen");
-  query.delete("pnl_collapsed");
-  return { id: panelTabId(params), icon, query: query.toString() };
-});
-
-// The tab strip can still be showing the last saved rows when the user
-// switches back. Base UI ignores clicks on the tab marked as selected.
-export const activePanelTabId$ = computed((get) => {
-  return get(activePanelTab$)?.id;
+  return { id: panelTabId(params), icon, query: params.toString() };
 });
 
 function panelLabel(type: PanelType) {
@@ -146,16 +138,27 @@ function panelLabel(type: PanelType) {
   });
 }
 
-const chatPanelTitle$ = computed((get) => {
-  const id = get(panelRouter.searchParams$).get("pnl_threadId");
-  if (!id) {
+// The workspace already has these names, including for inactive tabs.
+export const panelDirectoryTitle$ = computed((get) => {
+  const artifacts = get(artifactTitles$);
+  const threads = get(chatThreadMetaMap$);
+  const computers = get(savedComputers$);
+  return (tab: Pick<PanelTab, "icon" | "query">) => {
+    const params = new URLSearchParams(tab.query);
+    if (tab.icon === "artifact" || tab.icon === "sharedThread") {
+      return artifacts.get(params.get("pnl_artifactId") ?? "");
+    }
+    if (tab.icon === "chat") {
+      return threads.get(params.get("pnl_threadId") ?? "")?.title;
+    }
+    if (tab.icon === "node") {
+      const id = params.get("pnl_deviceId");
+      return computers.find((device) => {
+        return device.id === id;
+      })?.displayName;
+    }
     return undefined;
-  }
-  const thread = get(currentRightThread$);
-  // The sidebar already knows the title before the chat pane mounts.
-  return thread?.threadId === id
-    ? get(thread.threadMeta$)?.title
-    : get(chatThreadMetaMap$).get(id)?.title;
+  };
 });
 
 const workflowTitle$ = computed(async (get) => {
@@ -194,9 +197,6 @@ const panelTitle$ = computed(async (get) => {
       ? selectGalleryEntry(gallery, location.imageId).current?.filename
       : undefined;
   }
-  if (type === "chat") {
-    return get(chatPanelTitle$);
-  }
   if (type === "node") {
     const id = params.get("pnl_deviceId");
     return (await get(remoteDeviceDirectory$)).find((device) => {
@@ -206,15 +206,49 @@ const panelTitle$ = computed(async (get) => {
   return undefined;
 });
 
-const pending$ = state<Promise<void> | undefined>(undefined);
+type Row = PanelTab & { readonly opened: number; readonly lastActive?: number };
+
+interface Session {
+  readonly key: string;
+  readonly list: Promise<readonly Row[]>;
+  readonly pending: Promise<readonly Row[]>;
+}
+
+const session$ = state<Session | null>(null);
 export const panelTabWrite$ = computed((get) => {
-  return get(pending$);
+  return get(session$)?.pending;
 });
+const currentSession$ = computed((get) => {
+  const session = get(session$);
+  return session?.key === get(authenticatedSessionKey$) ? session : null;
+});
+
 const savedPanelTabs$ = computed(async (get) => {
-  const pending = get(pending$);
+  const session = get(currentSession$);
+  if (session) {
+    return session.list;
+  }
   const owner = await get(currentWorkspaceIdentity$);
-  await pending;
   return owner ? await readPanelTabs(owner) : [];
+});
+
+// The selected filename can change within a gallery. Never associate an
+// earlier response with a new URL, even when both visits use one tab.
+export const panelDetailTitle$ = computed(async (get) => {
+  const active = get(activePanelTab$);
+  if (!active || get(panelDirectoryTitle$)(active)) {
+    return undefined;
+  }
+  return { query: active.query, title: await get(panelTitle$) };
+});
+
+export const savedPanelTitles$ = computed(async (get) => {
+  const saved = await get(currentSession$)?.pending;
+  return new Map(
+    saved?.map((tab) => {
+      return [tab.query, tab.title];
+    }),
+  );
 });
 
 // A conversation can own only one composer. Check again on activation
@@ -227,47 +261,36 @@ function canRestore(tab: PanelTab, main: string | null) {
   );
 }
 
-// Publish the active resource and the corresponding saved rows together.
-// Mixing a restored URL with the previous rows can remove a focused tab
-// while IndexedDB is still saving the one we just left.
+// Publish the URL and list together so a new selection always has a tab.
+// Preview metadata and pending writes do not gate a visit.
 export const panelTabs$ = computed(async (get) => {
   const current = get(activePanelTab$);
   const main = get(currentChatThreadId$);
-  // A failed preview can still offer the other tabs and a close button.
-  const [saved, name] = await Promise.allSettled([
-    get(savedPanelTabs$),
-    current ? get(panelTitle$) : undefined,
-  ]);
-  if (saved.status === "rejected") {
-    throw saved.reason;
+  const saved = await get(savedPanelTabs$);
+  const tabs: PanelTab[] = [];
+  const recent: Row[] = [];
+  let active: PanelTab | null = null;
+  for (const tab of saved) {
+    if (!canRestore(tab, main)) {
+      continue;
+    }
+    if (current?.id === tab.id) {
+      active = { ...tab, ...current };
+      tabs.push(active);
+    } else {
+      tabs.push(tab);
+      recent.push(tab);
+    }
   }
-  const stored = saved.value.filter((tab) => {
-    return canRestore(tab, main);
-  });
-  // Only saved rows have activity timestamps. The live URL always comes first.
-  const recent: PanelTab[] = stored
-    .filter((tab) => {
-      return tab.id !== current?.id;
-    })
-    .sort((a, b) => {
-      return (b.lastActive ?? b.opened) - (a.lastActive ?? a.opened);
-    });
-  const tabs: PanelTab[] = stored;
-  if (!current) {
-    return { tabs, recent, active: null };
+  // Browser history can change the URL before the visit is recorded.
+  if (current && !active) {
+    active = { ...current, title: panelLabel(current.icon) };
+    tabs.push(active);
   }
-  const index = tabs.findIndex((tab) => {
-    return tab.id === current.id;
+  recent.sort((a, b) => {
+    return (b.lastActive ?? b.opened) - (a.lastActive ?? a.opened);
   });
-  const title =
-    (name.status === "fulfilled" && name.value) ||
-    tabs[index]?.title ||
-    panelLabel(current.icon);
-  const active = { ...current, title, opened: tabs[index]?.opened };
-  // The current URL always wins over the stored snapshot, at the same position.
-  tabs[index === -1 ? tabs.length : index] = active;
-  recent.unshift(active);
-  return { tabs, recent, active };
+  return { tabs, active, recent: active ? [active, ...recent] : recent };
 });
 
 export type PanelTabState = "blocked" | "working";
@@ -319,55 +342,116 @@ export const directoryDeviceTabs$ = computed(async (get) => {
   return devices;
 });
 
-// Order writes across rapid switches even if a departing title is still loading.
-async function saveTab(
-  owner: Promise<{ userId: string; orgId: string } | null>,
-  pending: Promise<void> | undefined,
-  id: string,
-  tab: Snapshot | null,
+type Change =
+  | { type: "visit"; tab: Omit<PanelTab, "title"> }
+  | { type: "close"; id: string }
+  | { type: "undo"; tab: PanelTab };
+
+function applyChange(
+  previous: readonly Row[],
+  change: Change,
   time: number,
+  title?: string | null,
 ) {
-  const [identity, [title]] = await Promise.all([
-    owner,
-    Promise.allSettled([tab?.title, pending]),
-  ]);
-  if (!identity) {
-    return;
+  if (change.type === "close") {
+    const tabs = previous.filter((row) => {
+      return row.id !== change.id;
+    });
+    return { tabs, id: change.id, row: null };
   }
-  const name = title.status === "fulfilled" && title.value;
-  await writePanelTab(
-    identity,
-    id,
-    tab ? { ...tab, title: name || panelLabel(tab.icon) } : null,
-    time,
-  );
+  const { tab } = change;
+  const tabs = [...previous];
+  const index = tabs.findIndex((entry) => {
+    return entry.id === tab.id;
+  });
+  const saved = tabs[index];
+  const row = {
+    ...tab,
+    title:
+      (change.type === "undo" ? change.tab.title : title) ||
+      (saved?.query === tab.query && saved.title) ||
+      panelLabel(tab.icon),
+    opened: saved?.opened ?? tab.opened ?? time,
+    lastActive: time,
+  };
+  if (saved) {
+    tabs[index] = row;
+  } else {
+    tabs.push(row);
+    // Undo restores the original position.
+    if (tab.opened !== undefined) {
+      tabs.sort((a, b) => {
+        return a.opened - b.opened;
+      });
+    }
+  }
+  return { tabs, id: tab.id, row };
 }
 
-type Snapshot = Omit<PanelTab, "title"> & {
-  title: Promise<string | null | undefined>;
-};
+// Like the main tabs, project visits against the visible list and serialize
+// storage changes against the committed list. A failed write is reported by
+// the shell. The next change can recover from the last committed rows.
+async function changeTabs(
+  owner: Promise<{ userId: string; orgId: string } | null>,
+  previous: Promise<readonly Row[]>,
+  change: Change,
+  time: number,
+  update: {
+    mode: "project" | "save";
+    title: string | null | undefined | Promise<string | null | undefined>;
+  },
+) {
+  const [identity, [prior, name]] = await Promise.all([
+    owner,
+    Promise.allSettled([previous, update.title]),
+  ]);
+  if (!identity) {
+    throw new DOMException("Workspace changed", "AbortError");
+  }
+  const base =
+    prior.status === "fulfilled" ? prior.value : await readPanelTabs(identity);
+  const { tabs, id, row } = applyChange(
+    base,
+    change,
+    time,
+    name.status === "fulfilled" ? name.value : undefined,
+  );
+  if (update.mode === "save") {
+    await writePanelTab(identity, id, row, time);
+  }
+  return tabs;
+}
 
-// Waiting on titles can make several writes land in the same millisecond.
-// Stamp each interaction in order before enqueuing its write.
 const lastInteraction$ = state(0);
-const persist$ = command(({ get, set }, id: string, tab: Snapshot | null) => {
+const persist$ = command(({ get, set }, change: Change) => {
+  const key = get(authenticatedSessionKey$);
+  if (!key) {
+    return;
+  }
   const time = Math.max(now(), get(lastInteraction$) + 1);
   set(lastInteraction$, time);
-  const write = saveTab(
-    get(currentWorkspaceIdentity$),
-    get(pending$),
-    id,
-    tab,
-    time,
-  );
-  set(pending$, write);
+  const rows = get(savedPanelTabs$);
+  const prior = get(currentSession$)?.pending ?? rows;
+  const title =
+    change.type === "visit" ? get(panelDirectoryTitle$)(change.tab) : undefined;
+  const owner = get(currentWorkspaceIdentity$);
+  const pending = changeTabs(owner, prior, change, time, {
+    mode: "save",
+    title: change.type === "visit" ? title || get(panelTitle$) : undefined,
+  });
+  // A visit can appear immediately. Close and Undo need the committed order.
+  const list =
+    change.type === "visit"
+      ? changeTabs(owner, rows, change, time, { mode: "project", title })
+      : pending;
+  set(session$, { key, list, pending });
 });
 
 // Save the first tab too, even if the user leaves without switching.
 export const rememberPanelTab$ = command(({ get, set }) => {
   const active = get(activePanelTab$);
   if (active && get(desktopWorkspaceMode$)) {
-    set(persist$, active.id, { ...active, title: get(panelTitle$) });
+    set(persist$, { type: "visit", tab: active });
   }
 });
 
@@ -385,8 +469,9 @@ export const beforePanelChange$ = command(
     }
     set(
       persist$,
-      active.id,
-      closing ? null : { ...active, title: get(panelTitle$) },
+      closing
+        ? { type: "close", id: active.id }
+        : { type: "visit", tab: active },
     );
   },
 );
@@ -467,7 +552,7 @@ export const closePanelTab$ = command(
       set(panelRouter.navigate$, next, "close");
     } else {
       focusAfterTabClose(id, trigger);
-      set(persist$, id, null);
+      set(persist$, { type: "close", id });
     }
     // Reusing an exiting toast also removes the new Undo when its animation ends.
     const previous = get(closeNotice$);
@@ -504,7 +589,7 @@ export const closePanelTab$ = command(
             ) {
               return;
             }
-            set(persist$, id, { ...tab, title: Promise.resolve(tab.title) });
+            set(persist$, { type: "undo", tab });
             if (
               selected &&
               !folded &&
@@ -553,7 +638,7 @@ export const closeOtherPanelTabs$ = command(
     // Leaving a tab saves it, so remove the others afterwards.
     for (const { id } of tabs) {
       if (id !== tab.id) {
-        set(persist$, id, null);
+        set(persist$, { type: "close", id });
       }
     }
   },
