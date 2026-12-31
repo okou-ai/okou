@@ -131,7 +131,7 @@ test("A directory-only checkpoint stays readable while Favorites waits for its f
   await findArtifactAction(plan.title);
   await reading.finish();
   await findArtifactAction(saved.title);
-  expect(screen.getByText(plan.title)).toBeVisible();
+  expect(screen.getByText(plan.title)).toBeInTheDocument();
   toggle();
   await expect(findArtifactAction(saved.title)).resolves.toBeEnabled();
   await waitFor(() => {

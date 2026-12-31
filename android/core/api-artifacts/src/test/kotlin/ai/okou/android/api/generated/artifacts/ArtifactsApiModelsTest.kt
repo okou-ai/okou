@@ -3,6 +3,7 @@ package ai.okou.android.api.generated.artifacts
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ArtifactsApiModelsTest {
@@ -81,6 +82,21 @@ class ArtifactsApiModelsTest {
         val referenceQuery =
             ResolveArtifactReferenceQuery(kind = ResolveArtifactReferenceQueryKind.EDITABLE_FILE)
         assertEquals(mapOf("kind" to "editable-file"), referenceQuery.toQueryParameters())
+    }
+
+    @Test
+    fun favoritesValidateKeywordLengthInCodePoints() {
+        val atLimit = listOf("a".repeat(256), "a".repeat(255) + "🚀", "a".repeat(254) + "e\u0301")
+        val valid = listOf("a", "🚀", "e\u0301") + atLimit.map { it.drop(1) } + atLimit
+        for (keyword in valid) {
+            val expected = mapOf("keyword" to keyword)
+            assertEquals(expected, ArtifactFavoritesQuery(keyword = keyword).toQueryParameters())
+        }
+        for (keyword in listOf("") + atLimit.map { it + "a" }) {
+            assertThrows(IllegalArgumentException::class.java) {
+                ArtifactFavoritesQuery(keyword = keyword).toQueryParameters()
+            }
+        }
     }
 
     @Test

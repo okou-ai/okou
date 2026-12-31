@@ -2300,6 +2300,24 @@ data class ArtifactDeleted(
 )
 
 @Serializable
+data class ArtifactFavoritesFavoritesItem(
+    val `artifactId`: String,
+    val `createdAt`: String,
+    val `artifact`: ArtifactCatalogArtifactsItem?,
+)
+
+@Serializable
+data class ArtifactFavorites(
+    val `favorites`: List<ArtifactFavoritesFavoritesItem>,
+    val `nextCursor`: String?,
+)
+
+@Serializable
+data class ArtifactFavoriteStatus(
+    val `favorites`: Map<String, Boolean>,
+)
+
+@Serializable
 data class ArtifactFavoriteResolution(
     val `artifactId`: String,
     val `favorited`: Boolean,
@@ -2742,6 +2760,26 @@ data class ArtifactDetailQuery(
     val `sourceKind`: ArtifactDetailQuerySourceKind? = null,
     val `chatThreadId`: String? = null,
     val `forChat`: ArtifactDetailQueryForChat? = null,
+)
+
+@Serializable
+enum class ArtifactFavoritesQueryCategory {
+    @SerialName("document") DOCUMENT,
+    @SerialName("presentation") PRESENTATION,
+    @SerialName("website") WEBSITE,
+    @SerialName("spreadsheet") SPREADSHEET,
+    @SerialName("image") IMAGE,
+    @SerialName("video") VIDEO,
+    @SerialName("audio") AUDIO,
+    @SerialName("other") OTHER,
+}
+
+@Serializable
+data class ArtifactFavoritesQuery(
+    val `limit`: Long? = null,
+    val `cursor`: String? = null,
+    val `category`: ArtifactFavoritesQueryCategory? = null,
+    val `keyword`: String? = null,
 )
 
 @Serializable
