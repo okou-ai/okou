@@ -17,6 +17,7 @@ import { printLinkInstruction } from "../shared/action-link-instruction";
 import {
   currentChatThreadId,
   GMAIL_CONNECTION_HELP,
+  MAIL_REVIEW_URL_HELP,
   gmailLinkConnectionId,
   mailLinkInput,
   parseMailProvider,
@@ -65,15 +66,15 @@ Examples:
   okou mail batch-send <outlook-draft-id-1> <outlook-draft-id-2> --provider outlook --json
 
 Notes:
-  - Pass all drafts for one review together. More rows appear as the reviewer scrolls. Selection includes drafts throughout the batch.
+  - For each batch review, run okou mail batch-send with all draft IDs. Keep the same draft IDs for revisions.
+  - More rows appear as the reviewer scrolls. Selection includes drafts throughout the batch.
   - Duplicate draft IDs are removed in their original order.
   - Without --provider, every argument must be an existing Okou draft UUID.
   - With --provider, existing provider drafts are linked using the current Chat account.
   - With multiple Gmail connections, use --connection-id for drafts from the same account. See okou mail link --help for account lookup. For different accounts, link each draft separately and pass the Okou draft UUIDs.
-  - Returns one review URL, not one link per email. Return it on its own line and end the turn.
+  - ${MAIL_REVIEW_URL_HELP} Then end the turn.
   - This command does not create, update, delete or send provider emails.
-  - The user reviews live draft state, selects emails and confirms sending in the review UI.
-  - Revise the same provider drafts in place and reuse the existing batch URL.`,
+  - The user reviews live draft state, selects emails and confirms sending in the review UI.`,
   )
   .action(
     withErrorHandler(async (draftIds: string[], opts: BatchSendOptions) => {

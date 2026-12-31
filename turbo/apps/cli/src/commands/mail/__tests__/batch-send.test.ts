@@ -1,6 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { actionPath } from "../../../test/fixtures/chat-actions";
 import { server } from "../../../mocks/server";
 import { batchSendCommand } from "../batch-send";
 import { mailCommand } from "../index";
@@ -14,7 +15,7 @@ const GMAIL_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440002";
 const OUTLOOK_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440003";
 const THIRD_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440004";
 const BATCH_ID = "550e8400-e29b-41d4-a716-446655440099";
-const BATCH_URL = `${APP}/actions/${BATCH_ID}`;
+const BATCH_URL = `${APP}${actionPath}`;
 
 function resetOptions(): void {
   batchSendCommand.setOptionValue("provider", undefined);

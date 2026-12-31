@@ -164,7 +164,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
   },
   {
     name: "mail",
-    description: "Review and send mail through Gmail or Outlook Mail",
+    description: "Link Gmail or Outlook drafts for the user to review and send",
     load: async () => {
       return (await import("./commands/mail")).mailCommand;
     },
