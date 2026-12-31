@@ -3,7 +3,7 @@ pub use super::block::{Decoder, MAX_BYTES, packed};
 pub use super::stream::{
     CHUNK, COMMIT, COMMITTED, Receipt, commit, final_receipt, scan_while_connected, send_chunks,
 };
-use super::{Error, Offer, Plan, TransferError};
+use super::{Error, Offer, Plan, TransferError, block};
 use crate::node::{
     files,
     frame::{self, MAX_HEADER_BYTES},
@@ -315,14 +315,23 @@ pub async fn write_block(
 ) -> io::Result<()> {
     if reuse {
         writer.write_u32(raw.len() as u32).await?;
-    } else if !packed(raw.len() as u64) {
+    }
+    if !packed(raw.len() as u64) {
+        if reuse {
+            writer.write_u32(raw.len() as u32).await?;
+        }
         return writer.write_all(&raw).await;
     }
     let data = tokio::task::spawn_blocking(move || {
         let mut encoder = zstd::bulk::Compressor::new(1)?;
         let mut compressed = Vec::new();
-        if super::stream::compress_chunk(&mut encoder, &raw, &mut compressed)?.is_some() {
-            Ok::<_, io::Error>(compressed)
+        if let Some(sample) = raw.get(..16 * 1024)
+            && block::compress_to_scratch(&mut encoder, sample, &mut compressed)?.is_none()
+        {
+            return Ok::<_, io::Error>(raw);
+        }
+        if block::compress_to_scratch(&mut encoder, &raw, &mut compressed)?.is_some() {
+            Ok(compressed)
         } else {
             Ok(raw)
         }

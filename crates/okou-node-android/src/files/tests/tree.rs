@@ -196,6 +196,30 @@ fn save(path: &Path, bytes: &[u8], time: u64) {
 }
 
 #[tokio::test]
+async fn new_downloads_preserve_short_reads_across_raw_and_compressed_chunks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let phone = Arc::new(Provider::new(tmp.path().join("phone")));
+    let mut mixed = content(1024 * 1024);
+    mixed.resize(8 * 1024 * 1024 + 4095, 0);
+    for (bytes, compressible) in [
+        (content(4095), false),
+        (content(64 * 1024), false),
+        (vec![0; 64 * 1024], true),
+        (mixed, true),
+    ] {
+        let local = tmp.path().join(format!("{}-{compressible}", bytes.len()));
+        save(&phone.path, &bytes, 1725000000);
+        let stats = transfer(phone.clone(), Download, &local).await.unwrap();
+        assert!(fs::read(local).unwrap() == bytes);
+        if compressible {
+            assert!(stats.payload_bytes < bytes.len() as u64 / 2);
+        } else {
+            assert_eq!(stats.payload_bytes, bytes.len() as u64);
+        }
+    }
+}
+
+#[tokio::test]
 async fn packed_and_streamed_edits_use_receiver_basis_in_both_directions() {
     let tmp = tempfile::tempdir().unwrap();
     for size in [512 * 1024, 8 * 1024 * 1024 + 4095] {

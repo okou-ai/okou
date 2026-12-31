@@ -191,7 +191,7 @@ fn read_chunk(
     Ok(compress)
 }
 
-pub fn compress_chunk(
+fn compress_chunk(
     encoder: &mut zstd::bulk::Compressor<'_>,
     data: &[u8],
     wire: &mut Vec<u8>,
