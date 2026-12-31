@@ -339,11 +339,12 @@ class MarkdownLayoutTest {
             OkouTheme {
                 val height = with(LocalDensity.current) { viewport.roundToPx() }
                 val scroll = remember(height) { MarkdownScrollAhead(height) }
+                val current = blocks
                 CompositionLocalProvider(LocalMarkdownScrollAhead provides scroll) {
                     LazyColumn(Modifier.height(viewport), state = position, reverseLayout = true) {
                         item {
                             MarkdownBlocks(
-                                blocks,
+                                current,
                                 MaterialTheme.typography.bodyLarge,
                                 "gallery",
                                 embeds =
@@ -380,7 +381,7 @@ class MarkdownLayoutTest {
         // Hiding the keyboard grows the viewport without changing the column width.
         compose.runOnIdle { viewport = 160.dp }
         compose.runOnIdle { assertEquals(compositions, lakeCompositions) }
-        val anchor =
+        fun visibleLine() =
             compose
                 .onAllNodes(hasText("Line ", substring = true))
                 .fetchSemanticsNodes()
@@ -388,19 +389,24 @@ class MarkdownLayoutTest {
                 .config[SemanticsProperties.Text]
                 .first()
                 .text
+        val anchor = visibleLine()
         val before = compose.onNodeWithText(anchor).getUnclippedBoundsInRoot().top
         compose.runOnIdle { hill = gallery(42, "Hill", "Peak") }
         val after = compose.onNodeWithText(anchor).getUnclippedBoundsInRoot().top
         assertEquals(before - 40.dp, after)
         compose.runOnIdle { assertEquals(compositions, lakeCompositions) }
 
-        // The timeline pins the reply immediately before publishing a streamed parse.
+        // The gallery can have moved the previous anchor above the viewport.
+        // Pin the line the reader now sees when the next parse is published.
+        val reading = compose.onNodeWithText(visibleLine())
+        val readingTop = reading.assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val next = initial + markdownBlocks("Next")
         compose.runOnIdle {
             val reply = position.layoutInfo.visibleItemsInfo.single { it.index == 0 }
             position.requestScrollToItem(1, -(reply.offset + reply.size))
-            blocks = initial + markdownBlocks("Next")
+            blocks = next
         }
-        assertEquals(after, compose.onNodeWithText(anchor).getUnclippedBoundsInRoot().top)
+        assertEquals(readingTop, reading.assertIsDisplayed().getUnclippedBoundsInRoot().top)
         compose.runOnIdle { assertEquals(compositions, lakeCompositions) }
     }
 

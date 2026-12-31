@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.text.AnnotatedString
@@ -430,7 +431,17 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             append(25)
             assertEquals(end, text("Paragraph 25").displayedBounds().top)
 
-            text("Paragraph 12").performScrollTo().assertIsDisplayed()
+            // Place the paragraph one line inside the list. The reply can change
+            // height as the list scrolls past the initially measured blocks.
+            val list = tag("conversation")
+            val target = text("Paragraph 12")
+            val line = target.fetchSemanticsNode()
+            val top = list.fetchSemanticsNode().positionInRoot.y
+            val distance = top + line.size.height - line.positionInRoot.y
+            list.performSemanticsAction(SemanticsActions.ScrollBy) {
+                assertTrue(it(0f, distance))
+            }
+            target.assertIsDisplayed()
             text("Paragraph 25").assertIsNotDisplayed()
             val paragraph = text("Paragraph 16")
             val readingTop = paragraph.displayedBounds().top
@@ -439,7 +450,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 assertEquals(readingTop, paragraph.displayedBounds().top)
             }
 
-            val list = tag("conversation")
             list.performTouchInput {
                 down(center)
                 moveBy(Offset(0f, 32.dp.toPx()))
