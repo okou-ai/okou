@@ -631,19 +631,15 @@ class MailDraftModel(
         }
         // After Back the batch may be the only observer of a conflicting draft.
         for (id in drafts.visibleKeys + draftReads.keys) {
-            val entry = mutable.value[id]
-            val provider = entry?.draft?.provider?.connectorSlug
+            val provider = mutable.value[id]?.draft?.provider?.connectorSlug
             val targeted =
                 id in changes.mailDraftIds ||
                     provider != null && provider in changes.mailConnectorSlugs
-            // Keep a real change across pauses until a read settles the previous timeout.
-            if (targeted && !entry.allowsPassiveRefresh) drafts.requestPending(id)
-            if (targeted || changes.resync && entry.allowsPassiveRefresh) {
-                readForRefresh(id)?.refresh(targeted)
-            } else if (provider == null && changes.mailConnectorSlugs.isNotEmpty()) {
+            if (provider == null && changes.mailConnectorSlugs.isNotEmpty()) {
                 // The first detail response will tell us which provider owns this draft.
                 draftReads[id]?.observeConnectorChanges(changes.mailConnectorSlugs)
             }
+            if (targeted || changes.resync) refreshFromSync(id, targeted)
         }
     }
 
@@ -1497,7 +1493,8 @@ class MailDraftModel(
             // Compare against the loaded detail before publishing the card's status.
             if (draft == null) continue
             if (draft.status != status || member.bounced == true && draft.bounces.isNullOrEmpty()) {
-                refresh(member.mailDraftId)
+                val changed = member != previous?.memberOf(member.mailDraftId)
+                refreshFromSync(member.mailDraftId, targeted = changed)
             }
         }
         if (id in reviewingBatches) {
@@ -1837,16 +1834,16 @@ class MailDraftModel(
             hasBounce = !summary.bounces.isNullOrEmpty(),
         )
         readProviderMark(summary.provider)
-        if (drafts.isVisible(memberId)) {
-            val loaded = mutable.value[memberId]
-            if (
-                loaded?.busy != true &&
-                    loaded?.draft != null &&
-                    loaded.draft.toReviewDraft() != summary
-            ) {
-                refresh(memberId)
-            }
-        }
+        if (!drafts.isVisible(memberId)) return
+        val loaded = mutable.value[memberId] ?: return
+        if (loaded.busy) return
+        val detail = loaded.draft?.toReviewDraft() ?: return
+        if (detail == summary) return
+        // The batch may already have reported this status before the header arrived.
+        val previous = existing?.summary ?: detail
+        val changed =
+            member?.status != summary.status || previous.withStatus(summary.status) != summary
+        refreshFromSync(memberId, targeted = changed)
     }
 
     private fun markUndeliveredBatchReviewMembersFailed(
@@ -2089,6 +2086,15 @@ class MailDraftModel(
 
     fun refresh(id: String) {
         readForRefresh(id)?.refresh()
+    }
+
+    private fun refreshFromSync(id: String, targeted: Boolean) {
+        if (!mutable.value[id].allowsPassiveRefresh) {
+            if (!targeted) return
+            // Keep a real change across pauses until a read settles the previous timeout.
+            if (drafts.isVisible(id)) drafts.requestPending(id)
+        }
+        readForRefresh(id)?.refresh(targeted)
     }
 
     private fun readForRefresh(id: String): DraftRead? {
