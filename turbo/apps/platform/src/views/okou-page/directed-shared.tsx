@@ -42,7 +42,7 @@ export function ProductBrandMarkLink() {
   return (
     <Link
       pathname="/connectors"
-      className="block transition-opacity hover:opacity-75 focus-visible:opacity-75"
+      className="block hover:opacity-75 focus-visible:opacity-75"
     >
       <ProductBrandMark size="compact" />
     </Link>
