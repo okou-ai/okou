@@ -27,6 +27,7 @@ import {
   useGet,
   useLastLoadable,
   useLastResolved,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -38,6 +39,7 @@ import {
   formatSubscriptionPlan,
 } from "../../../../lib/subscription-usage-windows.ts";
 import { now } from "../../../../lib/time.ts";
+import { thirdPartySubscriptions$ } from "../../../../signals/external/third-party-subscriptions.ts";
 import {
   monthDayTimeFormat$,
   numberFormat$,
@@ -257,14 +259,16 @@ function AutoPersonalAccountsReadState({
 
 function ConnectPersonalAccountAction({
   count,
-  isLoading,
   onAdd,
 }: {
   readonly count: number;
-  readonly isLoading: boolean;
   readonly onAdd: () => void;
 }) {
   const { t } = useTranslation();
+  // Cards keep their last snapshot during refresh. An empty card can already
+  // have a newly connected account by the time its sign-in dialog closes.
+  const accountsReady =
+    useLoadableState(thirdPartySubscriptions$) === "hasData";
 
   // A narrow card keeps the name and its status on one line each and shows
   // only the plus; the label stays the button's accessible name.
@@ -274,7 +278,7 @@ function ConnectPersonalAccountAction({
       variant="neutral"
       size="sm"
       className="w-8 gap-1.5 px-0 @[25rem]:w-auto @[25rem]:px-3"
-      disabled={isLoading || count >= 10}
+      disabled={!accountsReady || count >= 10}
       onClick={onAdd}
     >
       <Plus />
@@ -307,7 +311,6 @@ function GrokAccounts({ signIn }: { readonly signIn: SignIn }) {
       type="grok"
       count={accounts.length}
       canAdd={canAdd}
-      pending={pending}
       onAdd={() => {
         signIn("grok");
       }}
@@ -361,7 +364,6 @@ function PersonalProviderCard({
   type,
   count,
   canAdd,
-  pending = false,
   globalResetAt,
   onAdd,
   children,
@@ -369,7 +371,6 @@ function PersonalProviderCard({
   readonly type: SubscriptionLinkingProvider;
   readonly count: number;
   readonly canAdd: boolean;
-  readonly pending?: boolean;
   readonly globalResetAt?: string | null;
   readonly onAdd: () => void;
   readonly children: ReactNode;
@@ -430,11 +431,7 @@ function PersonalProviderCard({
             )}
           </div>
           {canAdd && (
-            <ConnectPersonalAccountAction
-              count={count}
-              isLoading={pending}
-              onAdd={onAdd}
-            />
+            <ConnectPersonalAccountAction count={count} onAdd={onAdd} />
           )}
         </div>
         {!empty &&

@@ -35,15 +35,22 @@ test("grok-sign-in-001 hides Grok without the switch or a connected account", as
 
 test("grok-sign-in-002 shows device instructions until approval, then displays the connected account", async () => {
   const release = context.mocks.deferred<void>();
+  const refresh = context.mocks.deferred<void>();
   const starts: unknown[] = [];
   const completions: string[] = [];
   let connected = false;
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, {
-      subscriptions: [],
-      grokAccounts: connected ? [account] : [],
-    });
-  });
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      if (connected) {
+        await refresh.promise;
+      }
+      return respond(200, {
+        subscriptions: [],
+        grokAccounts: connected ? [account] : [],
+      });
+    },
+  );
   context.mocks.api(grokDeviceAuthContract.start, ({ body, respond }) => {
     starts.push(body);
     return respond(200, {
@@ -88,14 +95,18 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
   expect(link).toHaveAttribute("href", browserUrl);
   expect(starts).toStrictEqual([{ scope: "personal", mode: "add" }]);
   release.resolve();
+  await screen.findByText("Grok connected");
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(group.button("Connect account")).toBeDisabled();
+  refresh.resolve();
   const linked = await providerGroup("Grok");
   await linked.findByText(account.label);
   expect(linked.getByText("Connected")).toBeInTheDocument();
   expect(linked.queryByText("Connect account")).toBeNull();
-  await screen.findByText("Grok connected");
   expect(linked.queryByText("No accounts connected.")).toBeNull();
   expect(completions).toStrictEqual(["session", "session"]);
-  expect(dialog).not.toBeInTheDocument();
 });
 
 test("grok-sign-in-003 allows reconnect, cancel and removal of an existing identity with the switch off", async () => {
