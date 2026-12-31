@@ -754,7 +754,7 @@ mod tests {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
     use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::Path};
-    use tokio::io::DuplexStream;
+    use tokio::io::{AsyncWriteExt, DuplexStream};
 
     fn executable(path: &Path, script: &str) {
         fs::write(path, script).unwrap();
@@ -811,6 +811,47 @@ fi
                     ("PATH".into(), path.into()),
                 ])),
             }),
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_tracks_only_nonempty_transitions_without_a_viewer() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let tools = install_tools(dir);
+        executable(
+            &dir.join("kantutani"),
+            "#!/bin/sh\n/bin/cat \"$HOME/rows\"\n",
+        );
+        let rows = dir.join("rows");
+        fs::write(&rows, r#"[{"state":"finished"}]"#).unwrap();
+        let agents = Agents::default();
+        let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+        let observe = catalog::observe_tools(&agents, &tools, |value| send.send(value).unwrap());
+        let verify = async {
+            assert_eq!(receive.recv().await, Some(false));
+            let mut events = tokio::fs::OpenOptions::new()
+                .write(true)
+                .open(dir.join("events"))
+                .await
+                .unwrap();
+            fs::write(&rows, r#"[{"state":"live","status":{"state":"idle"}}]"#).unwrap();
+            events
+                .write_all(b"{\"params\":{\"type\":\"created\"}}\n")
+                .await
+                .unwrap();
+            assert_eq!(receive.recv().await, Some(true));
+            events.write_all(b"{\"params\":{\"type\":\"status\",\"terminal\":\"t1\",\"data\":{\"status\":{\"state\":\"working\"}}}}\n").await.unwrap();
+            fs::write(rows, "[]").unwrap();
+            events
+                .write_all(b"{\"params\":{\"type\":\"finished\"}}\n")
+                .await
+                .unwrap();
+            assert_eq!(receive.recv().await, Some(false));
+        };
+        tokio::select! {
+            result = observe => panic!("monitor stopped: {result:?}"),
+            result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
 

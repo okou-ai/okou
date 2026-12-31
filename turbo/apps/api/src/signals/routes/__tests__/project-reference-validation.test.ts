@@ -410,6 +410,87 @@ describe("project reference admission through chat send", () => {
     },
   );
 
+  it("preserves exact local Agent targets in message order and gives the runner remote access instructions", async () => {
+    const actor = bdd.user();
+    prepareRunEnvironment();
+    const cleanup = registerRunCleanup(actor);
+    const [runnerGroup] = await Promise.all([
+      runs.configureRunnerGroup(),
+      provisionWorkspace(actor),
+    ]);
+    cleanup.setRunnerGroup(runnerGroup);
+    const connectionId = randomUUID();
+    const first = {
+      type: "local_agent" as const,
+      connectionId,
+      instanceId: randomUUID(),
+    };
+    const second = { ...first, instanceId: randomUUID() };
+    const sent = await accept(
+      chatEventsClient.send({
+        headers: sessionHeaders(actor),
+        body: {
+          clientEventId: randomUUID(),
+          prompt: "Compare the sessions",
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
+            parts: [
+              { type: "text", text: "Check " },
+              first,
+              {
+                type: "feedback",
+                quote: "Build",
+                note: [{ type: "text", text: "Compare with " }, second],
+              },
+            ],
+          },
+        },
+      }),
+      [201],
+    );
+    const execution = await runs.nextReceivedExecution(runnerGroup);
+    cleanup.track(execution.runId, execution.sandboxToken);
+    expect(execution.prompt).toContain(
+      `Check [Local Agent connectionId=${connectionId} instanceId=${first.instanceId}]`,
+    );
+    expect(execution.prompt).toContain(
+      `Compare with [Local Agent connectionId=${connectionId} instanceId=${second.instanceId}]`,
+    );
+    expect(execution.prompt).toContain("okou remote show <connectionId>");
+    expect(execution.prompt).toContain(
+      "okou remote exec --connection-id <connectionId>",
+    );
+    expect(execution.prompt).toContain("session.json");
+
+    const followup = { ...first, connectionId: randomUUID() };
+    await accept(
+      chatEventsClient.send({
+        headers: sessionHeaders(actor),
+        body: {
+          threadId: sent.body.threadId,
+          clientEventId: randomUUID(),
+          prompt: "Check again",
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: "Check again " }, followup],
+          },
+        },
+      }),
+      [201],
+    );
+    const { input } = await runs.nextSteerableInput(
+      execution.sandboxToken,
+      execution.runId,
+    );
+    expect(input?.prompt).toContain(
+      `connectionId=${followup.connectionId} instanceId=${followup.instanceId}`,
+    );
+    expect(input?.prompt).toContain("okou remote exec");
+    expect(input?.prompt).not.toContain(second.instanceId);
+  });
+
   it("passes selected computer and workspace references without exposing live device metadata", async () => {
     const actor = bdd.user();
     prepareRunEnvironment();

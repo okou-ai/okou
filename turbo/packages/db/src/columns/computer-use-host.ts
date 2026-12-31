@@ -38,6 +38,9 @@ export function computerUseHostColumns() {
     networkRevocation: integer("network_revocation").default(0).notNull(),
     appVersion: text("app_version").notNull(),
     osVersion: text("os_version").notNull(),
+    hasLocalAgentSession: boolean("has_local_agent_session")
+      .default(false)
+      .notNull(),
     supportedCapabilities: jsonb("supported_capabilities")
       .$type<ComputerUseSupportedCapabilities>()
       .default([])

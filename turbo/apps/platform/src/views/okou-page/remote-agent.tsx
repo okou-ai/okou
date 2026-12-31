@@ -1,3 +1,4 @@
+import { agentNames as providers } from "../../signals/agent-catalog.ts";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { localAgent, type AgentCatalog } from "@okouai/core/node-tunnel/agent";
@@ -61,11 +62,6 @@ import { TerminalLink } from "./terminal-link.tsx";
 
 type AgentSignals = typeof standaloneAgent;
 
-const providers = Object.freeze({
-  codex: "Codex",
-  claude: "Claude Code",
-  antigravity: "Antigravity",
-});
 type Session = AgentCatalog["sessions"][number];
 
 export function AgentIcon({

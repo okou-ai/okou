@@ -1,5 +1,5 @@
 {
-  "id": "26c59c25-de36-47ea-a77c-e705a1677214",
+  "id": "5e39fb34-566e-4bc5-8404-7752160bcd5e",
   "prevId": "0f284f8b-43d4-4ea9-b066-0b05a62fff73",
   "version": "7",
   "dialect": "postgresql",
@@ -9455,6 +9455,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "has_local_agent_session": {
+          "name": "has_local_agent_session",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "supported_capabilities": {
           "name": "supported_capabilities",
           "type": "jsonb",
@@ -9624,6 +9631,34 @@
           ],
           "isUnique": true,
           "where": "gateway_credential_hash IS NOT NULL AND revoked_at IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_computer_use_hosts_with_sessions": {
+          "name": "idx_computer_use_hosts_with_sessions",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "has_local_agent_session AND revoked_at IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -21784,51 +21819,6 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.mcp_attribution": {
-      "name": "mcp_attribution",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "stage": {
-          "name": "stage",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id_hash": {
-          "name": "client_id_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recorded_at": {
-          "name": "recorded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "mcp_attribution_user_id_stage_pk": {
-          "name": "mcp_attribution_user_id_stage_pk",
-          "columns": [
-            "user_id",
-            "stage"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

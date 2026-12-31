@@ -134,6 +134,8 @@ pub struct HostPermissions {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_local_agent_session: Option<bool>,
     pub installation_id: String,
     pub host_name: String,
     pub app_version: String,
@@ -147,6 +149,7 @@ pub struct HostRegisterBody {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRuntimeBody {
+    pub has_local_agent_session: bool,
     #[serde(rename = "hostId")]
     pub connection_id: String,
     pub installation_id: String,
