@@ -21,20 +21,30 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
     private val jobs = mutableListOf<Job>()
 
     @Test
+    fun filteringTheLoadedWorkspaceDirectoryDoesNotRequestAnotherSync() =
+        workspaceTest { session, _, fixture, _ ->
+            // Keep realtime stopped so its connection resync cannot overlap the filter.
+            val model = session.readyWorkspace().artifacts
+            jobs += model.viewModelScope.coroutineContext.job
+            val all = ArtifactQuery()
+            model.setActive(true, all)
+            model.observeCatalog(all).first {
+                it.page?.items?.any { item -> item.id == fixture.checklist.id } == true
+            }
+            val reads = fixture.syncReads.get()
+            val images = ArtifactQuery(ArtifactFilter.Images)
+            model.query(images)
+            val filtered = model.observeCatalog(images).first { it.page != null }
+            assertEquals(listOf(fixture.image.id), filtered.page?.items?.map { it.id })
+            assertEquals(reads, fixture.syncReads.get())
+        }
+
+    @Test
     fun workspaceDirectoryFollowsAnyChatAndReconnectOnlyInItsOwnWorkspace() =
         workspaceTest { session, _, fixture, _ ->
             val files = ArtifactQuery(ArtifactFilter.Files, keyword = "summary")
-            suspend fun openDirectory(ready: ReadyWorkspace) = ready.run {
-                artifacts.setActive(true, files)
-                val directory = artifacts.observeCatalog(files)
-                directory.first { it.page?.items?.singleOrNull()?.id == fixture.summary.id }
-                // Connecting requests its own reconciliation. Observe that change
-                // before testing invalidations from either workspace.
-                fixture.removedCatalogIds = setOf(fixture.summary.id)
-                startRealtime(ready)
-                directory.first { it.page?.items?.isEmpty() == true }
-                directory
-            }
+            suspend fun openDirectory(ready: ReadyWorkspace) =
+                connectAndRemove(ready, fixture, files, fixture.summary.id)
 
             val directory = openDirectory(session.readyWorkspace())
             val source = sources.single()
@@ -60,7 +70,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
     @Test
     fun catalogFollowsItsThreadAndOnlyTheCurrentWorkspace() =
         workspaceTest { session, _, fixture, _ ->
-            val first = openCatalog(session.readyWorkspace())
+            val first = openCatalog(session.readyWorkspace(), fixture)
             val initialReads = fixture.syncReads.get()
             val source = sources.single()
             fixture.removedCatalogIds = setOf(fixture.summary.id)
@@ -79,7 +89,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             val next = session.readyWorkspace()
             assertEquals("org-b", next.identity.workspaceId)
-            val second = openCatalog(next)
+            val second = openCatalog(next, fixture)
             val reads = fixture.syncReads.get()
             fixture.removedCatalogIds = emptySet()
             runStep { source.invalidate() }
@@ -94,7 +104,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         workspaceTest { session, api, fixture, _ ->
             val workflows = WorkflowApiFixture(chats = api)
             val ready = session.readyWorkspace()
-            val catalog = openCatalog(ready)
+            val catalog = openCatalog(ready, fixture)
             val initialReads = fixture.syncReads.get()
             ready.chatArtifacts.relatedWorkflowIds(CHAT_PERSONAL, setOf(WORKFLOW_RELEASE))
             catalog.first {
@@ -156,7 +166,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
     fun heldCatalogDoesNotBlockListHistoryOrRelatedChats() =
         workspaceTest { session, api, fixture, _ ->
             val ready = session.readyWorkspace()
-            val catalog = openCatalog(ready)
+            val catalog = openCatalog(ready, fixture)
             val initialReads = fixture.syncReads.get()
             val source = sources.single()
             val chats = ready.chats
@@ -201,7 +211,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
     fun onlyAConfirmedShareRefreshesTheOriginalCatalogOnce() =
         workspaceTest { session, _, fixture, sharing ->
             val ready = session.readyWorkspace()
-            val catalog = openCatalog(ready)
+            val catalog = openCatalog(ready, fixture)
             val initialReads = fixture.syncReads.get()
             val owner = ready.sharing
             assertTrue(owner.open(CHAT_PERSONAL))
@@ -231,9 +241,9 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         }
 
     @Test
-    fun replacingTheWorkspaceRetiresAnInFlightShare() = workspaceTest { session, api, _, _ ->
+    fun replacingTheWorkspaceRetiresAnInFlightShare() = workspaceTest { session, api, fixture, _ ->
         val ready = session.readyWorkspace()
-        openCatalog(ready)
+        openCatalog(ready, fixture)
         val owner = ready.sharing
         assertTrue(owner.open(CHAT_PERSONAL, SHARE_ANSWER_ID))
         val visit = checkNotNull(owner.visit.value)
@@ -266,18 +276,38 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         runStep { updates.foreground(true) }
     }
 
-    private suspend fun TestScope.openCatalog(ready: ReadyWorkspace) = ready.run {
+    private suspend fun TestScope.connectAndRemove(
+        ready: ReadyWorkspace,
+        fixture: ArtifactApiFixture,
+        filter: ArtifactQuery,
+        id: String,
+    ) = ready.run {
+        artifacts.setActive(true, filter)
+        val directory = artifacts.observeCatalog(filter)
+        directory.first { it.page?.items?.singleOrNull()?.id == id }
+        // Foreground can publish the directory before the connection resync arrives.
+        fixture.removedCatalogIds += id
         startRealtime(ready)
-        val list = chats.uiState.first { it.listPhase == ChatReadPhase.Ready }
-        history.open(list.threads.single { it.id == CHAT_PERSONAL })
-        history.uiState.first { it.phase == HistoryPhase.Ready }
-        chatArtifacts.setActive(true, query)
-        chatArtifacts.observeCatalog(query).also { catalog ->
-            catalog.first {
-                it.page != null && it.reading == null && it.relatedChats.confirmed != null
+        directory.first { it.page?.items?.isEmpty() == true }
+        directory
+    }
+
+    private suspend fun TestScope.openCatalog(ready: ReadyWorkspace, fixture: ArtifactApiFixture) =
+        ready.run {
+            // The workspace image has no thread, so its removal leaves the chat rows intact.
+            connectAndRemove(ready, fixture, ArtifactQuery(ArtifactFilter.Images), fixture.image.id)
+            artifacts.setActive(false)
+            fixture.removedCatalogIds -= fixture.image.id
+            val list = chats.uiState.first { it.listPhase == ChatReadPhase.Ready }
+            history.open(list.threads.single { it.id == CHAT_PERSONAL })
+            history.uiState.first { it.phase == HistoryPhase.Ready }
+            chatArtifacts.setActive(true, query)
+            chatArtifacts.observeCatalog(query).also { catalog ->
+                catalog.first {
+                    it.page != null && it.reading == null && it.relatedChats.confirmed != null
+                }
             }
         }
-    }
 
     private fun workspaceTest(
         exercise:
