@@ -247,7 +247,9 @@ internal class PhoneTreeTarget(
                 commit {
                     stage?.directory?.verifyLocation()
                     parent.verifyLocation()
-                    write.commit { source, _ -> parent.move(source, destination, mode) }
+                    write.commit { source, _ ->
+                        val _ = parent.move(source, destination, mode)
+                    }
                 }
             }
         }

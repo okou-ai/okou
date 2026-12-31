@@ -352,7 +352,7 @@ internal class DocumentTree(
             throw SecurityException()
         }
         if (!mode.overwrite) throw FileAlreadyExistsException(target.name)
-        if (existing?.directory == true) {
+        if (existing.directory) {
             if (mode is PhoneMove.Rename) throw FileOperationFailure(409, "invalid_replacement")
             throw FileOperationFailure(400, "is_directory")
         }
