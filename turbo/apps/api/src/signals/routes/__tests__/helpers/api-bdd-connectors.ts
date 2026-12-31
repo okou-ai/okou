@@ -1943,7 +1943,7 @@ function awsTokenEndpointResponseBody(
   };
 }
 
-function awsStsCallerIdentityXml(accountId = "123456789012"): string {
+export function awsStsCallerIdentityXml(accountId = "123456789012"): string {
   return [
     "<GetCallerIdentityResponse>",
     "<GetCallerIdentityResult>",
