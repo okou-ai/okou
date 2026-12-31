@@ -418,9 +418,8 @@ const prepare$ = command(
 );
 
 const proxy$ = command(
-  async ({ get, set }, rootSignal: AbortSignal): Promise<unknown> => {
+  async ({ get, set }, signal: AbortSignal): Promise<unknown> => {
     const request = get(request$);
-    const signal = AbortSignal.any([rootSignal, request.raw.signal]);
     const features = await get(features$);
     signal.throwIfAborted();
     if (!isFeatureEnabled(FeatureSwitchKey.ConnectorApiProxy, features)) {

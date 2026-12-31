@@ -1256,3 +1256,48 @@ test("connector-account-proxy-026 stops a credential starting inside an earlier 
     "Provider echoed protected credentials",
   );
 });
+
+test("connector-account-proxy-027 completes OAuth refresh when the requesting client disconnects", async () => {
+  const owner = actor();
+  const start = now();
+  mockNow(start);
+  const { id } = await connect(owner, "google-drive");
+  await enable(owner);
+  mockNow(start + 3_550_000);
+  const client = new AbortController();
+  let refreshes = 0;
+  const calls: string[] = [];
+  server.use(
+    http.post("https://oauth2.googleapis.com/token", () => {
+      refreshes++;
+      // The provider has rotated the token before the API can save it.
+      client.abort();
+      return HttpResponse.json({
+        access_token: "rotated-drive-access",
+        refresh_token: "rotated-drive-refresh",
+        expires_in: 3600,
+        token_type: "Bearer",
+      });
+    }),
+    http.get("https://www.googleapis.com/drive/v3/files", ({ request }) => {
+      calls.push(request.headers.get("authorization") ?? "");
+      return HttpResponse.json({ files: [] });
+    }),
+  );
+
+  function read(signal?: AbortSignal) {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: { connectorSlug: "google-drive", path: "/v3/files", method: "GET" },
+      fetchOptions: { signal },
+    });
+  }
+  await accept(read(client.signal), [200]);
+  await accept(read(), [200]);
+  expect(refreshes).toBe(1);
+  expect(calls).toStrictEqual([
+    "Bearer rotated-drive-access",
+    "Bearer rotated-drive-access",
+  ]);
+});
