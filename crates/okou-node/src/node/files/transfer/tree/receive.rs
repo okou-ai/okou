@@ -1,8 +1,8 @@
 use super::{
     Conflict, Entry, Error, FD_POOL, HeldFd, LeafArena, LeafRef, MAX_DEPTH, ManifestDecoder,
     Requests, ReuseBudget, Stats, TransferError, VERIFY_DIRFD_THRESHOLD, WRITEBACK_GROUP, block, check_location,
-    check_name, data_batches, delta, files, frame, native, open_verify_dir,
-    partition_by_weight, stream,
+    check_name, data_batches, delta, file_weight, files, frame, native, open_verify_dir,
+    partition_by_weight, run_shards, stream,
 };
 use crate::node::files::local::FileVersion;
 use crate::node::files::native::WriteDirectory;
@@ -1544,10 +1544,6 @@ struct PreparedReuseSigs {
     basis_ranges: Vec<Option<Range<usize>>>,
 }
 
-enum Prefetched {
-    Copy(Bytes, u64),
-}
-
 async fn scan_packed_reuse_sigs(
     io: &mut (impl AsyncRead + Unpin),
     batch: &[CopyFile],
@@ -1667,8 +1663,9 @@ async fn prepare_packed_reuse_sigs(
         let (sigs, raw_sigs) = if workers == 1 {
             prepare_sig_shard(&basis_specs, &mut basis_ranges, &mut basis_cache, cancelled)?
         } else {
-            let ranges =
-                partition_by_weight(&basis_specs, workers, |(_, old, _)| old.st_size as u64);
+            let ranges = partition_by_weight(&basis_specs, workers, |(_, old, _)| {
+                file_weight(old.st_size as u64)
+            });
             let mut specs = basis_specs.as_slice();
             let mut slots = basis_ranges.as_mut_slice();
             let mut cache = basis_cache.as_mut_slice();
@@ -1681,32 +1678,16 @@ async fn prepare_packed_reuse_sigs(
                 let bytes = offsets.iter().flatten().map(Range::len).sum();
                 let (buf, tail) = cache.split_at_mut(bytes);
                 cache = tail;
-                jobs.push(move || prepare_sig_shard(files, offsets, buf, cancelled));
+                jobs.push((files, offsets, buf));
             }
-            let mut jobs = jobs.into_iter();
-            let mut first = jobs
-                .next()
-                .ok_or_else(|| Error::Internal("Missing signature shard".into()))?;
-            let (first_res, rest_res) = std::thread::scope(|scope| {
-                let handles: Vec<_> = jobs.map(|job| scope.spawn(job)).collect();
-                let first_res = first();
-                let rest_res: Vec<_> = handles
-                    .into_iter()
-                    .map(|handle| {
-                        handle
-                            .join()
-                            .map_err(|_| Error::Internal("Signature worker panicked".into()))?
-                    })
-                    .collect();
-                (first_res, rest_res)
-            });
-            let (mut sigs, mut raw_sigs) = first_res?;
-            for res in rest_res {
-                let (more_sigs, more_raw) = res?;
-                sigs.extend(more_sigs);
-                raw_sigs.extend(more_raw);
-            }
-            (sigs, raw_sigs)
+            run_shards(
+                jobs,
+                |(files, offsets, buf)| prepare_sig_shard(files, offsets, buf, cancelled),
+                |(sigs, raw), (more_sigs, more_raw)| {
+                    sigs.extend(more_sigs);
+                    raw.extend(more_raw);
+                },
+            )?
         };
         Ok(PreparedReuseSigs {
             sigs,
@@ -1720,12 +1701,22 @@ async fn prepare_packed_reuse_sigs(
 
 enum NextBatch {
     Pending(Vec<CopyFile>),
-    ReadyReuse {
+    Buffered {
         ops: Vec<BufferedOp>,
         count: usize,
         size: u64,
         wire_len: u64,
     },
+}
+
+fn copy_ops(batch: Vec<CopyFile>, mut data: Bytes) -> Vec<BufferedOp> {
+    batch
+        .into_iter()
+        .map(|file| {
+            let bytes = data.split_to(file.size as usize);
+            BufferedOp::Write(file, bytes)
+        })
+        .collect()
 }
 
 async fn apply_packed_reuse(
@@ -1934,40 +1925,17 @@ async fn apply_packed_reuse(
         let ops = if workers == 1 {
             apply_shard(parsed, cancelled)?
         } else {
-            let ranges = partition_by_weight(&parsed, workers, |(file, entry)| match entry {
-                ParsedEntry::Touch => 0,
-                _ => file.size,
+            let ranges = partition_by_weight(&parsed, workers, |(file, entry)| {
+                file_weight(match entry {
+                    ParsedEntry::Touch => 0,
+                    _ => file.size,
+                })
             });
-            let mut chunks: Vec<Vec<(CopyFile, ParsedEntry<'_>)>> =
-                Vec::with_capacity(ranges.len());
             let mut iter = parsed.into_iter();
-            for range in &ranges {
-                chunks.push(iter.by_ref().take(range.len()).collect());
-            }
-            let mut chunks_iter = chunks.into_iter();
-            let first_chunk = chunks_iter.next().unwrap_or_default();
-            let rest_chunks: Vec<_> = chunks_iter.collect();
-            let (first_res, rest_res) = std::thread::scope(|scope| {
-                let handles: Vec<_> = rest_chunks
-                    .into_iter()
-                    .map(|chunk| scope.spawn(move || apply_shard(chunk, cancelled)))
-                    .collect();
-                let first_res = apply_shard(first_chunk, cancelled);
-                let rest_res: Vec<_> = handles
-                    .into_iter()
-                    .map(|handle| {
-                        handle.join().map_err(|_| {
-                            Error::Internal("Packed reuse apply worker panicked".into())
-                        })?
-                    })
-                    .collect();
-                (first_res, rest_res)
-            });
-            let mut ops = first_res?;
-            for res in rest_res {
-                ops.extend(res?);
-            }
-            ops
+            let chunks = ranges
+                .into_iter()
+                .map(|range| iter.by_ref().take(range.len()).collect());
+            run_shards(chunks, |chunk| apply_shard(chunk, cancelled), Vec::extend)?
         };
         Ok((ops, scratch, basis_cache))
     })
@@ -2190,10 +2158,9 @@ impl Prepared {
         let mut plan = self.build_plan(stack_dirs)?;
         let mut batches = data_batches(plan.copies, |file| file.size).into_iter();
         let mut current = batches.next().map(NextBatch::Pending);
-        let mut prefetched: Option<Prefetched> = None;
         while let Some(step) = current.take() {
             let (pending, count, size) = match step {
-                NextBatch::ReadyReuse {
+                NextBatch::Buffered {
                     ops,
                     count,
                     size,
@@ -2319,19 +2286,9 @@ impl Prepared {
                             deferred_target,
                         )
                     } else {
-                        let (mut data, encoded_len) = match prefetched.take() {
-                            Some(Prefetched::Copy(data, encoded_len)) => (data, encoded_len),
-                            None => decoder.read(io, size as usize).await?,
-                        };
+                        let (data, encoded_len) = decoder.read(io, size as usize).await?;
                         stats.payload_bytes += encoded_len;
-                        let files = batch
-                            .into_iter()
-                            .map(|file| {
-                                let bytes = data.split_to(file.size as usize);
-                                BufferedOp::Write(file, bytes)
-                            })
-                            .collect();
-                        Pending::Buffered(files)
+                        Pending::Buffered(copy_ops(batch, data))
                     };
                     (pending, count, size)
                 }
@@ -2464,7 +2421,7 @@ impl Prepared {
                     )?;
                     let (ops, wire_len, used_cache) = received?;
                     *basis_cache = used_cache;
-                    current = Some(NextBatch::ReadyReuse {
+                    current = Some(NextBatch::Buffered {
                         ops,
                         count: next_count,
                         size: next_size,
@@ -2488,10 +2445,15 @@ impl Prepared {
                             })
                         }
                     )?;
-                    prefetched = received
-                        .transpose()?
-                        .map(|(data, encoded_len)| Prefetched::Copy(data, encoded_len));
-                    current = Some(NextBatch::Pending(next_batch));
+                    current = Some(match received.transpose()? {
+                        Some((data, wire_len)) => NextBatch::Buffered {
+                            ops: copy_ops(next_batch, data),
+                            count: next_count,
+                            size: next_size,
+                            wire_len,
+                        },
+                        None => NextBatch::Pending(next_batch),
+                    });
                 }
             } else {
                 commit.publish(caches, stats).await?;

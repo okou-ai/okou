@@ -306,14 +306,47 @@ impl ReuseBudget {
     }
 }
 
+/// Run the first shard locally. Join every helper, preserving traversal order
+/// for both output and errors, even if an earlier shard failed.
+fn run_shards<S: Send, T: Send, E: From<io::Error> + Send>(
+    shards: impl IntoIterator<Item = S>,
+    run: impl Fn(S) -> Result<T, E> + Sync,
+    merge: impl Fn(&mut T, T),
+) -> Result<T, E> {
+    let mut shards = shards.into_iter();
+    let first = shards
+        .next()
+        .ok_or_else(|| io::Error::other("Missing packed shard"))?;
+    let run = &run;
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = shards
+            .map(|shard| scope.spawn(move || run(shard)))
+            .collect();
+        let mut result = run(first);
+        for handle in handles {
+            let next = handle
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("Packed worker panicked").into()));
+            result = result.and_then(|mut output| {
+                merge(&mut output, next?);
+                Ok(output)
+            });
+        }
+        result
+    })
+}
+
+/// Account for fixed per-file work in addition to bytes processed.
+fn file_weight(bytes: u64) -> u64 {
+    bytes + 4096
+}
+
 /// Minimize the heaviest contiguous shard while keeping files in traversal order.
-/// Each file has a fixed cost in addition to its bytes.
 fn partition_by_weight<T>(
     items: &[T],
     workers: usize,
     weight: impl Fn(&T) -> u64,
 ) -> Vec<std::ops::Range<usize>> {
-    const FIXED_ITEM_WEIGHT: u64 = 4096;
     let workers = workers.min(items.len());
     if workers <= 1 {
         return std::iter::once(0..items.len()).collect();
@@ -323,7 +356,7 @@ fn partition_by_weight<T>(
     let mut total = 0;
     let mut largest = 0;
     for item in items {
-        let w = weight(item) + FIXED_ITEM_WEIGHT;
+        let w = weight(item);
         total += w;
         prefix.push(total);
         largest = largest.max(w);

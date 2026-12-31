@@ -1969,12 +1969,32 @@ fn packed_reuse_scales_with_bytes_and_available_cores() {
 }
 
 #[test]
+fn packed_workers_report_the_first_error_in_file_order() {
+    let (ready, wait) = std::sync::mpsc::channel();
+    let result = run_shards(
+        [Some(wait), None],
+        |wait| -> io::Result<()> {
+            if let Some(wait) = wait {
+                wait.recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap();
+                Err(io::ErrorKind::PermissionDenied.into())
+            } else {
+                ready.send(()).unwrap();
+                Err(io::ErrorKind::NotFound.into())
+            }
+        },
+        |_, _| {},
+    );
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[test]
 fn uneven_packed_files_keep_nonempty_ordered_shards() {
     let files = [1, 2, 3, 4, 5, 6, 7_000_000];
     for count in 2..=files.len() {
         let tail = &files[files.len() - count..];
         let workers = count.min(4);
-        let ranges = partition_by_weight(tail, workers, |size| *size);
+        let ranges = partition_by_weight(tail, workers, |size| file_weight(*size));
         assert_eq!(ranges.len(), workers);
         assert!(ranges.iter().all(|range| !range.is_empty()));
         assert!(ranges.into_iter().flatten().eq(0..count));
@@ -1987,7 +2007,7 @@ fn a_small_tail_does_not_put_two_large_files_on_one_worker() {
         let mut sizes = vec![1536 * 1024; workers];
         sizes[1] = 2 * 1024 * 1024;
         sizes.push(4096);
-        let ranges = partition_by_weight(&sizes, workers, |size| *size);
+        let ranges = partition_by_weight(&sizes, workers, |size| file_weight(*size));
         let heaviest = ranges
             .iter()
             .map(|range| sizes[range.clone()].iter().sum::<u64>())

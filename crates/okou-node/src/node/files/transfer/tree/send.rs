@@ -1,8 +1,8 @@
 use super::{
     Conflict, EntryRef, Error, FD_POOL, FileVersion, HeldFd, LeafArena, LeafRef, MAX_DEPTH,
     MAX_ENTRIES, MAX_HEADER_BYTES, ManifestEncoder, Offer, Requests, ReuseBudget, Stats, TransferError,
-    VERIFY_DIRFD_THRESHOLD, block, check_name, data_batches, delta, files, frame,
-    more_frames, native, open_verify_dir, partition_by_weight, read_requests, stream,
+    VERIFY_DIRFD_THRESHOLD, block, check_name, data_batches, delta, file_weight, files, frame,
+    more_frames, native, open_verify_dir, partition_by_weight, read_requests, run_shards, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, Stamp, verify_version};
 use bytes::{Buf, Bytes};
@@ -853,34 +853,21 @@ impl PackedInput {
             } else {
                 // Fill disjoint slices of the same prefetched batch. Join in file
                 // order so only reuse entries consume a digest and a signature.
-                let ranges = partition_by_weight(&batch, workers, |file| file.item.version.size);
+                let ranges = partition_by_weight(&batch, workers, |file| {
+                    file_weight(file.item.version.size)
+                });
                 let mut files = batch.as_slice();
                 let mut remaining = raw.as_mut_slice();
-                let mut shards = Vec::with_capacity(workers);
+                let mut jobs = Vec::with_capacity(workers);
                 for range in ranges {
                     let (entries, tail) = files.split_at(range.len());
                     files = tail;
                     let len = entries.iter().map(|e| e.item.version.size as usize).sum();
                     let (buf, rest) = remaining.split_at_mut(len);
                     remaining = rest;
-                    shards.push((entries, buf));
+                    jobs.push((entries, buf));
                 }
-                let mut shards = shards.into_iter();
-                let (first, buf) = shards
-                    .next()
-                    .ok_or_else(|| Error::Internal("Missing source shard".into()))?;
-                std::thread::scope(|scope| {
-                    let handles: Vec<_> = shards
-                        .map(|(entries, buf)| scope.spawn(move || read(entries, buf)))
-                        .collect();
-                    let mut digests = read(first, buf)?;
-                    for handle in handles {
-                        digests.extend(handle.join().map_err(|_| {
-                            Error::Internal("Source read worker panicked".into())
-                        })??);
-                    }
-                    Ok::<_, Error>(digests)
-                })?
+                run_shards(jobs, |(entries, buf)| read(entries, buf), Vec::extend)?
             };
             Ok(Self {
                 batch,
@@ -892,10 +879,48 @@ impl PackedInput {
     }
 }
 
-struct PackedEntry<'a> {
-    item: CopyItem,
-    src: &'a [u8],
-    reuse: Option<(delta::Signature, [u8; delta::DIGEST_LEN])>,
+enum PackedEntry<'a> {
+    Copy(&'a [u8]),
+    Reuse(delta::PackedReuse<'a>),
+}
+
+impl<'a> PackedEntry<'a> {
+    fn reuse(src: &'a [u8], sig: delta::Signature, digest: [u8; delta::DIGEST_LEN]) -> Self {
+        Self::Reuse(delta::PackedReuse::new(src, sig, Some(digest)))
+    }
+
+    // Source reads and hashing are already complete. A match needs only a tag.
+    fn work_bytes(&self) -> usize {
+        use delta::PackedReuse;
+        match self {
+            Self::Reuse(PackedReuse::Unchanged) => 0,
+            Self::Copy(src) | Self::Reuse(PackedReuse::Literal(src) | PackedReuse::Delta(src, ..)) => {
+                src.len()
+            }
+        }
+    }
+}
+
+fn encoding_ranges(
+    entries: &[PackedEntry<'_>],
+    budget: ReuseBudget,
+) -> Option<Vec<std::ops::Range<usize>>> {
+    let mut files = 0;
+    let mut bytes = 0;
+    for entry in entries {
+        let len = entry.work_bytes();
+        if len > 0 {
+            files += 1;
+            bytes += len as u64;
+        }
+    }
+    let workers = budget.cpu_workers(files, bytes);
+    (workers > 1).then(|| {
+        partition_by_weight(entries, workers, |entry| match entry {
+            PackedEntry::Reuse(delta::PackedReuse::Unchanged) => 1,
+            _ => file_weight(entry.work_bytes() as u64),
+        })
+    })
 }
 
 enum BlockData {
@@ -1044,108 +1069,88 @@ impl Block {
         size: u64,
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
-        fn encode_shard(
+        fn encode_shard<'a>(
             entries: &mut [PackedEntry<'_>],
-            worker: &mut ReuseWorkerScratch,
+            worker: &'a mut ReuseWorkerScratch,
             out_limit: usize,
-        ) -> Result<(), TransferError> {
+        ) -> Result<&'a mut Vec<u8>, TransferError> {
             let ReuseWorkerScratch {
                 delta: delta_scratch,
                 out,
             } = worker;
             out.clear();
-            for PackedEntry { item, src, reuse } in entries {
-                if let Some((sig, digest)) = reuse.take() {
-                    delta::PackedReuse::new(src, sig, Some(digest))
-                        .encode_into(delta_scratch, out, out_limit)?;
-                } else {
-                    block::reserve_bounded(out, src.len(), out_limit);
-                    out.extend_from_slice(src);
+            for entry in entries {
+                // Move the signature into the shared encoder without cloning it.
+                match std::mem::replace(entry, PackedEntry::Copy(&[])) {
+                    PackedEntry::Reuse(reuse) => reuse.encode_into(delta_scratch, out, out_limit)?,
+                    PackedEntry::Copy(src) => {
+                        block::reserve_bounded(out, src.len(), out_limit);
+                        out.extend_from_slice(src);
+                    }
                 }
             }
-            Ok(())
+            Ok(out)
         }
 
         let (items, raw_len, wire, scratch) = tokio::task::spawn_blocking(move || {
             scratch.raw = input.raw;
             let mut remaining = scratch.raw.as_slice();
             let mut sigs_iter = sigs.into_iter().zip(input.digests);
+            let mut items = Vec::with_capacity(input.batch.len());
             let mut paired = Vec::with_capacity(input.batch.len());
             for entry in input.batch {
                 let (src, rest) = remaining.split_at(entry.item.version.size as usize);
                 remaining = rest;
-                let reuse = if entry.reuse {
-                    Some(
-                        sigs_iter
-                            .next()
-                            .ok_or(Error::BadRequest("Missing signature"))?,
-                    )
+                let data = if entry.reuse {
+                    let (sig, digest) = sigs_iter
+                        .next()
+                        .ok_or(Error::BadRequest("Missing signature"))?;
+                    PackedEntry::reuse(src, sig, digest)
                 } else {
-                    None
+                    PackedEntry::Copy(src)
                 };
-                paired.push(PackedEntry {
-                    item: entry.item,
-                    src,
-                    reuse,
-                });
+                paired.push(data);
+                items.push(entry.item);
             }
-            let workers = scratch.budget.cpu_workers(paired.len(), size);
-            if workers == 1 {
-                encode_shard(
-                    &mut paired,
-                    &mut scratch.primary,
-                    delta::MAX_PACKED_REUSE_RAW,
-                )?;
-            } else {
-                let ranges = partition_by_weight(&paired, workers, |entry| entry.item.version.size);
+            if let Some(ranges) = encoding_ranges(&paired, scratch.budget) {
                 let mut remaining = paired.as_mut_slice();
-                let mut shards = Vec::with_capacity(workers);
+                let mut shards = Vec::with_capacity(ranges.len());
                 for range in ranges {
                     let (entries, tail) = remaining.split_at_mut(range.len());
                     remaining = tail;
                     let limit: usize = entries
                         .iter()
-                        .map(|entry| entry.src.len() + delta::PACKED_ENTRY_OVERHEAD)
+                        .map(|entry| entry.work_bytes() + delta::PACKED_ENTRY_OVERHEAD)
                         .sum();
                     shards.push((entries, limit));
                 }
-                let mut shards = shards.into_iter();
-                let (first, _) = shards
-                    .next()
-                    .ok_or_else(|| Error::Internal("Missing sender shard".into()))?;
-                // Assign the largest remaining shard to the compression buffer.
-                // Only the scratch references move, never the files or wire order.
+                // Assign the largest helper shard to the compression buffer.
+                // Only scratch references move, never the files or wire order.
                 let mut helpers = scratch.helpers.each_mut();
-                let helper_count = shards.len();
                 if let Some((largest, _)) = shards
-                    .as_slice()
                     .iter()
+                    .skip(1)
                     .enumerate()
                     .max_by_key(|(_, (_, limit))| *limit)
                 {
                     helpers.swap(0, largest);
                 }
-                std::thread::scope(|scope| {
-                    let mut handles = Vec::with_capacity(helper_count);
-                    for ((entries, limit), helper) in shards.zip(&mut helpers) {
-                        handles.push(scope.spawn(move || encode_shard(entries, helper, limit)));
-                    }
-                    let mut result =
-                        encode_shard(first, &mut scratch.primary, delta::MAX_PACKED_REUSE_RAW);
-                    for handle in handles {
-                        result = result.and(handle.join().map_err(|_| {
-                            TransferError::Io(io::Error::other("Packed reuse worker panicked"))
-                        })?);
-                    }
-                    result
-                })?;
-                let out = &mut scratch.primary.out;
-                for helper in helpers.into_iter().take(helper_count) {
-                    block::reserve_bounded(out, helper.out.len(), delta::MAX_PACKED_REUSE_RAW);
-                    out.extend_from_slice(&helper.out);
-                }
+                let buffers = std::iter::once(&mut scratch.primary).chain(helpers);
+                run_shards(
+                    shards.into_iter().zip(buffers),
+                    |((entries, limit), worker)| encode_shard(entries, worker, limit),
+                    |out, tail| {
+                        block::reserve_bounded(out, tail.len(), delta::MAX_PACKED_REUSE_RAW);
+                        out.extend_from_slice(tail);
+                    },
+                )?;
+            } else {
+                encode_shard(
+                    &mut paired,
+                    &mut scratch.primary,
+                    delta::MAX_PACKED_REUSE_RAW,
+                )?;
             }
-            let items = paired.into_iter().map(|entry| entry.item).collect();
             let raw = &mut scratch.primary.out;
             let raw_len = raw.len();
             let wire = if raw_len >= 128 {
@@ -1748,6 +1753,44 @@ pub(super) async fn tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_encoding_balances_edits_and_skips_parallel_work_for_matches() {
+        let src = vec![3; 1152 * 1024];
+        let cancelled = tokio_util::sync::CancellationToken::new();
+        let signature = delta::Signature::from_slice(&src, true, &cancelled).unwrap();
+        let digest = delta::sha256_bytes(&src);
+        let mut edited = digest;
+        edited[0] ^= 1;
+        let batch = |edits: &[usize]| {
+            (0..6)
+                .map(|i| {
+                    let hash = if edits.contains(&i) { edited } else { digest };
+                    PackedEntry::reuse(&src, signature.clone(), hash)
+                })
+                .collect::<Vec<_>>()
+        };
+        for first in 0..6 {
+            for second in first + 1..6 {
+                let ranges = encoding_ranges(&batch(&[first, second]), ReuseBudget(2)).unwrap();
+                assert_eq!(ranges.len(), 2);
+                assert!(
+                    ranges[0].contains(&first) && ranges[1].contains(&second),
+                    "{first}, {second}: {ranges:?}"
+                );
+            }
+        }
+        // A long run of one-byte tags must not outweigh either edit.
+        let mut prefixed: Vec<_> = (0..512)
+            .map(|_| PackedEntry::Reuse(delta::PackedReuse::Unchanged))
+            .collect();
+        prefixed.extend(batch(&[0, 1]));
+        let ranges = encoding_ranges(&prefixed, ReuseBudget(2)).unwrap();
+        assert_eq!(ranges[0].end, 513, "{ranges:?}");
+
+        assert!(encoding_ranges(&batch(&[]), ReuseBudget(4)).is_none());
+        assert!(encoding_ranges(&batch(&[1]), ReuseBudget(4)).is_none());
+    }
 
     #[tokio::test]
     async fn packed_sender_bounds_buffers_when_the_large_file_changes_shards() {
