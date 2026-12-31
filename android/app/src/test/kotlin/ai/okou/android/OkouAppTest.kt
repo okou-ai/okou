@@ -220,8 +220,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
                                                     )
                                                 }
                                             }
-                                            ProvideDetailsCardWidth {
-                                                MemberPreferencesSettings(models.preferences)
+                                            SettingsGroup {
+                                                AppearanceSetting(
+                                                    state.theme,
+                                                    models.preferences::selectTheme,
+                                                )
                                             }
                                         }
                                     },

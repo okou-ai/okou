@@ -56,7 +56,6 @@ fun LazySettingsPage(
     state: LazyListState,
     modifier: Modifier = Modifier,
     progress: @Composable () -> Unit = {},
-    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: LazyListScope.() -> Unit,
 ) {
     SettingsPageFrame(progress) { sideInset, topPadding, bottomInset ->
@@ -69,7 +68,6 @@ fun LazySettingsPage(
                         .fillMaxSize()
                         .topScrollEdge(LocalOkouColors.current.groupedBackground, state),
                 state = state,
-                verticalArrangement = verticalArrangement,
                 contentPadding =
                     bottomInset.contentPadding(
                         top = topPadding,

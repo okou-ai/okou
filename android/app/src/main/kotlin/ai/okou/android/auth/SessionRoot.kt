@@ -331,6 +331,7 @@ internal fun SessionRoot(
                                             overview =
                                                 SettingsOverviewSlots(
                                                     position = overviewPosition,
+                                                    preferenceState = preferences,
                                                     profile = {
                                                         SettingsProfileCard(
                                                             LocalWorkspaceAccount.current,

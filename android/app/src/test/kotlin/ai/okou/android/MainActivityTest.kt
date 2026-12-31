@@ -71,6 +71,23 @@ internal class MainActivityTest : MainActivityComposeFixture {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
+    fun colorThemeRestoresItsOwnRowAfterRecreatingWithTheSheetOpen() {
+        compose.openChatListSettings()
+        val row = compose.settingsRow("Color theme")
+        row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        val selected = node(isSelectable() and hasText("Default"))
+        selected.assertIsSelected()
+
+        withQualifiers("en-rUS-w411dp-h280dp-land-notnight", recreate = ::recreate) {
+            selected.assertIsSelected().performClick()
+            row.assertDisplayedAndFocused()
+            recreate()
+            selected.assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun confirmedSignOutOpensTheRemainingAccountsWorkspacePicker() {
         val app = compose.activity.application as TestOkouApplication
         val auth = app.authentication as TestAuthentication

@@ -52,7 +52,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -547,42 +546,24 @@ fun SettingsMenuTrigger(
     var open by rememberSavedBoolean()
     var focused by focusState.focused
     var restoreFocus by focusState.pendingReturn
-    var handledDismissToken by remember { mutableIntStateOf(0) }
     val pendingFallback = remember { PendingFallbackFocus() }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    val inputModeManager = LocalInputModeManager.current
-    val inputMode = inputModeManager.inputMode
-    val dismissPending = dismissToken > 0 && dismissToken != handledDismissToken
-    LaunchedEffect(dismissToken) {
-        handledDismissToken = dismissToken
+    val dismissPending =
         if (dismissToken > 0) {
-            open = false
-            restoreFocus = false
-            pendingFallback.inputMode = null
-        }
-    }
+            var handled by remember(dismissToken) { mutableStateOf(false) }
+            LaunchedEffect(dismissToken) {
+                handled = true
+                open = false
+                restoreFocus = false
+                pendingFallback.inputMode = null
+            }
+            !handled
+        } else false
     val showContent = open && enabled && (visible || keepOpenWhenHidden)
     // Latch return focus before Compose removes the trigger from focus traversal.
     val triggerUnavailable = !visible || (!enabled && (fallbackFocus != null || awaitFallbackFocus))
-    val triggerHadFocus =
-        triggerUnavailable && (focused || (restoreFocus && inputMode == InputMode.Keyboard))
-    SideEffect {
-        if (
-            (pendingFallback.inputMode != null && pendingFallback.inputMode != inputMode) ||
-                (triggerUnavailable && !showContent && fallbackFocus == null && !awaitFallbackFocus)
-        ) {
-            pendingFallback.inputMode = null
-        } else if (
-            triggerUnavailable &&
-                !showContent &&
-                triggerHadFocus &&
-                inputMode == InputMode.Keyboard &&
-                pendingFallback.inputMode == null
-        ) {
-            pendingFallback.inputMode = inputMode
-        }
-    }
+    val lostRowFocus = triggerUnavailable && focused
     if (visible) {
         trigger(Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused }) {
             if (enabled) {
@@ -603,8 +584,31 @@ fun SettingsMenuTrigger(
             }
         }
     if (showContent || restoreFocus) PinSettingsRow()
-    val activated = rememberDestinationActivated(showContent)
-    menu(showContent && LocalDestinationInteractive.current && activated, dismiss)
+    val activated = showContent && rememberDestinationActivated()
+    menu(activated && LocalDestinationInteractive.current, dismiss)
+
+    // A closed menu still renders its exit, but an idle row has no focus work to schedule.
+    if (!open && !restoreFocus && !lostRowFocus && pendingFallback.inputMode == null) return
+    val inputModeManager = LocalInputModeManager.current
+    val inputMode = inputModeManager.inputMode
+    val triggerHadFocus =
+        lostRowFocus || (triggerUnavailable && restoreFocus && inputMode == InputMode.Keyboard)
+    SideEffect {
+        if (
+            (pendingFallback.inputMode != null && pendingFallback.inputMode != inputMode) ||
+                (triggerUnavailable && !showContent && fallbackFocus == null && !awaitFallbackFocus)
+        ) {
+            pendingFallback.inputMode = null
+        } else if (
+            triggerUnavailable &&
+                !showContent &&
+                triggerHadFocus &&
+                inputMode == InputMode.Keyboard &&
+                pendingFallback.inputMode == null
+        ) {
+            pendingFallback.inputMode = inputMode
+        }
+    }
     val canReturnFocus = !holdFocusReturn && LocalWindowInfo.current.isWindowFocused
     if (restoreFocus && !open && canReturnFocus && !enabled) {
         YieldToFocusMove { restoreFocus = false }

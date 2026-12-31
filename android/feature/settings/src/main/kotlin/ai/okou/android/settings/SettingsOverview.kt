@@ -9,21 +9,23 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.UpdateSettings
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouRowLeading
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.feature.settings.R
-import ai.okou.android.preferences.CachedMemberPreferences
-import ai.okou.android.preferences.MemberPreferencesModel
-import ai.okou.android.preferences.MemberPreferencesSettings
+import ai.okou.android.preferences.*
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.SettingsDestination.*
 import ai.okou.android.state.rememberSavedNullableEnum
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyLayoutScrollScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.dp
 /** App-owned controls that share the overview with Settings rows. */
 class SettingsOverviewSlots(
     val position: LazyListState,
+    val preferenceState: MemberPreferencesState?,
     val profile: @Composable () -> Unit,
     val workspace: @Composable (creditRows: @Composable () -> Unit) -> Unit,
     val workspaceStatus: String?,
@@ -49,13 +52,19 @@ class SettingsOverviewSlots(
     val account: @Composable (accountRows: @Composable () -> Unit) -> Unit,
 )
 
-private enum class OverviewSection(vararg val destinations: SettingsDestination) {
+private enum class OverviewItem(
+    vararg val destinations: SettingsDestination,
+    val isPreference: Boolean = false,
+) {
     Profile,
     Workspace(CreditBalance, CreditUsage),
     Models(ModelAccounts, ModelUsage),
     Tools(BuiltInTools),
     Personal(Instructions, ProactiveServices),
-    Preferences,
+    Appearance(isPreference = true),
+    ColorTheme(isPreference = true),
+    Language(isPreference = true),
+    Timezone(isPreference = true),
     Status,
     Device(DeveloperOptions),
     Support,
@@ -63,12 +72,14 @@ private enum class OverviewSection(vararg val destinations: SettingsDestination)
     AccountRows(Account),
 }
 
-private fun SettingsOverviewSlots.sections(pages: SettingsPageAvailability) =
-    OverviewSection.entries.filter { section ->
-        when (section) {
-            OverviewSection.Tools -> pages.showBuiltInTools
-            OverviewSection.Status -> workspaceStatus != null
-            OverviewSection.Device ->
+private val preferenceRows = OverviewItem.entries.filter { it.isPreference }
+
+private fun SettingsOverviewSlots.overviewItems(pages: SettingsPageAvailability) =
+    OverviewItem.entries.filter { item ->
+        when (item) {
+            OverviewItem.Tools -> pages.showBuiltInTools
+            OverviewItem.Status -> workspaceStatus != null
+            OverviewItem.Device ->
                 notifications != null || appUpdates != null || pages.showDeveloperOptions
             else -> true
         }
@@ -85,10 +96,10 @@ internal suspend fun SettingsOverviewSlots.revealForFocus(
             SettingsFocusAction.Email -> Account
             is SettingsFocusAction.Row -> action.page
         }
-    val sections = sections(pages)
-    val target = sections.first { page in it.destinations }
+    val items = overviewItems(pages)
+    val target = items.first { page in it.destinations }
     if (position.layoutInfo.visibleItemsInfo.none { it.key == target }) {
-        position.scrollToItem(sections.indexOf(target))
+        position.scrollToItem(items.indexOf(target))
     }
 }
 
@@ -127,17 +138,18 @@ internal fun SettingsOverview(
         )
     }
 
-    val sections = slots.sections(pages)
-    val pinned = rememberSavedNullableEnum<OverviewSection>()
+    val state = slots.preferenceState
+    val items = slots.overviewItems(pages)
+    val pinned = rememberSavedNullableEnum<OverviewItem>()
     val restored = remember { pinned.value }
     if (restored != null) {
         LaunchedWhenInteractive {
-            val index = sections.indexOf(restored)
+            val index = items.indexOf(restored)
             if (index < 0) {
                 pinned.value = null
                 return@LaunchedWhenInteractive
             }
-            slots.position.restorePinnedSection(restored, index)
+            slots.position.restorePinnedItem(restored, index)
         }
     }
     slots.appUpdates?.let { it.feedback(snackbar) }
@@ -145,15 +157,14 @@ internal fun SettingsOverview(
         state = slots.position,
         progress = progress,
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        items(sections, key = { it }) { section ->
+        items(items, key = { it }) { item ->
             CompositionLocalProvider(
-                LocalSettingsRowPin provides { active -> pinned.value = section.takeIf { active } },
+                LocalSettingsRowPin provides { active -> pinned.value = item.takeIf { active } },
             ) {
-                when (section) {
-                    OverviewSection.Profile -> slots.profile()
-                    OverviewSection.Workspace ->
+                when (item) {
+                    OverviewItem.Profile -> slots.profile()
+                    OverviewItem.Workspace ->
                         slots.workspace {
                             WorkspaceCardDivider()
                             PageRow(
@@ -169,7 +180,7 @@ internal fun SettingsOverview(
                             )
                             WorkspaceCardDivider()
                         }
-                    OverviewSection.Models ->
+                    OverviewItem.Models ->
                         OverviewGroup(UiR.string.settings_models) {
                             DefaultModelSetting(
                                 defaultModel,
@@ -191,7 +202,7 @@ internal fun SettingsOverview(
                                 )
                             }
                         }
-                    OverviewSection.Tools ->
+                    OverviewItem.Tools ->
                         OverviewGroup(UiR.string.settings_tools) {
                             PageRow(
                                 BuiltInTools,
@@ -199,7 +210,7 @@ internal fun SettingsOverview(
                                 R.drawable.okou_ic_build,
                             )
                         }
-                    OverviewSection.Personal ->
+                    OverviewItem.Personal ->
                         OverviewGroup(UiR.string.settings_my_okou) {
                             PageRow(
                                 Instructions,
@@ -215,11 +226,51 @@ internal fun SettingsOverview(
                                 )
                             }
                         }
-                    OverviewSection.Preferences ->
-                        MemberPreferencesSettings(preferences, cachedPreferences)
-                    OverviewSection.Status ->
-                        SettingsDetailStatus(checkNotNull(slots.workspaceStatus))
-                    OverviewSection.Device -> {
+                    OverviewItem.Appearance -> {
+                        OkouSectionHeader(
+                            stringResource(R.string.settings_preferences),
+                            Modifier.padding(bottom = OkouListDefaults.HeaderSpacing),
+                        )
+                        PreferenceRow(item) {
+                            AppearanceSetting(
+                                state?.theme ?: cachedPreferences?.theme ?: MemberTheme.SYSTEM,
+                                preferences?.let { it::selectTheme },
+                            )
+                        }
+                    }
+                    OverviewItem.ColorTheme ->
+                        PreferenceRow(item) {
+                            ColorThemeSetting(
+                                state?.colorTheme
+                                    ?: cachedPreferences?.colorTheme
+                                    ?: MemberColorTheme.DEFAULT,
+                                preferences?.let { it::selectColorTheme },
+                            )
+                        }
+                    OverviewItem.Language ->
+                        PreferenceRow(item) {
+                            LanguageSetting(
+                                state,
+                                cachedPreferences,
+                                preferences?.let { it::selectLocale },
+                            )
+                        }
+                    OverviewItem.Timezone -> {
+                        PreferenceRow(item) {
+                            TimezoneSetting(
+                                state,
+                                cachedPreferences,
+                                preferences?.let { owner -> { owner.selectTimezone(it) } },
+                            )
+                        }
+                        if (state != null)
+                            TimezoneScheduleFeedback(
+                                state,
+                                Modifier.padding(top = OkouListDefaults.NoteSpacing),
+                            )
+                    }
+                    OverviewItem.Status -> SettingsDetailStatus(checkNotNull(slots.workspaceStatus))
+                    OverviewItem.Device -> {
                         val developerOptions: (@Composable () -> Unit)? =
                             if (pages.showDeveloperOptions) {
                                 {
@@ -243,9 +294,9 @@ internal fun SettingsOverview(
                             }
                         }
                     }
-                    OverviewSection.Support ->
+                    OverviewItem.Support ->
                         OverviewGroup(UiR.string.settings_support) { slots.support() }
-                    OverviewSection.About ->
+                    OverviewItem.About ->
                         OverviewGroup(UiR.string.settings_about) {
                             PageRow(
                                 OpenSourceLicenses,
@@ -253,7 +304,7 @@ internal fun SettingsOverview(
                                 UiR.drawable.okou_ic_description,
                             )
                         }
-                    OverviewSection.AccountRows ->
+                    OverviewItem.AccountRows ->
                         slots.account {
                             PageRow(
                                 Account,
@@ -265,19 +316,32 @@ internal fun SettingsOverview(
                             emailUpdates()
                         }
                 }
+                if (item != items.last() && (!item.isPreference || item == preferenceRows.last())) {
+                    Spacer(Modifier.height(24.dp))
+                }
             }
         }
     }
 }
 
+@Composable
+private fun PreferenceRow(item: OverviewItem, content: @Composable () -> Unit) {
+    OkouGroupedItem(
+        index = preferenceRows.indexOf(item),
+        count = preferenceRows.size,
+        dividerInset = OkouListDefaults.DividerInsetWithLeading,
+        content = content,
+    )
+}
+
 // A restored LazyListState has a viewport but no pins. Compose the overlay owner once so
 // it can re-pin itself, then restore the viewport in the same frame, before a touch return.
-private suspend fun LazyListState.restorePinnedSection(section: OverviewSection, index: Int) {
+private suspend fun LazyListState.restorePinnedItem(item: OverviewItem, index: Int) {
     scroll {
-        if (layoutInfo.visibleItemsInfo.any { it.key == section }) return@scroll
+        if (layoutInfo.visibleItemsInfo.any { it.key == item }) return@scroll
         val first = firstVisibleItemIndex
         val offset = firstVisibleItemScrollOffset
-        val scope = LazyLayoutScrollScope(this@restorePinnedSection, this)
+        val scope = LazyLayoutScrollScope(this@restorePinnedItem, this)
         scope.snapToItem(index, 0)
         scope.snapToItem(first, offset)
     }

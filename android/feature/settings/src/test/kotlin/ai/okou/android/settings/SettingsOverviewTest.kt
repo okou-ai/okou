@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -40,6 +41,23 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
         reveal("Account and security").performClick()
         assertEquals(SettingsDestination.Account, opened)
         compose.runOnIdle { assertTrue("Sign out" in measured) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h968dp-mdpi")
+    fun partiallyVisibleAppearanceDoesNotComposeTheRestOfPreferences() {
+        render(includeOptionalRows = true) {}
+
+        val viewport = compose.onNode(hasScrollToIndexAction()).getUnclippedBoundsInRoot()
+        val appearance = text("Appearance").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected the viewport $viewport to end inside $appearance",
+            viewport.bottom in appearance.top..appearance.bottom,
+        )
+        text("Color theme").assertDoesNotExist()
+        text("Language").assertDoesNotExist()
+        text("Time zone").assertDoesNotExist()
+        reveal("Time zone").assertIsNotEnabled()
     }
 
     @Test
@@ -107,6 +125,10 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
                 "Personal instructions",
                 "Proactive services",
                 "Preferences",
+                "Appearance",
+                "Color theme",
+                "Language",
+                "Time zone",
                 "On this device",
                 "Notifications",
                 "App updates",
@@ -126,6 +148,14 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
                 bounds.getValue(first).bottom <= bounds.getValue(second).top,
             )
         }
+        for ((first, second) in
+            listOf("Appearance", "Color theme", "Language", "Time zone").zipWithNext()) {
+            assertEquals(1.dp, bounds.getValue(second).top - bounds.getValue(first).bottom)
+        }
+        assertEquals(
+            24.dp,
+            bounds.getValue("On this device").top - bounds.getValue("Time zone").bottom,
+        )
         text("Developer options").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(SettingsDestination.DeveloperOptions, opened)
     }
@@ -159,6 +189,16 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
         for (label in listOf("Credit balance", "Personal instructions", "Account and security")) {
             reveal(label)
             compose.assertNoVisualOverflow(label)
+        }
+        for (label in listOf("Color theme", "Time zone")) {
+            reveal(label)
+            val title = compose.textLayouts(label).single()
+            // The intrinsic paragraph can be wider than a short title. Check the drawn lines.
+            assertFalse(title.didOverflowHeight)
+            for (line in 0 until title.lineCount) {
+                assertFalse(title.isLineEllipsized(line))
+                assertTrue(title.getLineRight(line) <= title.size.width)
+            }
         }
         reveal("Personal instructions").performClick()
         assertEquals(SettingsDestination.Instructions, opened)
@@ -196,6 +236,7 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
         val slots =
             SettingsOverviewSlots(
                 position = LazyListState(),
+                preferenceState = null,
                 profile = { Text("Profile", Modifier.onSizeChanged { onMeasured("Profile") }) },
                 workspace = { rows ->
                     OkouInsetGroup {
