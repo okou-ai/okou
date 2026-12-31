@@ -222,7 +222,7 @@ export const panelTabs$ = computed(async (get) => {
   if (saved.status === "rejected") {
     throw saved.reason;
   }
-  const tabs: PanelTab[] = saved.value.filter((tab) => {
+  const stored = saved.value.filter((tab) => {
     // The guide is an empty state. A chat already in the main pane cannot
     // also own a second composer in this pane.
     return (
@@ -234,8 +234,17 @@ export const panelTabs$ = computed(async (get) => {
       )
     );
   });
+  // Only saved rows have activity timestamps. The live URL always comes first.
+  const recent: PanelTab[] = stored
+    .filter((tab) => {
+      return tab.id !== current?.id;
+    })
+    .sort((a, b) => {
+      return (b.lastActive ?? b.opened) - (a.lastActive ?? a.opened);
+    });
+  const tabs: PanelTab[] = stored;
   if (!current) {
-    return { tabs, active: null };
+    return { tabs, recent, active: null };
   }
   const index = tabs.findIndex((tab) => {
     return tab.id === current.id;
@@ -247,7 +256,8 @@ export const panelTabs$ = computed(async (get) => {
   const active = { ...current, title, opened: tabs[index]?.opened };
   // The current URL always wins over the stored snapshot, at the same position.
   tabs[index === -1 ? tabs.length : index] = active;
-  return { tabs, active };
+  recent.unshift(active);
+  return { tabs, recent, active };
 });
 
 // Keep the rail stable. Only the all-tabs picker follows recency.

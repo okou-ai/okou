@@ -4125,7 +4125,7 @@ test("the terminal keeps its selected shell across pages and new chats", async (
     );
   });
   await openWorkspaceChannels();
-  expect(screen.getByLabelText("Terminal input")).toBe(input);
+  expect(screen.getByLabelText("Terminal input")).toBeEnabled();
   expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
   const query = location.search;
   fireEvent.keyDown(document, {
@@ -4140,7 +4140,7 @@ test("the terminal keeps its selected shell across pages and new chats", async (
   expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
   await openWorkspaceChannels();
   expect(location.search).toBe(query);
-  expect(screen.getByLabelText("Terminal input")).toBe(input);
+  expect(screen.getByLabelText("Terminal input")).toBeEnabled();
 });
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {

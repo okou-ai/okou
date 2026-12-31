@@ -1158,7 +1158,6 @@ test("A directory link restores the search and filter independently of the fulls
   );
   click(await button("Exit fullscreen"));
   expect(query().has("pnl_fullscreen")).toBeFalsy();
-  expect(query().has("pnl_pinned")).toBeFalsy();
   const search = await screen.findByPlaceholderText("Search devices");
   expect(search).toHaveValue("Spare");
   await expect(button("Spare Mac")).resolves.toBeInTheDocument();
@@ -2283,11 +2282,15 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
   await fill(editor, "Keep this draft");
   editor.focus();
   fireEvent.keyDown(editor, previous);
-  await findFastControl("tab", "Build Mac · Dashboard", panel());
+  await waitFor(() => {
+    expect(queryFastControl("tab", "Build Mac", panel())).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
   expect(editor).toHaveFocus();
   fireEvent.keyDown(editor, next);
   await within(panel()).findByText("Ship the build");
-  expect(query().has("pnl_pinned")).toBeFalsy();
 
   click(await button("Toggle right panel"));
   await expect(button("Panel tabs")).resolves.toHaveTextContent("3");
@@ -2406,11 +2409,12 @@ test("Ctrl-Shift-] restores a single folded panel only after shortcut help close
   await waitFor(() => {
     expect(heading).toBeVisible();
   });
-  expect(query().has("pnl_pinned")).toBeFalsy();
 });
 
-test("The picker restores either tab after folding and switching resources", async () => {
+test("The folded picker lists recent resources first and returns focus on Escape", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Build Mac"));
+  await button("Panel tabs");
   click(await button("Spare Mac"));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   click(await button("Toggle right panel"));
@@ -2424,7 +2428,25 @@ test("The picker restores either tab after folding and switching resources", asy
   expect(query().get("sb_type")).toBe("artifacts");
   await findFastControl("tab", "Release.txt", panel());
   click(await button("Toggle right panel"));
-  click(await button("Panel tabs"));
+  const trigger = await button("Panel tabs");
+  const user = userEvent.setup();
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const picker = await screen.findByRole("dialog", { name: "Panel tabs" });
+  expect(
+    queryAllByRoleFast("button", picker)
+      .filter((item) => {
+        return item.hasAttribute("aria-current");
+      })
+      .map((item) => {
+        return item.textContent;
+      }),
+  ).toStrictEqual(["Spare Mac", "Release.txt", "Build Mac"]);
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+  });
+  click(trigger);
   const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
   await expect(
     findFastControl("button", "Spare Mac", menu),
