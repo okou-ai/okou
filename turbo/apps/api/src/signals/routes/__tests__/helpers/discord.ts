@@ -13,7 +13,7 @@ import { discordOauthRoutes } from "../../discord-oauth";
 import { integrationsDiscordRoutes } from "../../integrations-discord";
 import { createRouteMocks } from "./route-test";
 
-export interface DiscordActor {
+interface DiscordActor {
   readonly orgId: string;
   readonly userId: string;
   readonly orgRole?: "org:admin" | "org:member";

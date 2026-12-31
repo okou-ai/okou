@@ -49,7 +49,6 @@ describe("Auto native routing", () => {
       fixture.api.acceptTelemetryIngest();
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
       fixture.chatCallbacks.disableVapid();
-      fixture.mockPiObjectStore();
 
       await Promise.all([
         fixture.api.configureRunnerGroup(),
@@ -65,7 +64,6 @@ describe("Auto native routing", () => {
 
       const completePiRun = async (args: {
         readonly runId: string;
-        readonly threadId: string;
         readonly answer: string;
         readonly sandboxHeaders: { readonly authorization: string };
       }) => {
@@ -123,7 +121,6 @@ describe("Auto native routing", () => {
       await runOwned(() => {
         return completePiRun({
           runId: firstRun.runId,
-          threadId: firstRun.threadId,
           answer: "Initial Auto response",
           sandboxHeaders: firstExecution.sandboxHeaders,
         });
@@ -159,7 +156,6 @@ describe("Auto native routing", () => {
       await runOwned(() => {
         return completePiRun({
           runId: secondRun.runId,
-          threadId: firstRun.threadId,
           answer: "Successor Auto response",
           sandboxHeaders: secondExecution.sandboxHeaders,
         });

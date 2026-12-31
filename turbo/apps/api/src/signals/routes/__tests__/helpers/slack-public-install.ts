@@ -21,7 +21,7 @@ export interface PublicSlackOrgFixture {
   readonly botToken: string;
 }
 
-export interface PublicSlackOrgOptions {
+interface PublicSlackOrgOptions {
   /** Connect the actor's Slack user through the installing OAuth flow. */
   readonly withConnection?: boolean;
   /** Which org owns the workspace installation. Defaults to the actor's. */

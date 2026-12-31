@@ -9,7 +9,6 @@ import { createBddApi, type ApiTestUser } from "./api-bdd";
 import {
   createConnectorBddApi,
   mockTestOAuthAuthCodeProvider,
-  mockTestOAuthDeviceConnectorProvider,
 } from "./api-bdd-connectors";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import { createRunsApi } from "./api-bdd-runs";
@@ -168,54 +167,11 @@ export function createPublicFirewallConnections(context: TestContext) {
     await completeOAuth(actor, slug);
   }
 
-  async function deviceOAuth(actor: ApiTestUser, token: ProviderToken) {
-    await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.TestOauthConnector]: true,
-    });
-    mockTestOAuthDeviceConnectorProvider();
-    server.use(
-      http.post(
-        "http://localhost:3000/api/test/oauth-provider/token",
-        async ({ request }) => {
-          const body = new URLSearchParams(await request.text());
-          if (
-            body.get("grant_type") !==
-            "urn:ietf:params:oauth:grant-type:device_code"
-          ) {
-            throw new Error("Expected the real device authorization poll");
-          }
-          return HttpResponse.json({
-            access_token: token.accessToken,
-            ...(token.expiresIn === undefined
-              ? {}
-              : { expires_in: token.expiresIn }),
-            token_type: "Bearer",
-            scope: "",
-          });
-        },
-      ),
-    );
-    const session = await connectors.startDeviceAuth(
-      actor,
-      "test-oauth-device",
-      "oauth",
-    );
-    const completed = await connectors.pollDeviceAuth(
-      actor,
-      "test-oauth-device",
-      session.sessionId,
-      session.sessionToken,
-    );
-    if (completed.status !== "complete") {
-      throw new Error("Expected the provider to complete device authorization");
-    }
-  }
-
   async function cleanup() {
     for (const cleanupRun of runCleanups.splice(0).reverse()) {
       await cleanupRun();
     }
   }
 
-  return { run, completeOAuth, testOAuth, googleOAuth, deviceOAuth, cleanup };
+  return { run, completeOAuth, testOAuth, googleOAuth, cleanup };
 }

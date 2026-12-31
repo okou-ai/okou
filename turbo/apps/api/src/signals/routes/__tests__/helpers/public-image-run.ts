@@ -72,7 +72,7 @@ export function createImageIoTestApp(
 
 // Reads the org credit balance through the product billing surface so charge
 // assertions stay on externally observable state.
-export async function orgCredits(
+async function orgCredits(
   context: TestContext,
   fixture: ImageFixture,
 ): Promise<number> {
@@ -95,7 +95,7 @@ export async function orgCredits(
   return body.credits;
 }
 
-export function readWebhookUrl(requestUrl: string | null): string {
+function readWebhookUrl(requestUrl: string | null): string {
   if (requestUrl) {
     const webhookUrl = new URL(requestUrl).searchParams.get("fal_webhook");
     if (webhookUrl) {

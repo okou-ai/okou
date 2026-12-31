@@ -23,7 +23,7 @@ import {
 import { captureConnectorExternalState } from "./public-connector-actor";
 import { createRouteMocks } from "./route-test";
 
-export interface ThreadRunSelectionOptions {
+interface ThreadRunSelectionOptions {
   /** Bootstrap the organization via `organization.created` if not yet provisioned (default true). */
   readonly bootstrapOrg?: boolean;
   /** Optional explicit model name passed to `POST /api/chat-events` (defaults to `null`). */

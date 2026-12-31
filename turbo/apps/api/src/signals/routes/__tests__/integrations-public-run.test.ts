@@ -185,7 +185,6 @@ async function slackInbox(
     channelMembers = [target.botUserId];
   }
   runs.acceptStorageDownloads();
-  integrations.acceptSlackSessionHistoryDownloads();
   integrations.clearSlackCallHistory();
   session(owner.actor);
 

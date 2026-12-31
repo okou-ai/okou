@@ -299,7 +299,6 @@ describe("chat-events-subscription-authority", () => {
           status: "completed",
         });
       }
-      expect(context.sessionHistoryBlobs.size).toBe(0);
       await expectThreadModelCredits(context, actor, first.threadId, 0);
     },
   );

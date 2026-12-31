@@ -5956,7 +5956,6 @@ describe("Run credit budget and pending inputs", () => {
     fixture.api.acceptTelemetryIngest();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     fixture.chatCallbacks.disableVapid();
-    fixture.mockPiObjectStore();
     await fixture.api.configureRunnerGroup();
     let balance = 1000;
     if (plan !== "Free") {

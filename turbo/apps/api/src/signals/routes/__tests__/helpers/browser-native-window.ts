@@ -445,7 +445,6 @@ export function createNativeWindowProvider(context: TestContext) {
 export function installBrowserWindowContentCommands(
   native: ReturnType<typeof createNativeWindowProvider>,
 ) {
-  const sizes = native.contentsSizes;
   native.command = (command) => {
     const targetId = command.sessionId?.replace(/^page-/u, "");
     if (command.method === "Target.attachToTarget") {
@@ -479,5 +478,4 @@ export function installBrowserWindowContentCommands(
     }
     throw new Error(`Unexpected external CDP operation: ${command.method}`);
   };
-  return { sizes };
 }

@@ -202,7 +202,6 @@ export function createBrowserFixtures(
       sessionIds,
       sessionRequests,
       stoppedSessionIds,
-      sessionMetadata,
       sessionExtensionIds,
     };
   }
