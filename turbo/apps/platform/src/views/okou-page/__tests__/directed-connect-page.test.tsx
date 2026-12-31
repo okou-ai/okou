@@ -23,7 +23,6 @@ import { connectorAccountFixture } from "../../../mocks/handlers/connector-accou
 import {
   completedConversation,
   createChatCapabilityHelpers,
-  readyChat,
   RUN_PATH,
   RUN_THREAD_ID,
 } from "./chat-capability-test-helpers.ts";
@@ -214,7 +213,7 @@ test("a blocked popup lets the member open the original authorization from a fre
   popup.close();
 });
 
-test("an installed app continues in the same tab when the browser refuses the popup", async () => {
+test("a blocked popup in an installed app keeps the action open and offers a fresh click", async () => {
   context.mocks.browser.matchMedia((query) => {
     return query === "(display-mode: standalone)";
   });
@@ -230,10 +229,18 @@ test("an installed app continues in the same tab when the browser refuses the po
     });
   });
   await enter("notion");
+  const previous = window.location.href;
   await action("Connect");
-  await waitFor(() => {
-    expect(window.location.href).toBe(authorizationUrl);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Continue connecting Notion",
   });
+  const popup = context.mocks.browser.authWindow();
+  context.mocks.browser.open(popup);
+  click(getConnectorAction("button", "Open Notion", dialog));
+  expect(popup.location.href).toBe(authorizationUrl);
+  expect(popup.opener).toBeNull();
+  expect(window.location.href).toBe(previous);
+  popup.close();
 });
 
 test("directed-connect-page-009 Steam OpenID on the connect route binds the issued action to the provider attempt", async () => {
@@ -608,15 +615,13 @@ test("The member can return to the original chat without starting a connection",
   });
   githubMethods();
   const popup = context.mocks.browser.open(null);
-  createChatCapabilityHelpers(context).installCapabilityChat({
-    events: completedConversation("List my repositories."),
-  });
   await enter("github");
   await screen.findByRole("heading", { name: "Connect GitHub" });
   expect(getConnectorAction("button", "Connect")).toBeEnabled();
-  click(getConnectorAction("link", "Return to Okou"));
-  await screen.findByText("List my repositories.");
-  expect(location.pathname).toBe(RUN_PATH);
+  const back = getConnectorAction("link", "Return to Okou");
+  expect(back).toHaveAttribute("href", RUN_PATH);
+  expect(back).toHaveAttribute("target", "_blank");
+  expect(back).toHaveAttribute("rel", "noopener noreferrer");
   expect(popup.calls).toHaveLength(0);
 });
 
@@ -638,12 +643,38 @@ test("A connected account without a source chat can return to the Okou home page
   });
   await screen.findByText("GitHub connected");
   expect(getConnectorAction("button", "Reconnect")).toBeEnabled();
-  click(getConnectorAction("link", "Return to Okou"));
-  await readyChat();
-  expect(location.pathname).toBe("/");
+  const back = getConnectorAction("link", "Return to Okou");
+  expect(back).toHaveAttribute("href", "/");
+  expect(back).toHaveAttribute("target", "_blank");
 });
 
 test("Reopening a completed connection lets the member return to the original conversation", async () => {
+  const path = mockReview(
+    context,
+    { actionType: "connector.connect", arguments: { connectorSlug: "github" } },
+    reviewId,
+    { threadId: RUN_THREAD_ID, status: "completed" },
+  );
+  await setupPage({ context, path, host: "app.okou.ai" });
+  await screen.findByRole("heading", { name: "Connection request completed" });
+  const link = await screen.findByText("Return to Okou", { selector: "a" });
+  expect(link).toHaveAttribute("href", RUN_PATH);
+  expect(link).toHaveAttribute("target", "_blank");
+  const navigation = vi.fn<(event: Event) => void>((event) => {
+    expect(event.defaultPrevented).toBeFalsy();
+    event.preventDefault();
+  });
+  document.addEventListener("click", navigation, {
+    once: true,
+    signal: context.signal,
+  });
+  link.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(navigation).toHaveBeenCalledOnce();
+  expect(location.pathname).toBe(path);
+});
+
+test("the original chat displays the completed connector receipt without another return link", async () => {
   const path = mockReview(
     context,
     { actionType: "connector.connect", arguments: { connectorSlug: "github" } },
@@ -655,13 +686,8 @@ test("Reopening a completed connection lets the member return to the original co
       "Connect GitHub.\n\nhttps://app.okou.ai" + path,
     ),
   });
-  await setupPage({ context, path, host: "app.okou.ai" });
-  await screen.findByRole("heading", { name: "Connection request completed" });
-  const link = await screen.findByText("Return to Okou", { selector: "a" });
-  link.focus();
-  await userEvent.keyboard("{Enter}");
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   await screen.findByText("Connect GitHub.");
-  expect(location.pathname).toBe(RUN_PATH);
   const card = within(await screen.findByTestId("chat-action-card"));
   await card.findByText("Review requested");
   expect(card.queryByText("Return to Okou")).toBeNull();
@@ -700,7 +726,9 @@ test("A missing exact account has a recovery link", async () => {
   });
   githubMethods();
   await enter("github", crypto.randomUUID());
-  await screen.findByText("Manage accounts", { selector: "a" });
+  const manage = await screen.findByText("Manage accounts", { selector: "a" });
+  expect(manage).toHaveAttribute("target", "_blank");
+  expect(manage).toHaveAttribute("rel", "noopener noreferrer");
   expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
     "href",
     RUN_PATH,

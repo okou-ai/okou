@@ -30,10 +30,12 @@ const ownerAuth = {
 } as const;
 
 const attachmentRequest$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const { orgId, userId } = auth;
-    const { threadId, sourceEventId } = get(params$);
+  async (
+    { get, set },
+    { threadId, sourceEventId }: { threadId: string; sourceEventId: string },
+    signal: AbortSignal,
+  ) => {
+    const { orgId, userId } = get(organizationAuthContext$);
     const policy = await set(gmailReviewPolicy$, { orgId, userId }, signal);
     if (!policy.reviewed) {
       return null;
@@ -63,8 +65,8 @@ function unavailableRequest() {
   return notFound("This Gmail attachment request is unavailable");
 }
 
-const attachmentAccess$ = command(async ({ set }, signal: AbortSignal) => {
-  const request = await set(attachmentRequest$, signal);
+const attachmentAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const request = await set(attachmentRequest$, get(params$), signal);
   if (!request) {
     return unavailableRequest();
   }
@@ -88,8 +90,25 @@ const continueWithAttachments$ = command(
     if (!approval.ok) {
       return approval.response;
     }
-    const request = await set(attachmentRequest$, signal);
-    if (!request || request.card.originalUrl !== approval.data.sourceUrl) {
+    return set(submitAttachments$, get(params$), approval.data, signal);
+  },
+);
+
+// Both entry points verify the original run published this exact action.
+// Only the OAuth completion path supplies a newly authorized connection.
+export const submitAttachments$ = command(
+  async (
+    { set },
+    params: { threadId: string; sourceEventId: string },
+    approval: { sourceUrl?: string; authorizedConnectionId?: string },
+    signal: AbortSignal,
+  ) => {
+    const request = await set(attachmentRequest$, params, signal);
+    if (
+      !request ||
+      (approval.sourceUrl !== undefined &&
+        request.card.originalUrl !== approval.sourceUrl)
+    ) {
       return unavailableRequest();
     }
     const { orgId, userId, threadId, card, inputEventId } = request;
@@ -103,7 +122,7 @@ const continueWithAttachments$ = command(
     const account = await set(gmailAttachmentAccount$, request, signal);
     signal.throwIfAborted();
     // An OAuth callback can confirm a grant, never select the mailbox.
-    const authorized = approval.data.authorizedConnectionId;
+    const authorized = approval.authorizedConnectionId;
     if (
       account.kind === "unavailable" ||
       (authorized &&
