@@ -18,9 +18,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@okouai/ui";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useResolved, useSet } from "ccstate-react";
 import { ChevronRight, Cpu } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { grokAccounts$ } from "../../signals/okou-page/settings/grok-device-auth.ts";
 import {
   connectSubscriptionLinkingProvider$,
   linkableSubscriptions$,
@@ -48,8 +49,15 @@ export function useConnectProvider(source: SubscriptionLinkingSource) {
   const { t } = useTranslation();
   const connect = useSet(connectSubscriptionLinkingProvider$);
   const pageSignal = useGet(pageSignal$);
+  const marks = useLastResolved(linkableSubscriptions$) ?? [];
+  // Keep the trigger stable, but never queue a Grok click behind an account
+  // refresh. Another provider's dialog could be open by the time it resolves.
+  const grokAccounts = useResolved(grokAccounts$);
   return {
-    providers: useLastResolved(linkableSubscriptions$) ?? [],
+    marks,
+    providers: marks.filter((type) => {
+      return type !== "grok" || grokAccounts?.length === 0;
+    }),
     title: personalProviderTitle,
     detail: (type: SubscriptionLinkingProvider) => {
       if (type === "grok") {
@@ -129,7 +137,7 @@ export function SubscriptionLinkingComposerMenu({
 }) {
   const { t } = useTranslation();
   const trackOpened = useSet(trackSubscriptionLinkingOpened$);
-  const { providers, title, detail, connect } = useConnectProvider(
+  const { marks, providers, title, detail, connect } = useConnectProvider(
     "composer_model_slot",
   );
   const label = t(($) => {
@@ -164,7 +172,7 @@ export function SubscriptionLinkingComposerMenu({
               />
             }
           >
-            <SubscriptionProviderMarks providers={providers} />
+            <SubscriptionProviderMarks providers={marks} />
           </DropdownMenuTrigger>
           <TooltipContent side="top" className="text-xs">
             {label}

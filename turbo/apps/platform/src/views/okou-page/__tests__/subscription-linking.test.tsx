@@ -380,18 +380,51 @@ test("Grok in the model panel retries its own sign-in and leaves the current mod
   expect(reopened.queryByLabelText("Grok")).toBeNull();
 });
 
+function servePendingGrokLogin() {
+  context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
+    return respond(200, grokSession);
+  });
+  context.mocks.api(grokDeviceAuthContract.complete, ({ respond }) => {
+    return respond(200, { status: "pending", interval: 5 });
+  });
+  context.mocks.api(grokDeviceAuthContract.cancel, ({ respond }) => {
+    return respond(200, { status: "cancelled" });
+  });
+}
+
+test("after cancellation only Grok waits for the account refresh before offering sign-in again", async () => {
+  const refreshing = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let holdRefresh = false;
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      if (holdRefresh) {
+        refreshing.resolve();
+        await release.promise;
+      }
+      return respond(200, { subscriptions: [] });
+    },
+  );
+  servePendingGrokLogin();
+  await home({ [FeatureSwitchKey.GrokSubscription]: true });
+  click(await within(await plans()).findByText("Grok"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await within(dialog).findByText(grokSession.verificationCode);
+  holdRefresh = true;
+  click(getAction("button", "Close", dialog));
+  await refreshing.promise;
+  const menu = within(await plans());
+  await menu.findByText("Claude");
+  expect(menu.queryByText("Grok")).toBeNull();
+  release.resolve();
+  await expect(menu.findByText("Grok")).resolves.toBeVisible();
+});
+
 test.each(["account menu", "Me"])(
   "%s opens Grok alongside the other providers and allows cancellation",
   async (source) => {
-    context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
-      return respond(200, grokSession);
-    });
-    context.mocks.api(grokDeviceAuthContract.complete, ({ respond }) => {
-      return respond(200, { status: "pending", interval: 5 });
-    });
-    context.mocks.api(grokDeviceAuthContract.cancel, ({ respond }) => {
-      return respond(200, { status: "cancelled" });
-    });
+    servePendingGrokLogin();
     await setupPage({
       context,
       path: source === "Me" ? "/me" : "/",

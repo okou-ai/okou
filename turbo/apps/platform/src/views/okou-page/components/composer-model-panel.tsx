@@ -36,7 +36,6 @@ import {
   userModels$,
 } from "../../../signals/external/user-models.ts";
 import { isRunModelFastModeAvailable } from "../../../signals/okou-page/model-default-selection.ts";
-import { grokAccounts$ } from "../../../signals/okou-page/settings/grok-device-auth.ts";
 import {
   chooseModelSubscription$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
@@ -385,7 +384,6 @@ function ComposerModelPlanActions({
   model: ComposerSignals["model"];
 }) {
   const { t } = useTranslation();
-  const grokAccounts = useLastResolved(grokAccounts$);
   const { providers, title, detail } = useConnectProvider(
     "composer_model_panel",
   );
@@ -395,9 +393,6 @@ function ComposerModelPlanActions({
     <div className="flex flex-col gap-0.5 pb-1 empty:hidden">
       {providers
         .filter((providerType) => {
-          if (providerType === "grok") {
-            return grokAccounts?.length === 0;
-          }
           return !models.some((runModel) => {
             return (
               v2ModelProviderToSubscriptionType(runModel.provider) ===
