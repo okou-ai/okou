@@ -41,7 +41,7 @@ pub(super) async fn observe_tools(events: &Events, tools: &Tools, publish: impl 
 }
 
 async fn listen(events: &Events, tools: &Tools, publish: impl Fn(bool)) -> io::Result<()> {
-    let mut cmd = tools.helper("herdr-core");
+    let mut cmd = tools.core();
     cmd.args(["events", "--json"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -53,7 +53,7 @@ async fn listen(events: &Events, tools: &Tools, publish: impl Fn(bool)) -> io::R
     let mut present = None;
     loop {
         // Subscribe before the first sample. A single list serves every viewer
-        // for structural changes, and status updates never launch a CLI.
+        // for structural changes, and status updates use the event directly.
         match tools.sessions().await {
             Ok(sessions) => {
                 let next = sessions.iter().any(|row| row.state != "ended");

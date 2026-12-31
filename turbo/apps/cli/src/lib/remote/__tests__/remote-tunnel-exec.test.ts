@@ -355,7 +355,7 @@ describe("okou remote exec over the node tunnel", () => {
   const home = {
     name: "home",
     address: "t1b",
-    labels: { agent: "antigravity", kantutani: "home" },
+    labels: { agent: "antigravity", okou: "home" },
     argv: ["/usr/local/bin/agy", "--no-server"],
     keep: false,
     state: "live",
@@ -387,7 +387,10 @@ describe("okou remote exec over the node tunnel", () => {
   }
 
   it("lists only live local coding agents and reads a named screen", async () => {
-    const old = { ...home, labels: { ...home.labels, kantutani: NODE_ID } };
+    const old = {
+      ...home,
+      labels: { agent: home.labels.agent, kantutani: NODE_ID },
+    };
     const run = await localAgent((method, params) => {
       if (method === "terminal.list")
         return {

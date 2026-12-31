@@ -101,15 +101,21 @@ const agentTerminal = object({
   argv: array(string()),
   labels: object({
     agent: zEnum(["codex", "claude", "antigravity"]),
-    kantutani: string(),
+    okou: string().optional(),
+    kantutani: string().optional(),
   }),
   status: object({ state: string() }).nullable(),
   turn: int(),
 }).refine(({ name, labels, argv }) => {
-  // Older Okou launches used a UUID for this label.
+  // Terminals launched before the Core-only release keep their original labels.
+  const owned =
+    labels.okou === undefined
+      ? labels.kantutani === name || uuid().safeParse(labels.kantutani).success
+      : labels.okou === name;
   return (
-    (labels.kantutani === name || uuid().safeParse(labels.kantutani).success) &&
-    argv[0]?.endsWith("/" + binaries[labels.agent])
+    owned &&
+    argv[0]?.startsWith("/") &&
+    argv[0].endsWith("/" + binaries[labels.agent])
   );
 });
 

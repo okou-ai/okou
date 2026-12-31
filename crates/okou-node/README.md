@@ -460,25 +460,22 @@ received minus literal data. Both exclude transport framing.
 
 ## Local agent tools
 
-Desktop and standalone releases build a pinned commit of
-[kantutani](https://github.com/okou-ai/kantutani) and verify the Herdr
-Core archive for each target with [the preparation script](scripts/prepare-agent-tools.py).
-Both workflows run it from the repository root so Cargo uses the same Rust
-toolchain that installed the target. Both sources are public. A failed fetch,
-build or checksum check stops packaging.
+Desktop and standalone releases use [the preparation script](scripts/prepare-agent-tools.py)
+to verify the Herdr Core archive for each target. For a local build set
+`OKOU_AGENT_TOOLS` to an absolute directory containing `herdr-core`, `LICENSE`
+and `THIRD-PARTY-NOTICES`. Both macOS apps sign the helper inside the app.
+Linux embeds these files in the standalone binary and installs them under the
+service user's `~/.local/share/okou/agent-tools`. Sandbox builds only need the
+guest tunnel client.
 
-For a local build set `OKOU_AGENT_TOOLS` to an absolute directory containing
-`kantutani`, `herdr-core`, `LICENSE`, `THIRD-PARTY-NOTICES`, and
-`kantutani-LICENSE`. Both macOS apps sign the helpers inside the app.
-Linux embeds the files in okou-node and installs them under the service
-user's `~/.local/share/okou/agent-tools`. Install and authenticate the
-desired coding CLI separately. The Agent tab passes `--interactive` to
-`kantutani start` and `kantutani resume`. This keeps the CLI's own hooks and
-approval prompts in place without adding any hooks. Reconnecting attaches
-to the running terminal. After a session ends, Resume opens the saved
-conversation by ID when available. Without a saved ID, choose a conversation
-in the native history picker (`codex resume` for Codex or `/resume` for
-Antigravity) from the session's working directory.
+Install and authenticate your coding CLI separately. The Agent tab launches
+its interactive TUI through Herdr Core JSON-RPC. Reconnecting attaches to the
+running terminal. A Core document keeps names, working directories, agent
+types and optional conversation IDs after terminal history expires. On the
+first start or resume after upgrading, the Node imports earlier interactive
+sessions belonging to the same Core. Resume opens a saved conversation by ID
+when available. Otherwise choose a conversation in the native history picker
+(`codex resume` for Codex or `/resume` for Antigravity).
 
 ## Updates
 
