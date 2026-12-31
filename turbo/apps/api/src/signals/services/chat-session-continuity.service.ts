@@ -15,7 +15,7 @@ export interface ChatThreadContinuation {
   readonly recoverHistory: boolean;
 }
 
-export function computeThreadSessionHash(args: {
+function computeThreadSessionHash(args: {
   readonly framework: SessionFramework;
   readonly connectionId: string;
 }): string {

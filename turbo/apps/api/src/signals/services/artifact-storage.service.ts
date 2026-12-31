@@ -154,7 +154,7 @@ interface ResolvedArtifactMultipartUpload {
   }[];
 }
 
-export function artifactObjectMetadata(
+function artifactObjectMetadata(
   userId: string,
   id: string,
   filename: string,

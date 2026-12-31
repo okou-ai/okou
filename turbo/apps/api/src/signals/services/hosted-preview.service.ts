@@ -28,7 +28,7 @@ import {
 } from "./private-artifact-storage.service";
 
 /** Original-byte identity; never shares an allocation with normalized covers. */
-export function hostedPreviewArtifactId(
+function hostedPreviewArtifactId(
   deploymentId: string,
   preview: HostedSitePreview,
 ): string {
@@ -39,7 +39,7 @@ export function hostedPreviewArtifactId(
 }
 
 /** Shared original-upload staging identity and historical normalized cover ID. */
-export function hostedPreviewLegacyArtifactId(
+function hostedPreviewLegacyArtifactId(
   deploymentId: string,
   preview: HostedSitePreview,
 ): string {
@@ -54,7 +54,7 @@ export function hostedPreviewLegacyArtifactId(
  * records/references are retained; API drain alone cannot retire normalized IDs.
  * Readers must check readiness and owner/org for each candidate they use.
  */
-export function hostedPreviewArtifactIds(
+function hostedPreviewArtifactIds(
   deploymentId: string,
   preview: HostedSitePreview,
 ): readonly string[] {

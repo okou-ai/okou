@@ -103,7 +103,7 @@ const RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT = [
   '   - "none": no useful follow-up applies (omit prompt).',
 ].join("\n");
 
-export interface ChatCompletionContextMessage {
+interface ChatCompletionContextMessage {
   readonly role: "user" | "assistant";
   readonly content: string;
 }
