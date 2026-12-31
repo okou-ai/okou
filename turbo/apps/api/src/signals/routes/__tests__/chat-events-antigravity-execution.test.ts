@@ -1286,13 +1286,46 @@ describe("Antigravity execution", () => {
         );
         expect(beforeBuffer.body).toMatchObject({
           headers: { Authorization: "Bearer cached-google-access-2" },
+          expiresAt: Math.floor(now() / 1000) + 1,
           refreshedConnectors: [],
           refreshedSecrets: [],
         });
         expect(refreshCount).toBe(2);
 
-        // Advancing into the 60s expiry buffer triggers one fresh refresh.
-        mockNow(baseTimeMs + 540 * 1000);
+        async function expectUnusableToken(forceRefresh: boolean) {
+          const result = await firewall.requestFirewallAuth(
+            firewallHeaders,
+            { ...firewallBody, forceRefresh },
+            [502],
+          );
+          expect(result.body).toMatchObject({
+            error: {
+              code: "TOKEN_REFRESH_FAILED",
+              connectors: ["antigravity"],
+              failureReason: "upstream_provider",
+            },
+          });
+          expect(result.body).not.toHaveProperty("headers");
+        }
+
+        // The same cached token enters the 60s buffer during KMS decryption.
+        server.use(
+          http.post(
+            "https://kms.us-west-2.amazonaws.com/",
+            ({ request }) => {
+              if (
+                request.headers.get("x-amz-target") === "TrentService.Decrypt"
+              ) {
+                mockNow(now() + 1000);
+              }
+            },
+            { once: true },
+          ),
+        );
+        await expectUnusableToken(false);
+        expect(refreshCount).toBe(2);
+
+        // The next ordinary request refreshes once.
         const expired = await firewall.requestFirewallAuth(
           firewallHeaders,
           { ...firewallBody, forceRefresh: false },
@@ -1370,18 +1403,7 @@ describe("Antigravity execution", () => {
               { once: true },
             ),
           );
-          const short = await firewall.requestFirewallAuth(
-            firewallHeaders,
-            { ...firewallBody, forceRefresh: true },
-            [502],
-          );
-          expect(short.body).toMatchObject({
-            error: {
-              code: "TOKEN_REFRESH_FAILED",
-              connectors: ["antigravity"],
-              failureReason: "upstream_provider",
-            },
-          });
+          await expectUnusableToken(true);
         }
         const recovered = await firewall.requestFirewallAuth(
           firewallHeaders,

@@ -9,7 +9,7 @@ import { delay } from "signal-timers";
 import { number, object, string } from "zod";
 
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
-import { deadlineAfter, nowDate } from "../../lib/time";
+import { deadlineAfter, now } from "../../lib/time";
 import { rootSignal$ } from "../context/root";
 import { db$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
@@ -57,8 +57,7 @@ export class RunAccountUnavailable extends Error {
 
 export class RunTokenRefreshError extends Error {}
 
-export const RUN_TOKEN_REFRESH_BUFFER_SECS = 60;
-
+const REFRESH_BUFFER_SECS = 60;
 const MAX_REFRESH_ATTEMPTS = 2;
 const REFRESH_RETRY_BACKOFF_MS = 250;
 
@@ -67,10 +66,8 @@ const refreshResponseSchema = object({
   expires_in: number().positive(),
 });
 
-function accessTokenNeedsRefresh(tokenExpiresAt: Date): boolean {
-  const expiresAtSeconds = Math.floor(tokenExpiresAt.getTime() / 1000);
-  const nowSeconds = Math.floor(nowDate().getTime() / 1000);
-  return expiresAtSeconds <= nowSeconds + RUN_TOKEN_REFRESH_BUFFER_SECS;
+function refreshAtSeconds(tokenExpiresAt: Date): number {
+  return Math.floor(tokenExpiresAt.getTime() / 1000) - REFRESH_BUFFER_SECS;
 }
 
 async function decryptSecret(
@@ -232,7 +229,7 @@ const readRunAccount$ = command(
 
 interface AccessGrant {
   readonly accessToken: string;
-  readonly expiry: Date;
+  readonly refreshAt: number;
   readonly refreshed: boolean;
 }
 
@@ -246,11 +243,11 @@ async function cachedAccessToken(
   const accessSecret = bundle.secrets.find((row) => {
     return row.name === RUN_ACCESS_SECRETS[type];
   });
-  if (
-    !accessSecret ||
-    !tokenExpiresAt ||
-    accessTokenNeedsRefresh(tokenExpiresAt)
-  ) {
+  if (!accessSecret || !tokenExpiresAt) {
+    return null;
+  }
+  const refreshAt = refreshAtSeconds(tokenExpiresAt);
+  if (refreshAt <= Math.floor(now() / 1000)) {
     return null;
   }
   const accessToken = await decryptSecret(
@@ -262,7 +259,7 @@ async function cachedAccessToken(
   if (!accessToken.trim()) {
     throw new Error("Stored subscription access token is empty");
   }
-  return { accessToken, expiry: tokenExpiresAt, refreshed: false };
+  return { accessToken, refreshAt, refreshed: false };
 }
 
 async function exchangeRefreshToken(
@@ -317,7 +314,7 @@ const refreshAndPublish$ = command(
     const { scope, refreshSecret, featureSwitchContext } = args;
     const { type } = scope;
     const accessName = RUN_ACCESS_SECRETS[type];
-    const startedAt = nowDate().getTime();
+    const startedAt = now();
     const refreshed = await exchangeRefreshToken(
       type,
       args.refreshToken,
@@ -352,13 +349,11 @@ const refreshAndPublish$ = command(
         signal,
       );
       if (persisted) {
-        // Keep any rotation, but never hand the host a grant already due for refresh.
-        if (accessTokenNeedsRefresh(expiry)) {
-          throw new RunTokenRefreshError(
-            "The refreshed access token has no usable lifetime",
-          );
-        }
-        return { accessToken: data.access_token, expiry, refreshed: true };
+        return {
+          accessToken: data.access_token,
+          refreshAt: refreshAtSeconds(expiry),
+          refreshed: true,
+        };
       }
     } else {
       const marked = await set(

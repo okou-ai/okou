@@ -7,7 +7,6 @@ import {
 } from "./google-workspace-access";
 import {
   RUN_ACCESS_SECRETS,
-  RUN_TOKEN_REFRESH_BUFFER_SECS,
   RunAccountUnavailable,
   RunTokenRefreshError,
   resolveRunAccessToken$,
@@ -342,6 +341,12 @@ interface PreparedRunSubscriptionFirewallAuth {
   readonly provider: keyof typeof RUN_ACCESS_SECRETS;
   readonly accountId: string;
   readonly featureSwitchContext: FeatureSwitchContext;
+}
+
+function runSubscriptionProvider(secrets: ReadonlySet<string>) {
+  return (["antigravity", "grok"] as const).find((type) => {
+    return secrets.has(RUN_ACCESS_SECRETS[type]);
+  });
 }
 
 interface DeferredCodexRuntimeGroup {
@@ -2996,6 +3001,14 @@ export const admitPreparedFirewallAuthResponse$ = command(
     }
     const { mcpRequest, matchedFirewall } = args.body;
     if (!mcpRequest) {
+      // Decryption, refresh and final Run admission can outlast the host deadline.
+      const { expiresAt, resolvedSecrets } = response.body;
+      if (expiresAt !== null && expiresAt <= currentSecond()) {
+        const provider = runSubscriptionProvider(new Set(resolvedSecrets));
+        if (provider) {
+          return tokenRefreshFailed([provider], "upstream_provider");
+        }
+      }
       return response;
     }
     const allowed = await set(
@@ -4493,9 +4506,7 @@ const resolveRunSubscriptionFirewallAuthMaterial$ = command(
       material: {
         secrets: { [secret]: grant.value.accessToken },
         vars: {},
-        expiresAt:
-          Math.floor(grant.value.expiry.getTime() / 1000) -
-          RUN_TOKEN_REFRESH_BUFFER_SECS,
+        expiresAt: grant.value.refreshAt,
         refreshedConnectors: grant.value.refreshed ? [provider] : [],
         refreshedSecrets: grant.value.refreshed ? [secret] : [],
         missingSecretFailure: { kind: "connector-not-configured" },
@@ -4768,9 +4779,7 @@ const prepareFirewallAuthRequest$ = command(
       return { ok: false, response: rejection };
     }
     let preparation: FirewallAuthPreparation<PreparedFirewallAuth>;
-    const provider = (["antigravity", "grok"] as const).find((type) => {
-      return referenced.secrets.has(RUN_ACCESS_SECRETS[type]);
-    });
+    const provider = runSubscriptionProvider(referenced.secrets);
     if (provider) {
       // Model firewall rules are installed by the trusted Runner. The request
       // identifies an alias only; account authority comes from the Run row.
