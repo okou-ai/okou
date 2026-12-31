@@ -185,7 +185,10 @@ import {
   withServerSourceAnnotation,
 } from "./chat-user-message.service";
 import { env } from "../../lib/env";
-import type { ModelCatalog } from "./model-catalog.service";
+import {
+  type ModelCatalog,
+  visibleModelSettings,
+} from "./model-catalog.service";
 import { isCatalogCodexServiceTierSupported } from "./model-route-capabilities.service";
 import type { ExecutionOrgPlan } from "./execution-org-context.service";
 import {
@@ -1154,8 +1157,9 @@ const resolveSendThread$ = command(
     const memberMetadata = await get(args.context.memberMetadata$);
     signal.throwIfAborted();
     const defaults = {
-      modelSettings: modelSettingsSchema.parse(
-        memberMetadata.preferences?.modelSettings ?? {},
+      modelSettings: visibleModelSettings(
+        args.catalog,
+        memberMetadata.preferences?.modelSettings,
       ),
     };
     const runSettings = requestedThreadRunSettings(args.catalog, args.body, {

@@ -2,6 +2,10 @@ import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { RECENT_CHAT_THREAD_LIMIT } from "@okouai/api-contracts/validators/chat-threads";
 
 import { db$, writeDb$ } from "../external/db";
+import {
+  loadModelCatalog$,
+  visibleModelSettings,
+} from "./model-catalog.service";
 import { deleteChatThreadDraft$ } from "./chat-thread-draft-write.service";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { reconcileAutomationEventWatches$ } from "./automation-event-watch-lifecycle.service";
@@ -461,7 +465,17 @@ export const createChatThread$ = command(
     if (!read) {
       throw new Error("Initial chat thread values are missing");
     }
-    const prepared = preparedOrdinaryThread(args, plan, read);
+    // The welcome thread reads its defaults in the initialization statement.
+    const prepared = preparedOrdinaryThread(args, plan, {
+      ...read,
+      modelSettings:
+        args.modelSettings === undefined
+          ? visibleModelSettings(
+              await set(loadModelCatalog$, signal),
+              read.modelSettings,
+            )
+          : read.modelSettings,
+    });
     const db = set(writeDb$);
     const ctes = chatThreadInitializationCtes({
       values: prepared.values,

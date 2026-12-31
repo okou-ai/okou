@@ -3,6 +3,10 @@ import {
   isPersonalSubscriptionProviderType,
 } from "@okouai/api-contracts/contracts/model-provider-types";
 import {
+  modelSettingsSchema,
+  type ModelSettings,
+} from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import {
   AUTO_SELECTED_MODEL,
   autoRunBillingProvider,
   autoRunPricingLongContextMinTotalInputTokens,
@@ -66,6 +70,19 @@ export type ModelCatalog<Model extends CatalogModel = CatalogModel> = Readonly<{
   /** Keep disabled previews addressable for admission, but out of client discovery. */
   hiddenModels: ReadonlySet<string>;
 }>;
+
+/** Preferences and new threads expose the same defaults. Keep the stored
+ * settings intact so a route can be enabled again without losing its effort. */
+export function visibleModelSettings(
+  catalog: ModelCatalog,
+  settings: ModelSettings = {},
+): ModelSettings {
+  const visible = modelSettingsSchema.parse(settings);
+  for (const hidden of catalog.hiddenModels) {
+    delete visible[hidden];
+  }
+  return visible;
+}
 
 /** Project an Auto preset without mutating the shared catalog. */
 export function modelCatalogWithAutoPreset(

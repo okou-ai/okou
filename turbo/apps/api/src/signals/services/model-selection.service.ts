@@ -61,6 +61,14 @@ export interface ModelFirstPin {
 export interface DefaultModelFirstPin extends ModelFirstPin {
   readonly serviceTier: ChatThreadServiceTier | null;
 }
+/** A saved personal choice can retain its owner even after losing its route. */
+export function isUnavailablePersonalPin(pin: ModelFirstPin): boolean {
+  return (
+    pin.modelProviderCredentialScope === "member" &&
+    pin.modelProviderId === null
+  );
+}
+
 /** New thread, member, input and Run selections use the canonical Auto ID. */
 export function autoSelectionPin(): ModelFirstPin {
   return {
@@ -327,8 +335,7 @@ export function replacementSubscriptionRequired(
     : undefined;
   if (
     label === undefined ||
-    pin.modelProviderCredentialScope !== "member" ||
-    pin.modelProviderId !== null ||
+    !isUnavailablePersonalPin(pin) ||
     !isReplacedModelSelection(catalog, selectedId) ||
     resolveCatalogRunModel(catalog, pin.selectedModel) === null
   ) {

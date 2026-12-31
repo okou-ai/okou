@@ -208,8 +208,22 @@ test("a linked Grok account leaves other subscriptions usable while its route is
     email: "preview@example.com",
     orgRole: "org:member" as const,
   };
-  const existing =
-    await createRunsApi(context).ensurePersonalSubscriptionModel(actor);
+  await createRunsApi(context).connectClaudeSubscription(actor);
+  const existing = "claude-fable-5-1";
+  const preferences = setupApp({ context, routes: userModelPreferenceRoutes })(
+    userModelPreferenceContract,
+  );
+  await accept(
+    preferences.update({
+      headers,
+      body: {
+        selectedModel: existing,
+        serviceTier: null,
+        modelSettingsPatch: { model: existing, effort: "high" },
+      },
+    }),
+    [200],
+  );
   await fixture.toggle(true);
   await fixture.connect("preview");
   const model = "grok-4.7";
@@ -220,13 +234,13 @@ test("a linked Grok account leaves other subscriptions usable while its route is
   const runModels = setupApp({ context, routes: runModelsRoutes })(
     runModelsMainContract,
   );
-  const preferences = setupApp({ context, routes: userModelPreferenceRoutes })(
-    userModelPreferenceContract,
-  );
   const models = (await accept(v2.list({ headers }), [200])).body;
-  expect(models.preference.selectedModel).toBe(existing.model);
+  expect(models.preference.selectedModel).toBe(existing);
+  expect(models.preference.modelSettings).toStrictEqual({
+    [existing]: { effort: "high" },
+  });
   expect(models.models).toContainEqual(
-    expect.objectContaining({ id: existing.model, provider: "claude" }),
+    expect.objectContaining({ id: existing, provider: "claude" }),
   );
   expect(models.providerClis).not.toHaveProperty("grok");
   expect(models.models).not.toContainEqual(
@@ -240,18 +254,33 @@ test("a linked Grok account leaves other subscriptions usable while its route is
   await accept(
     preferences.update({
       headers,
-      body: { selectedModel: model, serviceTier: null },
+      body: {
+        selectedModel: model,
+        serviceTier: null,
+        modelSettingsPatch: { model, effort: "high" },
+      },
     }),
     [400],
   );
-  await createChatFilesBddApi(context).requestCreateThread(
-    actor,
-    { model },
-    [400],
+  const chat = createChatFilesBddApi(context);
+  await chat.requestCreateThread(actor, { model }, [400]);
+  const current = (await accept(v2.list({ headers }), [200])).body.preference;
+  expect(current).toStrictEqual(models.preference);
+
+  const thread = await chat.createThread(actor, { model: null });
+  const metadata = await chat.readThreadMetadata(actor, thread.id);
+  expect(metadata.modelSettings).toStrictEqual(current.modelSettings);
+  const feed = await chat.requestThreadEvents(actor, {}, [200]);
+  if (feed.status !== 200) {
+    throw new Error("Expected the initial thread feed");
+  }
+  expect(feed.body.events).toContainEqual(
+    expect.objectContaining({
+      kind: "created",
+      chatThreadId: thread.id,
+      modelSettings: current.modelSettings,
+    }),
   );
-  expect(
-    (await accept(v2.list({ headers }), [200])).body.preference.selectedModel,
-  ).toBe(existing.model);
 });
 
 test("grok-device-auth-002 preserves slow_down across polls and ends denied sessions", async () => {

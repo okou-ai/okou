@@ -1,6 +1,6 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { RETIRED_WORKFLOW_RUN_MESSAGE } from "./official-workflow-constants";
-import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
+import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import {
   workflowUserAutomationThreads,
   workflows,
@@ -9,10 +9,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 
-import {
-  modelSettingsSchema,
-  type ModelSettings,
-} from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
@@ -20,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import { db$, writeDb$ } from "../external/db";
 
 import {
+  isUnavailablePersonalPin,
   resolveDefaultModelFirstPin$,
   type DefaultModelFirstPin,
 } from "./model-selection.service";
@@ -41,7 +39,7 @@ const loadWorkflowThreadDefaults$ = command(
     signal: AbortSignal,
   ): Promise<WorkflowThreadPreparation> => {
     const db = set(writeDb$);
-    const [[context], [member]] = await Promise.all([
+    const [[context], defaults] = await Promise.all([
       db
         .select({
           officialDefinitionName: workflows.officialDefinitionName,
@@ -54,18 +52,7 @@ const loadWorkflowThreadDefaults$ = command(
           ),
         )
         .limit(1),
-      db
-        .select({
-          modelSettings: orgMembersMetadata.modelSettings,
-        })
-        .from(orgMembersMetadata)
-        .where(
-          and(
-            eq(orgMembersMetadata.orgId, args.orgId),
-            eq(orgMembersMetadata.userId, args.userId),
-          ),
-        )
-        .limit(1),
+      set(loadNewChatThreadDefaults$, args, signal),
     ]);
     signal.throwIfAborted();
     if (context && context.officialDefinitionName !== null) {
@@ -85,7 +72,7 @@ const loadWorkflowThreadDefaults$ = command(
       title: args.workflowTitle,
       hidden: false,
       initialModel,
-      modelSettings: modelSettingsSchema.parse(member?.modelSettings ?? {}),
+      modelSettings: defaults.modelSettings,
     };
   },
 );
@@ -128,10 +115,8 @@ export const loadWorkflowUserAutomationThreadId$ = command(
 export const prepareWorkflowUserAutomationThread$ = command(
   async ({ set }, args: WorkflowThreadDefaults, signal: AbortSignal) => {
     const defaults = await set(loadWorkflowThreadDefaults$, args, signal);
-    const pin = defaults.initialModel;
     if (
-      pin.modelProviderCredentialScope === "member" &&
-      pin.modelProviderId === null &&
+      isUnavailablePersonalPin(defaults.initialModel) &&
       !(await set(loadWorkflowUserAutomationThreadId$, args, signal))
     ) {
       return {

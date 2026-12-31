@@ -19,16 +19,17 @@ import type {
   UpdateUserModelPreferenceRequest,
   UserModelPreferenceResponse,
 } from "@okouai/api-contracts/contracts/user-model-preference";
-import { isCatalogModelRunnable, modelCatalog$ } from "./model-catalog.service";
+import {
+  isCatalogModelRunnable,
+  modelCatalog$,
+  visibleModelSettings,
+} from "./model-catalog.service";
 import {
   imageModelPreferenceFieldsFor,
   imageModelPreferenceId,
   currentImageModelId,
 } from "@okouai/api-contracts/contracts/image-models";
-import {
-  modelSettingsSchema,
-  withModelReasoningEffort,
-} from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import { withModelReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { and, eq, sql } from "drizzle-orm";
@@ -150,10 +151,7 @@ export function userModelPreference({
     const imagePreference = imageModelPreferenceFieldsFor(
       row?.selectedImageModel,
     );
-    const modelSettings = modelSettingsSchema.parse(row?.modelSettings ?? {});
-    for (const hidden of catalog.hiddenModels) {
-      delete modelSettings[hidden];
-    }
+    const modelSettings = visibleModelSettings(catalog, row?.modelSettings);
     return {
       selectedModel,
       modelSettings,
