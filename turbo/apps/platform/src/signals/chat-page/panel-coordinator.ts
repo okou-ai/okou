@@ -316,6 +316,12 @@ export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
   detach(set(restoreNarrowPanelScroll$, signal), Reason.DomCallback);
 });
 
+export const popOutMacAgent$ = command(({ set }, signal: AbortSignal) => {
+  if (!signal.aborted && set(nodePanel.popOutAgent$)) {
+    set(closeWorkspacePanel$, signal);
+  }
+});
+
 export const openThreadRemote$ = command(
   ({ set }, threadId: string | undefined, target: RemoteTarget) => {
     set(prepareNarrowPanelScroll$);

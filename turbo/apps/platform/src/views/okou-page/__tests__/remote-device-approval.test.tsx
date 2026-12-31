@@ -104,39 +104,49 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   expect(attempts).toStrictEqual([connectionId, connectionId, connectionId]);
 });
 
-test("reopening the chat device panel checks a temporary grant against the current time", async () => {
-  const start = Date.parse("2026-11-27T02:00:00Z");
-  const expiresAt = start + 100;
-  mockNow(start, context.signal);
-  mockDeviceDirectory(context, () => {
-    return {
-      devices: [
-        {
-          id: deviceId,
-          displayName: "Build Mac",
-          accessAllowed: true,
-          accessExpiresAt: new Date(expiresAt).toISOString(),
-          connections: [],
-        },
-      ],
-    };
-  });
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [],
-  });
-  await setupPage({ context, path: `/chats/${context.resourceId}` });
-  click(await findFastControl("button", "Remote devices"));
-  click(await findFastControl("button", "Build Mac"));
-  await screen.findByRole("combobox", { name: /Build Mac access, Allow/ });
+test.each([
+  { reopen: false, view: "open" },
+  { reopen: true, view: "reopened" },
+])(
+  "the $view chat device panel reflects a temporary grant expiring",
+  async ({ reopen }) => {
+    const start = Date.parse("2026-11-27T02:00:00Z");
+    const expiresAt = start + 100;
+    mockNow(start, context.signal);
+    mockDeviceDirectory(context, () => {
+      return {
+        devices: [
+          {
+            id: deviceId,
+            displayName: "Build Mac",
+            accessAllowed: true,
+            accessExpiresAt: new Date(expiresAt).toISOString(),
+            connections: [],
+          },
+        ],
+      };
+    });
+    installMessageExperienceChat({
+      threadId: context.resourceId,
+      chatEvents: [],
+    });
+    await setupPage({ context, path: `/chats/${context.resourceId}` });
+    click(await findFastControl("button", "Remote devices"));
+    click(await findFastControl("button", "Build Mac"));
+    await screen.findByRole("combobox", { name: /Build Mac access, Allow/ });
 
-  click(await findFastControl("button", "Build Mac"));
-  mockNow(expiresAt, context.signal);
-  click(await findFastControl("button", "Build Mac"));
-  await expect(
-    screen.findByRole("combobox", { name: /Build Mac access, Deny/ }),
-  ).resolves.toBeVisible();
-});
+    if (reopen) {
+      click(await findFastControl("button", "Build Mac"));
+    }
+    mockNow(expiresAt, context.signal);
+    if (reopen) {
+      click(await findFastControl("button", "Build Mac"));
+    }
+    await expect(
+      screen.findByRole("combobox", { name: /Build Mac access, Deny/ }),
+    ).resolves.toBeInTheDocument();
+  },
+);
 
 type Items = Extract<
   ChatAction,

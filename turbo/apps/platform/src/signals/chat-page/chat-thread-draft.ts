@@ -17,6 +17,7 @@ export function createThreadDraftLoad(
   const hasLocalDraft$ = computed((get) => {
     return (
       get(draft.hasLocalInput$) ||
+      get(draft.quotedMedia$).length > 0 ||
       get(draft.attachments$).length > 0 ||
       get(draft.voiceClipIds$).length > 0
     );

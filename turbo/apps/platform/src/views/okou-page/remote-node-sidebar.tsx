@@ -6,7 +6,9 @@ import type {
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
-import { now } from "../../lib/time.ts";
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
+import { popOutMacAgent$ } from "../../signals/chat-page/panel-coordinator.ts";
+import { useClosePanel } from "./use-panel-actions.ts";
 import type { NodeTool } from "../../signals/panel-routes.ts";
 import { panelRouteParams$ } from "../../signals/route.ts";
 import {
@@ -18,7 +20,6 @@ import { desktopHref } from "../../signals/remote-desktop.ts";
 import {
   thisMac$,
   canOpenViewer,
-  openMacAgent$,
   openMacViewer$,
 } from "../../signals/desktop-computer.ts";
 import { ProjectWorkspace } from "../projects/project-git.tsx";
@@ -37,13 +38,13 @@ import { RemoteTerminal } from "./remote-terminal.tsx";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 
-function usePopout(tab: NodeTool, connectionId: string, onClose: () => void) {
+function usePopout(tab: NodeTool, connectionId: string) {
   // The destination must follow the selection, even before the host attaches.
   const params = useGet(panelRouteParams$);
   const session = useGet(nodePanel.terminal.sessionId$);
   const mac = useGet(thisMac$);
   const open = useSet(openMacViewer$);
-  const openAgent = useSet(openMacAgent$);
+  const openAgent = useClosePanel(popOutMacAgent$);
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
     if (
       !canOpenViewer(mac, tab, connectionId) ||
@@ -62,10 +63,7 @@ function usePopout(tab: NodeTool, connectionId: string, onClose: () => void) {
       if (!mac.computersAvailable) {
         return undefined;
       }
-      return () => {
-        openAgent(connectionId, name);
-        onClose();
-      };
+      return openAgent;
     }
     const destination = new URLSearchParams({
       scope: "remote-control",
@@ -212,7 +210,7 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
   const { terminal, desktop } = getNodeCapabilities(
     device,
     connection,
-    now(),
+    useDeviceAccessTime(),
     mac,
   );
   const agent = !!connection.supportsAgent && !!connection.supportsTerminal;
@@ -224,7 +222,7 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
     project: true,
   };
   const tool = supported[requested] ? requested : "dashboard";
-  const popout = usePopout(tool, id, onClose);
+  const popout = usePopout(tool, id);
   const select = useSet(nodePanel.select$);
   const mount = useSet(nodePanel.mount$);
   const shown = useSet(nodePanel.dashboardShown$);
@@ -302,6 +300,7 @@ export function RemoteNodeSidebar({
 }) {
   const { t } = useTranslation();
   const result = useLastLoadable(panelDevice$);
+  const time = useDeviceAccessTime();
   const data = result.state === "hasData" ? result.data : undefined;
   const device = data?.device;
   const connection = data?.connection;
@@ -333,8 +332,8 @@ export function RemoteNodeSidebar({
           key={JSON.stringify([
             connection.id,
             device.ownerAccess,
-            deviceAccessAllowed(device, now(), "exec"),
-            deviceAccessAllowed(device, now(), "desktop"),
+            deviceAccessAllowed(device, time, "exec"),
+            deviceAccessAllowed(device, time, "desktop"),
             connection.supportsTerminal,
             connection.supportsAgent,
             connection.supportsRemoteDesktop,

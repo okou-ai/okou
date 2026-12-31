@@ -1086,7 +1086,6 @@ export function useSlashActionsMenu({
   readonly query: string | undefined;
   readonly workflows: readonly ComposerSlashWorkflowMatch[];
   readonly panel: {
-    readonly leave: () => void;
     readonly newWorkflow: () => void;
     readonly manageWorkflows: () => void;
   };
@@ -1094,17 +1093,8 @@ export function useSlashActionsMenu({
   const enabled = useSlashActionsEnabled();
   const selectedIndex = useGet(composer.suggestion.selectedSuggestionIndex$);
   const insertWorkflow = useSet(composer.workflow.insertWorkflow$);
-  const chatActions = useSlashActions(composer, panel.leave);
-  const capabilities = useComposerCapabilities(composer);
-  const capabilityActions = capabilities.map((capability) => {
-    return {
-      ...capability,
-      run: () => {
-        panel.leave();
-        capability.run();
-      },
-    };
-  });
+  const chatActions = useSlashActions(composer);
+  const capabilityActions = useComposerCapabilities(composer, "slash");
   const actions = [...capabilityActions, ...(enabled ? chatActions : [])];
   const overview = useSlashActionsOverview({
     composer,

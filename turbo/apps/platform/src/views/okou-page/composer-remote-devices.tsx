@@ -1,3 +1,4 @@
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { NodeActions } from "./remote-node-actions.tsx";
 import { ServicePermissionButton } from "./remote-service-permissions.tsx";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
@@ -9,7 +10,6 @@ import type {
 import { Button } from "@okouai/ui";
 import { useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { ReactNode } from "react";
-import { now } from "../../lib/time.ts";
 
 import {
   canOpenBrowserPanel,
@@ -127,6 +127,6 @@ export function NodeShortcut({
 export function useComposerDevices() {
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
-  const time = now();
+  const time = useDeviceAccessTime();
   return { load, devices, time };
 }

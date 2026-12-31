@@ -8,7 +8,7 @@ import {
   userPreferencesContract,
   type UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, setupPage, fill } from "../../../__tests__/page-helper.ts";
@@ -92,42 +92,70 @@ test("A failed save leaves the selected format available for sending", async () 
   expect(screen.queryByText("Save failed")).toBeNull();
 });
 
-test("Switching format again updates immediately and starts both saves without waiting", async () => {
-  context.mocks.data.userPreferences({ presentationFormat: "html" });
-  const first = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  const writes: string[] = [];
-  context.mocks.api(
-    userPreferencesContract.update,
-    async ({ body, respond }) => {
-      const format = body.presentationFormat;
-      if (!format) {
-        throw new Error("Expected a presentation format");
+test.each([
+  { changeWorkspace: false, outcome: "starts both saves without waiting" },
+  {
+    changeWorkspace: true,
+    outcome: "keeps the next workspace independent",
+  },
+])(
+  "Switching again updates immediately and $outcome",
+  async ({ changeWorkspace }) => {
+    context.mocks.data.userPreferences({ presentationFormat: "html" });
+    const first = context.mocks.deferred<AbortSignal>();
+    const release = context.mocks.deferred<void>();
+    const writes: string[] = [];
+    context.mocks.api(
+      userPreferencesContract.update,
+      async ({ request, body, respond }) => {
+        const format = body.presentationFormat;
+        if (!format) {
+          throw new Error("Expected a presentation format");
+        }
+        writes.push(format);
+        if (writes.length === 1) {
+          first.resolve(request.signal);
+          await release.promise;
+        }
+        return respond(200, preferences(format));
+      },
+    );
+    const trigger = await openFormat();
+    try {
+      click(trigger);
+      click(await screen.findByRole("option", { name: "PowerPoint" }));
+      const superseded = await first.promise;
+      expect(trigger).toHaveTextContent("PowerPoint");
+      click(trigger);
+      click(await screen.findByRole("option", { name: "Web slides" }));
+      expect(trigger).toHaveTextContent("Web slides");
+      await waitFor(() => {
+        expect(writes).toStrictEqual(["pptx", "html"]);
+        expect(superseded.aborted).toBeTruthy();
+      });
+      if (changeWorkspace) {
+        act(() => {
+          context.mocks.clerk().organization({
+            activeOrg: { id: "another-workspace", name: "Another Workspace" },
+            memberships: [{ id: "another-workspace" }],
+          });
+          context.mocks.clerk().stateChanged();
+        });
       }
-      writes.push(format);
-      if (writes.length === 1) {
-        first.resolve();
-        await release.promise;
-      }
-      return respond(200, preferences(format));
-    },
-  );
-  const trigger = await openFormat();
-  try {
-    click(trigger);
-    click(await screen.findByRole("option", { name: "PowerPoint" }));
-    await first.promise;
-    expect(trigger).toHaveTextContent("PowerPoint");
-    click(trigger);
-    click(await screen.findByRole("option", { name: "Web slides" }));
-    expect(trigger).toHaveTextContent("Web slides");
+    } finally {
+      release.resolve();
+    }
+    if (changeWorkspace) {
+      click(trigger);
+      click(await screen.findByRole("option", { name: "PowerPoint" }));
+    }
     await waitFor(() => {
-      expect(writes).toStrictEqual(["pptx", "html"]);
+      expect(writes).toStrictEqual(
+        changeWorkspace ? ["pptx", "html", "pptx"] : ["pptx", "html"],
+      );
     });
-  } finally {
-    release.resolve();
-  }
-});
+  },
+);
 
 test("Selecting an HTML-only built-in presentation template locks the format picker to Web slides without overwriting saved PPTX preference", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });

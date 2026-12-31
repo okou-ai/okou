@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { test, expect, vi } from "vitest";
+import { setupSentryLogger } from "../../../lib/sentry.ts";
 import {
   click,
   setupPage,
@@ -44,6 +45,38 @@ const context = testContext();
 
 vi.hoisted(() => {
   window.location.href = "https://app.okou.ai/";
+});
+
+test("denying microphone permission releases the Opus encoder before the next recording", async () => {
+  const closed = vi.fn<() => void>();
+  context.mocks.browser.voiceInput({
+    opus: true,
+    microphoneDenied: true,
+    onEncoderClose: closed,
+  });
+  await setupPage({ context, path: "/" });
+  click(await findEnabledControl("Voice input"));
+  await waitFor(() => {
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+  await expect(findEnabledControl("Voice input")).resolves.toBeEnabled();
+});
+
+test("stopping releases the microphone even when the last audio chunk cannot be stored", async () => {
+  context.mocks.sentry();
+  setupSentryLogger();
+  const stopped = vi.fn<() => void>();
+  context.mocks.browser.voiceInput({ rms: 0.2, onTrackStop: stopped });
+  await setupPage({ context, path: "/" });
+  click(await findEnabledControl("Voice input"));
+  const stop = await findEnabledControl("Send recording");
+  const failed = vi.fn<() => void>();
+  context.mocks.browser.failNextIndexedDbAdd(failed);
+  click(stop);
+  await waitFor(() => {
+    expect(failed).toHaveBeenCalledOnce();
+    expect(stopped).toHaveBeenCalledWith();
+  });
 });
 
 test("chat-capability-voice-draft-loading-001 the tray opens with the microphone, the first real PCM buffer enables Send recording and neither buffer is lost", async () => {

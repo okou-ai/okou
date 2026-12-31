@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import type { ResolvedAttachFile } from "@okouai/api-contracts/contracts/chat-threads";
 import type {
   AttachmentFileInfo,
-  DraftSignals,
+  DraftSnapshot,
   ChatAttachment,
 } from "../okou-page/chat-draft.ts";
 import { formatMediaQuotes, type MediaQuote } from "../../lib/media-quote.ts";
@@ -66,11 +66,11 @@ export function collectSuccessfulAttachmentInfos(
 export const prepareUserMessageFromDraft$ = command(
   async (
     { get },
-    draft: DraftSignals,
+    draft: DraftSnapshot,
     prompt: string,
     signal: AbortSignal,
   ): Promise<PreparedUserMessage | null> => {
-    const allAttachments = get(draft.attachments$);
+    const allAttachments = draft.attachments;
     const allInfos = await Promise.allSettled(
       allAttachments.map((a) => {
         return get(a.fileInfo$);
@@ -86,8 +86,8 @@ export const prepareUserMessageFromDraft$ = command(
     ) {
       return null;
     }
-    const quotedMedia = get(draft.quotedMedia$);
-    const hasVoice = get(draft.voiceClipIds$).length > 0;
+    const quotedMedia = draft.quotedMedia;
+    const hasVoice = draft.voiceClipIds.length > 0;
 
     const trimmedPrompt = prompt.trim();
     if (
