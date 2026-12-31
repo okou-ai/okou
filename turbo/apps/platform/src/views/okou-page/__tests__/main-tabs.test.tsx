@@ -1,6 +1,12 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
   click,
@@ -173,34 +179,46 @@ test("Without workspace mode the current conversation keeps its original header"
   expect(queryFastControl("button", "New tab")).toBeNull();
 });
 
-test("A modified sidebar click opens a second chat and reuses it on the next visit", async () => {
-  await setupPage(workspace(launchPath));
-  await findComposerEditor();
-  fireEvent.click(continuitySidebarLink(notes.id), { metaKey: true });
-  await tab("Launch plan");
-  await tab("Release notes");
-  expect(location.pathname).toBe(notesPath);
-  fireEvent.click(continuitySidebarLink(launch.id), { ctrlKey: true });
-  await waitFor(() => {
-    expect(queryFastControl("tab", "Launch plan")).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
-  expect(
-    queryAllByRoleFast(
-      "tab",
-      screen.getByRole("tablist", { name: "Main tabs" }),
-    ),
-  ).toHaveLength(2);
-});
+test.each([
+  ["Macintosh", { metaKey: true }],
+  ["Windows", { ctrlKey: true }],
+] as const)(
+  "The primary modifier on %s opens a second chat and reuses it on the next visit",
+  async (platform, modifier) => {
+    context.mocks.browser.userAgent(`Mozilla/5.0 (${platform})`);
+    await setupPage(workspace(launchPath));
+    await findComposerEditor();
+    fireEvent.click(continuitySidebarLink(notes.id), modifier);
+    await tab("Launch plan");
+    await tab("Release notes");
+    expect(location.pathname).toBe(notesPath);
+    fireEvent.click(continuitySidebarLink(launch.id), modifier);
+    await waitFor(() => {
+      expect(queryFastControl("tab", "Launch plan")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+    expect(
+      queryAllByRoleFast(
+        "tab",
+        screen.getByRole("tablist", { name: "Main tabs" }),
+      ),
+    ).toHaveLength(2);
+  },
+);
 
-test("A sidebar visit leaves an unfinished message in its own tab", async () => {
+test("A plain sidebar click replaces a chat with an unsent draft and returning restores it", async () => {
   await setupPage(workspace(launchPath));
   await fill(await findComposerEditor(), "Follow up");
   click(continuitySidebarLink(notes.id));
+  await waitFor(() => {
+    expect(location.pathname).toBe(notesPath);
+  });
+  await addTab();
   await tab("Release notes");
-  click(await tab("Launch plan"));
+  expect(queryFastControl("tab", "Launch plan")).toBeNull();
+  click(continuitySidebarLink(launch.id));
   await waitFor(() => {
     expect(location.pathname).toBe(launchPath);
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
@@ -230,6 +248,36 @@ test("Sending from Home opens the new conversation in that same slot", async () 
       ),
     ).toHaveLength(2);
   });
+  await expect(
+    screen.findByTestId("chat-thread-header-title"),
+  ).resolves.toHaveTextContent("New chat");
+});
+
+test("Returning to desktop after a mobile load restores saved tabs without another navigation", async () => {
+  const options = workspace(launchPath);
+  const first = createTestRuntime(context, { preserveStorageOnDispose: true });
+  await setupPage({ ...options, context: first });
+  await addTab();
+  first.dispose();
+  cleanup();
+
+  const viewport = context.mocks.browser.matchMedia(() => {
+    return false;
+  });
+  await setupPage(options);
+  await findComposerEditor();
+  expect(queryFastControl("button", "New tab")).toBeNull();
+  act(() => {
+    viewport.setMatches((query) => {
+      return query.includes("min-width");
+    });
+  });
+  await expect(tab("Launch plan")).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await tab("Home");
+  expect(location.pathname).toBe(launchPath);
 });
 
 test("A saved chat that no longer exists can still be closed", async () => {

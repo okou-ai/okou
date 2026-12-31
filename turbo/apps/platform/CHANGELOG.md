@@ -14,6 +14,76 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.9.0](https://github.com/okou-ai/okou/compare/app-v1.8.0...app-v1.9.0) (2026-12-31)
+
+
+### Features
+
+* **app:** enable the campaign category in create by default ([#61719](https://github.com/okou-ai/okou/issues/61719)) ([0170896](https://github.com/okou-ai/okou/commit/0170896273a2615a03731757da2aefe902f86a82))
+* rank local artifact mentions by chat, project and recent edits ([#61708](https://github.com/okou-ai/okou/issues/61708)) ([3ad9622](https://github.com/okou-ai/okou/commit/3ad96220b33e4d2f3808f65b5607941ecc7f6606))
+
+
+### Bug Fixes
+
+* **app:** align the chat and panel headers ([#61711](https://github.com/okou-ai/okou/issues/61711)) ([2753340](https://github.com/okou-ai/okou/commit/27533402e4aed99330d34a185be331c595fba152))
+* **app:** open skill details in the workspace panel ([#61702](https://github.com/okou-ai/okou/issues/61702)) ([0c06e3c](https://github.com/okou-ai/okou/commit/0c06e3c2ff30637ea74018d4ca5bedc37038f7aa))
+* **app:** show skills and channels inside settings ([#61689](https://github.com/okou-ai/okou/issues/61689)) ([06b6701](https://github.com/okou-ai/okou/commit/06b670122def21698d36dc99a87e0aa28842befe))
+* **app:** wait for pending ably attachments before detaching run output ([#61701](https://github.com/okou-ai/okou/issues/61701)) ([15ee325](https://github.com/okou-ai/okou/commit/15ee325d8a754cf15ceb0d3d16d739bd371f6610))
+
+
+### Refactoring
+
+* join personal device checkpoints with live access across clients ([#61655](https://github.com/okou-ai/okou/issues/61655)) ([d7aca89](https://github.com/okou-ai/okou/commit/d7aca89889e1e930afed6d9643517201852e736a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.134.1
+    * @okouai/core bumped to 8.1074.0
+    * @okouai/ui bumped to 1.40.10
+
+## [1.8.0](https://github.com/okou-ai/okou/compare/app-v1.7.0...app-v1.8.0) (2026-12-31)
+
+
+### Features
+
+* **app:** select adjacent items in the active workspace sidebar ([#61675](https://github.com/okou-ai/okou/issues/61675)) ([66e0a46](https://github.com/okou-ai/okou/commit/66e0a460888044e4fcc4a1aa51422101bb0a1f85))
+* **app:** switch workspace panel tabs with keyboard shortcuts ([#61680](https://github.com/okou-ai/okou/issues/61680)) ([70187cc](https://github.com/okou-ai/okou/commit/70187cc7f1a9f9edd8cbfef886acc67058e1a584))
+* group approval details and submit approvals inline across clients ([#61666](https://github.com/okou-ai/okou/issues/61666)) ([eded9de](https://github.com/okou-ai/okou/commit/eded9de5d29251b107090e995306eaff4792d149))
+
+
+### Bug Fixes
+
+* **app:** avoid cross-tab delays when re-enabling image generation ([#61661](https://github.com/okou-ai/okou/issues/61661)) ([e7e7391](https://github.com/okou-ai/okou/commit/e7e7391fdf74bbe77e8a21e54aa1235ede1892c3))
+* **app:** balance the space on both sides of an open sidebar tab ([#61664](https://github.com/okou-ai/okou/issues/61664)) ([f5d2294](https://github.com/okou-ai/okou/commit/f5d229455950fd0c15b450ad39f4ed60048c8c49))
+* **app:** cancel pending browser reads on viewer shutdown ([#61650](https://github.com/okou-ai/okou/issues/61650)) ([0c01ab5](https://github.com/okou-ai/okou/commit/0c01ab552981cfac0b81dc56f87fcea1715fbe10))
+* **app:** handle microphone permission denials without error reports ([#61699](https://github.com/okou-ai/okou/issues/61699)) ([fe1da08](https://github.com/okou-ai/okou/commit/fe1da08c41cf3bbacb60fd560578f1482e5c0871))
+* **app:** keep panel tabs clickable in the mac window ([#61658](https://github.com/okou-ai/okou/issues/61658)) ([5bb766a](https://github.com/okou-ai/okou/commit/5bb766a31b4847513e66ca5b5ce5ba0cd1f74f07))
+* **app:** keep the right panel open when a new chat starts ([#61678](https://github.com/okou-ai/okou/issues/61678)) ([b6449f9](https://github.com/okou-ai/okou/commit/b6449f91ba2e2e01acd31899913fe7b1609070dc))
+* **app:** keep the workspace sidebar toggle in place as the sidebar folds ([#61663](https://github.com/okou-ai/okou/issues/61663)) ([ba1ebf5](https://github.com/okou-ai/okou/commit/ba1ebf55bbae4312af98418a28f25ffb4dfb40e7))
+* **app:** open artifact images in the dialog from the first frame ([#61659](https://github.com/okou-ai/okou/issues/61659)) ([e190f68](https://github.com/okou-ai/okou/commit/e190f6841bc44a840a1d309550261503e96d5b15))
+* **app:** pause live run diagnostics quietly on streaming timeouts ([#61649](https://github.com/okou-ai/okou/issues/61649)) ([bd551c5](https://github.com/okou-ai/okou/commit/bd551c588bffd14f867e0a96ff885d41ca3d157c))
+* **cli:** put slide design guidance in presentation help ([#61444](https://github.com/okou-ai/okou/issues/61444)) ([6cd91e9](https://github.com/okou-ai/okou/commit/6cd91e99346fce461a03d4d61609c72142ce6ad8))
+* **ui:** dismiss menus and popovers on mac title bar clicks ([#61665](https://github.com/okou-ai/okou/issues/61665)) ([ad3c613](https://github.com/okou-ai/okou/commit/ad3c613e4fb594ff78a43e912b6eaef2083f1a52))
+
+
+### Refactoring
+
+* **app:** require registered actions for global shortcuts ([#61697](https://github.com/okou-ai/okou/issues/61697)) ([6f8c8b4](https://github.com/okou-ai/okou/commit/6f8c8b41fa612df692b39971c17c400fc53355a8))
+* unify the google rollout for gmail, drive and slides ([#61150](https://github.com/okou-ai/okou/issues/61150)) ([9eb6acb](https://github.com/okou-ai/okou/commit/9eb6acbb4c9427d21adfff0459774e1763c38a42))
+* use the personal artifact directory on all clients ([#61629](https://github.com/okou-ai/okou/issues/61629)) ([9d49d67](https://github.com/okou-ai/okou/commit/9d49d67de77a5aa1ce5fc9dc359b849b55c46572))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.134.0
+    * @okouai/core bumped to 8.1073.0
+    * @okouai/ui bumped to 1.40.9
+
 ## [1.7.0](https://github.com/okou-ai/okou/compare/app-v1.6.0...app-v1.7.0) (2026-12-31)
 
 

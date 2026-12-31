@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.13](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.12...desktop-browser-extension-v0.3.13) (2026-12-31)
+
+
+### Bug Fixes
+
+* **browser:** select visible options in searchable chrome comboboxes ([#61672](https://github.com/okou-ai/okou/issues/61672)) ([1ea1e2c](https://github.com/okou-ai/okou/commit/1ea1e2c2c17a360e83f76abb23a17d93afd7b074))
+
 ## [0.3.12](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.11...desktop-browser-extension-v0.3.12) (2026-12-31)
 
 

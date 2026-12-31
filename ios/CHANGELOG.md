@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.151.0](https://github.com/okou-ai/okou/compare/ios-v0.150.0...ios-v0.151.0) (2026-12-31)
+
+
+### Features
+
+* rank local artifact mentions by chat, project and recent edits ([#61708](https://github.com/okou-ai/okou/issues/61708)) ([3ad9622](https://github.com/okou-ai/okou/commit/3ad96220b33e4d2f3808f65b5607941ecc7f6606))
+
+
+### Refactoring
+
+* join personal device checkpoints with live access across clients ([#61655](https://github.com/okou-ai/okou/issues/61655)) ([d7aca89](https://github.com/okou-ai/okou/commit/d7aca89889e1e930afed6d9643517201852e736a))
+
+## [0.150.0](https://github.com/okou-ai/okou/compare/ios-v0.149.0...ios-v0.150.0) (2026-12-31)
+
+
+### Features
+
+* group approval details and submit approvals inline across clients ([#61666](https://github.com/okou-ai/okou/issues/61666)) ([eded9de](https://github.com/okou-ai/okou/commit/eded9de5d29251b107090e995306eaff4792d149))
+
+
+### Refactoring
+
+* unify the google rollout for gmail, drive and slides ([#61150](https://github.com/okou-ai/okou/issues/61150)) ([9eb6acb](https://github.com/okou-ai/okou/commit/9eb6acbb4c9427d21adfff0459774e1763c38a42))
+* use the personal artifact directory on all clients ([#61629](https://github.com/okou-ai/okou/issues/61629)) ([9d49d67](https://github.com/okou-ai/okou/commit/9d49d67de77a5aa1ce5fc9dc359b849b55c46572))
+
 ## [0.149.0](https://github.com/okou-ai/okou/compare/ios-v0.148.0...ios-v0.149.0) (2026-12-31)
 
 

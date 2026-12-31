@@ -98,20 +98,28 @@ async fn send_chunks(
     writer: &mut (impl AsyncWrite + Unpin),
 ) -> Result<u64, TransferError> {
     let mut raw = vec![0; CHUNK];
+    let mut compressed = Vec::new();
     let mut encoder = zstd::bulk::Compressor::new(1)?;
     let mut payload = 0;
     while left > 0 {
         let len = left.min(CHUNK as u64);
-        let encoded;
-        (file, raw, encoder, encoded) = tokio::task::spawn_blocking(move || {
+        let compressed_len;
+        (file, raw, compressed, encoder, compressed_len) = tokio::task::spawn_blocking(move || {
             let (data, _) = raw.split_at_mut(len as usize);
             std::io::Read::read_exact(&mut file, data)?;
-            let encoded = compress_chunk(&mut encoder, data)?;
-            Ok::<_, io::Error>((file, raw, encoder, encoded))
+            let compressed_len = compress_chunk(&mut encoder, data, &mut compressed)?;
+            Ok::<_, io::Error>((file, raw, compressed, encoder, compressed_len))
         })
         .await
         .map_err(io::Error::other)??;
-        let data = encoded.as_deref().unwrap_or(raw.split_at(len as usize).0);
+        let data = match compressed_len {
+            Some(written) => compressed
+                .get(..written)
+                .ok_or_else(|| io::Error::other("Compressed transfer chunk unavailable"))?,
+            None => raw
+                .get(..len as usize)
+                .ok_or_else(|| io::Error::other("Raw transfer chunk unavailable"))?,
+        };
         if block::packed(len) {
             writer.write_u32(data.len() as u32).await?;
         }
@@ -125,17 +133,18 @@ async fn send_chunks(
 fn compress_chunk(
     encoder: &mut zstd::bulk::Compressor<'_>,
     data: &[u8],
-) -> io::Result<Option<Vec<u8>>> {
+    scratch: &mut Vec<u8>,
+) -> io::Result<Option<usize>> {
     if !block::packed(data.len() as u64) {
         return Ok(None);
     }
     // A noisy prefix only skips its own chunk on mixed files.
     if let Some(sample) = data.get(..16 * 1024)
-        && block::compress(encoder, sample)?.is_none()
+        && block::compress_to_scratch(encoder, sample, scratch)?.is_none()
     {
         return Ok(None);
     }
-    block::compress(encoder, data)
+    block::compress_to_scratch(encoder, data, scratch)
 }
 
 enum Phase {

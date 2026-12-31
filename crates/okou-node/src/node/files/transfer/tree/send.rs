@@ -878,8 +878,7 @@ async fn compare(
     for ((item, stamp), decision) in files.clone().zip(&decisions) {
         let plan = stamp.on_match();
         match decision {
-            Plan::Copy => {}
-            Plan::Reuse if stamp.size >= delta::MIN_DELTA_BYTES => {}
+            Plan::Copy | Plan::Reuse => {}
             Plan::Skip if plan == Plan::Skip => {}
             Plan::Compare if plan == Plan::Compare => {
                 let path = resolve_target_path(&manifest.dirs, &manifest.leaves, &item.target)?;
@@ -904,12 +903,7 @@ async fn compare(
     if checked
         .iter()
         .zip(&decisions)
-        .zip(files)
-        .any(|((new, old), (_, stamp))| {
-            *new == Plan::Compare
-                || (*old != Plan::Compare && *new != *old)
-                || (*new == Plan::Reuse && stamp.size < delta::MIN_DELTA_BYTES)
-        })
+        .any(|(new, old)| *new == Plan::Compare || (*old != Plan::Compare && *new != *old))
     {
         return Err(Error::BadRequest("Invalid tree comparison response").into());
     }
@@ -919,7 +913,10 @@ async fn compare(
 #[derive(Default)]
 struct BlockScratch {
     raw: Vec<u8>,
+    reuse_raw: Vec<u8>,
+    compressed: Vec<u8>,
     compressor: Option<zstd::bulk::Compressor<'static>>,
+    decompressor: Option<zstd::bulk::Decompressor<'static>>,
 }
 
 struct BatchFile {
@@ -944,19 +941,19 @@ impl Block {
     async fn prepare(
         io: &mut (impl AsyncRead + Unpin),
         batch: Vec<BatchFile>,
-        scratch: BlockScratch,
+        mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
         let reuse_count = batch.iter().filter(|f| f.reuse).count();
         if reuse_count == 0 {
             return Self::prepare_copy(batch, scratch).await;
         }
         let size: u64 = batch.iter().map(|f| f.item.version.size).sum();
-        let raw_sigs = delta::read_signature_frame(io).await?;
+        let raw_sigs = delta::read_signature_frame(io, &mut scratch.decompressor).await?;
         let mut sig_slice = raw_sigs.as_slice();
         let mut sigs = Vec::with_capacity(reuse_count);
         for entry in batch.iter().filter(|f| f.reuse) {
             let sig = delta::Signature::decode_from(&mut sig_slice)?;
-            if !sig.is_empty() && !delta::eligible(entry.item.version.size, sig.basis_size()) {
+            if !sig.is_eligible_for(entry.item.version.size) {
                 return Err(Error::BadRequest("Ineligible delta signature").into());
             }
             sigs.push(sig);
@@ -1023,7 +1020,9 @@ impl Block {
                 Some(compressor) => compressor,
                 None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
             };
-            let payload = if let Some(encoded) = block::compress(compressor, data)? {
+            let payload = if let Some(encoded) =
+                block::compress_into(compressor, data, &mut scratch.compressed)?
+            {
                 encoded
             } else {
                 let mut raw = std::mem::take(&mut scratch.raw);
@@ -1056,7 +1055,7 @@ impl Block {
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
         let (items, raw_len, wire, scratch) = tokio::task::spawn_blocking(move || {
-            let mut raw_batch = Vec::with_capacity(64 * 1024);
+            scratch.reuse_raw.clear();
             let mut sigs_iter = sigs.into_iter();
             for entry in &batch {
                 let (mut file, _) = open_verified(CWD, &entry.item.path, entry.item.version)?;
@@ -1070,32 +1069,86 @@ impl Block {
                         TransferError::Io(io::Error::other("Raw delta buffer unavailable"))
                     })?;
                     std::io::Read::read_exact(&mut file, src)?;
-                    let (ops, digest) = delta::encode_slice(src, sig);
-                    raw_batch.extend_from_slice(&(ops.len() as u32).to_be_bytes());
-                    raw_batch.extend_from_slice(&ops);
-                    raw_batch.extend_from_slice(&digest);
+                    if matches!(sig, delta::Signature::Missing) {
+                        block::reserve_bounded(
+                            &mut scratch.reuse_raw,
+                            1 + len,
+                            delta::MAX_PACKED_REUSE_RAW,
+                        );
+                        scratch.reuse_raw.push(delta::PACKED_LITERAL);
+                        scratch.reuse_raw.extend_from_slice(src);
+                    } else {
+                        let digest = delta::sha256_bytes(src);
+                        if sig.matches_whole(entry.item.version.size, &digest) {
+                            block::reserve_bounded(
+                                &mut scratch.reuse_raw,
+                                1,
+                                delta::MAX_PACKED_REUSE_RAW,
+                            );
+                            scratch.reuse_raw.push(delta::PACKED_UNCHANGED);
+                        } else if sig.is_blocks() {
+                            // Worst-case literal framing for `len <= 8 MiB` adds at most
+                            // 1 (tag) + 4 (op_len) + 5 * ceil(len / 1 MiB) + 32 (digest) <= 77 bytes.
+                            block::reserve_bounded(
+                                &mut scratch.reuse_raw,
+                                len.saturating_add(128),
+                                delta::MAX_PACKED_REUSE_RAW,
+                            );
+                            scratch.reuse_raw.push(delta::PACKED_DELTA);
+                            let len_offset = scratch.reuse_raw.len();
+                            scratch.reuse_raw.extend_from_slice(&0u32.to_be_bytes());
+                            let ops_start = scratch.reuse_raw.len();
+                            delta::encode_slice_ops_into(src, sig, &mut scratch.reuse_raw);
+                            let ops_len = (scratch.reuse_raw.len() - ops_start) as u32;
+                            let len_slot = scratch
+                                .reuse_raw
+                                .get_mut(len_offset..ops_start)
+                                .ok_or_else(|| {
+                                    TransferError::Io(io::Error::other(
+                                        "Packed reuse batch header unavailable",
+                                    ))
+                                })?;
+                            len_slot.copy_from_slice(&ops_len.to_be_bytes());
+                            scratch.reuse_raw.extend_from_slice(&digest);
+                        } else {
+                            block::reserve_bounded(
+                                &mut scratch.reuse_raw,
+                                1 + len,
+                                delta::MAX_PACKED_REUSE_RAW,
+                            );
+                            scratch.reuse_raw.push(delta::PACKED_LITERAL);
+                            scratch.reuse_raw.extend_from_slice(src);
+                        }
+                    }
                 } else {
-                    let start = raw_batch.len();
-                    raw_batch.resize(start + len, 0);
-                    let dst = raw_batch.get_mut(start..).ok_or_else(|| {
+                    block::reserve_bounded(
+                        &mut scratch.reuse_raw,
+                        len,
+                        delta::MAX_PACKED_REUSE_RAW,
+                    );
+                    let start = scratch.reuse_raw.len();
+                    scratch.reuse_raw.resize(start + len, 0);
+                    let dst = scratch.reuse_raw.get_mut(start..).ok_or_else(|| {
                         TransferError::Io(io::Error::other("Packed reuse batch buffer unavailable"))
                     })?;
                     std::io::Read::read_exact(&mut file, dst)?;
                 }
             }
-            let raw_len = raw_batch.len();
+            let raw_len = scratch.reuse_raw.len();
             let wire = if raw_len >= 128 {
                 let compressor = match &mut scratch.compressor {
                     Some(compressor) => compressor,
                     None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
                 };
-                if let Some(encoded) = block::compress(compressor, &raw_batch)? {
+                if let Some(encoded) =
+                    block::compress_into(compressor, &scratch.reuse_raw, &mut scratch.compressed)?
+                {
                     encoded
                 } else {
-                    raw_batch
+                    std::mem::take(&mut scratch.reuse_raw)
                 }
             } else {
-                raw_batch
+                scratch.reuse_raw.clone()
             };
             let items: Vec<CopyItem> = batch.into_iter().map(|f| f.item).collect();
             Ok::<_, TransferError>((items, raw_len as u32, wire, scratch))

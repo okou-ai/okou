@@ -190,10 +190,6 @@ interface WorkspaceComposerContext {
 const internalWorkspaceComposerContext$ =
   state<WorkspaceComposerContext | null>(null);
 
-export const workspaceComposerDraft$ = computed((get) => {
-  return get(internalWorkspaceComposerContext$)?.workspaceDraft.draft;
-});
-
 const forkThreadId$ = state<string | null>(null);
 
 export const setWorkspaceComposerContext$ = command(

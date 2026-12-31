@@ -4,6 +4,8 @@ import {
 } from "../../../mocks/artifact-snapshot.ts";
 import { artifact } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
@@ -42,7 +44,9 @@ async function openProjectChat({
   projects,
   chat,
   threads,
+  rankArtifacts,
 }: {
+  readonly rankArtifacts?: boolean;
   readonly caseId: number;
   readonly projects: readonly Project[];
   readonly chat: ChatThreadSnapshotProjection & { readonly projectId: string };
@@ -62,6 +66,9 @@ async function openProjectChat({
   await setupPage({
     context,
     path: "/chats/" + chat.id,
+    featureSwitches: {
+      [FeatureSwitchKey.ArtifactMentionRanking]: rankArtifacts ?? false,
+    },
     ...workspace.pageOptions,
     auth: {
       ...workspace.pageOptions.auth,
@@ -425,3 +432,65 @@ test("artifact suggestions wait for the first personal directory and use visible
   ]);
   expect(legacy).toHaveLength(0);
 });
+
+test.each([false, true])(
+  "local artifact mentions respect ranking=%s before taking three results",
+  async (rankArtifacts) => {
+    const workspace = planWorkspace(957);
+    const current = workspace.chat;
+    const related = { ...workspace.threads[0]!, projectId: current.projectId };
+    const other = workspace.threads[1]!;
+    function row(
+      chat: ChatThreadSnapshotProjection,
+      title: string,
+      category: ArtifactCatalogCategory,
+      day: number,
+      updated = day,
+    ) {
+      return artifact({
+        id: crypto.randomUUID(),
+        title,
+        category,
+        sourceChatThread: { id: chat.id, title: chat.title ?? "" },
+        createdAt: new Date(Date.UTC(2026, 0, day)).toISOString(),
+        updatedAt: new Date(Date.UTC(2026, 0, updated)).toISOString(),
+      });
+    }
+    serveArtifactDirectory(context, [
+      row(current, "Weekly brief.md", "document", 1, 6),
+      row(current, "Weekly notes.pdf", "document", 2),
+      row(related, "Weekly budget.xlsx", "spreadsheet", 3),
+      row(other, "Weekly slides.pptx", "presentation", 4),
+      row(other, "Brief site", "website", 5),
+      row(current, "Weekly chart.png", "image", 7),
+      row(current, "Weekly audio.mp3", "audio", 8),
+      row(current, "Weekly demo.mp4", "video", 9),
+    ]);
+    const editor = await openProjectChat({
+      ...workspace,
+      threads: [related, other],
+      rankArtifacts,
+    });
+    async function expectSuggestions(keyword: string, titles: string[]) {
+      await fill(editor, "@" + keyword);
+      const panel = await screen.findByTestId("chat-thread-suggestion-menu");
+      await waitFor(() => {
+        expect(choiceTitles(panel)).toStrictEqual(titles);
+      });
+    }
+    const topThree = rankArtifacts
+      ? ["Weekly brief.md", "Weekly notes.pdf", "Weekly budget.xlsx"]
+      : ["Weekly demo.mp4", "Weekly audio.mp3", "Weekly chart.png"];
+    await expectSuggestions("", [
+      "Plan A",
+      "Team plan",
+      "Writing desk",
+      ...topThree,
+    ]);
+    await expectSuggestions("weekly", topThree);
+    await expectSuggestions("BRIEF", ["Brief site", "Weekly brief.md"]);
+    await expectSuggestions("slides", ["Weekly slides.pptx"]);
+    await userEvent.setup({ delay: null }).keyboard("{Enter}");
+    expect(editor).toHaveTextContent("Weekly slides.pptx");
+  },
+);

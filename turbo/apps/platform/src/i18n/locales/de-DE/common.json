@@ -1653,7 +1653,7 @@
       },
       "capabilities": "Was kann Okou?",
       "create": {
-        "challengeTemplates": "Wettbewerbsvorlagen",
+        "campaign": "Kampagne",
         "description": "Mach aus deiner Idee etwas zum Teilen.",
         "documentFormats": "Dokument · PDF · Tabelle",
         "title": "Erstellen"

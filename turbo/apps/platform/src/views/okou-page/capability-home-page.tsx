@@ -47,7 +47,7 @@ import {
   HolidayTemplatePage,
   HolidayTemplateEntry,
 } from "./holiday-template-page.tsx";
-import { ChallengeTemplateEntry } from "./challenge-template-entry.tsx";
+import { CampaignEntry } from "./campaign-entry.tsx";
 import { isChristmasOfferActive } from "./christmas-offer.ts";
 import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
 
@@ -363,6 +363,7 @@ function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
   const swap = useHomeSwap(signals);
   const setCreateCard = useSet(signals.taskChips.home.cards.create.ref$);
   const showBuild = useBuilderHome(signals);
+  const createButtonClass = showBuild ? "@2xl:px-2" : undefined;
   return (
     <div
       className="@container/cards grid min-w-0 gap-3 @2xl:grid-cols-18"
@@ -404,12 +405,17 @@ function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
           })}
           className="max-w-70"
         />
-        <div className={cn(CHOICE_ROW, "flex-wrap gap-1.5")}>
+        <div
+          className={cn(
+            CHOICE_ROW,
+            "-me-1.5 -mb-1.5 block text-balance *:me-1.5 *:mb-1.5 *:align-top",
+          )}
+        >
           {CREATE_TASKS.map(({ task }) => {
             const button = (
               <Button
                 key={task}
-                className={showBuild ? "@2xl:px-2" : undefined}
+                className={createButtonClass}
                 variant="neutral"
                 size="sm"
                 onClick={() => {
@@ -436,7 +442,7 @@ function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
               button
             );
           })}
-          <ChallengeTemplateEntry />
+          <CampaignEntry className={createButtonClass} />
         </div>
       </section>
       {showBuild ? (

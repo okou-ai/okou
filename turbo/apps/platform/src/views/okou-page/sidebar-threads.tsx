@@ -714,7 +714,6 @@ function ChatThreadItemLink({
         event.dataTransfer.setData(PROJECT_THREAD_DRAG_TYPE, signals.threadId);
       }}
       onDragEnd={endDrag}
-      onAuxClick={openTab}
       onClick={(e) => {
         openTab(e);
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey) {

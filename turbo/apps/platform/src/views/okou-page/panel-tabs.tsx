@@ -22,6 +22,7 @@ import {
   PanelRight,
   Paperclip,
   Terminal,
+  Route,
   Zap,
 } from "lucide-react";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -36,6 +37,7 @@ import type { PanelTab } from "../../signals/external/panel-tab-store.ts";
 
 const icons = {
   start: PanelRight,
+  skill: Route,
   chat: MessageSquare,
   sharedThread: MessageSquare,
   artifact: FileText,

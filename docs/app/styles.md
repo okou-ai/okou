@@ -1552,6 +1552,11 @@ divider. Compose [Panel](../../turbo/packages/ui/src/components/ui/panel.tsx)
 from `@okouai/ui` inside that slot. Use `FullscreenPanel` when the same content
 can expand in place. It already renders `Panel` and preserves the mounted view.
 
+- `--panel-header-height` in the shared stylesheet is the one height for
+  headers that sit side by side: 56px, or 48px where the workspace sheet lines
+  up with the Mac title bar. `PanelHeader` and the chat header read it. Change
+  it on the sheet rather than setting a height on one pane, and derive a
+  toolbar's side inset from it when its buttons need equal space on each side.
 - Use `ThreadPanelHeader` for a standard title, count, and controls. Compose
   `PanelHeader` for other views. Put optional `PanelBack` or `PanelBackLink`
   first, then `PanelTitle`. Group a title and `PanelSubtitle` in `PanelHeading`.

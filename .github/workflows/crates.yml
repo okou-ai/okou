@@ -497,8 +497,8 @@ jobs:
           apt-get install -y --no-install-recommends clang
           rm -rf /var/lib/apt/lists/*
           rustup target add wasm32-unknown-unknown
-          WASM_BINDGEN_VERSION=0.2.131
-          WASM_BINDGEN_SHA256=98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862
+          WASM_BINDGEN_VERSION=0.2.132
+          WASM_BINDGEN_SHA256=b541dbefbab6f8aa68dd86bc0f52a3877bd5ef042bc851639616536ead9bc630
           BINARYEN_VERSION=123
           BINARYEN_SHA256=e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe
           tmp_dir="$(mktemp -d)"

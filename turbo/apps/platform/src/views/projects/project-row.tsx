@@ -385,7 +385,6 @@ function ProjectActions({
           <Link
             pathname="/projects/:projectId"
             onClick={openTab}
-            onAuxClick={openTab}
             options={{ pathParams: { projectId: project.id } }}
             aria-label={label}
             aria-current={active ? "page" : undefined}

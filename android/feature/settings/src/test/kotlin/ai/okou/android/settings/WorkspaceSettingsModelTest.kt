@@ -433,7 +433,7 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
             read4Gate.started.await()
             assertEquals(4, accountReads)
 
-            m.reset(m.accts.value.orEmpty().single { it.id == Acct.primaryAccount })
+            m.reset(m.reviewReset(Acct.primaryAccount))
             resetGate.started.await()
             assertEquals(setOf(Acct.primaryAccount), m.ui.resetting)
             assertEquals(4, accountReads)
@@ -485,7 +485,7 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
             }
 
             suspend fun rejectStaleClickAfter(next: ModelAccountSubscription?) {
-                val reviewed = model.accts.value.orEmpty().single()
+                val reviewed = model.reviewReset(model.accts.value.orEmpty().single().id)
                 refresh(next)
                 // The model has published the refresh before the old dialog handles the click.
                 runStep { model.reset(reviewed) }
@@ -504,7 +504,7 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
             assertTrue(fixture.resetRequests.isEmpty())
 
             refresh(unnamed)
-            val reviewed = model.accts.value.orEmpty().single()
+            val reviewed = model.reviewReset(unnamed.id)
             fixture.resetCreditsByAccount[original.id] = 1L
             refresh(unnamed.copy(subscriptionResetCredits = 1L))
             model.reset(reviewed)
@@ -515,6 +515,63 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
             assertEquals(0L, settled.accounts.value.orEmpty().single().subscriptionResetCredits)
             assertEquals(listOf(original.id), fixture.resetRequests.map { it.first })
             assertEquals(0L, fixture.resetCreditsByAccount[original.id])
+        }
+
+    @Test
+    fun restoredAccountCannotReuseAnOldResetConfirmation() =
+        withSettingsApi({ resetCreditsByAccount[Acct.primaryAccount] = 2L }) { api, fixture ->
+            val original =
+                api.service.recoverySubscriptions().subscriptions.single {
+                    it.id == Acct.primaryAccount
+                }
+            var accounts = listOf(original)
+            var failure: Int? = null
+            val service = api.withAccountReads {
+                failure?.let { throw httpError(it) }
+                ModelAccountSubscriptions(accounts)
+            }
+            val model = settings(api, service = service, realtimeInvalidations = invalidations)
+            showAndRun(model, Dest.ModelAccounts)
+
+            suspend fun refresh(next: ModelAccountSubscription?, status: Int? = null) {
+                accounts = listOfNotNull(next)
+                failure = status
+                invalidate(invalidations, billing)
+            }
+
+            suspend fun rejectAfterRecovery(
+                intermediate: ModelAccountSubscription?,
+                status: Int? = null,
+            ) {
+                val reviewed = model.reviewReset(original.id)
+                refresh(intermediate, status)
+                assertNull(model.accountAccess.prompt.value)
+                refresh(original)
+                assertEquals(listOf(original), model.accts.value)
+                runStep { model.reset(reviewed) }
+                assertTrue(model.ui.resetting.isEmpty())
+                assertTrue(fixture.resetRequests.isEmpty())
+            }
+
+            rejectAfterRecovery(original.copy(subscriptionResetCredits = 0L))
+            rejectAfterRecovery(original.copy(accountEmail = "changed@example.test"))
+            rejectAfterRecovery(null)
+            rejectAfterRecovery(null, 403)
+
+            val cancelled = model.reviewReset(original.id)
+            assertTrue(model.accountAccess.dismissReset(cancelled))
+            val fresh = model.reviewReset(original.id)
+            refresh(original, 400)
+            assertNotNull(model.accts.refreshFailure)
+            refresh(original)
+            assertFalse(model.accountAccess.dismissReset(cancelled))
+            model.reset(cancelled)
+            assertSame(fresh, model.accountAccess.prompt.value)
+            model.reset(fresh)
+            model.await { it.resetting.isEmpty() }
+            runStep { model.reset(fresh) }
+            assertTrue(model.ui.resetting.isEmpty())
+            assertEquals(listOf(original.id), fixture.resetRequests.map { it.first })
         }
 
     private suspend fun TestScope.assertCached(

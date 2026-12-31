@@ -1,20 +1,25 @@
 import { useSet } from "ccstate-react";
 import type { MouseEvent } from "react";
-import type { MainPage } from "../../signals/chat-page/main-tabs.ts";
-import { openSidebarTab$ } from "../../signals/chat-page/main-tab-link.ts";
+import { shortcutPlatform } from "../../lib/global-keyboard-shortcuts.ts";
+import {
+  openMainTab$,
+  type MainPage,
+} from "../../signals/chat-page/main-tabs.ts";
 
 export function useMainTabLink(page: MainPage) {
-  const open = useSet(openSidebarTab$);
+  const open = useSet(openMainTab$);
   return (event: MouseEvent<HTMLAnchorElement>) => {
     if (
       event.defaultPrevented ||
+      event.button !== 0 ||
       event.shiftKey ||
-      event.altKey ||
-      event.button > 1
+      event.altKey
     ) {
       return;
     }
-    if (open(page, event.metaKey || event.ctrlKey || event.button === 1)) {
+    const modified =
+      shortcutPlatform() === "mac" ? event.metaKey : event.ctrlKey;
+    if (modified && open(page)) {
       event.preventDefault();
     }
   };

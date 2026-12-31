@@ -1,9 +1,13 @@
 package ai.okou.android.auth
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPageLive
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPageLiveOwnedItem
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPageUpsertsItem
-import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPageUpsertsItemHostKind
+import ai.okou.android.remotedevices.SavedComputer
+import ai.okou.android.remotedevices.devicesFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -14,13 +18,31 @@ class SavedComputersTest {
         RemoteDeviceSyncPageUpsertsItem(
             "studio",
             "Studio",
-            RemoteDeviceSyncPageUpsertsItemHostKind.DESKTOP,
+            RemoteDeviceDirectoryDevicesItemConnectionsItemKind.DESKTOP,
             "2",
             "macOS",
             emptyList(),
         )
     private val initial =
         RemoteDeviceSyncPage("user", "org", true, 1, false, listOf(studio), emptyList())
+
+    @Test
+    fun aRevokedConnectionCannotBeRestoredFromThePersonalSnapshot() {
+        val live =
+            RemoteDeviceSyncPageLive(
+                listOf(RemoteDeviceSyncPageLiveOwnedItem(studio.id, true, null, emptyList())),
+                emptyList(),
+            )
+        val restored = initial.copy(live = live).applyChanges(null, identity)
+        assertEquals(null, restored.live)
+        val rows = restored.upserts.map { SavedComputer(it.id, it.displayName, it.osVersion) }
+        assertEquals("Studio", live.devicesFor(rows).single().displayName)
+        val revoked = live.copy(owned = emptyList())
+        assertEquals(0, revoked.devicesFor(rows).size)
+        assertThrows(ApiFailure.IncompatibleResponse::class.java) {
+            initial.copy(reset = false, throughSeq = 0).applyChanges(restored, identity)
+        }
+    }
 
     @Test
     fun appliesRenamesDeletesAndFullReplacementWithoutCrossingWorkspaces() {

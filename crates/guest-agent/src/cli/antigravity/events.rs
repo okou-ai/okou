@@ -1119,7 +1119,21 @@ impl PendingNotice {
     }
 }
 
+const SAFETY_REFUSAL: PromptFailure = PromptFailure::reported(
+    Some(FailureReason::SafetyPolicyRefusal),
+    "Antigravity's model provider blocked the response under its safety policy",
+    notice_evidence(
+        AntigravityFailureSourceKind::FramedNotice,
+        AntigravityNoticeKind::ResponseBlocked,
+        None,
+    ),
+);
+
 const EXACT_NOTICES: &[(&str, PromptFailure)] = &[
+    (
+        "The response was blocked by content safety filters.",
+        SAFETY_REFUSAL,
+    ),
     (
         "Verification Required",
         PromptFailure::reported(
@@ -1756,15 +1770,7 @@ fn classify_executor_error(detail: &str) -> PromptFailure {
             ),
         )
     } else if cause.starts_with("A response attempt was blocked by content safety filters") {
-        PromptFailure::reported(
-            Some(FailureReason::SafetyPolicyRefusal),
-            "Antigravity's model provider blocked the response under its safety policy",
-            notice_evidence(
-                AntigravityFailureSourceKind::FramedNotice,
-                AntigravityNoticeKind::ResponseBlocked,
-                None,
-            ),
-        )
+        SAFETY_REFUSAL
     } else if starts_with_notice_phrase(cause, GENERATION_ERROR_NOTICE_PREFIX)
         || starts_with_notice_phrase(cause, UNSPECIFIED_STOP_REASON_NOTICE_PREFIX)
     {

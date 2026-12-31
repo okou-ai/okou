@@ -437,19 +437,11 @@ test("Command-Shift-O from Skills starts a fresh chat with the current directory
   serveWorkflows(context, () => {
     return [workflow];
   });
-  await openWorkspace(threadPath + "?settings=preference");
-  const settings = await screen.findByRole("dialog");
-  click(await findFastControl("link", "Skills", settings));
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/?sb_type=workflows");
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
+  await openWorkspace("/?sb_type=workflows");
   click(await findFastControl("link", "Open Sales Research"));
-  await waitFor(() => {
-    expect(location.pathname).toBe(
-      "/workflows/" + workflow.id + "/automations",
-    );
-  });
+  await within(panel()).findByRole("heading", { name: "Sales Research" });
+  expect(location.pathname).toBe("/");
+  expect(query().get("pnl_workflowId")).toBe(workflow.id);
   click(await button("Device"));
   await fill(await screen.findByPlaceholderText("Search devices"), "Spare");
   click(await button("Spare Mac"));
@@ -469,6 +461,91 @@ test("Command-Shift-O from Skills starts a fresh chat with the current directory
   expect(
     within(panel()).getByRole("heading", { name: "Spare Mac" }),
   ).toBeInTheDocument();
+});
+
+test("Opening a skill and selecting a file preserves the conversation and sidebar search", async () => {
+  const workflow = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [workflow];
+  });
+  const search = "?sb_type=workflows&sb_search=sales";
+  await openWorkspace(threadPath + search);
+  await fill(await findComposerEditor(), "Prepare the brief");
+  click(await findFastControl("link", "Open Sales Research"));
+  await within(panel()).findByRole("heading", { name: "Sales Research" });
+  expect(location.pathname).toBe(threadPath);
+  click(await findFastControl("button", "Pin panel", panel()));
+  click(await findFastControl("tab", "Instructions", panel()));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await within(panel()).findByLabelText("Workflow files"));
+  await user.click(await screen.findByText("notes.md"));
+  await within(panel()).findByText("Keep notes");
+  expect(location.pathname).toBe(threadPath);
+  expect(query().get("pnl_pinned")).toBe("1");
+  expect(query().get("pnl_file")).toBe("notes.md");
+  expect(query().get("sb_search")).toBe("sales");
+  window.history.back();
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe(threadPath + search);
+  });
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Prepare the brief",
+  );
+});
+
+test("A missing skill can be collapsed without losing the conversation", async () => {
+  serveWorkflows(context, () => {
+    return [];
+  });
+  await openWorkspace(
+    threadPath + "?pnl_type=skill&pnl_workflowId=" + crypto.randomUUID(),
+  );
+  await within(panel()).findByText("Workflow not found.");
+  await fill(await findComposerEditor(), "Continue the conversation");
+  click(await button("Toggle right panel"));
+  expect(query().get("pnl_collapsed")).toBe("1");
+  expect(location.pathname).toBe(threadPath);
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Continue the conversation",
+  );
+});
+
+test("A pinned skill restores its own section after inspecting a different skill", async () => {
+  const sales = salesWorkflow(context);
+  const notes = salesWorkflow(context, {
+    id: crypto.randomUUID(),
+    name: "project-notes",
+    displayName: "Project notes",
+  });
+  serveWorkflows(context, () => {
+    return [sales, notes];
+  });
+  await openWorkspace(threadPath + "?sb_type=workflows");
+  click(await findFastControl("link", "Open Sales Research"));
+  click(await findFastControl("tab", "Settings", panel()));
+  await within(panel()).findByLabelText("Name");
+  click(await findFastControl("button", "Pin panel", panel()));
+  click(await findFastControl("link", "Open Project notes"));
+  await within(panel()).findByRole("heading", { name: "Project notes" });
+  click(await findFastControl("tab", "Sales Research", panel()));
+  await expect(within(panel()).findByLabelText("Name")).resolves.toHaveValue(
+    "Sales Research",
+  );
+  expect(location.pathname).toBe(threadPath);
+});
+
+test("A saved skill file opens in the panel and can switch sections in place", async () => {
+  const workflow = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [workflow];
+  });
+  await openWorkspace("/skills/" + workflow.id + "/instructions?file=notes.md");
+  await within(panel()).findByText("Keep notes");
+  expect(location.pathname).toBe("/");
+  click(await findFastControl("tab", "Settings", panel()));
+  await within(panel()).findByLabelText("Name");
+  expect(query().get("pnl_tab")).toBe("info");
+  expect(location.pathname).toBe("/");
 });
 
 test("The sidebar owns the directories while the pinned guide follows the current chat", async () => {
@@ -1443,23 +1520,61 @@ test("An artifact renamed while Devices is selected is fresh when returning to A
   expect(queryFastControl("button", "Release.txt")).toBeNull();
 });
 
-test("Settings retains the links to the Skills and Channels directories", async () => {
-  await openWorkspace("/?settings=preference&sb_type=devices");
-  const dialog = await screen.findByRole("dialog");
-  await expect(
-    findFastControl("link", "Skills", dialog),
-  ).resolves.toHaveAttribute("href", "/?sb_type=workflows");
-  const channels = await findFastControl("link", "Channels", dialog);
-  click(channels);
-  await waitFor(() => {
-    return expect(location.pathname).toBe("/works");
+test("Settings shows Skills and Channels in place without leaving the chat", async () => {
+  const workflow = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [workflow];
   });
-  await expect(
-    screen.findByPlaceholderText("Search devices"),
-  ).resolves.toBeInTheDocument();
+  await openWorkspace(threadPath + "?sb_type=devices&settings=preference");
+  const dialog = await screen.findByRole("dialog", { name: "Settings" });
+
+  click(await findFastControl("button", "Skills", dialog));
+  await within(dialog).findByRole("heading", { name: "Skills" });
+  await findFastControl("link", "Open Sales Research", dialog);
+  await fill(within(dialog).getByRole("searchbox"), "Nothing like this");
+  await within(dialog).findByText("No matching workflows");
+  expect(location.pathname).toBe(threadPath);
+  expect(Object.fromEntries(query())).toStrictEqual({
+    sb_type: "devices",
+    settings: "skills",
+  });
+
+  click(await findFastControl("button", "Channels", dialog));
+  await within(dialog).findByRole("heading", { name: "Channels" });
+  await expect(within(dialog).findByText("Slack")).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe(threadPath);
+  expect(Object.fromEntries(query())).toStrictEqual({
+    sb_type: "devices",
+    settings: "channels",
+  });
+
+  click(await findFastControl("button", "Close", dialog));
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).toBeNull();
   });
+  expect(location.pathname + location.search).toBe(
+    threadPath + "?sb_type=devices",
+  );
+  expect(screen.getByPlaceholderText("Search devices")).toHaveValue("");
+});
+
+test("Closing the skill import returns to the Skills list in Settings", async () => {
+  serveWorkflows(context, () => {
+    return [];
+  });
+  await openWorkspace(threadPath + "?settings=skills");
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click((await screen.findAllByText("Import skills"))[0]!);
+  const importing = await screen.findByRole("dialog", {
+    name: "Import your skills",
+  });
+  expect(queryFastControl("link", "View workflows", importing)).toBeNull();
+  click(within(importing).getAllByText("Close")[0]!);
+  await waitFor(() => {
+    return expect(importing).not.toBeInTheDocument();
+  });
+  expect(settings).toBeInTheDocument();
+  expect(query().get("settings")).toBe("skills");
 });
 
 test("Back restores each sidebar choice with its panel, without restarting the chat", async () => {
@@ -2240,7 +2355,7 @@ test("a saved directory bookmark keeps its filter and links in Skills mode", asy
   expect(query().get("sb_filter")).toBe("private");
   expect(link).toHaveAttribute(
     "href",
-    expect.stringContaining("/skills/" + workflow.id + "/automations"),
+    expect.stringContaining("pnl_workflowId=" + workflow.id),
   );
 });
 
@@ -2255,14 +2370,14 @@ test("The Workflows bookmark opens the directory under Me and keeps the query ac
   expect(query().get("sb_type")).toBe("workflows");
   expect(query().get("sb_filter")).toBe("private");
   click(link);
+  await within(panel()).findByRole("heading", { name: "Sales Research" });
+  expect(location.pathname).toBe("/");
+  expect(query().get("pnl_workflowId")).toBe(workflow.id);
+  click(await findFastControl("button", "Close", panel()));
   await waitFor(() => {
-    expect(location.pathname).toBe(
-      "/workflows/" + workflow.id + "/automations",
+    expect(location.pathname + location.search).toBe(
+      "/?sb_type=workflows&sb_search=sales&sb_filter=private",
     );
-  });
-  click(await findFastControl("link", "Back"));
-  await waitFor(() => {
-    expect(location.pathname).toBe("/");
   });
   expect(query().get("sb_search")).toBe("sales");
   click(await findFastControl("link", "Back"));

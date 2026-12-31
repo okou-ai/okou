@@ -547,16 +547,18 @@ export function AutomationMenuButton({
 export function ChatThreadHeaderTitle({
   thread,
   readOnly = false,
+  emptyTitle,
 }: {
   thread: ChatPanelSignals;
   readOnly?: boolean;
+  emptyTitle?: string;
 }) {
   const threadTitle = useGet(thread.threadTitle$)?.trim() ?? "";
   const threadTitleEmoji = useGet(thread.threadTitleEmoji$);
   const threadTitleText = useGet(thread.threadTitleText$);
   const optimisticCreateUnsettled = useGet(thread.optimisticCreateUnsettled$);
   const editable = !readOnly && !optimisticCreateUnsettled;
-  const title = readOnly ? threadTitle : threadTitleText;
+  const title = readOnly ? threadTitle : threadTitleText || emptyTitle;
   const openRenameChatThreadDialog = useSet(
     openRenameChatThreadDialogForThreadId$,
   );
@@ -624,7 +626,16 @@ function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
           <ChatThreadHeaderTitle thread={thread} readOnly={shareOnly} />
         ) : (
           <MainTabs>
-            <ChatThreadHeaderTitle thread={thread} />
+            <ChatThreadHeaderTitle
+              thread={thread}
+              emptyTitle={
+                unified
+                  ? t(($) => {
+                      return $.chat.newChat;
+                    })
+                  : undefined
+              }
+            />
           </MainTabs>
         )}
         {!shareOnly && (
@@ -3116,6 +3127,7 @@ function ChatThreadBody({ thread }: { thread: ChatPanelSignals }) {
   return (
     <>
       <ChatPageLayout
+        divided
         header={<ChatThreadHeader thread={thread} />}
         footer={<ChatThreadBottomBar thread={thread} />}
       >
