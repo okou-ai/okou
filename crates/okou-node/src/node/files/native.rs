@@ -896,7 +896,9 @@ pub(super) fn stat_id(meta: &Stat) -> (u64, u64) {
 }
 
 pub(super) fn check_stat_location(current: &Stat, dev: u64, ino: u64) -> Result<()> {
-    if stat_id(current) != (dev, ino) {
+    if FileType::from_raw_mode(current.st_mode) != FileType::Directory
+        || stat_id(current) != (dev, ino)
+    {
         return Err(Error::Conflict(Conflict::DirectoryChanged));
     }
     Ok(())
@@ -1103,12 +1105,12 @@ pub(super) fn probe_creation_mask(
 
 #[cfg(target_os = "macos")]
 pub(super) fn sync_volumes(
-    directories: Vec<Arc<WriteDirectory>>,
+    directories: Vec<fs::File>,
     cancelled: &CancellationToken,
 ) -> Result<()> {
     for dir in directories {
         check_active(cancelled)?;
-        dir.handle.sync_all()?;
+        dir.sync_all()?;
     }
     Ok(())
 }
@@ -1877,13 +1879,35 @@ mod tests {
         let path = dir.path().join("note");
         let wd = WriteDirectory::pin(&path).unwrap();
         let active = CancellationToken::new();
-        sync_volumes(vec![wd.clone()], &active).unwrap();
+        sync_volumes(vec![wd.handle.try_clone().unwrap()], &active).unwrap();
 
         let cancelled = CancellationToken::new();
         cancelled.cancel();
         assert!(matches!(
-            sync_volumes(vec![wd], &cancelled),
+            sync_volumes(vec![wd.handle.try_clone().unwrap()], &cancelled),
             Err(Error::PermissionDenied)
+        ));
+    }
+
+    #[test]
+    fn check_stat_location_rejects_non_directory_even_with_matching_id() {
+        use rustix::fs::{AtFlags, CWD, statat};
+
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        let link = dir.path().join("link");
+        fs::create_dir(&sub).unwrap();
+        std::os::unix::fs::symlink(&sub, &link).unwrap();
+
+        let dir_stat = statat(CWD, &sub, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let (dir_dev, dir_ino) = stat_id(&dir_stat);
+        assert!(check_stat_location(&dir_stat, dir_dev, dir_ino).is_ok());
+
+        let link_stat = statat(CWD, &link, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let (link_dev, link_ino) = stat_id(&link_stat);
+        assert!(matches!(
+            check_stat_location(&link_stat, link_dev, link_ino),
+            Err(Error::Conflict(Conflict::DirectoryChanged))
         ));
     }
 
