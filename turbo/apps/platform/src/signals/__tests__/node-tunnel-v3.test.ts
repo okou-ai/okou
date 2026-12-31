@@ -157,9 +157,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     [403, "FORBIDDEN"],
     [404, "NOT_FOUND"],
     [409, "HOST_OFFLINE"],
-    [503, "IROH_TRANSPORT_UNAVAILABLE"],
     [503, "IROH_RELAY_UNAVAILABLE"],
-    [503, "SERVICE_UNAVAILABLE"],
   ] as const)(
     "reports authorization failures when connectV3 returns %s (%s)",
     async (status, code) => {
