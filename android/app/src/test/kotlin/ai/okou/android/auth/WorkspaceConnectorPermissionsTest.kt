@@ -3,8 +3,6 @@ package ai.okou.android.auth
 import ai.okou.android.*
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.*
-import ai.okou.android.settings.EnabledFeatureSwitches
-import ai.okou.android.settings.WorkspaceSettingsService
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -58,15 +56,7 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
             api.setFirewallGrant(CONNECTOR_CALENDAR, calendar, "allow")
             check(
                 auth,
-                configure = { resource ->
-                    resource.connectors = api.service
-                    // These tests count legacy grant reads with local sync disabled.
-                    resource.settings =
-                        object : WorkspaceSettingsService by resource.settings {
-                            override suspend fun featureSwitches() =
-                                EnabledFeatureSwitches(emptyList())
-                        }
-                },
+                configure = { resource -> resource.connectors = api.service },
                 extraScopes = { jobs },
             ) { session, resources ->
                 runCurrent()
