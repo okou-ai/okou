@@ -16,7 +16,37 @@ extension ChatComposerAccess {
 
   /// Fetch the visible rows and their saved account identities together.
   public func managedConnectorOverview() async throws -> [ChatComposerConnector] {
-    try await connectors().filter { $0.target.kind == "builtin" }
+    guard let directory = try await localConnectors() else {
+      return try await connectors().filter { $0.target.kind == "builtin" }
+    }
+    struct Brief: Decodable, Sendable {
+      let slug: String
+      let label: String
+      let icon: ChatConnectorIcon?
+      let hasPermissions: Bool
+    }
+    struct Response: Decodable, Sendable { let builtinConnectors: [Brief] }
+    let briefs: [Brief]
+    do {
+      let response: Response = try await client.request("/api/connectors/connected")
+      briefs = response.builtinConnectors
+    } catch let error as URLError where error.code == .notConnectedToInternet {
+      // The slug is sufficient for an offline identity. No policy or branding is inferred.
+      briefs = Set(directory.accounts.upserts.map(\.connectorSlug)).sorted().map {
+        Brief(slug: $0, label: $0, icon: nil, hasPermissions: false)
+      }
+    }
+    let now = Date()
+    return briefs.map { item in
+      let target = ChatConnectorTarget.builtin(item.slug)
+      let accounts = directory.accounts(for: item.slug).map {
+        ChatConnectorAccess.Account(
+          connectionId: $0.id, displayName: $0.displayName, enabled: $0.enabled(at: now))
+      }
+      return ChatComposerConnector(
+        target: target, label: item.label, hasPermissions: item.hasPermissions, icon: item.icon,
+        access: ChatConnectorAccess(target: target, accounts: accounts))
+    }
   }
 
   /// Inspect every saved account, including accounts disabled by default.
@@ -77,6 +107,7 @@ extension ChatComposerAccess {
     guard result.id == connectionID, result.target == target else {
       throw APIClientError.invalidResponse
     }
+    if target.connectorSlug != nil { await sync?.invalidateConnectors() }
   }
 
   public func deletionImpact(target: ChatConnectorTarget, connectionID: String) async throws
@@ -95,5 +126,6 @@ extension ChatComposerAccess {
       "/api/connector-accounts/\(connectionID)", method: "DELETE",
       body: JSONEncoder().encode(Body(target: target)))
     guard result.deletedConnectionId == connectionID else { throw APIClientError.invalidResponse }
+    if target.connectorSlug != nil { await sync?.invalidateConnectors() }
   }
 }

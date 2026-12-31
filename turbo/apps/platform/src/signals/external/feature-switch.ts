@@ -78,6 +78,9 @@ export const workspaceModeEnabled$ = computed((get) => {
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });
+export const connectorLocalSyncEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ConnectorLocalSync];
+});
 export const remoteDeviceLocalSyncEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.RemoteDeviceLocalSync];
 });

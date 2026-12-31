@@ -18,7 +18,10 @@ import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { connectorChangeTarget } from "../connector-change.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
-import { userConnectedConnectors$ } from "./connector-overview.ts";
+import {
+  savedBuiltinSlugs$,
+  userConnectedConnectors$,
+} from "./connector-overview.ts";
 
 const CONNECTOR_ACCOUNT_PAGE_SIZE = 50;
 /** Keep account search responsive while coalescing normal typing bursts. */
@@ -29,10 +32,13 @@ export { connectorAccountTargetKey };
 
 /** Saved connector membership only; account facts are loaded for an open target. */
 export const connectedConnectorTargetKeys$ = computed(async (get) => {
-  const connected = await get(userConnectedConnectors$);
+  const [connected, saved] = await Promise.all([
+    get(userConnectedConnectors$),
+    get(savedBuiltinSlugs$),
+  ]);
   return new Set([
-    ...connected.builtinConnectors.map((connector) => {
-      return `builtin:${connector.slug}`;
+    ...[...saved].map((slug) => {
+      return `builtin:${slug}`;
     }),
     ...connected.customConnectors.map((connector) => {
       return `custom:${connector.id}`;
@@ -41,11 +47,8 @@ export const connectedConnectorTargetKeys$ = computed(async (get) => {
 });
 
 export const connectedConnectorsBadge$ = computed(async (get) => {
-  const connected = await get(userConnectedConnectors$);
-  return {
-    count:
-      connected.builtinConnectors.length + connected.customConnectors.length,
-  };
+  const connected = await get(connectedConnectorTargetKeys$);
+  return { count: connected.size };
 });
 
 function emptyConnectorAccountPage(): ConnectorAccountList {

@@ -1,3 +1,4 @@
+import { localConnectorDirectory$ } from "../connector-directory.ts";
 import { command, computed, state } from "ccstate";
 import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
 
@@ -50,6 +51,12 @@ export function permissionGrantsForConnectors(
     async (get): Promise<readonly PlatformUserPermissionGrant[]> => {
       get(internalUserPermissionGrantsReload$);
 
+      const directory = get(localConnectorDirectory$);
+      if (directory) {
+        return [...new Set(connectorSlugs)].flatMap((slug) => {
+          return directory.grantsBySlug.get(slug) ?? [];
+        });
+      }
       const client = get(apiClient$)(connectorPermissionsContract);
       const grants = await Promise.all(
         [...new Set(connectorSlugs)].map(async (connectorSlug) => {

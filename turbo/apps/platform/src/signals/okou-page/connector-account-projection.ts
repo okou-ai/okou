@@ -1,3 +1,4 @@
+import { refreshConnectorDirectory$ } from "../connector-directory.ts";
 import { command, computed, state } from "ccstate";
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 
@@ -15,6 +16,9 @@ export const customConnectorAccountProjectionVersion$ = computed((get) => {
 /** Account mutations invalidate only the matching visible catalog projection. */
 export const invalidateConnectorAccountProjection$ = command(
   ({ set }, target: ConnectorAccountTarget) => {
+    if (target.kind === "builtin") {
+      set(refreshConnectorDirectory$);
+    }
     set(
       target.kind === "builtin" ? builtinVersion$ : customVersion$,
       (version) => {

@@ -434,6 +434,20 @@ export default [
     },
   },
   {
+    files: ["src/**/*.{ts,sql}"],
+    // Dedicated custom account writers never address a built-in row.
+    ignores: [
+      "src/signals/services/custom-connector-credential-storage.service.ts",
+      "src/signals/routes/feishu-oauth-publication.ts",
+      "src/signals/services/custom-connector-oauth2.service.ts",
+      "src/signals/services/custom-connector-automatic-oauth.service.ts",
+      "src/signals/services/custom-connector-oauth-write.service.ts",
+      "src/signals/services/feishu-disconnect-plan.ts",
+      "src/signals/services/feishu-disconnect-publication.ts",
+    ],
+    rules: { "api/no-direct-connector-write": "error" },
+  },
+  {
     files: ["src/**/*.ts", "scripts/**/*.ts"],
     ignores: [
       "**/__tests__/**",

@@ -172,6 +172,7 @@ internal constructor(
         if (result.connectionId != action.connectionId || !result.enabled) {
             throw ApiFailure.IncompatibleResponse()
         }
+        if (!action.custom) firewall.directory.invalidate()
         return memberPolicy(result.allowed, result.enabled, result.expiresAt)
     }
 

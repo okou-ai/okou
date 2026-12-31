@@ -1,3 +1,7 @@
+import {
+  connectorMutation,
+  connectorPermissionMutation,
+} from "./connector-mutation";
 import { command } from "ccstate";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { object, uuid } from "zod";
@@ -100,7 +104,7 @@ function accountGrant(
  saved AS (
  UPDATE ${connectors} SET chat_access_allowed=true,chat_access_expires_at=${expires},updated_at=timezone('UTC',statement_timestamp())
  WHERE ${guard} AND EXISTS (SELECT 1 FROM claimed) AND NOT (${memberConnectorAccountAllowedSql()})
- RETURNING ${connectorAccountAuditSql("account.access_changed")} AS audit_id
+ RETURNING ${connectorMutation()} AS stream_seq, ${connectorAccountAuditSql("account.access_changed")} AS audit_id
  )${write.continuation} SELECT id FROM claimed`;
 }
 function permissionGrant(
@@ -133,7 +137,7 @@ function permissionGrant(
  ON CONFLICT (org_id,user_id,connector_slug,permission) WHERE connector_slug IS NOT NULL
  DO UPDATE SET action='allow',expires_at=excluded.expires_at
  WHERE ${grants.action}<>'allow' OR ${grants.expiresAt}<=timezone('UTC',statement_timestamp())
- RETURNING ${audit} AS audit_id)
+ RETURNING ${connectorPermissionMutation()} AS stream_seq, ${audit} AS audit_id)
  ${write.continuation} SELECT id FROM claimed`;
 }
 export const commitConnectorGrant$ = command(
