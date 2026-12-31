@@ -29,6 +29,8 @@ export const approvalGuidance = {
     "Use the draft subject and recipients for a single draft or the batch name and count for multiple drafts. The user reviews and sends.",
   "gmail.trigger":
     "Summarize the rule as When ... run ... and identify the inbox to be monitored.",
+  "drive.upload":
+    "Explain why the files are being saved together. Okou shows the destination, account and file list.",
   "gmail.attachment":
     "Explain why these attachments are needed in the next turn. Okou lists the sender and filenames.",
   "subscription.reset":

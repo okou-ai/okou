@@ -340,6 +340,13 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Vérifier dans Drive",
+      "batchCount_one": "{{count}} fichier",
+      "batchCount_many": "{{count}} fichiers",
+      "batchCount_other": "{{count}} fichiers",
+      "batchNotice": "Les originaux seront importés dans le dossier indiqué avec ce compte Google. Gardez cette page ouverte jusqu’à la fin de l’importation.",
+      "batchProgress": "{{done}} sur {{total}} importés",
+      "batchStopped": "Importation arrêtée. Vérifiez le dossier dans Drive avant de lancer une nouvelle demande.",
       "connect": "Connecter Google Drive",
       "conversionUnconfirmed": "La conversion Google n’a pas pu être confirmée. Vérifiez Drive avant de réessayer.",
       "largeFileAccess": "Ce fichier nécessite une connexion distincte à Google Drive. Utilisez le même compte Google pour l’importer.",

@@ -93,8 +93,10 @@ import {
   resolveArtifactFileReference$,
 } from "./private-artifact-storage.service";
 import { resolveStoredUpload$ } from "./uploaded-artifact.service";
+import { uploadFingerprint } from "./google-drive-review.service";
 import {
   ownedGoogleDriveArtifact$,
+  ownedDriveFileById$,
   chatGoogleDriveAccount$,
   driveActionDenied$,
   matchingDriveOAuth$,
@@ -108,7 +110,6 @@ import type {
   DriveUploadApproval,
   DriveUploadAnswer,
 } from "@okouai/api-contracts/contracts/artifact-google-drive";
-import { MCP_UPLOAD_MAX_BYTES } from "@okouai/api-contracts/contracts/mcp-connectors";
 import {
   driveMcpStatus,
   saveDriveMcp$,
@@ -119,6 +120,9 @@ import { DRIVE_MCP } from "./google-workspace-access";
 
 const log = logger("api:google-drive-artifact-sync");
 
+// Manual saves switch to the member-approved resumable flow independently
+// of the CLI's streaming upload budget.
+const MAX_INLINE_ARTIFACT_BYTES = 4 * 1024 * 1024;
 const GOOGLE_DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
 const GOOGLE_DRIVE_UPLOAD_URL =
   "https://www.googleapis.com/upload/drive/v3/files";
@@ -1351,6 +1355,9 @@ async function openDriveUploadSession(
 
   const sessionUrl = new URL(GOOGLE_DRIVE_UPLOAD_URL);
   sessionUrl.searchParams.set("uploadType", "resumable");
+  if (args.mcpFolderId) {
+    sessionUrl.searchParams.set("supportsAllDrives", "true");
+  }
   sessionUrl.searchParams.set("fields", "id,name,mimeType,webViewLink");
   return await driveFetch(sessionUrl, {
     method: "POST",
@@ -1767,6 +1774,13 @@ async function verifyWorkspaceImport(
 }
 
 type SyncArtifactArgs = {
+  /** Only the session-owned chat action can supply a reviewed destination. */
+  readonly batch?: {
+    readonly actionId: string;
+    readonly folderId: string;
+    readonly revision: string;
+    readonly subject: string;
+  };
   readonly answer?: DriveUploadAnswer;
   readonly authorizedConnectionId?: string;
   readonly orgId: string;
@@ -1828,6 +1842,25 @@ type DriveSyncResponse =
   | ReturnType<typeof driveStorageFull>
   | { readonly status: 200; readonly body: DriveSyncResult };
 
+export type DriveSaveResponse = NotFoundResponse | DriveSyncResponse;
+
+function eligibleAccount(
+  resolution: DriveConnectorAccountResolution,
+  args: SyncArtifactArgs,
+  context: FeatureSwitchContext,
+): resolution is Extract<
+  DriveConnectorAccountResolution,
+  { type: "resolved" }
+> {
+  return (
+    resolution.type === "resolved" &&
+    (!args.batch ||
+      (!args.runId &&
+        resolution.connectorSlug === DRIVE_MCP &&
+        isFeatureEnabled(FeatureSwitchKey.DriveUploadReview, context)))
+  );
+}
+
 /**
  * Upload an owned artifact to the caller's authorized Google Drive account.
  *
@@ -1851,7 +1884,7 @@ export const syncArtifactToGoogleDrive$ = command(
     { set },
     args: SyncArtifactArgs,
     signal: AbortSignal,
-  ): Promise<NotFoundResponse | DriveSyncResponse> => {
+  ): Promise<DriveSaveResponse> => {
     const featureSwitchContext = await set(
       loadUserFeatureSwitchContext$,
       args.orgId,
@@ -1859,7 +1892,13 @@ export const syncArtifactToGoogleDrive$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const artifact = await set(ownedGoogleDriveArtifact$, args, signal);
+    const artifact = args.batch
+      ? await set(
+          ownedDriveFileById$,
+          { ...args, fileId: args.artifactId, threadId: args.chatThreadId },
+          signal,
+        )
+      : await set(ownedGoogleDriveArtifact$, args, signal);
     signal.throwIfAborted();
     if (!artifact) {
       return notFound("Artifact file not found");
@@ -1879,7 +1918,7 @@ export const syncArtifactToGoogleDrive$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (resolution.type !== "resolved") {
+    if (!eligibleAccount(resolution, args, featureSwitchContext)) {
       return badRequestMessage(
         "Google Drive account is unavailable in this Chat",
       );
@@ -2205,6 +2244,59 @@ const prepareArtifactUpload$ = command(
   },
 );
 
+// A batch can only refer to an owned, already uploaded original. HEAD pins
+// the object version without reading the contents into the approval record.
+function driveFileRevision(content: ResolvedArtifactContent<DriveFile>) {
+  if (Buffer.isBuffer(content.file)) {
+    return;
+  }
+  const { bucket, key, byteLength, etag } = content.file;
+  return uploadFingerprint(
+    [content.filename, content.contentType, bucket, key, byteLength, etag],
+    null,
+  );
+}
+
+export const snapshotDriveFile$ = command(
+  async (
+    { set },
+    args: { orgId: string; userId: string; threadId: string; fileId: string },
+    signal: AbortSignal,
+  ) => {
+    const artifact = await set(ownedDriveFileById$, args, signal);
+    if (!artifact) {
+      return;
+    }
+    const content = await set(
+      prepareArtifactUpload$,
+      artifact,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        artifactId: args.fileId,
+        chatThreadId: args.threadId,
+        mode: "original",
+      },
+      undefined,
+      signal,
+    );
+    if (!content || "status" in content || !content.file.byteLength) {
+      return;
+    }
+    const revision = driveFileRevision(content);
+    if (!revision) {
+      return;
+    }
+    return {
+      id: args.fileId,
+      name: content.filename,
+      size: content.file.byteLength,
+      revision,
+      resumable: content.file.byteLength > MAX_INLINE_ARTIFACT_BYTES,
+    };
+  },
+);
+
 const uploadResolvedArtifact$ = command(
   async (
     { set },
@@ -2234,6 +2326,15 @@ const uploadResolvedArtifact$ = command(
     if ("status" in content) {
       return content;
     }
+    if (
+      args.batch &&
+      (tokens.connection.externalId !== args.batch.subject ||
+        args.batch.revision !== driveFileRevision(content))
+    ) {
+      return badRequestMessage(
+        "The file or Google Drive account changed. Request a new review.",
+      );
+    }
     const upload = {
       artifactId: args.artifactId,
       threadId: artifact.threadId ?? null,
@@ -2246,7 +2347,7 @@ const uploadResolvedArtifact$ = command(
     };
     const request = { args, upload, tokens, featureSwitchContext };
     if (tokens.connection.connectorSlug === DRIVE_MCP) {
-      return upload.file.byteLength <= MCP_UPLOAD_MAX_BYTES
+      return upload.file.byteLength <= MAX_INLINE_ARTIFACT_BYTES
         ? set(uploadMemberMcp$, request, signal)
         : set(uploadLargeCopy$, request, signal);
     }
@@ -2500,6 +2601,14 @@ const uploadMemberMcp$ = command(
           source: Buffer.isBuffer(upload.file) ? undefined : upload.file,
           artifactId: args.artifactId,
           subject: externalId,
+          ...(args.batch
+            ? {
+                destination: {
+                  id: args.batch.folderId,
+                  actionId: args.batch.actionId,
+                },
+              }
+            : {}),
           folders: artifactFolders(upload.threadId),
           properties: artifactProperties(upload),
           title: upload.filename,

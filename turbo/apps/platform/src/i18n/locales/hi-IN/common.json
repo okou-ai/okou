@@ -339,6 +339,12 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Drive में देखें",
+      "batchCount_one": "{{count}} फ़ाइल",
+      "batchCount_other": "{{count}} फ़ाइलें",
+      "batchNotice": "इस Google खाते से मूल फ़ाइलें लिंक किए गए फ़ोल्डर में अपलोड होंगी। अपलोड पूरा होने तक यह पेज खुला रखें।",
+      "batchProgress": "{{total}} में से {{done}} अपलोड हुए",
+      "batchStopped": "अपलोड रुक गया। नया अनुरोध करने से पहले Drive में फ़ोल्डर देखें।",
       "connect": "Google Drive कनेक्ट करें",
       "conversionUnconfirmed": "Google रूपांतरण की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले Drive देखें।",
       "largeFileAccess": "इस फ़ाइल को अपलोड करने के लिए उसी Google खाते से Google Drive को अलग से कनेक्ट करें।",

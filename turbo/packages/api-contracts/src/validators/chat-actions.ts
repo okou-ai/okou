@@ -4,6 +4,7 @@ import {
   discriminatedUnion,
   enum as zEnum,
   int,
+  record,
   iso,
   literal,
   object,
@@ -23,7 +24,69 @@ import { elicitationActionPayloadSchema } from "../validators/mcp-elicitation";
 import { mcpElicitationConsumedSchema } from "../contracts/mcp-elicitation-schemas";
 import { gmailAutomationEventConfigSchema } from "../validators/gmail-automation";
 
+import {
+  driveAnswerSchema,
+  driveApprovalSchema,
+  driveOAuthReviewSchema,
+} from "./drive-review";
+
 const id = uuid();
+const drive = object({
+  actionType: literal("drive.upload"),
+  arguments: object({
+    connectionId: id,
+    folderId: string().regex(/^[a-zA-Z0-9_-]{1,256}$/u),
+    fileIds: array(id)
+      .min(1)
+      .max(100)
+      .refine((ids) => {
+        return (
+          new Set(
+            ids.map((value) => {
+              return value.toLowerCase();
+            }),
+          ).size === ids.length
+        );
+      }),
+  }).strict(),
+}).strict();
+
+// The member reviews a server snapshot. Only opaque file and folder IDs are
+// accepted from the Run and the browser cannot submit a different destination.
+const driveUpload = object({
+  email: email(),
+  account: string(),
+  memberConnectionId: id.optional(),
+  files: array(
+    object({
+      id,
+      name: string().min(1),
+      size: int().positive(),
+      revision: string(),
+      resumable: boolean(),
+    }),
+  ).min(1),
+});
+export const driveProgressSchema = object({
+  revision: int().nonnegative(),
+  files: record(
+    id,
+    zEnum([
+      "uploading",
+      "uploaded",
+      "failed",
+      "unconfirmed",
+      "refused",
+      "review",
+    ]),
+  ),
+  review: object({
+    fileId: id,
+    approval: driveApprovalSchema.optional(),
+    oauth: driveOAuthReviewSchema.optional(),
+  }).optional(),
+});
+export type DriveProgress = Infer<typeof driveProgressSchema>;
 const remote = object({
   actionType: literal("remote.access"),
   arguments: object({ items: remoteBatchItems }).strict(),
@@ -149,6 +212,7 @@ export const chatActionSchema = discriminatedUnion("actionType", [
   walletConnect,
   wallet,
   reset,
+  drive,
   trigger,
   attachment,
 ]);
@@ -171,6 +235,7 @@ const detailGroup = object({
 }).strict();
 
 export const chatActionDialogSchema = object({
+  driveUpload: driveUpload.optional(),
   connectorTarget: connectorAccountTargetSchema.optional(),
   title: string().min(1),
   description: string(),
@@ -205,6 +270,13 @@ export const chatActionDecisionSchema = discriminatedUnion("choice", [
     token: id.optional(),
   }).strict(),
   object({ choice: literal("continue") }).strict(),
+  object({
+    choice: literal("upload"),
+    fileId: id,
+    revision: int().nonnegative(),
+    authorizedConnectionId: id.optional(),
+    answer: driveAnswerSchema.optional(),
+  }).strict(),
 ]);
 export type ChatActionDecision = Infer<typeof chatActionDecisionSchema>;
 // Agent copy is an explanation of the task. The server always supplies the
@@ -263,5 +335,6 @@ export const chatActionViewSchema = object({
   ]),
   expiresAt: iso.datetime(),
   continued: boolean(),
+  driveProgress: driveProgressSchema.optional(),
 }).strict();
 export type ChatActionView = Infer<typeof chatActionViewSchema>;

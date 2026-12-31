@@ -1,4 +1,8 @@
-import { actionPath } from "../../../test/fixtures/chat-actions";
+import {
+  actionPath,
+  issuedActions,
+  stubChatActions,
+} from "../../../test/fixtures/chat-actions";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -290,6 +294,40 @@ describe("okou mcp command", () => {
 
   afterAll(async () => {
     await rm(inputDirectory, { recursive: true, force: true });
+  });
+
+  describe("request-drive-upload", () => {
+    stubChatActions();
+    it("issues one review URL with the selected account and exact target, without sending file contents", async () => {
+      const fileIds = [crypto.randomUUID(), crypto.randomUUID()];
+      await mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "request-drive-upload",
+        "--connection-id",
+        CONNECTOR_ID,
+        "--folder-id",
+        "team-folder",
+        "--file-id",
+        ...fileIds,
+      ]);
+      expect(issuedActions).toStrictEqual([
+        {
+          schemaVersion: 1,
+          request: {
+            actionType: "drive.upload",
+            arguments: {
+              connectionId: CONNECTOR_ID,
+              folderId: "team-folder",
+              fileIds,
+            },
+          },
+        },
+      ]);
+      expect(outputText(consoleLog)).toContain(
+        "http://localhost:3000" + actionPath,
+      );
+    });
   });
 
   function stubAccountTool(

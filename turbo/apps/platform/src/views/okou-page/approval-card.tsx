@@ -1,3 +1,4 @@
+import { DriveUploadCard } from "./drive-upload-card.tsx";
 import { ApprovalGroups } from "./approval-groups.tsx";
 import { MailDraftCard } from "./mail-draft-card.tsx";
 import { MailDraftBatchCard } from "./mail-draft-batch-card.tsx";
@@ -68,17 +69,7 @@ export function ApprovalCard({
   // Copies share the decision, but only the initiating card owns the modal.
   const open = useGet(signals.details$) === occurrence;
   const state = useApproval(signals, occurrence);
-  const {
-    pending,
-    handoff,
-    canDeny,
-    title,
-    description,
-    error,
-    allow,
-    decide,
-    view,
-  } = state;
+  const { pending, title, description, error, decide, view } = state;
   const mail = useGet(signals.mail$);
   if (
     signals.threadId &&
@@ -100,6 +91,22 @@ export function ApprovalCard({
             </MailDraftBatchCard>
           ))}
       </div>
+    );
+  }
+  if (view?.request.actionType === "drive.upload" && view.dialog.driveUpload) {
+    return (
+      <DriveUploadCard
+        standalone={!signals.threadId}
+        view={view}
+        batch={view.dialog.driveUpload}
+        folderId={view.request.arguments.folderId}
+        open={open}
+        show={state.show}
+        decide={decide}
+        description={description}
+        error={error}
+        pending={pending}
+      />
     );
   }
   const oauth = view?.request.actionType === "connector.authorize";
@@ -141,37 +148,45 @@ export function ApprovalCard({
               {error}
             </p>
           )}
-          <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 border-t border-border bg-card px-6 py-4">
-            {canDeny && (
-              <Button
-                variant="neutral"
-                disabled={pending}
-                onClick={() => {
-                  return decide({ choice: "deny" });
-                }}
-              >
-                {t(($) => {
-                  return $.chat.approval.deny;
-                })}
-              </Button>
-            )}
-            {allow}
-            {handoff && (
-              <Button
-                disabled={pending}
-                onClick={() => {
-                  return decide({ choice: "open" });
-                }}
-              >
-                {t(($) => {
-                  return $.chat.approval.review;
-                })}
-              </Button>
-            )}
-          </DialogFooter>
+          <ApprovalFooter state={state} />
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function ApprovalFooter({ state }: { state: ReturnType<typeof useApproval> }) {
+  const { t } = useTranslation();
+  const { pending, handoff, canDeny, allow, decide } = state;
+  return (
+    <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 border-t border-border bg-card px-6 py-4">
+      {canDeny && (
+        <Button
+          variant="neutral"
+          disabled={pending}
+          onClick={() => {
+            return decide({ choice: "deny" });
+          }}
+        >
+          {t(($) => {
+            return $.chat.approval.deny;
+          })}
+        </Button>
+      )}
+      {allow}
+      {handoff && (
+        <Button
+          disabled={pending}
+          onClick={() => {
+            return decide({ choice: "open" });
+          }}
+        >
+          {t(($) => {
+            return $.chat.approval.review;
+          })}
+        </Button>
+      )}
+    </DialogFooter>
   );
 }
 

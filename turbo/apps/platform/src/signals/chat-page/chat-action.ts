@@ -1,4 +1,5 @@
 import { detach, Reason } from "../utils.ts";
+import { nextDriveUpload$ } from "./drive-upload.ts";
 import {
   createMailDraftCardSignalsRegistry,
   type MailDraftSignals,
@@ -210,7 +211,7 @@ function watchReturn(reload$: ReturnType<typeof state<number>>) {
     );
   });
 }
-export function createChatActionSignals(descriptor: ActionDescriptor) {
+function createActionState(descriptor: ActionDescriptor) {
   const { actionId } = descriptor;
   const params = { actionId };
   const saved$ = state<ChatActionView | null | undefined>(undefined);
@@ -237,6 +238,66 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
       ? validateAction(descriptor, response.body)
       : null;
   });
+  return { view$, saved$, selected$, details$, changed$, reload$, params };
+}
+
+function createDriveSubmission(
+  descriptor: ActionDescriptor,
+  { saved$, details$, changed$, reload$ }: ReturnType<typeof createActionState>,
+) {
+  // Only an explicit member click starts or continues a batch. Loading an
+  // action URL must never schedule another upload.
+  return command(
+    async ({ get, set }, initial: ChatActionView, signal: AbortSignal) => {
+      set(details$, null);
+      set(changed$, false);
+      let current = initial;
+      let grant = current.dialog.driveUpload?.memberConnectionId;
+      while (current.status === "pending" || current.status === "approved") {
+        const body = await set(nextDriveUpload$, current, grant, signal);
+        signal.throwIfAborted();
+        if (!body) {
+          return;
+        }
+        grant = body.authorizedConnectionId ?? grant;
+        const response = await accept(
+          get(apiClient$)(chatActionsContract).decide({
+            params: { actionId: descriptor.actionId },
+            body,
+            fetchOptions: { signal },
+          }),
+          [200, 404, 409],
+          signal,
+          { showErrorToast: false },
+        );
+        signal.throwIfAborted();
+        if (response.status !== 200) {
+          set(saved$, undefined);
+          set(reload$, (n) => {
+            return n + 1;
+          });
+          set(changed$, true);
+          return;
+        }
+        current = validateAction(descriptor, response.body);
+        set(saved$, current);
+        const status = current.driveProgress?.files[body.fileId];
+        if (
+          body.answer?.choice === "DENY_ONCE" ||
+          (status !== "uploaded" && status !== "review")
+        ) {
+          return;
+        }
+      }
+    },
+  );
+}
+
+export function createChatActionSignals(descriptor: ActionDescriptor) {
+  const action = createActionState(descriptor);
+  const { view$, saved$, selected$, details$, changed$, reload$, params } =
+    action;
+  const upload$ = createDriveSubmission(descriptor, action);
   const submit$ = command(
     async (
       { get, set },
@@ -246,6 +307,12 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
     ) => {
       const view = await get(view$);
       signal.throwIfAborted();
+      if (
+        view?.request.actionType === "drive.upload" &&
+        decision.choice === "approve"
+      ) {
+        return set(upload$, view, signal);
+      }
       if (view?.status !== "pending") {
         return;
       }

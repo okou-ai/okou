@@ -1,3 +1,6 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
+import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactGoogleDriveContract } from "@okouai/api-contracts/contracts/artifact-google-drive";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
@@ -36,6 +39,10 @@ import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selec
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 
 const context = testContext();
+const runs = createRunExecutionCredentials(context);
+const actions = setupApp({ context, routes: chatActionsRoutes })(
+  chatActionsContract,
+);
 const runSelections = createRunConnectorSelectionHelper(context);
 const bdd = createBddApi(context);
 const chat = createChatFilesBddApi(context);
@@ -994,4 +1001,212 @@ test("large uploads require explicit ordinary OAuth consent bound to the same Go
   expect(rest.authorizationHeaders).toStrictEqual([
     "Bearer drive-access-member",
   ]);
+});
+
+async function driveCard() {
+  const actor = bdd.user();
+  const run = await runs.forActor(actor);
+  const storage = installArtifactStorageHttp(context);
+  const enable = (enabled: boolean) => {
+    return connections.updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: true,
+      driveUploadReview: enabled,
+    });
+  };
+  await enable(true);
+  const connectionId = await connectDrive(
+    actor,
+    "workspace",
+    "google-workspace-drive-mcp",
+  );
+  const headers = session(actor);
+  const agent = bearer(run.token);
+  const small = await upload(headers, {
+    filename: "plan.csv",
+    contentType: "text/csv",
+    bytes: "Item,Price\nA,12\n",
+  });
+  const issue = (fileIds: string[], identity = agent) => {
+    return actions.create({
+      headers: identity,
+      body: {
+        schemaVersion: 1,
+        request: {
+          actionType: "drive.upload",
+          arguments: { connectionId, folderId: "team-folder", fileIds },
+        },
+      },
+    });
+  };
+  const create = async (fileIds: string[]) => {
+    const created = await accept(issue(fileIds), [201]);
+    return { actionId: created.body.actionId };
+  };
+  return {
+    actor,
+    agent,
+    headers,
+    small: small.fileId,
+    issue,
+    create,
+    enable,
+    storage,
+  };
+}
+
+test("a Drive card binds the member, originals and folder, and never writes on issue, read or cancellation", async () => {
+  const { agent, headers, small, issue, create, enable } = await driveCard();
+  const calls = driveProvider();
+  await enable(false);
+  await accept(issue([small]), [409]);
+  await enable(true);
+  await accept(issue([small], headers), [409]);
+  const params = await create([small]);
+  const review = await accept(
+    actions.get({ headers, params, query: { details: "grouped" } }),
+    [200],
+  );
+  expect(review.body.dialog.driveUpload).toMatchObject({
+    email: "workspace@example.test",
+    files: [{ id: small, name: "plan.csv", resumable: false }],
+  });
+  const body = { choice: "upload" as const, fileId: small, revision: 0 };
+  await enable(false);
+  await accept(actions.decide({ headers, params, body }), [404]);
+  await enable(true);
+  expect((await actions.decide({ headers: agent, params, body })).status).toBe(
+    403,
+  );
+  await accept(
+    actions.decide({ headers, params, body: { choice: "approve" } }),
+    [409],
+  );
+  await accept(
+    actions.decide({ headers, params, body: { choice: "deny" } }),
+    [200],
+  );
+  await accept(actions.decide({ headers, params, body }), [409]);
+  expect(calls).toHaveLength(0);
+});
+
+test("a Drive card sends large originals to the same folder after member consent and preserves Google MCP review on small ones", async () => {
+  const { actor, headers, small, create } = await driveCard();
+  const bytes = "a".repeat(4 * 1024 * 1024 + 1);
+  const large = await upload(headers, {
+    filename: "large.csv",
+    contentType: "text/csv",
+    bytes,
+  });
+  const params = await create([small, large.fileId]);
+  const calls = driveProvider();
+  const rest = mockGoogleDriveArtifactUpload({
+    id: "large",
+    name: "large.csv",
+  });
+  const body = { choice: "upload" as const, fileId: large.fileId, revision: 0 };
+  const prompt = await accept(actions.decide({ headers, params, body }), [200]);
+  expect(prompt.body.driveProgress?.review?.oauth).toMatchObject({
+    action: "connect",
+    email: "workspace@example.test",
+  });
+  expect(calls).toHaveLength(0);
+  expect(rest.bodies).toHaveLength(0);
+  const grant = await connectDrive(actor, "member", "google-drive", {
+    subject: "workspace",
+  });
+  const uploadBody = { ...body, revision: 1, authorizedConnectionId: grant };
+  const sent = await accept(
+    actions.decide({ headers, params, body: uploadBody }),
+    [200],
+  );
+  expect(sent.body.driveProgress).toMatchObject({
+    revision: 2,
+    files: { [large.fileId]: "uploaded" },
+  });
+  await accept(actions.decide({ headers, params, body: uploadBody }), [409]);
+  expect(rest.authorizationHeaders).toStrictEqual([
+    "Bearer drive-access-member",
+  ]);
+  expect(rest.metadata[0]).toContain('"parents":["team-folder"]');
+  expect(rest.bodies[0]).toHaveLength(bytes.length);
+  const next = { ...body, revision: 2, fileId: small };
+  const challenge = await accept(
+    actions.decide({ headers, params, body: next }),
+    [200],
+  );
+  const requestId = challenge.body.driveProgress?.review?.approval?.requestId;
+  if (!requestId) {
+    throw new Error("Expected Google confirmation");
+  }
+  expect(calls[0]).toMatchObject({
+    name: "create_file",
+    arguments: { parentId: "team-folder" },
+  });
+  const answer = {
+    ...next,
+    revision: 3,
+    answer: { requestId, choice: "ALLOW_ONCE" },
+  };
+  const final = await accept(
+    actions.decide({ headers, params, body: answer }),
+    [200],
+  );
+  expect(final.body.status).toBe("completed");
+  await accept(actions.decide({ headers, params, body: answer }), [409]);
+  expect(calls).toHaveLength(2);
+  expect(rest.bodies).toHaveLength(1);
+});
+
+test("a Drive card blocks a changed original even when its size did not change", async () => {
+  const { storage, headers, small, create } = await driveCard();
+  const params = await create([small]);
+  const calls = driveProvider();
+  const target = storage.signedPuts[0];
+  if (!target) {
+    throw new Error("Expected the stored original");
+  }
+  const replaced = await fetch(target.url, {
+    method: "PUT",
+    headers: { "Content-Type": "text/csv" },
+    body: "Item,Price\nB,13\n",
+  });
+  expect(replaced.status).toBe(200);
+  const result = await accept(
+    actions.decide({
+      headers,
+      params,
+      body: { choice: "upload", revision: 0, fileId: small },
+    }),
+    [200],
+  );
+  expect(result.body.driveProgress?.files[small]).toBe("refused");
+  expect(calls).toHaveLength(0);
+});
+
+test("a Drive card never replays an unconfirmed create, including from a second tab", async () => {
+  const { headers, small, create } = await driveCard();
+  const params = await create([small]);
+  const calls = driveProvider({ malformed: true });
+  const body = { choice: "upload" as const, fileId: small, revision: 0 };
+  const attempt = () => {
+    return actions.decide({ headers, params, body });
+  };
+  const responses = await Promise.all([attempt(), attempt()]);
+  expect(
+    responses
+      .map((response) => {
+        return response.status;
+      })
+      .sort(),
+  ).toStrictEqual([200, 409]);
+  const receipt = await accept(
+    actions.get({ headers, params, query: { details: "grouped" } }),
+    [200],
+  );
+  expect(receipt.body.driveProgress?.files[small]).toBe("unconfirmed");
+  await accept(
+    actions.decide({ headers, params, body: { ...body, revision: 1 } }),
+    [409],
+  );
+  expect(calls).toHaveLength(1);
 });

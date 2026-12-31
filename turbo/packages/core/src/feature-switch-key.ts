@@ -16,6 +16,7 @@ export enum FeatureSwitchKey {
   ArtifactUploadFormat = "_artifactUploadFormat",
   ConnectorLocalSync = "connectorLocalSync",
   RemoteDeviceLocalSync = "remoteDeviceLocalSync",
+  DriveUploadReview = "driveUploadReview",
   ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
   ArtifactMentionRanking = "artifactMentionRanking",
   QwenImage35 = "qwenImage35",

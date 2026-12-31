@@ -139,6 +139,7 @@ interface Save {
     readonly source?: object;
     readonly authorizedConnectionId?: string;
     readonly folders: readonly string[];
+    readonly destination?: { readonly id: string; readonly actionId: string };
     readonly properties: Record<string, string>;
     readonly title: string;
     readonly contentType: string;
@@ -234,10 +235,19 @@ export type DriveMcpResult =
   | { kind: "approval"; approval: DriveUploadApproval }
   | { kind: "reconnect" | "refused" | "stale" | "unavailable" | "unconfirmed" };
 
-function initialStep(resumed: { step: DriveStep; replay: object } | null): {
+function initialStep(
+  resumed: { step: DriveStep; replay: object } | null,
+  destination: Save["metadata"]["destination"],
+): {
   step: DriveStep;
   replay: object;
 } {
+  if (!resumed && destination) {
+    return {
+      step: { phase: "upload", index: 0, parent: destination.id },
+      replay: {},
+    };
+  }
   return (
     resumed ?? {
       step: { phase: "previous", index: 0, parent: "root" },
@@ -274,7 +284,9 @@ export const saveDriveMcp$ = command(
     if (answer && (!resumed || resumed.step.phase === "download")) {
       return { kind: "stale" };
     }
-    let { step, replay } = initialStep(resumed);
+    // A member-reviewed batch targets an existing folder. Neither a prior
+    // copy in another folder nor the default artifact path should redirect it.
+    let { step, replay } = initialStep(resumed, metadata.destination);
     for (;;) {
       signal.throwIfAborted();
       if (step.phase === "upload" && metadata.authorizedConnectionId) {

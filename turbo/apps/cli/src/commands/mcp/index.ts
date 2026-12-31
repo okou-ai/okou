@@ -1,5 +1,6 @@
 import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { approvalOption } from "../../lib/approval";
+import { driveUploadCommand } from "./drive-upload";
 import { randomUUID } from "node:crypto";
 
 import chalk from "chalk";
@@ -985,6 +986,7 @@ export const mcpCommand = new Command()
   .description("Use this Chat's current MCP connector accounts")
   .addCommand(listCommand)
   .addCommand(listToolsCommand)
+  .addCommand(driveUploadCommand)
   .addCommand(createMcpCallCommand())
   .addCommand(createFormCommand("elicitation-url"))
   .addHelpText(

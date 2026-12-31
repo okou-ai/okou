@@ -339,6 +339,12 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Drive prüfen",
+      "batchCount_one": "{{count}} Datei",
+      "batchCount_other": "{{count}} Dateien",
+      "batchNotice": "Die Originale werden mit diesem Google-Konto in den verlinkten Ordner hochgeladen. Lass diese Seite bis zum Abschluss geöffnet.",
+      "batchProgress": "{{done}} von {{total}} hochgeladen",
+      "batchStopped": "Upload gestoppt. Prüfe den Ordner in Drive vor einer neuen Anfrage.",
       "connect": "Verbinden Sie Google Drive",
       "conversionUnconfirmed": "Die Google-Konvertierung konnte nicht bestätigt werden. Prüfe Drive vor einem erneuten Versuch.",
       "largeFileAccess": "Für diese Datei ist eine separate Verbindung zu Google Drive erforderlich. Verwende für den Upload dasselbe Google-Konto.",

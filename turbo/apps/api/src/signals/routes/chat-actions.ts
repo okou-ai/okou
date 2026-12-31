@@ -1,3 +1,4 @@
+import { saveReviewedDriveFile$ } from "../services/drive-upload-action";
 import { openChannelAction$ } from "../services/chat-action-channels";
 import { dispatchChatAction$ } from "../services/dispatch-chat-action";
 import {
@@ -418,6 +419,13 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const { row, view } = current;
   const decision = body.data;
+  if (decision.choice === "upload") {
+    const result = await set(saveReviewedDriveFile$, current, decision, signal);
+    if (!result) {
+      return changed;
+    }
+    return { status: 200 as const, body: result };
+  }
   if (row.outcome) {
     return { status: 200 as const, body: view };
   }

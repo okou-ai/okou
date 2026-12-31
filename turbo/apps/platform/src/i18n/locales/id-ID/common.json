@@ -339,6 +339,12 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Periksa Drive",
+      "batchCount_one": "{{count}} file",
+      "batchCount_other": "{{count}} file",
+      "batchNotice": "Gunakan akun Google ini untuk mengupload file asli ke folder yang ditautkan. Biarkan halaman ini terbuka hingga upload selesai.",
+      "batchProgress": "{{done}} dari {{total}} diupload",
+      "batchStopped": "Upload terhenti. Periksa folder di Drive sebelum membuat permintaan baru.",
       "connect": "Hubungkan Google Drive",
       "conversionUnconfirmed": "Konversi Google tidak dapat dikonfirmasi. Periksa Drive sebelum mencoba lagi.",
       "largeFileAccess": "File ini memerlukan koneksi terpisah ke Google Drive. Gunakan akun Google yang sama untuk mengunggahnya.",

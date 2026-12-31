@@ -340,6 +340,13 @@
       "video": "VÍD"
     },
     "googleDrive": {
+      "batchCheck": "Verificar no Drive",
+      "batchCount_one": "{{count}} arquivo",
+      "batchCount_many": "{{count}} arquivos",
+      "batchCount_other": "{{count}} arquivos",
+      "batchNotice": "Esta Conta do Google será usada para enviar os originais à pasta vinculada. Mantenha esta página aberta até o envio terminar.",
+      "batchProgress": "{{done}} de {{total}} enviados",
+      "batchStopped": "Envio interrompido. Confira a pasta no Drive antes de fazer uma nova solicitação.",
       "connect": "Conectar o Google Drive",
       "conversionUnconfirmed": "Não foi possível confirmar a conversão do Google. Verifique o Drive antes de tentar novamente.",
       "largeFileAccess": "Este arquivo exige uma conexão separada com o Google Drive. Use a mesma Conta do Google para fazer o upload.",

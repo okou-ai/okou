@@ -340,6 +340,13 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Controlla in Drive",
+      "batchCount_one": "{{count}} file",
+      "batchCount_many": "{{count}} file",
+      "batchCount_other": "{{count}} file",
+      "batchNotice": "I file originali verranno caricati nella cartella collegata con questo Account Google. Tieni aperta questa pagina fino alla fine del caricamento.",
+      "batchProgress": "Caricati {{done}} di {{total}}",
+      "batchStopped": "Caricamento interrotto. Controlla la cartella in Drive prima di avviare una nuova richiesta.",
       "connect": "Connetti Google Drive",
       "conversionUnconfirmed": "Impossibile confermare la conversione Google. Controlla Drive prima di riprovare.",
       "largeFileAccess": "Questo file richiede una connessione separata a Google Drive. Usa lo stesso Account Google per caricarlo.",

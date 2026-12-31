@@ -11,7 +11,10 @@ import {
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  setupPage,
+  queryAllByRoleFast,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedConversation,
@@ -323,4 +326,155 @@ test("streaming action links require an unambiguous closing boundary", () => {
   }
   expect(plan("[请使用第二个 Google 账号](" + path + ")")).toHaveLength(1);
   expect(plan(path + " next")).toHaveLength(1);
+});
+
+function uploadButton(dialog: HTMLElement) {
+  const submit = queryAllByRoleFast("button", dialog).find((button) => {
+    return button.textContent === "Upload to Google Drive";
+  });
+  if (!submit) {
+    throw new Error("Expected upload action");
+  }
+  return submit;
+}
+
+function driveUploadRequest() {
+  const small = crypto.randomUUID();
+  const large = crypto.randomUUID();
+  const memberConnectionId = crypto.randomUUID();
+  const view: ChatActionView = {
+    ...request(),
+    request: {
+      actionType: "drive.upload",
+      arguments: {
+        connectionId: crypto.randomUUID(),
+        folderId: "team-folder",
+        fileIds: [small, large],
+      },
+    },
+    dialog: {
+      title: "Upload to Google Drive",
+      description: "owner@example.com",
+      details: [],
+      actions: [{ id: "deny" }],
+      reviewRequired: true,
+      driveUpload: {
+        email: "owner@example.com",
+        account: "google",
+        memberConnectionId,
+        files: [
+          {
+            id: small,
+            name: "plan.csv",
+            size: 4096,
+            revision: "a",
+            resumable: false,
+          },
+          {
+            id: large,
+            name: "Final cut.mp4",
+            size: 45 * 1024 * 1024,
+            revision: "b",
+            resumable: true,
+          },
+        ],
+      },
+    },
+  };
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  return { view, small, large, memberConnectionId };
+}
+
+test("a Drive card reviews all originals once, then submits the large and small files against successive receipts", async () => {
+  const user = userEvent.setup();
+  const { view, small, large, memberConnectionId } = driveUploadRequest();
+  const writes: ChatActionDecision[] = [];
+  context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
+    writes.push(body);
+    const complete = writes.length === 2;
+    return respond(200, {
+      ...view,
+      status: complete ? "completed" : "approved",
+      driveProgress: {
+        revision: writes.length,
+        files: {
+          [large]: "uploaded",
+          ...(complete ? { [small]: "uploaded" as const } : {}),
+        },
+      },
+    });
+  });
+  await chat(url);
+  const card = await screen.findByTestId("chat-action-card");
+  await user.click(await within(card).findByText("Review"));
+  const dialog = await screen.findByRole("dialog");
+  const review = within(dialog);
+  expect(review.getByText("Final cut.mp4")).toBeVisible();
+  expect(review.getByText("plan.csv")).toBeVisible();
+  expect(review.getByText("owner@example.com")).toBeVisible();
+  expect(review.getByText(/team-folder/u).closest("a")).toHaveAttribute(
+    "href",
+    "https://drive.google.com/drive/folders/team-folder?authuser=owner%40example.com",
+  );
+  expect(writes).toStrictEqual([]);
+  await user.click(uploadButton(dialog));
+  await expect(
+    screen.findByText(/Synced 2 files to Google Drive/u),
+  ).resolves.toBeVisible();
+  expect(writes).toStrictEqual([
+    {
+      choice: "upload",
+      fileId: large,
+      revision: 0,
+      authorizedConnectionId: memberConnectionId,
+    },
+    { choice: "upload", fileId: small, revision: 1 },
+  ]);
+});
+
+test("a standalone Drive review can cancel the entire selection without starting an upload", async () => {
+  const user = userEvent.setup();
+  const { view } = driveUploadRequest();
+  const writes: ChatActionDecision[] = [];
+  context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
+    writes.push(body);
+    return respond(200, { ...view, status: "denied" });
+  });
+  await setupPage({ context, path, host: "app.okou.ai" });
+  await user.click(await screen.findByText("Review"));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByText("Cancel"));
+  await expect(screen.findByText(/Denied/u)).resolves.toBeVisible();
+  expect(writes).toStrictEqual([{ choice: "deny" }]);
+});
+
+test("a Drive review shows the uncertain file without submitting remaining items or offering a replay", async () => {
+  const user = userEvent.setup();
+  const { view, large } = driveUploadRequest();
+  const writes: ChatActionDecision[] = [];
+  context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
+    writes.push(body);
+    return respond(200, {
+      ...view,
+      status: "approved",
+      driveProgress: { revision: 1, files: { [large]: "unconfirmed" } },
+    });
+  });
+  await chat(url);
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await user.click(await card.findByText("Review"));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(uploadButton(dialog));
+  await screen.findByText(/Upload stopped/u);
+  await user.click(await screen.findByText("Review"));
+  const result = await screen.findByRole("dialog");
+  expect(within(result).getByText("Check Drive")).toBeVisible();
+  expect(
+    queryAllByRoleFast("button", result).some((button) => {
+      return button.textContent === "Upload to Google Drive";
+    }),
+  ).toBeFalsy();
+  expect(writes).toHaveLength(1);
 });

@@ -1,3 +1,8 @@
+import {
+  driveUploadDialog$,
+  driveUploadEnabled$,
+  driveProgress,
+} from "./drive-upload-action";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
@@ -545,6 +550,11 @@ export const actionDialog$ = command(
             )
           : undefined;
       }
+      case "drive.upload": {
+        return threadId
+          ? set(driveUploadDialog$, owner, request.arguments, threadId, signal)
+          : undefined;
+      }
       case "email.review": {
         return set(emailReviewDialog$, owner, request, threadId, signal);
       }
@@ -810,6 +820,13 @@ export const createChatAction$ = command(
     internal?: boolean,
     spend?: { id: string; expiresAt: string; autoContinue: boolean },
   ) => {
+    if (
+      input.request.actionType === "drive.upload" &&
+      (get(organizationAuthContext$).tokenType !== "agent" ||
+        input.resumePrompt)
+    ) {
+      return;
+    }
     if (restricted(input, internal === true)) {
       return;
     }
@@ -915,6 +932,57 @@ function applyCurrentPolicy(
   return true;
 }
 
+function actionStatus(row: ActionRow): ChatActionView["status"] {
+  const expired = row.expiresAt.getTime() <= now();
+  const status =
+    expired && row.actionType === "drive.upload" && row.outcome === "approved"
+      ? "expired"
+      : (row.outcome ?? (expired ? "expired" : "pending"));
+
+  return status;
+}
+
+const currentDialog$ = command(
+  async (
+    { set },
+    {
+      row,
+      owner,
+      request,
+      issued,
+      grouped,
+      status,
+    }: {
+      row: ActionRow;
+      owner: ActionOwner;
+      request: ChatAction;
+      issued: ChatActionDialog;
+      grouped: boolean | undefined;
+      status: ChatActionView["status"];
+    },
+    signal: AbortSignal,
+  ) => {
+    if (request.actionType === "drive.upload") {
+      if (
+        !issued.driveUpload ||
+        !(await set(driveUploadEnabled$, owner, signal))
+      ) {
+        return;
+      }
+      return issued;
+    }
+    return status === "pending"
+      ? set(
+          actionDialog$,
+          owner,
+          request,
+          { threadId: row.chatThreadId, grouped },
+          signal,
+        )
+      : issued;
+  },
+);
+
 export const loadChatAction$ = command(
   async (
     { get, set },
@@ -959,18 +1027,12 @@ export const loadChatAction$ = command(
         return;
       }
     }
-    const status =
-      row.outcome ?? (row.expiresAt.getTime() <= now() ? "expired" : "pending");
-    const dialog =
-      status === "pending"
-        ? await set(
-            actionDialog$,
-            owner,
-            request,
-            { threadId: row.chatThreadId, grouped },
-            signal,
-          )
-        : issued;
+    const status = actionStatus(row);
+    const dialog = await set(
+      currentDialog$,
+      { row, owner, request, issued, grouped, status },
+      signal,
+    );
     signal.throwIfAborted();
     if (!dialog) {
       return;
@@ -991,6 +1053,9 @@ export const loadChatAction$ = command(
         expiresAt: row.expiresAt.toISOString(),
         status,
         continued: row.continuationEventId !== null,
+        ...(request.actionType === "drive.upload"
+          ? { driveProgress: driveProgress(row) }
+          : {}),
         dialog,
       },
     };

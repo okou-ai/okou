@@ -340,6 +340,13 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Revisa Drive",
+      "batchCount_one": "{{count}} archivo",
+      "batchCount_many": "{{count}} archivos",
+      "batchCount_other": "{{count}} archivos",
+      "batchNotice": "Se usará esta cuenta de Google para subir los originales a la carpeta enlazada. Mantén la página abierta hasta que termine la subida.",
+      "batchProgress": "Se han subido {{done}} de {{total}}",
+      "batchStopped": "Subida detenida. Revisa la carpeta en Drive antes de iniciar otra solicitud.",
       "connect": "Conectar Google Drive",
       "conversionUnconfirmed": "No se pudo confirmar la conversión de Google. Revisa Drive antes de reintentar.",
       "largeFileAccess": "Este archivo requiere una conexión adicional a Google Drive. Usa la misma cuenta de Google para subirlo.",

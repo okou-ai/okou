@@ -13,7 +13,7 @@ import { authHeadersSchema, initContract } from "./base";
 import {
   driveAnswerSchema,
   driveApprovalSchema,
-} from "./artifact-google-drive";
+} from "../validators/drive-review";
 import { apiErrorSchema } from "./errors";
 
 export const googleDrivePickerConfigSchema = strictObject({

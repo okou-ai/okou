@@ -110,7 +110,7 @@ export const chatGoogleDriveAccount$ = command(
   },
 );
 
-function resolveChatDriveAccount(
+export function resolveChatDriveAccount(
   rows: Parameters<typeof chatConnectorExecutionFromRows>[0],
   args: { readonly threadId: string; readonly connectionId?: string },
   allowDriveMcp: boolean,
@@ -184,6 +184,9 @@ export const matchingDriveOAuth$ = command(
     const [row] = await set(writeDb$)
       .select({
         connectionId: connectors.id,
+        sourceEmail: source.externalEmail,
+        sourceSubject: source.externalId,
+        sourceIssuer: source.externalIssuer,
         allowed: memberConnectorAccountAllowedSql(),
         needsReconnect: connectors.needsReconnect,
       })
@@ -344,7 +347,7 @@ const resolveHostedDriveArtifact$ = command(
   },
 );
 
-const ownedDriveFileById$ = command(
+export const ownedDriveFileById$ = command(
   async (
     { set },
     args: {
