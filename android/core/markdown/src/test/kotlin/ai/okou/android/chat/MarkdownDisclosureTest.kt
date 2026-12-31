@@ -98,6 +98,10 @@ class MarkdownDisclosureTest {
                 "$outer$inner",
                 "$outer\n<details><summary>One</summary>Example[^a]\n\nBody\n</details>",
                 "$outer\n<details class=\"example\">\n<summary>One</summary>\n\nBody\n</details>",
+                "$outer\n- <details><summary>One</summary>Example[^a]\n</details>",
+                "$outer\n> $inner",
+                "$outer\n1. Item <details><summary>One</summary>Body</details>",
+                "$outer\nItem | Value\n--- | ---\nOne | <details>Body</details>",
                 "${outer}Example \\</details>\n$inner",
             )
         for (start in starts) {
@@ -117,6 +121,18 @@ class MarkdownDisclosureTest {
             assertEquals("b", note.label)
             assertEquals(1, note.number)
         }
+    }
+
+    @Test
+    fun aCloserWithinAListCannotHideTheNextLineOrBlockTheNextSection() {
+        val source =
+            "<details><summary>Outer</summary>\n- Item</details>\nAfter\n" +
+                "<details><summary>Next</summary>Visible</details>"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        assertTrue(document.firstChild is HtmlBlock)
+        assertEquals("Next", (document.firstChild.next.next as MarkdownSummary).label.literal)
+        val offset = source.indexOf("After")
+        assertEquals("1/0/0", document.workspaceSearchReadingBlock(offset until offset + 5)?.first)
     }
 
     @Test

@@ -2,14 +2,12 @@ package ai.okou.android.chat
 
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Document
-import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.Text
 import org.commonmark.parser.InlineParser
-import org.commonmark.parser.SourceLine
 import org.commonmark.parser.SourceLines
 import org.commonmark.parser.block.AbstractBlockParser
 import org.commonmark.parser.block.BlockContinue
@@ -48,12 +46,8 @@ private class DisclosureLine(
         literal = text
     }
 
-    fun parseBody(parser: InlineParser, tail: SourceLine) {
-        val body = Paragraph()
-        parser.parse(SourceLines.of(tail), body)
-        tail.sourceSpan?.let(body::addSourceSpan)
-        appendChild(body)
-    }
+    // Tags inside containers affect pairing, but their inline content stays out of Copy and notes.
+    var nestedInlines: Paragraph? = null
 }
 
 // Leave fenced code, lists and the rest of the body to their normal block parsers.
@@ -92,10 +86,16 @@ internal object DisclosureBlockFactory : BlockParserFactory {
                         BlockContinue.none()
 
                     override fun parseInlines(inlineParser: InlineParser) {
-                        if (node.parent !is Document || node.closes || bodyStart == literal.length)
-                            return
-                        val tail = line.substring(start + bodyStart, start + literal.length)
-                        node.parseBody(inlineParser, tail)
+                        val topLevel = node.parent is Document
+                        if (topLevel && (closes || bodyStart == literal.length)) return
+                        val offset = if (topLevel) bodyStart else 0
+                        val tail = line.substring(start + offset, start + literal.length)
+                        val body = Paragraph()
+                        inlineParser.parse(SourceLines.of(tail), body)
+                        if (topLevel) {
+                            tail.sourceSpan?.let(body::addSourceSpan)
+                            node.appendChild(body)
+                        } else node.nestedInlines = body
                     }
                 },
             )
@@ -144,7 +144,11 @@ private class DisclosureResolver(private val source: String) : AbstractVisitor()
 
     private fun readBodyBlock(block: Node) {
         bodySize++
-        if (block is Paragraph || block is Heading) block.accept(this)
+        block.accept(this)
+    }
+
+    override fun visit(node: HtmlBlock) {
+        if (node is DisclosureLine) node.nestedInlines?.accept(this)
     }
 
     // Tags inside the body make it ambiguous. Balance them so a later sibling
@@ -188,6 +192,7 @@ private class DisclosureResolver(private val source: String) : AbstractVisitor()
     // Only a real inline tag at the end of a source line separates the two.
     private fun HtmlInline.finishParagraph(): Boolean {
         val body = parent as? Paragraph ?: return false
+        if (body !== firstParagraph && body.parent !is Document) return false
         val end = sourceSpans.singleOrNull() ?: return false
         val spans = body.sourceSpans
         val index = spans.indexOfFirst { it.lineIndex == end.lineIndex }
