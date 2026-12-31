@@ -71,20 +71,54 @@ describe("GET /api/connectors/search", () => {
   });
 
   it.each([
-    ["Drive", "google-workspace-drive-mcp"],
-    ["Slides", "google-workspace-slides-mcp"],
-    ["Docs", "google-workspace-docs-mcp"],
-    ["Sheets", "google-workspace-sheets-mcp"],
-  ])(
+    [
+      "Drive",
+      "google-workspace-drive-mcp",
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
+    ],
+    [
+      "Slides",
+      "google-workspace-slides-mcp",
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
+    ],
+    [
+      "Docs",
+      "google-workspace-docs-mcp",
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
+    ],
+    [
+      "Sheets",
+      "google-workspace-sheets-mcp",
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
+    ],
+    [
+      "Calendar",
+      "google-workspace-calendar-mcp",
+      FeatureSwitchKey.GoogleCalendarOAuthRemediation,
+      "calendarMcpOnly",
+    ],
+    [
+      "Contacts",
+      "google-workspace-people-mcp",
+      FeatureSwitchKey.GoogleContactsOAuthRemediation,
+      "contactsMcpOnly",
+    ],
+  ] as const)(
     "exposes the Google %s connection only to the opted-in member",
-    async (name, slug) => {
+    async (name, slug, rollout, flag) => {
       const member = newMember();
       const other = { ...newMember(), orgId: member.orgId };
       await updateFeatureSwitchesForUser(context, member, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+        [rollout]: true,
       });
       await updateFeatureSwitchesForUser(context, other, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [rollout]: false,
       });
       const results = await search(member, name);
       expect(results).toContainEqual(
@@ -108,10 +142,14 @@ describe("GET /api/connectors/search", () => {
         [200],
       );
       expect(first.body).toMatchObject({
-        driveMcpOnly: true,
-        slidesMcpOnly: true,
-        docsMcpOnly: true,
-        sheetsMcpOnly: true,
+        ...(flag
+          ? { [flag]: true }
+          : {
+              driveMcpOnly: true,
+              slidesMcpOnly: true,
+              docsMcpOnly: true,
+              sheetsMcpOnly: true,
+            }),
         total: matches.length,
         connectors: [{ slug }],
       });

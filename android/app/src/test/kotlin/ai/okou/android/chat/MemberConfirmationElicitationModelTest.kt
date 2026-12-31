@@ -156,6 +156,26 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
     }
 
     @Test
+    fun calendarAndContactsConfirmationsUseTheirOwnRollout() {
+        for ((server, tool, key) in
+            listOf(
+                Triple("calendar", "create_event", "_googleCalendarOAuthRemediation"),
+                Triple("people", "search_contacts", "_googleContactsOAuthRemediation"),
+            )) {
+            val source = "google-workspace-$server-mcp"
+            val context = "$source · $tool · $server · user@example.com"
+            runWithModel(switches = FeatureSwitchSnapshot(full = setOf(key))) {
+                onRead { pendingMemberForm(memberPayload(source = source, toolContext = context)) }
+                activate()
+                assertEquals(
+                    WorkspaceAction(tool, source, "user@example.com"),
+                    card().workspaceApproval?.action,
+                )
+            }
+        }
+    }
+
+    @Test
     fun duplicateActivationSharesReadSkipsReceiptsAndFailsClosedWithoutService() {
         runWithModel {
             model.activate(request)

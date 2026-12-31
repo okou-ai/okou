@@ -433,6 +433,27 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       ],
     ],
     [
+      "google-workspace-calendar-mcp",
+      "Google Calendar",
+      [
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+        "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+      "_googleCalendarOAuthRemediation",
+    ],
+    [
+      "google-workspace-people-mcp",
+      "Google Contacts",
+      [
+        "https://www.googleapis.com/auth/contacts.readonly",
+        "https://www.googleapis.com/auth/directory.readonly",
+        "https://www.googleapis.com/auth/userinfo.profile",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+      "_googleContactsOAuthRemediation",
+    ],
+    [
       "google-gmail-mcp",
       "Gmail",
       [
@@ -444,15 +465,16 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
   ] as const)(
     "starts %s on its own callback only during remediation",
-    async (slug, label, scopes) => {
+    async (slug, label, scopes, separate?: string) => {
+      const rollout = separate ?? "_googleOAuthRemediation";
       configureClient("GOOGLE", "google-client-id");
       const member = signIn();
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: false,
+        [rollout]: false,
       });
       await requestStart(slug, { callbackTarget: "app" }, [400]);
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: true,
+        [rollout]: true,
       });
       configureClient("GOOGLE_USER", "user");
       const { url, state } = await start(slug);
@@ -462,7 +484,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual(scopes);
       expect(url.searchParams.get("access_type")).toBe("offline");
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: false,
+        [rollout]: false,
       });
       await expect(
         callback(slug, { code: "stale-grant", state }),
@@ -591,15 +613,20 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ["google-docs", "documents", false],
     ["google-sheets", "spreadsheets", true],
     ["google-sheets", "spreadsheets", false],
+    ["google-calendar", "calendar", true, "_googleCalendarOAuthRemediation"],
+    ["google-calendar", "calendar", false, "_googleCalendarOAuthRemediation"],
+    ["google-contacts", "contacts", true, "_googleContactsOAuthRemediation"],
+    ["google-contacts", "contacts", false, "_googleContactsOAuthRemediation"],
   ] as const)(
     "pins the %s client through callback for scope %s with remediation initially %s",
-    async (slug, scope, enabled) => {
+    async (slug, scope, enabled, separate?: string) => {
+      const rollout = separate ?? "_googleOAuthRemediation";
       configureClient("GOOGLE", "agent");
       configureClient("GOOGLE_USER", "user");
       mockEnv("ENV", "production");
       const member = signIn();
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: enabled,
+        [rollout]: enabled,
       });
       const requests = mockTokenEndpoint(
         "https://oauth2.googleapis.com/token",
@@ -621,7 +648,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(url.searchParams.get("client_id")).toBe(client);
       expect(url.searchParams.get("redirect_uri")).toBe(appCallback(slug));
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: !enabled,
+        [rollout]: !enabled,
       });
       const result = await callback(slug, {
         code: "authorized",

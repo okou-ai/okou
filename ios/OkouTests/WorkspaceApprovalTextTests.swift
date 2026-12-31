@@ -38,12 +38,14 @@ final class WorkspaceApprovalTextTests: XCTestCase {
     XCTAssertEqual(GmailApprovalReason(tool: "get_message", message: custom), .message(custom))
   }
 
-  func testWorkspaceFileActionsUseTheVerifiedSourceAndAccount() throws {
+  func testWorkspaceActionsUseTheVerifiedSourceAndAccount() throws {
     for (tool, server) in [
       ("share_file", "drive"),
       ("update_presentation", "slides"),
       ("update_doc", "docs"),
-      ("get_values", "sheets")
+      ("get_values", "sheets"),
+      ("create_event", "calendar"),
+      ("search_contacts", "people")
     ] {
       let source = "google-workspace-\(server)-mcp"
       let context = "\(source) · \(tool) · \(server) · user@example.com"

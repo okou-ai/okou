@@ -31,6 +31,8 @@ export interface AdmittedExecutionFacts {
   readonly okouToken: string;
   readonly workflowAsSkills: boolean;
   readonly workspaceMcpOnly: boolean;
+  readonly calendarMcpOnly?: boolean;
+  readonly contactsMcpOnly?: boolean;
   readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];
   readonly realAgentInPreview: boolean | undefined;

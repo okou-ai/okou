@@ -23,6 +23,28 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.GoogleCalendarOAuthRemediation,
+    FeatureSwitchKey.GoogleContactsOAuthRemediation,
+  ])("keeps %s off for staff until explicitly enabled", (key) => {
+    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
+    expect(
+      isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, staff),
+    ).toBe(true);
+    expect(isFeatureEnabled(key, staff)).toBe(false);
+    expect(isFeatureEnabled(key, {})).toBe(false);
+    const states = getAllFeatureStates({
+      ...staff,
+      overrides: { [key]: true },
+    });
+    expect(states[FeatureSwitchKey.GoogleCalendarOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleCalendarOAuthRemediation,
+    );
+    expect(states[FeatureSwitchKey.GoogleContactsOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleContactsOAuthRemediation,
+    );
+  });
+
+  it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
     FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GoogleOAuthRemediation,
