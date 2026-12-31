@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.12](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.11...desktop-browser-extension-v0.3.12) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** update ws and patch glob for sentry ([#61635](https://github.com/okou-ai/okou/issues/61635)) ([dd839ce](https://github.com/okou-ai/okou/commit/dd839ce134971be170c0dc0ceedf76119371afe1))
+
 ## [0.3.11](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.10...desktop-browser-extension-v0.3.11) (2026-12-30)
 
 

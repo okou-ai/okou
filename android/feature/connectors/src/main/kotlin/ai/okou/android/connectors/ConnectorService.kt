@@ -125,6 +125,8 @@ import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestNativ
 import ai.okou.android.api.generated.connectors.ConnectorOverviewItem
 import ai.okou.android.api.generated.connectors.ConnectorOverviewItemTargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorOverviewItemTargetVariant2
+import ai.okou.android.api.generated.connectors.ConnectorSyncPage
+import ai.okou.android.api.generated.connectors.ConnectorSyncPageAccountsUpsertsItem
 import ai.okou.android.api.generated.connectors.ConnectorsApi
 import ai.okou.android.api.generated.connectors.CustomConnector
 import ai.okou.android.api.generated.connectors.CustomConnectorAccessMode as WireCustomConnectorAccessMode
@@ -613,7 +615,10 @@ class ConnectorService(
     private val reverify: suspend () -> Unit,
 ) {
     private val service = transport.createService<ConnectorsApi>()
-    internal val firewall = ConnectorPermissionService(transport, service, reverify)
+    val directory = ConnectorDirectory { accountsSince, permissionsSince ->
+        transport.read(service) { syncConnectors(it, accountsSince, permissionsSince) }
+    }
+    internal val firewall = ConnectorPermissionService(transport, service, reverify, directory)
     val conversation = ConnectorConversationService(transport, service, firewall, reverify)
     val memberConfirmations = ConnectorMemberConfirmationService(transport, service, reverify)
 
@@ -892,8 +897,12 @@ class ConnectorService(
 
     internal suspend fun accountPolicies(
         target: ConnectorTarget,
-    ): Map<String, ConnectorMemberPolicy> =
-        transport
+    ): Map<String, ConnectorMemberPolicy> {
+        if (target is ConnectorTarget.Builtin)
+            directory.policies(target.slug)?.let {
+                return it
+            }
+        return transport
             .read(service) {
                 connectorAccountPolicies(
                     it,
@@ -912,6 +921,7 @@ class ConnectorService(
                 )
             }
             .associate { it.connectionId to memberPolicy(it.allowed, it.enabled, it.expiresAt) }
+    }
 
     suspend fun setAccountPolicy(
         slug: String,
@@ -947,6 +957,7 @@ class ConnectorService(
                 )
             }
         if (result.connectionId != id) throw ApiFailure.IncompatibleResponse()
+        if (target is ConnectorTarget.Builtin) directory.invalidate()
         return memberPolicy(result.allowed, result.enabled, result.expiresAt)
     }
 
@@ -1089,6 +1100,7 @@ class ConnectorService(
         if (responseTarget != target || result.id != id) {
             throw ApiFailure.IncompatibleResponse()
         }
+        if (target is ConnectorTarget.Builtin) directory.invalidate()
         return result.displayName
     }
 
@@ -1110,6 +1122,7 @@ class ConnectorService(
             transport.write(service) {
                 connectorAccountDelete(it, id, ConnectorAccountTargetRequest(wireTarget))
             }
+        if (target is ConnectorTarget.Builtin) directory.invalidate()
         if (result.deletedConnectionId != id) throw ApiFailure.IncompatibleResponse()
     }
 
@@ -1737,6 +1750,41 @@ class ConnectorService(
             }
             .connectionId
 }
+
+// A cached identity can render before live branding, custom entries and inspection arrive.
+internal fun ConnectorSyncPage.overview(): Map<ConnectorTarget, ConnectedService> =
+    accounts.upserts
+        .groupBy { it.connectorSlug }
+        .map { (slug, rows) ->
+            ConnectorTarget.Builtin(slug) to
+                ConnectedService(
+                    ConnectorEntry(slug, slug, "", null, null, null),
+                    rows
+                        .sortedWith(
+                            compareByDescending<
+                                    ConnectorSyncPageAccountsUpsertsItem,
+                                > {
+                                    it.isDefault
+                                }
+                                .thenBy { it.createdAt },
+                        )
+                        .map {
+                            ConnectorSavedAccount(
+                                it.id,
+                                it.authMethod,
+                                it.displayName,
+                                accountIdentities(
+                                    it.externalEmail,
+                                    it.externalUsername,
+                                    it.externalId,
+                                ),
+                                if (it.needsReconnect) ConnectorAccountStatus.Reauthorize
+                                else ConnectorAccountStatus.Unknown,
+                            )
+                        },
+                )
+        }
+        .toMap()
 
 internal fun memberPolicy(
     allowed: Boolean,

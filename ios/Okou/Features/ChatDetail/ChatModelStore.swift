@@ -70,7 +70,7 @@ final class ChatModelStore {
       resources
       ?? WorkspaceResources(client: client, sync: ChatSync(client: client), sleep: readRetrySleep)
     ownsResources = resources == nil
-    connectorAccess = ChatComposerAccess(client: client)
+    connectorAccess = self.resources.connectorAccess
     connectorAuthorization = ChatConnectorService(client: client)
     subscriptions = PersonalSubscriptionStore(
       client: client, stateStore: self.resources.store, didFail: didFail)

@@ -1,3 +1,7 @@
+import {
+  startConnectorDirectory$,
+  retireConnectorDirectory$,
+} from "./connector-directory.ts";
 import { startComputers$, retireComputers$ } from "./owned-computers.ts";
 import { routeSessionChanged$ } from "./route.ts";
 import {
@@ -79,6 +83,7 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   if (change === "replaced") {
     set(retireComputers$);
     set(retireArtifactDirectory$);
+    set(retireConnectorDirectory$);
     set(resetMemberRealtime$);
   }
   set(resetForYouFeedVersion$);
@@ -116,9 +121,12 @@ const initializeAuthenticatedRealtime$ = command(
     );
     // A cached directory can render before the transport finishes connecting.
     detach(
-      set(startArtifactDirectory$, signal),
+      Promise.all([
+        set(startArtifactDirectory$, signal),
+        set(startConnectorDirectory$, signal),
+      ]),
       Reason.Daemon,
-      "personal artifact directory",
+      "personal directories",
     );
     await get(chatDatabaseReady$);
     signal.throwIfAborted();

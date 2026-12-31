@@ -79,9 +79,9 @@ test("Changing the image model and clearing a side chat's size keeps the main dr
     expect(model).toBeEnabled();
   });
   click(model);
-  click(await screen.findByRole("option", { name: "Qwen Image 3 $$" }));
+  click(await screen.findByRole("option", { name: "Qwen Image 3.5 $" }));
   await waitFor(() => {
-    expect(model).toHaveTextContent("Qwen Image 3");
+    expect(model).toHaveTextContent("Qwen Image 3.5");
   });
   expect(within(right).getByLabelText(portraitSize)).toBeEnabled();
   click(await findEnabledButton("Remove Image", right));

@@ -12,9 +12,10 @@ class ApiTransportAndEndpointsTest {
     fun canonicalConditionalRequestsKeepOwnerVersionHeadersAndIntentionalEmptyContent(): Unit =
         runBlocking {
             InstructionsApiFixture().use { fixture ->
-                val initial = fixture.service.personalInstructions()
+                val instructions = fixture.service.personalInstructions
+                val initial = instructions.personalInstructions()
                 val content = "**你好** 👋\nPersonal instructions"
-                val saved = fixture.service.updatePersonalInstructions(content, initial.version)
+                val saved = instructions.updatePersonalInstructions(content, initial.version)
                 assertEquals(content, saved.content)
                 val sent = fixture.requests.single { it.method == "PUT" }
                 assertEquals("/api/instructions", sent.path)
@@ -25,11 +26,11 @@ class ApiTransportAndEndpointsTest {
                 assertEquals(setOf("content", "ifVersion"), body.keys)
                 assertEquals(content, body.str("content"))
                 assertEquals(initial.version, body.str("ifVersion"))
-                val actual = fixture.service.updatePersonalInstructions("", saved.version).content
+                val actual = instructions.updatePersonalInstructions("", saved.version).content
                 assertEquals("", actual)
                 val conflict =
                     expectFailure<ApiFailure.Http> {
-                        fixture.service.updatePersonalInstructions(
+                        instructions.updatePersonalInstructions(
                             "stale overwrite",
                             initial.version,
                         )
@@ -38,7 +39,7 @@ class ApiTransportAndEndpointsTest {
                 assertEquals("", fixture.saved.content)
                 fixture.responseOwner = "another-user"
                 expectFailure<ApiFailure.IncompatibleResponse> {
-                    fixture.service.personalInstructions()
+                    instructions.personalInstructions()
                 }
                 fixture.responseOwner = null
                 val other =
@@ -49,7 +50,9 @@ class ApiTransportAndEndpointsTest {
                         appVersion = TEST_APP_VERSION,
                     )
                 try {
-                    expectFailure<ApiFailure.IncompatibleResponse> { other.personalInstructions() }
+                    expectFailure<ApiFailure.IncompatibleResponse> {
+                        other.personalInstructions.personalInstructions()
+                    }
                 } finally {
                     other.close()
                 }

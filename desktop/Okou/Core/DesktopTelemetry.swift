@@ -11,19 +11,16 @@ public enum DesktopStartupPhase: String, Sendable {
 }
 
 public enum DesktopTelemetry {
-  @MainActor public private(set) static var hangs: DesktopHangDiagnostics?
-
   /// `tags` must contain only finite, non-identifying values; every event carries them.
   @MainActor public static func start(
     dsn: String?, version: String?, environment: String, cacheDirectory: URL,
-    tags: [String: String] = [:], appActive: Bool = false
+    tags: [String: String] = [:]
   ) {
     guard let dsn, !dsn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       Logger(subsystem: "ai.okou.desktop", category: "telemetry").error(
         "Desktop error reporting is disabled because the Sentry DSN is missing")
       return
     }
-    let diagnostics = DesktopHangDiagnostics(appActive: appActive)
     SentrySDK.start { options in
       options.dsn = dsn
       options.releaseName = version.map { "okou-desktop@\($0)" }
@@ -32,6 +29,7 @@ public enum DesktopTelemetry {
       options.maxAttachmentSize = 5 * 1024 * 1024
       options.sendDefaultPii = false
       options.tracesSampleRate = 0
+      options.enableAppHangTracking = false
       options.enableAutoPerformanceTracing = false
       options.enableAutoBreadcrumbTracking = false
       options.enableNetworkTracking = false
@@ -51,11 +49,9 @@ public enum DesktopTelemetry {
             return nil
           }
         }
-        diagnostics.annotate(event)
         return event
       }
       options.enableUncaughtNSExceptionReporting = true
-      options.appHangTimeoutInterval = DesktopHangDiagnostics.timeout
       options.initialScope = { @Sendable scope in
         scope.setTag(value: "desktop", key: "app")
         scope.setTag(value: "desktop-main", key: "component")
@@ -63,8 +59,6 @@ public enum DesktopTelemetry {
         return scope
       }
     }
-    hangs = diagnostics
-    diagnostics.start()
   }
 
   /// Reports a failed launch with its fixed phase and a finite failure code.
@@ -126,8 +120,6 @@ public enum DesktopTelemetry {
   }
 
   @MainActor public static func close() {
-    hangs?.stop()
-    hangs = nil
     SentrySDK.close()
   }
 }

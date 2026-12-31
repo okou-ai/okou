@@ -1,3 +1,4 @@
+import { startConnectorDirectory$ } from "../connector-directory.ts";
 import { startComputers$ } from "../owned-computers.ts";
 import { startArtifactDirectory$ } from "../artifacts-page/owned-artifacts.ts";
 import { command, computed, state } from "ccstate";
@@ -58,7 +59,10 @@ export const setLabFeatureSwitch$ = command(
   ) => {
     await set(setFeatureSwitch$, overrides, signal);
     signal.throwIfAborted();
-    await set(startArtifactDirectory$, root);
+    await Promise.all([
+      set(startArtifactDirectory$, root),
+      set(startConnectorDirectory$, root),
+    ]);
     signal.throwIfAborted();
     await set(startComputers$, root);
     signal.throwIfAborted();
@@ -75,7 +79,10 @@ export const resetLabFeatureSwitches$ = command(
   async ({ set }, root: AbortSignal, signal: AbortSignal) => {
     await set(resetFeatureSwitches$, signal);
     signal.throwIfAborted();
-    await set(startArtifactDirectory$, root);
+    await Promise.all([
+      set(startArtifactDirectory$, root),
+      set(startConnectorDirectory$, root),
+    ]);
     signal.throwIfAborted();
     await set(startComputers$, root);
     signal.throwIfAborted();

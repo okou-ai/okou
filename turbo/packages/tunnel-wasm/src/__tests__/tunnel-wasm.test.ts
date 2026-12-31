@@ -701,7 +701,7 @@ describe("createIrohWasmDialer", () => {
   it.each([
     ["publication_withdrawn", "publication_withdrawn", "AbortError"],
     ["node_shutdown", "node_shutdown", "AbortError"],
-    ["timeout", "timeout", "NodeSubscriptionError"],
+    ["timeout", "timeout", "AbortError"],
     ["stream_reset", "stream_reset", "NodeSubscriptionError"],
     [
       "publication_withdrawn: private detail",

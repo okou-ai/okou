@@ -47,20 +47,20 @@ private const val HISTORY_RECORD_BATCH_SIZE = 128
 private const val HISTORY_SCOPE_BATCH_SIZE = 998
 private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 
-internal data class CachedArtifactItem(
+data class CachedArtifactItem(
     val id: String,
     val title: String,
     val kind: String,
     val createdAt: Long,
 )
 
-internal data class CachedArtifactCatalog<T>(
+data class CachedArtifactCatalog<T>(
     val items: List<T>,
     val nextCursor: String?,
     val confirmedAt: Long,
 )
 
-internal data class ArtifactCatalogPrefix(
+data class ArtifactCatalogPrefix(
     val confirmedAt: Long,
     val nextCursor: String?,
     val size: Int,
@@ -75,8 +75,12 @@ internal constructor(
 ) {
     constructor(
         context: Context,
-        directory: File = context.noBackupFilesDir.resolve("chat-list"),
-        dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) : this(context, context.noBackupFilesDir.resolve("chat-list"), Dispatchers.IO)
+
+    internal constructor(
+        context: Context,
+        directory: File,
+        dispatcher: CoroutineDispatcher,
     ) : this(
         directory,
         dispatcher,
@@ -105,7 +109,7 @@ internal constructor(
     @Volatile private var databaseEpoch = 0L
     private val file = directory.resolve("chats.db")
 
-    internal fun removeLegacyReadingAnchors() = ReadingPositionFile.removeLegacyFiles(directory)
+    fun removeLegacyReadingAnchors() = ReadingPositionFile.removeLegacyFiles(directory)
 
     // Admission is short. Close and recovery stop new admissions while existing users drain.
     private suspend fun <T> withDatabase(
@@ -194,7 +198,7 @@ internal constructor(
         }
     }
 
-    internal fun open(identity: WorkspaceIdentity, authorized: () -> Boolean): Lease {
+    fun open(identity: WorkspaceIdentity, authorized: () -> Boolean): Lease {
         val key = identity.workspaceStorageKey()
         val replacement = Lease(key, identity.authorizationScope, authorized)
         active.getAndSet(replacement)?.retired = true
@@ -202,7 +206,7 @@ internal constructor(
     }
 
     /** Initialize the existing database without reading any workspace data. */
-    internal suspend fun warmConnection() =
+    suspend fun warmConnection() =
         withContext(dispatcher) {
             withDatabase { it.useReaderConnection {} }
         }
@@ -232,7 +236,7 @@ internal constructor(
         }
 
     /** Read the scoped checkpoint without opening or replacing a workspace lease. */
-    internal suspend fun readStartupChats(identity: WorkspaceIdentity): CachedChats? =
+    suspend fun readStartupChats(identity: WorkspaceIdentity): CachedChats? =
         withContext(dispatcher) {
             readChats(identity.workspaceStorageKey(), identity.authorizationScope)
         }
@@ -273,7 +277,8 @@ internal constructor(
         var detailAccessConfirmed: Boolean = false,
     )
 
-    internal inner class Lease(
+    inner class Lease
+    internal constructor(
         private val key: String,
         private val authorization: String,
         private val authorized: () -> Boolean,
@@ -301,6 +306,8 @@ internal constructor(
             ChatSnapshotFile(directory, "$key-computers.json", "the owned computer directory")
         private val directoryFile =
             ChatSnapshotFile(directory, "$key-artifacts.json", "the owned artifact directory")
+        private val connectorsFile =
+            ChatSnapshotFile(directory, "$key-connectors.json", "the member connector directory")
         private val workflowsFile =
             ChatSnapshotFile(directory, "$key-workflows.json", "workflow resources cache")
         private val readingFile = ReadingPositionFile(directory, key)
@@ -369,7 +376,7 @@ internal constructor(
             previous?.takeIf { isCurrentHistoryRevision(threadId, it) }
                 ?: HistoryCacheRevision(threadId, databaseEpoch).also { historyRevisions.add(it) }
 
-        internal suspend fun <T> readArtifactCatalog(
+        suspend fun <T> readArtifactCatalog(
             threadId: String,
             decode: (CachedArtifactItem) -> T,
         ): CachedArtifactCatalog<T>? =
@@ -392,7 +399,7 @@ internal constructor(
                 }
             }
 
-        internal suspend fun <T> writeArtifactCatalog(
+        suspend fun <T> writeArtifactCatalog(
             threadId: String,
             catalog: CachedArtifactCatalog<T>,
             appendedTo: ArtifactCatalogPrefix?,
@@ -456,18 +463,18 @@ internal constructor(
             ids.chunked(500).forEach { invalidateArtifactCatalogs(key, it) }
         }
 
-        internal suspend fun invalidateArtifactCatalogs(ids: Set<String>) =
+        suspend fun invalidateArtifactCatalogs(ids: Set<String>) =
             removeResources(catalogRemovals, ResourceRemovals(artifacts = ids)) {
                 it.invalidatePages(ids)
             }
 
-        internal suspend fun deleteArtifactCatalog(threadId: String?) =
+        suspend fun deleteArtifactCatalog(threadId: String?) =
             removeResources(catalogRemovals, ResourceRemovals(threads = setOf(threadId))) {
                 if (threadId == null) it.deleteArtifactCatalogs(key)
                 else it.deleteArtifactCatalog(key, threadId)
             }
 
-        internal suspend fun <T> readRelatedResources(
+        suspend fun <T> readRelatedResources(
             threadId: String,
             serializer: KSerializer<T>,
         ): T? =
@@ -500,12 +507,12 @@ internal constructor(
             checkCurrent()
         }
 
-        internal suspend fun <T> readComputers(serializer: KSerializer<T>): T? =
+        suspend fun <T> readComputers(serializer: KSerializer<T>): T? =
             withContext(dispatcher) {
                 directoryLock.withLock { computersFile.readCurrent(serializer) }
             }
 
-        internal suspend fun <T> writeComputers(serializer: KSerializer<T>, data: T?) =
+        suspend fun <T> writeComputers(serializer: KSerializer<T>, data: T?) =
             withContext(dispatcher) {
                 directoryLock.withLock {
                     checkCurrent()
@@ -514,12 +521,12 @@ internal constructor(
                 }
             }
 
-        internal suspend fun <T> readArtifactDirectory(serializer: KSerializer<T>): T? =
+        suspend fun <T> readArtifactDirectory(serializer: KSerializer<T>): T? =
             withContext(dispatcher) {
                 directoryLock.withLock { directoryFile.readCurrent(serializer) }
             }
 
-        internal suspend fun <T> writeArtifactDirectory(serializer: KSerializer<T>, data: T?) =
+        suspend fun <T> writeArtifactDirectory(serializer: KSerializer<T>, data: T?) =
             withContext(dispatcher) {
                 directoryLock.withLock {
                     checkCurrent()
@@ -528,12 +535,26 @@ internal constructor(
                 }
             }
 
-        internal suspend fun <T> readWorkflowResources(serializer: KSerializer<T>): T? =
+        suspend fun <T> readConnectorDirectory(serializer: KSerializer<T>): T? =
+            withContext(dispatcher) {
+                directoryLock.withLock { connectorsFile.readCurrent(serializer) }
+            }
+
+        suspend fun <T> writeConnectorDirectory(serializer: KSerializer<T>, data: T?) =
+            withContext(dispatcher) {
+                directoryLock.withLock {
+                    checkCurrent()
+                    if (data == null) connectorsFile.evict()
+                    else connectorsFile.writeCurrent(serializer, data)
+                }
+            }
+
+        suspend fun <T> readWorkflowResources(serializer: KSerializer<T>): T? =
             withContext(dispatcher) {
                 workflowsLock.withLock { workflowsFile.readCurrent(serializer) }
             }
 
-        internal suspend fun <T> writeRelatedResources(
+        suspend fun <T> writeRelatedResources(
             threadId: String,
             serializer: KSerializer<T>,
             data: T,
@@ -555,7 +576,7 @@ internal constructor(
             }
         }
 
-        internal suspend fun <T> writeWorkflowResources(serializer: KSerializer<T>, data: T?) {
+        suspend fun <T> writeWorkflowResources(serializer: KSerializer<T>, data: T?) {
             if (data == null) {
                 checkActive()
                 withContext(NonCancellable) {
@@ -574,7 +595,7 @@ internal constructor(
             }
         }
 
-        internal suspend fun deleteRelatedResources(threadId: String?) =
+        suspend fun deleteRelatedResources(threadId: String?) =
             removeResources(relatedRemovals, ResourceRemovals(threads = setOf(threadId))) {
                 it.deleteRelatedResources(key, threadId)
             }
@@ -1126,10 +1147,6 @@ internal constructor(
                 }
             }
 
-        /** Returns false when the transaction preserves a strictly newer chat checkpoint. */
-        suspend fun save(checkpoint: ChatCheckpoint, confirmedAt: Long): Boolean =
-            saveWithEpoch(checkpoint, confirmedAt) != null
-
         override suspend fun saveWithEpoch(checkpoint: ChatCheckpoint, confirmedAt: Long): Long? =
             withContext(dispatcher) {
                 checkpoint.validate()
@@ -1221,10 +1238,6 @@ internal constructor(
                 }
             }
         }
-
-        /** Returns false when the transaction preserves a strictly newer Project checkpoint. */
-        suspend fun saveProjects(checkpoint: ProjectCheckpoint, confirmedAt: Long): Boolean =
-            saveProjectsWithEpoch(checkpoint, confirmedAt) != null
 
         override suspend fun saveProjectsWithEpoch(
             checkpoint: ProjectCheckpoint,

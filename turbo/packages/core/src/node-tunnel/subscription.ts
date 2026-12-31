@@ -27,14 +27,17 @@ export class NodeSubscriptionError extends Error {
     },
   ) {
     super("Node subscription failed");
-    // The publisher can stop before the browser learns the Run ended.
-    // Rejecting as an abort still lets the caller pause stale statistics.
+    // The viewer can resume on demand after publisher teardown or a midstream
+    // timeout. Rejecting as an abort still lets it clear stale statistics.
     const cause = diagnostics.opening_cause ?? diagnostics.read_cause;
-    const publisherClosed =
+    const expectedInterruption =
       diagnostics.service === "svc:agent:context" &&
-      (cause === "publication_withdrawn" || cause === "node_shutdown");
+      (cause === "publication_withdrawn" ||
+        cause === "node_shutdown" ||
+        (diagnostics.phase === "streaming" &&
+          diagnostics.read_cause === "timeout"));
     this.name =
-      diagnostics.owner_closed || publisherClosed
+      diagnostics.owner_closed || expectedInterruption
         ? "AbortError"
         : "NodeSubscriptionError";
   }

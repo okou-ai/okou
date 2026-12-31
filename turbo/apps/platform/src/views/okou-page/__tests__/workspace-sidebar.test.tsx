@@ -1,3 +1,9 @@
+import { openDB } from "idb";
+import { mockConnectorDirectory } from "./connector-directory-fixture.ts";
+import {
+  permissionRow,
+  policyButton,
+} from "../../team-page/__tests__/permission-editor-test-helpers.ts";
 import {
   salesWorkflow,
   serveWorkflows,
@@ -21,6 +27,7 @@ import {
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import {
   act,
+  cleanup,
   fireEvent,
   screen,
   waitFor,
@@ -39,7 +46,10 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { permissionMetadataFixture } from "../../team-page/__tests__/team-page-test-helpers.ts";
 import { memberPolicies } from "../../team-page/__tests__/member-policy-fixture.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { artifact } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
 import { fileArtifactDetail } from "./chat-navigation-artifact-test-helpers.ts";
 import {
@@ -275,18 +285,23 @@ test("New chat keeps the unpinned panel and the current sidebar in the link and 
   ).toBeInTheDocument();
 });
 
-test("The Mac sidebar toggle keeps keyboard focus through collapse and reopen", async () => {
-  desktop();
-  await openWorkspace(threadPath);
-  const user = userEvent.setup();
-  const toggle = await button("Hide sidebar");
-  toggle.focus();
-  await user.keyboard("{Enter}");
-  await expect(button("Show sidebar")).resolves.toHaveFocus();
-  await user.keyboard("{Enter}");
-  await expect(button("Hide sidebar")).resolves.toHaveFocus();
-  await expect(button("Search chats")).resolves.toBeInTheDocument();
-});
+test.each(["web", "Mac"])(
+  "The %s sidebar toggle keeps keyboard focus through collapse and reopen",
+  async (platform) => {
+    if (platform === "Mac") {
+      desktop();
+    }
+    await openWorkspace(threadPath);
+    const user = userEvent.setup();
+    const toggle = await button("Hide sidebar");
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    await expect(button("Show sidebar")).resolves.toHaveFocus();
+    await user.keyboard("{Enter}");
+    await expect(button("Hide sidebar")).resolves.toHaveFocus();
+    await expect(button("Search chats")).resolves.toBeInTheDocument();
+  },
+);
 
 test("The Mac creation menu shows both native shortcuts and opens the project editor", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
@@ -1381,6 +1396,89 @@ test("A saved custom connector opens its accounts and keeps sharing and deletion
   expect(location.pathname).toBe(threadPath);
 });
 
+function syncedDirectory(slug: string) {
+  const page = workspacePage(threadPath + "?sb_type=connectors");
+  const userId = page.auth.user.id;
+  const orgId = page.auth.organization?.activeOrg?.id;
+  if (!orgId) {
+    throw new Error("Expected a workspace");
+  }
+  const server = mockConnectorDirectory(context, { userId, orgId }, slug);
+  return {
+    server,
+    storageKey: JSON.stringify([userId, orgId]),
+    options: {
+      ...page,
+      featureSwitches: {
+        ...page.featureSwitches,
+        [FeatureSwitchKey.ConnectorLocalSync]: true,
+      },
+    },
+  };
+}
+
+test("A reloaded sidebar restores both accounts before reconnecting and applies a deletion after storage eviction", async () => {
+  const { server, options, storageKey } = syncedDirectory("github");
+  const firstTab = createTestRuntime(context, {
+    preserveStorageOnDispose: true,
+  });
+  await setupPage({ ...options, context: firstTab });
+  await screen.findByText("Personal identity");
+  await expect(button("GitHub")).resolves.toHaveTextContent("+1");
+  firstTab.dispose();
+  cleanup();
+
+  const reconnect = context.mocks.deferred<void>();
+  server.wait = reconnect.promise;
+  await setupPage(options);
+  await screen.findByText("Personal identity");
+  await expect(button("GitHub")).resolves.toHaveTextContent("+1");
+  // Another tab retires its persistent copy while this tab is still signed in.
+  const storage = await openDB("okou-member-connectors");
+  await storage.delete("members", storageKey);
+  storage.close();
+  server.removed = true;
+  reconnect.resolve();
+  await expect(screen.findByText("Work identity")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Personal identity")).not.toBeInTheDocument();
+  await expect(button("GitHub")).resolves.not.toHaveTextContent("+1");
+});
+
+test("A permission draft survives an account change and a revoked saved rule returns to its default", async () => {
+  const { server, options } = syncedDirectory("gmail");
+  memberPolicies(
+    context,
+    permissionMetadataFixture("gmail", "Gmail", ["read", "write"]),
+    [],
+  );
+  await setupPage(options);
+  await screen.findByText("Personal identity");
+  click(await button("More options for Gmail"));
+  click(await findFastControl("menuitem", "Permissions"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Gmail permissions",
+  });
+  await within(dialog).findByRole("group", { name: "read" });
+  const allow = (name: string) => {
+    return policyButton(permissionRow(dialog, name), "Allow");
+  };
+  expect(allow("read")).toHaveAttribute("aria-pressed", "true");
+  click(allow("write"));
+  expect(allow("write")).toHaveAttribute("aria-pressed", "true");
+  server.renamed = true;
+  window.dispatchEvent(new Event("online"));
+  await screen.findByText("Renamed identity");
+  expect(allow("write")).toHaveAttribute("aria-pressed", "true");
+  server.revoked = true;
+  window.dispatchEvent(new Event("online"));
+  await waitFor(() => {
+    expect(policyButton(permissionRow(dialog, "read"), "Deny")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+});
+
 test("Permissions open from a row and leave the pinned device and sidebar search intact", async () => {
   const page = workspacePage(
     threadPath +
@@ -1623,6 +1721,41 @@ async function deleteReleaseFromSidebar() {
   });
   expect(location.pathname).toBe(threadPath);
 }
+
+test("An image from the sidebar opens in one dialog without showing the right panel first", async () => {
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  const image = artifact({ id: documentId, title: "Trail.png" });
+  const reading = context.mocks.deferred<void>();
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [image], nextCursor: null });
+  });
+  context.mocks.api(artifactCatalogContract.get, async ({ respond }) => {
+    await reading.promise;
+    return respond(
+      200,
+      fileArtifactDetail(image, {
+        filename: image.title,
+        contentType: "image/png",
+        fileId: "a0000000-0000-4000-a000-000000000012",
+        url: "https://files.example.test/trail.png",
+      }),
+    );
+  });
+  await setupPage(page);
+  click(await button("Trail.png"));
+
+  const dialog = await screen.findByRole("dialog", { name: "Artifact" });
+  expect(panel()).toBeEmptyDOMElement();
+  await expect(
+    findFastControl("button", "Close artifact", dialog),
+  ).resolves.toBeEnabled();
+
+  reading.resolve();
+  await expect(
+    screen.findByRole("dialog", { name: "Trail.png preview" }),
+  ).resolves.toBeInTheDocument();
+  expect(panel()).toBeEmptyDOMElement();
+});
 
 test("Deleting a file in the sidebar leaves a different preview open", async () => {
   await openArtifactsForDeletion();

@@ -104,6 +104,7 @@
   {"method":"POST","route":"/api/connector-oauth/complete","body":{"kind":"return","attemptId":"53000000-0000-4000-8000-000000000019","ticket":"ttttttttttttttttttttttttttttttttttttttttttt","proof":"ppppppppppppppppppppppppppppppppppppppppppp"}},
   {"method":"GET","route":"/api/connector-permissions","target":"/api/connector-permissions?kind=builtin&connectorSlug=a"},
   {"method":"PUT","route":"/api/connector-permissions","body":{"target":{"kind":"builtin","connectorSlug":"a"},"mode":"patch","grants":[]},"bodyCases":[{"name":"one distinct grant","valid":true,"body":{"target":{"kind":"builtin","connectorSlug":"a"},"mode":"patch","grants":[{"permission":"fixture.read","action":"allow"}]}},{"name":"duplicate permission","valid":false,"body":{"target":{"kind":"builtin","connectorSlug":"a"},"mode":"patch","grants":[{"permission":"fixture.read","action":"allow"},{"permission":"fixture.read","action":"allow"}]}}]},
+  {"method":"GET","route":"/api/connector-sync","target":"/api/connector-sync?accountsSince=1&permissionsSince=3"},
   {"method":"POST","route":"/api/connectors/:connectorSlug/automatic/start","target":"/api/connectors/a/automatic/start","body":{"authMethod":"a","account":{"intent":"add"}}},
   {"method":"GET","route":"/api/connectors/:connectorSlug/callback","target":"/api/connectors/a/callback"},
   {"method":"POST","route":"/api/connectors/:connectorSlug/external-code/sessions","target":"/api/connectors/a/external-code/sessions","body":{"authMethod":"a","account":{"intent":"add"}}},

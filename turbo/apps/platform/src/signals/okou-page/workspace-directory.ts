@@ -1,3 +1,5 @@
+import { localConnectorAccounts$ } from "../connector-directory.ts";
+import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
 import { customConnectorAccountProjectionVersion$ } from "./connector-account-projection.ts";
@@ -290,6 +292,24 @@ export const directoryAccounts$ = computed(async (get) => {
   );
 });
 
+export const builtinDirectoryAccounts$ = computed(async (get) => {
+  const localAccounts = get(localConnectorAccounts$);
+  if (!localAccounts) {
+    return await get(directoryAccounts$);
+  }
+  const groups = new Map<string, ConnectorDirectoryRow[]>();
+  const rows = [...localAccounts].sort((a, b) => {
+    return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+  });
+  for (const row of rows) {
+    const key = "builtin:" + row.connectorSlug;
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  return groups;
+});
+
 export const sidebarBuiltins$ = computed(async (get) => {
   const catalog = await get(connectorCatalogStatusBySlug$);
   return [...catalog.values()];
@@ -324,6 +344,7 @@ type Resource =
       type: "artifact" | "sharedThread";
       artifactId: string;
       artifactSource?: "favorite";
+      previewKind?: "image";
     };
 
 export const openDirectoryResource$ = command(

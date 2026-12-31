@@ -123,8 +123,9 @@ final class MailDraftBatchHTTPFixture: Sendable {
             body: """
               {"schemaVersion":1,"actionId":"\(Self.actionID)","threadId":"\(Self.threadID)",
                "request":{"actionType":"email.review","arguments":{"batchId":"\(Self.batchID)"}},
-               "status":"pending","continued":false,"dialog":{"title":"Check emails",
-               "description":"Review the recipients","details":[],"actions":[{"id":"review"}]}}
+               "status":"pending","continued":false,"expiresAt":"2099-01-01T00:00:00Z",
+               "dialog":{"title":"Review email drafts","reviewRequired":true,
+               "description":"Review the recipients","details":[],"actions":[]}}
               """)
         }
         if let id = Self.requestedBatchReviewID(request) {

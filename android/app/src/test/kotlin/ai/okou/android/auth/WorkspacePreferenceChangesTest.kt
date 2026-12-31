@@ -19,7 +19,7 @@ class WorkspacePreferenceChangesTest : SessionModelTestFixture() {
         check(
             configure = { resource ->
                 val org = resource.identity.workspaceId
-                resource.readInstructions = {
+                resource.personalInstructions.read = {
                     reads += org
                     PersonalInstructions(
                         org,
@@ -75,16 +75,18 @@ class WorkspacePreferenceChangesTest : SessionModelTestFixture() {
         var reads = 0
         val factory = WorkspaceSessionFactory { identity, tokens ->
             val resource = Resource(identity, tokens, TestChatComposerService(), source)
-            object : WorkspaceSession by resource {
-                override suspend fun userModels(): UserModelCatalog {
-                    val model = "model-${++reads}"
-                    if (reads == 2) release.await()
-                    return UserModelCatalog(
-                        DefaultModelPreference(model, null, emptyMap()),
-                        emptyList(),
-                    )
+            resource.settings =
+                object : WorkspaceSettingsService by resource.settings {
+                    override suspend fun userModels(): UserModelCatalog {
+                        val model = "model-${++reads}"
+                        if (reads == 2) release.await()
+                        return UserModelCatalog(
+                            DefaultModelPreference(model, null, emptyMap()),
+                            emptyList(),
+                        )
+                    }
                 }
-            }
+            resource
         }
         check(workspaceFactory = factory) { session, _ ->
             runStep { session.foregroundChanged(true) }

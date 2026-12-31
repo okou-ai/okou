@@ -98,7 +98,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Use Qwen Image 3.5 for image generation and editing in place of Qwen Image 3.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
@@ -151,6 +151,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show estimated time and credits while an Okou Auto artifact task runs.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ConnectorLocalSync]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Read built-in connector accounts and permissions from a local directory.",
+    enabled: false,
   },
   [FeatureSwitchKey.RemoteDeviceLocalSync]: {
     maintainer: "ethan@okou.ai",
@@ -272,12 +278,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "tongx@okou.ai",
     description:
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
-    enabled: false,
-  },
-  [FeatureSwitchKey.BrowserInputTargets]: {
-    maintainer: "liangyou@okou.ai",
-    description:
-      "Enter a code once to fill multiple single-character inputs in Cloud Browser.",
     enabled: false,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
@@ -423,6 +423,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
+  },
+  [FeatureSwitchKey.SubscriptionUsageReminder]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Ask the agent to wrap up when subscription quota is running low.",
+    enabled: true,
   },
 };
 

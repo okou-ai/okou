@@ -60,7 +60,26 @@ public struct ChatConnectorAccounts: Decodable, Sendable {
 /// User-session controls for accounts and access in the composer.
 public struct ChatComposerAccess: Sendable {
   let client: APIClient
-  public init(client: APIClient) { self.client = client }
+  let sync: ChatSync?
+  private let localSyncEnabled: @MainActor @Sendable () -> Bool
+  public init(
+    client: APIClient, sync: ChatSync? = nil,
+    localSyncEnabled: @escaping @MainActor @Sendable () -> Bool = { false }
+  ) {
+    self.client = client
+    self.sync = sync
+    self.localSyncEnabled = localSyncEnabled
+  }
+
+  public func refreshDirectory() async throws {
+    guard let sync, await localSyncEnabled() else { return }
+    try await sync.refreshConnectorDirectory()
+  }
+
+  func localConnectors() async throws -> MemberConnectorDirectory? {
+    guard let sync, await localSyncEnabled() else { return nil }
+    return try await sync.localConnectors(for: client.member)
+  }
 
   public func connectors() async throws -> [ChatComposerConnector] {
     struct Entry: Decodable, Sendable {
