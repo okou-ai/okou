@@ -344,7 +344,7 @@ export function WorkspaceDeviceControls(props: Props) {
     </Button>
   );
   return (
-    <PanelHeader className="relative z-10 h-12 min-h-12 gap-0 border-divider px-2 py-1">
+    <PanelHeader className="relative z-10 gap-0 border-divider px-2 py-1">
       <div className="flex min-w-0 flex-1 items-center">
         <h2 className="flex min-w-0 max-w-[48%] shrink items-center text-sm font-normal">
           {home && unified ? (

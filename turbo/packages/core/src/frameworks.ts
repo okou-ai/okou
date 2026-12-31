@@ -19,7 +19,7 @@ export type SupportedFramework = (typeof SUPPORTED_FRAMEWORKS)[number];
 export const SANDBOX_CLI_VERSIONS = {
   codex: "0.180.0",
   "claude-code": "2.1.358",
-  antigravity: "1.6.5",
+  antigravity: "1.6.7",
 } as const satisfies Record<SupportedFramework, string>;
 
 /**

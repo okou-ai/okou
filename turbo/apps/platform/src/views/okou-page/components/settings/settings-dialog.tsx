@@ -38,8 +38,8 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ASSISTANT_NAME } from "../../../../signals/branding.ts";
 import { desktopWorkspaceMode$ } from "../../../../signals/okou-page/workspace-sidebar-mode.ts";
-import { Link } from "../../../router/link.tsx";
 import { i18n } from "../../../../i18n/index.ts";
 import { thisMac$ } from "../../../../signals/desktop-computer.ts";
 import type { DesktopComputer } from "../../../../lib/desktop-chat.ts";
@@ -80,6 +80,8 @@ import { PreferenceSection } from "./sections/preference-section.tsx";
 import { WalletSection } from "./sections/wallet-section.tsx";
 import { UsageRecordsSection } from "./sections/usage-records-section.tsx";
 import { MyOkouSection } from "./sections/my-okou-section.tsx";
+import { SkillsSection } from "../../../workflows-page/workflow-directory-page.tsx";
+import { ChannelsSection } from "../../works-page.tsx";
 import { AuditHistorySection } from "../../../audit-page/audit-history-page.tsx";
 import { OrgGeneralTab } from "../org-manage/org-general-tab.tsx";
 import { OrgInvoicesTab } from "../org-manage/org-invoices-tab.tsx";
@@ -120,6 +122,8 @@ const SECTION_CONFIG = {
   invoices: { Component: OrgInvoicesTab, icon: ReceiptText },
   wallet: { Component: WalletSection, icon: Wallet },
   "access-history": { Component: AuditHistorySection, icon: ShieldCheck },
+  skills: { Component: SkillsSection, icon: Puzzle },
+  channels: { Component: ChannelsSection, icon: Radio },
 } as const satisfies Record<
   SettingsSection,
   {
@@ -316,6 +320,29 @@ const STATIC_SECTION_META = {
       }),
     };
   },
+  skills: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.appShell.sidebar.workspace.skills;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.list.directoryDescription;
+      }),
+    };
+  },
+  channels: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.appShell.sidebar.rail.works;
+      }),
+      description: i18n.t(
+        ($) => {
+          return $.works.apps.description;
+        },
+        { displayName: ASSISTANT_NAME },
+      ),
+    };
+  },
 } as const satisfies Record<
   Exclude<SettingsSection, "usage-records" | "tools">,
   (system: string | null) => { title: string; description: string }
@@ -361,9 +388,15 @@ function sectionMetaFor(
 function switchedOffSections(
   showShortcuts: boolean,
   showDebug: boolean,
+  workspaceMode: boolean,
   mac: DesktopComputer | null | undefined,
 ): ReadonlySet<SettingsSection> {
   const hidden = new Set<SettingsSection>();
+  // Elsewhere the navigation rail and Me lead to these pages.
+  if (!workspaceMode) {
+    hidden.add("skills");
+    hidden.add("channels");
+  }
   if (!showShortcuts) {
     hidden.add("shortcuts");
   }
@@ -398,6 +431,8 @@ function buildSidebarGroups(
       "access-history",
       "debug",
       "wallet",
+      "skills",
+      "channels",
     ] as const
   ).filter((section) => {
     return !hiddenSections.has(section);
@@ -492,33 +527,6 @@ function SettingsDialogSession() {
       onOpenChangeComplete={onOpenChangeComplete}
     />
   );
-}
-
-function WorkspaceDirectoryLinks() {
-  const { t } = useTranslation();
-  const enabled = useGet(desktopWorkspaceMode$);
-  return enabled ? (
-    <>
-      <Link
-        pathname="/workflows"
-        className="flex h-8 items-center gap-2 rounded-lg p-2 text-sm text-sidebar-foreground hover:bg-state-hover"
-      >
-        <Puzzle size={16} className="opacity-50" />
-        {t(($) => {
-          return $.appShell.sidebar.workspace.skills;
-        })}
-      </Link>
-      <Link
-        pathname="/works"
-        className="flex h-8 items-center gap-2 rounded-lg p-2 text-sm text-sidebar-foreground hover:bg-state-hover"
-      >
-        <Radio size={16} className="opacity-50" />
-        {t(($) => {
-          return $.appShell.sidebar.rail.works;
-        })}
-      </Link>
-    </>
-  ) : null;
 }
 
 function SettingsDialogNavigation({
@@ -640,9 +648,6 @@ function SettingsDialogNavigation({
                     </button>
                   );
                 })}
-                {group.sections.includes("my-okou") && (
-                  <WorkspaceDirectoryLinks />
-                )}
               </div>
             </div>
           );
@@ -670,6 +675,7 @@ function SettingsDialog({
   const hiddenSections = switchedOffSections(
     useGet(customShortcutsEnabled$),
     showDebug,
+    useGet(desktopWorkspaceMode$),
     mac,
   );
 

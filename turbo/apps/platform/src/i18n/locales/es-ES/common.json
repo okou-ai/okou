@@ -1660,7 +1660,7 @@
       },
       "capabilities": "¿Qué puede hacer Okou?",
       "create": {
-        "challengeTemplates": "Plantillas de concursos",
+        "campaign": "Campaña",
         "description": "Convierte tu idea en algo que puedas compartir.",
         "documentFormats": "Documento · PDF · Hoja de cálculo",
         "title": "Crear"

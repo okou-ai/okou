@@ -94,6 +94,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ArtifactMentionRanking]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Suggest only presentations, websites, documents and spreadsheets in @ mentions. Prefer the current chat, then its project, then recently updated items.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.QwenImage35]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -116,8 +123,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChallengeTemplates]: {
     maintainer: "scarlettx@okou.ai",
     description:
-      "Open challenge templates in Create to customize and download event sites, judge cards and invitations.",
-    enabled: false,
+      "Open Campaign in Create to customize and download event sites, judge cards and invitations.",
+    enabled: true,
   },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",

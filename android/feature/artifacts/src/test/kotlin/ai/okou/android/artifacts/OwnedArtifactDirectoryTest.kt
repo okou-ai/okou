@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Category
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
@@ -47,11 +48,94 @@ class OwnedArtifactDirectoryTest {
         val directory = OwnedArtifactDirectory(first.copy(upserts = rows + row("other", "hidden")))
         assertEquals(
             listOf("v", "z", "y"),
-            directory.mentions("NOTES", mapOf("thread" to null)).map { it.id },
+            directory.mentions("NOTES", ArtifactMentionContext(mapOf("thread" to null))).map {
+                it.id
+            },
         )
         assertEquals(
             emptyList<ArtifactMentionItem>(),
-            directory.mentions("Photo", mapOf("thread" to null)),
+            directory.mentions("Photo", ArtifactMentionContext(mapOf("thread" to null))),
+        )
+    }
+
+    @Test
+    fun rankedMentionsPreferPrefixThenChatThenProjectAndRecentEdits() {
+        fun file(
+            id: String,
+            thread: String,
+            category: ArtifactCatalogArtifactsItemVariant2Category,
+            updatedDay: Int,
+        ): ArtifactSyncPageUpsertsItem {
+            val row = row(id, thread)
+            val artifact = row.artifact as ArtifactCatalogArtifactsItemVariant2
+            return row.copy(
+                artifact =
+                    artifact.copy(
+                        kind = ArtifactCatalogArtifactsItemVariant2Kind.FILE,
+                        category = category,
+                        title = id,
+                        updatedAt = "2026-10-0${updatedDay}T00:00:00.000000Z",
+                    ),
+            )
+        }
+        val rows =
+            listOf(
+                file(
+                    "Report brief.md",
+                    "here",
+                    ArtifactCatalogArtifactsItemVariant2Category.DOCUMENT,
+                    3,
+                ),
+                file(
+                    "Report slides",
+                    "here",
+                    ArtifactCatalogArtifactsItemVariant2Category.PRESENTATION,
+                    1,
+                ),
+                file(
+                    "Report.xlsx",
+                    "team",
+                    ArtifactCatalogArtifactsItemVariant2Category.SPREADSHEET,
+                    4,
+                ),
+                file(
+                    "Brief site",
+                    "other",
+                    ArtifactCatalogArtifactsItemVariant2Category.WEBSITE,
+                    5,
+                ),
+                file("Report.png", "here", ArtifactCatalogArtifactsItemVariant2Category.IMAGE, 6),
+                file(
+                    "Brief private",
+                    "hidden",
+                    ArtifactCatalogArtifactsItemVariant2Category.DOCUMENT,
+                    7,
+                ),
+            )
+        val directory = OwnedArtifactDirectory(first.copy(upserts = rows))
+        val chats = mapOf("here" to "Current", "team" to "Team", "other" to null)
+        val ranking =
+            ArtifactMentionContext(
+                chats,
+                ranked = true,
+                threadId = "here",
+                projectThreads = setOf("here", "team"),
+            )
+        assertEquals(
+            listOf("Report brief.md", "Report slides", "Report.xlsx"),
+            directory.mentions("", ranking).map { it.title },
+        )
+        assertEquals(
+            listOf("Brief site", "Report brief.md"),
+            directory.mentions("BRIEF", ranking).map { it.title },
+        )
+        assertEquals(
+            listOf("Report.xlsx", "Report brief.md", "Report slides"),
+            directory.mentions("", ranking.copy(threadId = null)).map { it.title },
+        )
+        assertEquals(
+            "Report.png",
+            directory.mentions("png", ArtifactMentionContext(chats)).single().title,
         )
     }
 

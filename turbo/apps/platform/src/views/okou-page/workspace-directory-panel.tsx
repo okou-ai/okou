@@ -8,6 +8,8 @@ import {
   sharedThreadPreview$,
 } from "../../signals/okou-page/workspace-directory-panel.ts";
 
+import { WorkflowDetailPanel } from "../workflows-page/workflow-detail-page.tsx";
+import { workflowPanelId$ } from "../../signals/workflows-page/workflows-signals.ts";
 import { useTogglePanelFullscreen } from "./use-panel-actions.ts";
 
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
@@ -50,11 +52,21 @@ function SharedThreadDetail() {
   );
 }
 
-export function DirectoryPanel({ onClose }: { readonly onClose: () => void }) {
+export function DirectoryPanel({
+  type,
+  onClose,
+}: {
+  readonly type: "sharedThread" | "skill";
+  readonly onClose: () => void;
+}) {
   const { t } = useTranslation();
   const fullscreen = useGet(directoryFullscreen$);
   const toggleFullscreen = useTogglePanelFullscreen(toggleDirectoryFullscreen$);
+  const workflowId = useGet(workflowPanelId$);
   const label = t(($) => {
+    if (type === "skill") {
+      return $.workflows.common.workflow;
+    }
     return $.appShell.sidebar.navigation.artifacts;
   });
   return (
@@ -72,11 +84,15 @@ export function DirectoryPanel({ onClose }: { readonly onClose: () => void }) {
           return $.actions.close;
         })}
       />
-      <PanelBody>
-        <div className="mx-auto grid max-w-xl gap-4 px-6 py-7">
-          <SharedThreadDetail />
-        </div>
-      </PanelBody>
+      {type === "skill" ? (
+        <WorkflowDetailPanel key={workflowId} />
+      ) : (
+        <PanelBody>
+          <div className="mx-auto grid max-w-xl gap-4 px-6 py-7">
+            <SharedThreadDetail />
+          </div>
+        </PanelBody>
+      )}
     </FullscreenPanel>
   );
 }

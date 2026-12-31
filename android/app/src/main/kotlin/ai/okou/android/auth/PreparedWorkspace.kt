@@ -33,6 +33,7 @@ internal class PreparedWorkspace(
                 chats = chats.list.uiState,
                 computers = null,
                 artifacts = owner.artifacts,
+                switches = entries.featureSwitches,
                 invalidations = emptyFlow(),
                 authorized = authorized,
                 sessionFailure = onFailure,

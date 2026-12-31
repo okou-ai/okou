@@ -35,6 +35,7 @@ import { redactProofUrl } from "../lib/redact-proof-url.ts";
 import { Sentry } from "../lib/sentry.ts";
 import { updateWithViewTransition } from "../lib/view-transition.ts";
 import { isIntegrationAuthContinuation } from "./integration-continuation.ts";
+import { workflowPanelParams } from "./workflows-page/workflow-detail-route.ts";
 import { legacyDirectoryParams } from "./okou-page/legacy-directory-route.ts";
 import {
   sectionParams,
@@ -573,17 +574,67 @@ function onlyPanel(options: NavigateToOptions) {
   );
 }
 
+// A skill opened from Settings, the sidebar or a chat belongs to the
+// current workspace. Switching files and sections keeps its window controls.
+const workflowPanelHref$ = computed((get) => {
+  if (!get(workspaceModeEnabled$)) {
+    return null;
+  }
+  const current = get(currentRoute$)?.syncPanel$ ? get(pathname$) : null;
+  const panel = get(panelRouteParams$);
+  const page = new URLSearchParams(get(searchParams$));
+  const sidebar = new URLSearchParams(get(sidebarSearchParams$));
+  const fragment = get(hash$);
+  sidebar.delete("sb_open");
+  if (page.get("settings") === "skills") {
+    page.delete("settings");
+  }
+  return (template: RoutePath, options: NavigateToOptions) => {
+    if (!options.pathParams || !("workflowId" in options.pathParams)) {
+      return null;
+    }
+    const { workflowId } = options.pathParams;
+    const skill = workflowPanelParams(
+      template,
+      workflowId,
+      options.searchParams,
+    );
+    if (
+      panel.get("pnl_type") === "skill" &&
+      panel.get("pnl_workflowId") === workflowId
+    ) {
+      for (const key of ["pnl_pinned", "pnl_fullscreen"]) {
+        if (panel.get(key) === "1") {
+          skill.set(key, "1");
+        }
+      }
+    }
+    return current
+      ? routePath(current, mergeSearchParams(page, skill, sidebar), fragment)
+      : routePath(ROUTES.home, skill);
+  };
+});
+
 // In-place edits keep the current panel. Only a pin carries it to another
 // workspace page. Explicit panel links and browser history own their targets.
 export const routeHref$ = computed((get) => {
   const config = get(internalRouter$)?.routes;
   const panel = get(currentRoute$)?.syncPanel$ ? get(panelRouteParams$) : null;
+  const isWorkspaceRoute = (template: RoutePath) => {
+    return (
+      panel &&
+      config?.some((route) => {
+        return route.path === template && !!route.syncPanel$;
+      })
+    );
+  };
   // Opening the side chat in the main pane must not mount it in both panes.
   const threadId = panel && sideChatId(panel);
   const sideChatPath =
     threadId && generateRouterPath(ROUTES.chat, { threadId });
   const current = get(pathname$);
   const href = get(panelHref$);
+  const skillHref = get(workflowPanelHref$);
   const keepPanel = get(panelPinned$);
   const unified = get(workspaceModeEnabled$);
   const asSkills = get(workflowAsSkills$);
@@ -595,6 +646,10 @@ export const routeHref$ = computed((get) => {
     options: NavigateToOptions = {},
     mode: "navigate" | "in-place" = "navigate",
   ) => {
+    const skill = skillHref?.(template, options);
+    if (skill) {
+      return skill;
+    }
     const path = directoryPath(
       generateRouterPath(template, options.pathParams),
       asSkills,
@@ -603,11 +658,7 @@ export const routeHref$ = computed((get) => {
     if (path === current && options.panel && onlyPanel(options)) {
       return href(options.panel);
     }
-    const workspace =
-      panel &&
-      config?.some((route) => {
-        return route.path === template && !!route.syncPanel$;
-      });
+    const workspace = isWorkspaceRoute(template);
     const inherit =
       workspace &&
       path !== sideChatPath &&
@@ -812,10 +863,23 @@ const normalizeLocation$ = command(({ get, set }) => {
   const directory =
     unified &&
     legacyDirectoryParams(get(routeMatchPathname$), params, asSkills);
+  const workflowId = unified && get(pathParams$)?.workflowId;
+  const route = get(currentRoute$);
   const section = params.get("sb_type");
   const selected = asSkills ? "skills" : "workflows";
   let next: string | undefined;
-  if (directory) {
+  if (route && typeof workflowId === "string") {
+    const skill = workflowPanelParams(route.path, workflowId, params);
+    next = routePath(
+      ROUTES.home,
+      mergeSearchParams(
+        new URLSearchParams(),
+        skill,
+        get(sidebarSearchParams$),
+      ),
+      get(hash$),
+    );
+  } else if (directory) {
     next = routePath(ROUTES.home, directory, get(hash$));
   } else if (
     unified &&
@@ -1088,12 +1152,18 @@ export const navigateTo$ = command(
     options: NavigateToOptions | undefined,
     signal: AbortSignal,
   ) => {
-    return set(
-      navigate$,
-      get(routeHref$)(pathname, options),
-      options?.replace ?? false,
-      signal,
-    );
+    const href = get(routeHref$)(pathname, options);
+    // Selecting the already-open skill should leave the underlying page mounted.
+    if (
+      options?.pathParams &&
+      "workflowId" in options.pathParams &&
+      get(workspaceModeEnabled$) &&
+      isCurrentLocation(href)
+    ) {
+      signal.throwIfAborted();
+      return Promise.resolve();
+    }
+    return set(navigate$, href, options?.replace ?? false, signal);
   },
 );
 

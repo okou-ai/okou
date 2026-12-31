@@ -253,6 +253,16 @@ internal fun ViewModelStore.workspaceEntries(
                 RemoteDeviceDirectoryModel(
                     service = service,
                     phone = owner.thisPhone,
+                    readDirectory = { publish ->
+                        readComputerDirectory(
+                            service,
+                            identity,
+                            cache,
+                            featureSwitches,
+                            authorized,
+                            publish,
+                        )
+                    },
                     authorized = authorized,
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { it.directoryInvalidation() },
@@ -264,18 +274,6 @@ internal fun ViewModelStore.workspaceEntries(
                 )
             }
         }
-    if (computers != null) {
-        computers.viewModelScope.launch {
-            observeSavedComputers(
-                computers,
-                identity,
-                cache,
-                featureSwitches,
-                authorized,
-                onFailure,
-            )
-        }
-    }
     return WorkspaceEntryModels(
         artifacts,
         chatArtifacts,

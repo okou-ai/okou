@@ -1,5 +1,7 @@
 import { i18n } from "../../i18n/index.ts";
 import { command, computed, state } from "ccstate";
+import { currentWorkflowDetail$ } from "../workflows-page/workflows-signals.ts";
+import { automationEventTarget$ } from "../workflows-page/workflow-automation-event.ts";
 import { currentWorkspaceIdentity$ } from "../auth.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import {
@@ -56,6 +58,9 @@ export const activePanelTabId$ = computed((get) => {
 function panelLabel(type: PanelType) {
   return i18n.t(($) => {
     switch (type) {
+      case "skill": {
+        return $.workflows.common.workflow;
+      }
       case "start": {
         return $.appShell.panelStart.sidebarTitle;
       }
@@ -105,9 +110,20 @@ function panelLabel(type: PanelType) {
   });
 }
 
+const workflowTitle$ = computed(async (get) => {
+  if (get(automationEventTarget$)) {
+    return undefined;
+  }
+  const detail = await get(currentWorkflowDetail$);
+  return detail?.displayName ?? detail?.name;
+});
+
 const panelTitle$ = computed(async (get) => {
   const params = get(panelRouter.searchParams$);
   const type = params.get("pnl_type");
+  if (type === "skill") {
+    return get(workflowTitle$);
+  }
   if (type === "artifact") {
     const tools = get(toolPanel$);
     return (

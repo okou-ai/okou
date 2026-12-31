@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.70.8](https://github.com/okou-ai/okou/compare/desktop-v1.70.7...desktop-v1.70.8) (2026-12-31)
+
+
+### Bug Fixes
+
+* **desktop:** disable sentry app hang tracking ([#61656](https://github.com/okou-ai/okou/issues/61656)) ([470ef11](https://github.com/okou-ai/okou/commit/470ef11e3bc8e0e0d04b2111e5f4e51093cc6380))
+* **desktop:** keep chat open when a refresh fails ([#61667](https://github.com/okou-ai/okou/issues/61667)) ([ea4ef8a](https://github.com/okou-ai/okou/commit/ea4ef8a4dae8be0b9987c99501e9fcce829919fe))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.70.7](https://github.com/okou-ai/okou/compare/desktop-v1.70.6...desktop-v1.70.7) (2026-12-31)
 
 ### Release Dependencies

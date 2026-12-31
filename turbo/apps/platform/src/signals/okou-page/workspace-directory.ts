@@ -417,5 +417,5 @@ export const directoryPanel$ = computed((get) => {
   }
   const params = get(panelSearchParams$);
   const type = params.get("pnl_type");
-  return type === "sharedThread" ? type : null;
+  return type === "sharedThread" || type === "skill" ? type : null;
 });

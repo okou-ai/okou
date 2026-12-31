@@ -1,5 +1,5 @@
 import { Meter } from "@base-ui/react/meter";
-import { Skeleton, cn } from "@okouai/ui";
+import { PanelHeader, Skeleton, cn } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { ArrowDown, ArrowUp, ChevronDown, Expand } from "lucide-react";
 import type { ReactNode } from "react";
@@ -22,12 +22,12 @@ export function DashboardSkeleton() {
       })}
       className="min-h-0 flex-1 overflow-hidden"
     >
-      <div className="flex h-12 items-center gap-3 border-b border-divider px-4">
+      <PanelHeader className="gap-3 border-divider">
         <Skeleton className="size-4" />
         <Skeleton className="h-3 w-20" />
         <Skeleton className="h-3 w-20" />
         <Skeleton className="ms-auto h-4 w-20" />
-      </div>
+      </PanelHeader>
       <div className="grid gap-5 px-4 @lg:px-6">
         <UsageSkeleton />
         <div className={cn("grid grid-cols-2 gap-3", previewHeight)}>
