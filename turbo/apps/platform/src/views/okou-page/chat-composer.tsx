@@ -3518,13 +3518,11 @@ function ComposerModelPickerSlot({
 }
 
 function ComposerModelScopeCard({
-  inline,
   label,
   model,
   updating,
   onUseForFutureChats,
 }: {
-  inline: boolean;
   label: string;
   model: string;
   updating: boolean;
@@ -3543,70 +3541,10 @@ function ComposerModelScopeCard({
     >
       {updating && <Loader2 className="animate-spin" aria-hidden="true" />}
       {t(($) => {
-        return inline
-          ? $.chat.composer.setAsDefault
-          : $.chat.composer.useForFutureChats;
+        return $.chat.composer.useForFutureChats;
       })}
     </Button>
   );
-  if (inline) {
-    const scope = t(($) => {
-      return $.chat.composer.thisChatOnly;
-    });
-    return (
-      <div
-        role="group"
-        aria-label={label}
-        aria-live="polite"
-        aria-atomic="true"
-        className="ml-auto flex min-w-0 shrink-0 max-w-[65%] items-center text-xs text-muted-foreground"
-      >
-        <div className="hidden min-w-0 items-center composer-scope-inline:flex">
-          <span className="hidden truncate composer-wide:block" title={model}>
-            {model}
-          </span>
-          <span
-            className="hidden shrink-0 px-1 composer-wide:inline"
-            aria-hidden
-          >
-            ·
-          </span>
-          <span className="shrink-0">{scope}</span>
-          {action}
-        </div>
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button
-                variant="quiet"
-                size="sm"
-                className="min-w-0 gap-1 px-2 text-xs composer-scope-inline:hidden"
-              />
-            }
-          >
-            <span className="truncate">{scope}</span>
-            <ChevronDown aria-hidden />
-          </PopoverTrigger>
-          <PopoverContent
-            side="top"
-            align="end"
-            aria-label={label}
-            className="flex w-auto max-w-[var(--available-width)] flex-col gap-1 p-3 text-sm"
-          >
-            <span className="font-medium">{model}</span>
-            <span className="text-xs text-muted-foreground">
-              {onUseForFutureChats
-                ? scope
-                : t(($) => {
-                    return $.chat.composer.ultrafastTemporary;
-                  })}
-            </span>
-            {action}
-          </PopoverContent>
-        </Popover>
-      </div>
-    );
-  }
   return (
     <ComposerNoticeTray role="group" label={label}>
       <span className="min-w-0 max-w-full text-muted-foreground">
@@ -3631,10 +3569,8 @@ function runServiceTier(
 }
 
 function ComposerTemporaryModelNotice({
-  inline,
   signals,
 }: {
-  inline: boolean;
   signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -3706,7 +3642,6 @@ function ComposerTemporaryModelNotice({
   };
   return (
     <ComposerModelScopeCard
-      inline={inline}
       label={t(($) => {
         return $.chat.composer.modelForThisChat;
       })}
@@ -4207,7 +4142,7 @@ function ComposerNotices({ signals }: { signals: ComposerSignals }) {
     return paidNotice;
   }
   return signals.model.temporaryModelNoticeEnabled ? (
-    <ComposerTemporaryModelNotice signals={signals} inline={false} />
+    <ComposerTemporaryModelNotice signals={signals} />
   ) : null;
 }
 

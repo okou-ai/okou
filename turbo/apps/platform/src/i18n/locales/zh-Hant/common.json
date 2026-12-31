@@ -1809,7 +1809,6 @@
       "selectedModelUnavailable": "所選模型當前不可用。配置好之後再傳送。",
       "selectedModelUnavailableToast": "所選模型當前不可用",
       "selectModel": "選擇模型",
-      "setAsDefault": "設為預設",
       "slashActions": {
         "actions": "操作",
         "archive": "封存對話",
@@ -1837,8 +1836,6 @@
         "hint": "搜尋操作或工作流程…"
       },
       "temporarilySwitchTo": "臨時切換到",
-      "thisChatOnly": "僅限本次對話",
-      "ultrafastTemporary": "無法將極速模式設為預設模式。",
       "useForFutureChats": "以後的對話都用這個",
       "useSuggestion": "使用這項建議",
       "workflows": {
@@ -1860,12 +1857,6 @@
     "connectorConfirmation": {
       "description": "繼續前，請確認帳號和權限。",
       "title": "連結帳號"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "請管理員開啟",
-        "openDetailAria": "開啟 {{connector}} 詳情"
-      }
     },
     "documentTitle": "聊天",
     "elicitation": {
@@ -2449,7 +2440,6 @@
       "allowFile": "一律允許存取此檔案",
       "allowRecipient": "一律允許寄給此收件人",
       "allowTool": "一律允許使用此工具",
-      "connectorDenyTitle": "禁止這項 {{connectorName}} 操作？",
       "denied": "已拒絕",
       "deny": "拒絕",
       "operationTitle": "允許在 {{connectorName}} 中執行此操作嗎？",

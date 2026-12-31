@@ -1811,7 +1811,6 @@
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",
       "selectedModelUnavailableToast": "The selected model is not available",
       "selectModel": "Select model",
-      "setAsDefault": "Set as default",
       "slashActions": {
         "actions": "Actions",
         "archive": "Archive chat",
@@ -1839,8 +1838,6 @@
         "hint": "Search actions and workflows…"
       },
       "temporarilySwitchTo": "Temporarily switch to",
-      "thisChatOnly": "This chat only",
-      "ultrafastTemporary": "Ultrafast can’t be set as default.",
       "useForFutureChats": "Use this for future chats",
       "useSuggestion": "Use this suggestion",
       "workflows": {
@@ -1862,12 +1859,6 @@
     "connectorConfirmation": {
       "description": "Review the account and permissions before continuing.",
       "title": "Connect account"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "Ask an admin to enable",
-        "openDetailAria": "Open {{connector}} details"
-      }
     },
     "documentTitle": "Chat",
     "elicitation": {
@@ -2462,7 +2453,6 @@
       "allowFile": "Always allow this file",
       "allowRecipient": "Always allow for this recipient",
       "allowTool": "Always allow this tool",
-      "connectorDenyTitle": "Block this action in {{connectorName}}?",
       "denied": "Denied",
       "deny": "Deny",
       "operationTitle": "Allow this action in {{connectorName}}?",
