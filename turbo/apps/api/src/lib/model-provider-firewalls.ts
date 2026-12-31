@@ -5,12 +5,7 @@ import type {
   ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-provider-types";
 
-export const MODEL_PROVIDER_PI_APIS = [
-  "openai-completions",
-  "openai-responses",
-] as const;
-
-export type ModelProviderPiApi = (typeof MODEL_PROVIDER_PI_APIS)[number];
+export type ModelProviderPiApi = "openai-completions" | "openai-responses";
 
 export interface ModelProviderPiEndpoint {
   readonly baseUrl: string;

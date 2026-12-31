@@ -7,6 +7,13 @@ export interface CapturedWireRequest {
   readonly rawBody: string;
 }
 
+interface NormalizedWireRequest {
+  readonly method: string;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: unknown;
+}
+
 export const DUMMY_CODEX_ACCESS_TOKEN: string;
 export const DUMMY_CODEX_ACCOUNT_ID: string;
 export const DUMMY_CODEX_IDEMPOTENCY_KEY: string;
