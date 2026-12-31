@@ -4178,12 +4178,10 @@
         "slackInstalled": "Slack이 성공적으로 설치되었습니다",
         "slackPermissionsUpdated": "권한이 업데이트되었습니다",
         "slackUninstalled": "Slack 워크스페이스가 제거되었습니다",
-        "slackUpdated": "Slack이 업데이트되었습니다",
         "teamsConnected": "Microsoft Teams가 성공적으로 연결되었습니다",
         "teamsDisconnected": "Microsoft Teams 연결 해제됨",
         "teamsInstalled": "Microsoft Teams가 성공적으로 설치되었습니다",
         "teamsUninstalled": "Microsoft Teams 통합이 제거되었습니다",
-        "teamsUpdated": "Microsoft Teams가 업데이트되었습니다",
         "telegramDisconnected": "Telegram 계정 연결이 해제되었습니다"
       },
       "works": {

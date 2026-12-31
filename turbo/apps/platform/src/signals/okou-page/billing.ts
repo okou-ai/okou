@@ -1169,17 +1169,11 @@ export const confirmSubscriptionPurchase$ = command(
       return;
     }
     if (response.body.status === "preview") {
-      if (
-        state.purchaseType === "usage_pack" &&
-        response.body.purchaseType === "usage_pack"
-      ) {
-        set(internalSubscriptionPurchasePreview$, {
-          ...state,
-          preview: response.body,
-        });
-        return;
-      }
-      throw new Error("Subscription preview refresh changed purchase type");
+      set(internalSubscriptionPurchasePreview$, {
+        ...state,
+        preview: response.body,
+      });
+      return;
     }
     if (
       response.body.status === "pending_payment" ||

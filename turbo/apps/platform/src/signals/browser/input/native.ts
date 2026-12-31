@@ -126,8 +126,6 @@ interface NativeInput extends NativeInputHost {
       signal: AbortSignal,
     ]
   >;
-  readonly reset$: Command<void, [reason?: InputTransition]>;
-  readonly place$: Command<void, [point: Point]>;
   readonly dispose$: Command<void, []>;
   readonly copyClipboard$: Command<Promise<void>, [signal: AbortSignal]>;
   readonly recovery$: Computed<ClipboardRecovery | null>;
@@ -1385,9 +1383,7 @@ export function createNativeInput(
   return {
     ...createNativeLifetime(bindings),
     ...createNativeClipboardRecovery(coordinated),
-    reset$: coordinated.reset$,
     synchronize$: coordinated.synchronize$,
-    place$: coordinated.place$,
     recovery$: values.clipboard.recovery$,
     proxyType$: computed((get) => {
       return get(values.proxyType$);

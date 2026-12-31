@@ -599,7 +599,7 @@ export const saveOrgProfile$ = command(
       throw new Error("Organization is required to update its profile");
     }
 
-    const hasNameChange = input.name !== (org.name ?? "");
+    const hasNameChange = input.name !== org.name;
 
     if (input.logoFile) {
       await set(uploadOrgLogo$, input.logoFile, signal);

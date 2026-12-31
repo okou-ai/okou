@@ -500,7 +500,6 @@ export async function waitForBrowserPaint(signal: AbortSignal): Promise<void> {
   await waitForAnimationFrame(signal);
 }
 
-/** Report local voice failures while preserving the operation's rejection. */
 function commandSignal(
   args: readonly [...unknown[], AbortSignal],
 ): AbortSignal {

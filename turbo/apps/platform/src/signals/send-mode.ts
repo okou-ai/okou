@@ -5,5 +5,5 @@ import { userPreferences$ } from "./okou-page/settings/user-preferences.ts";
 /** Current send mode preference, sourced from user preferences API. */
 export const sendMode$ = computed(async (get): Promise<SendMode> => {
   const prefs = await get(userPreferences$);
-  return prefs.sendMode ?? "enter";
+  return prefs.sendMode;
 });

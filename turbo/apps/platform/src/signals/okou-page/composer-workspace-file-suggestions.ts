@@ -9,18 +9,10 @@ import type {
 
 const WORKSPACE_FILE_SEARCH_LIMIT = 8;
 
-interface WorkspaceFileSuggestionsState {
-  readonly query: string | null;
-  readonly rows: readonly ComposerChatThreadSuggestion[];
-}
-
 export function createComposerWorkspaceFileSuggestions(
   localProject$: Computed<Project | null>,
 ) {
-  const result$ = state<WorkspaceFileSuggestionsState>({
-    query: null,
-    rows: [],
-  });
+  const result$ = state<readonly ComposerChatThreadSuggestion[]>([]);
   const resetQuery$ = resetSignal();
 
   const executeSearch$ = command(
@@ -47,12 +39,12 @@ export function createComposerWorkspaceFileSuggestions(
       signal.throwIfAborted();
       const response = tunneled.kind === "ok" ? tunneled.value : null;
       if (!response) {
-        set(result$, { query: params.query, rows: [] });
+        set(result$, []);
         return;
       }
-      set(result$, {
-        query: params.query,
-        rows: response.items.map((item) => {
+      set(
+        result$,
+        response.items.map((item) => {
           return {
             kind: "workspace_file" as const,
             id: `${params.projectId}:${item.path}`,
@@ -62,7 +54,7 @@ export function createComposerWorkspaceFileSuggestions(
             entryKind: item.kind,
           };
         }),
-      });
+      );
     },
   );
 
@@ -76,12 +68,12 @@ export function createComposerWorkspaceFileSuggestions(
     ): Promise<void> => {
       const querySignal = set(resetQuery$, signal);
       if (!range) {
-        set(result$, { query: null, rows: [] });
+        set(result$, []);
         return;
       }
       const project = get(localProject$);
       if (!project?.deviceId || !project.path) {
-        set(result$, { query: null, rows: [] });
+        set(result$, []);
         return;
       }
       await set(
@@ -99,7 +91,7 @@ export function createComposerWorkspaceFileSuggestions(
 
   return {
     rows$: computed((get): readonly ComposerChatThreadSuggestion[] => {
-      return get(result$).rows;
+      return get(result$);
     }),
     onRangeChange$,
   };

@@ -50,7 +50,7 @@ export interface BankingSignals extends BankingActionDescriptor {
   readonly updateUiState$: Command<void, [Partial<BankingCardUiState>]>;
 }
 
-function createBankingStatusSignals(actionId?: string) {
+function createBankingStatusSignals(actionId: string) {
   const reload$ = state(0);
   const status$ = computed(async (get) => {
     get(reload$);
@@ -230,10 +230,8 @@ function createBankingUiSignals(): Pick<
 
 export function createBankingSignals(
   descriptor: BankingActionDescriptor,
-  sharedStatusSignals?: ReturnType<typeof createBankingStatusSignals>,
 ): BankingSignals {
-  const statusSignals =
-    sharedStatusSignals ?? createBankingStatusSignals(descriptor.actionId);
+  const statusSignals = createBankingStatusSignals(descriptor.actionId);
   const mutationSignals = createBankingMutationSignals(
     descriptor,
     statusSignals.refresh$,

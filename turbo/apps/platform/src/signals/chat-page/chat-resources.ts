@@ -53,7 +53,7 @@ function resourceCopyUrl(artifact: ArtifactSummary, threadId: string) {
 export function createChatResourceSignals(
   catalog: ReturnType<typeof createThreadResourceCatalog>,
   initialEventsReady$: Computed<boolean>,
-  relations: Pick<ChatRelationSignals, "origin$" | "chats" | "closeMessages$">,
+  relations: Pick<ChatRelationSignals, "chats" | "closeMessages$">,
 ) {
   const open$ = state(false);
   const content$ = computed(async (get) => {

@@ -4178,12 +4178,10 @@
         "slackInstalled": "Slack 安装成功",
         "slackPermissionsUpdated": "权限已更新",
         "slackUninstalled": "已在 Slack 工作区卸载",
-        "slackUpdated": "Slack 已更新",
         "teamsConnected": "Microsoft Teams 连接成功",
         "teamsDisconnected": "已断开与 Microsoft Teams 的连接",
         "teamsInstalled": "Microsoft Teams 安装成功",
         "teamsUninstalled": "Microsoft Teams 集成已卸载",
-        "teamsUpdated": "Microsoft Teams 已更新",
         "telegramDisconnected": "Telegram 账号已断开连接"
       },
       "works": {

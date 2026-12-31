@@ -4178,12 +4178,10 @@
         "slackInstalled": "Slack berhasil diinstal",
         "slackPermissionsUpdated": "Izin diperbarui",
         "slackUninstalled": "Ruang kerja Slack di-uninstall",
-        "slackUpdated": "Slack diperbarui",
         "teamsConnected": "Microsoft Teams berhasil terhubung",
         "teamsDisconnected": "Terputus dari Microsoft Teams",
         "teamsInstalled": "Microsoft Teams berhasil diinstal",
         "teamsUninstalled": "Integrasi Microsoft Teams dihapus",
-        "teamsUpdated": "Microsoft Teams diperbarui",
         "telegramDisconnected": "Akun Telegram terputus"
       },
       "works": {

@@ -4195,12 +4195,10 @@
         "slackInstalled": "Slack erfolgreich installiert",
         "slackPermissionsUpdated": "Berechtigungen aktualisiert",
         "slackUninstalled": "Slack-Arbeitsbereich deinstalliert",
-        "slackUpdated": "Slack aktualisiert",
         "teamsConnected": "Microsoft Teams erfolgreich verbunden",
         "teamsDisconnected": "Verbindung zu Microsoft Teams getrennt",
         "teamsInstalled": "Microsoft Teams erfolgreich installiert",
         "teamsUninstalled": "Microsoft Teams-Integration deinstalliert",
-        "teamsUpdated": "Microsoft Teams aktualisiert",
         "telegramDisconnected": "Telegram-Konto getrennt"
       },
       "works": {

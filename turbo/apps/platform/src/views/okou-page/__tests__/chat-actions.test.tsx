@@ -460,7 +460,7 @@ test("an expired request offers no path to confirmation", async () => {
 test("streaming action links require an unambiguous closing boundary", () => {
   function plan(text: string) {
     return eventBodyPlan(text, {
-      chatActionContext: { threadId: RUN_THREAD_ID, streaming: true },
+      chatActionContext: { threadId: RUN_THREAD_ID },
       requireUrlTerminator: true,
     }).descriptors;
   }

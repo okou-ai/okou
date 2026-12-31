@@ -4178,12 +4178,10 @@
         "slackInstalled": "Slack は正常にインストールされました",
         "slackPermissionsUpdated": "権限が更新されました",
         "slackUninstalled": "Slack ワークスペースがアンインストールされました",
-        "slackUpdated": "Slack が更新されました",
         "teamsConnected": "Microsoft Teams は正常に接続されました",
         "teamsDisconnected": "Microsoft Teams から切断されました",
         "teamsInstalled": "Microsoft Teams は正常にインストールされました",
         "teamsUninstalled": "Microsoft Teams 統合がアンインストールされました",
-        "teamsUpdated": "Microsoft Teams が更新されました",
         "telegramDisconnected": "Telegram アカウントが切断されました"
       },
       "works": {
