@@ -18,7 +18,6 @@ import {
 } from "../../__tests__/mock-auth.ts";
 import {
   deferAblySubscribeOnChannel,
-  deferNextAblySubscribe,
   getAuthTokenHistory,
   getAblyPresenceCount,
   hasChannelSubscription,
@@ -26,17 +25,12 @@ import {
   hasSubscription,
   hasSubscriptionOnChannel,
   rejectAblyPresence,
-  rejectAblySubscribe,
-  rejectNextAblySubscribe,
   triggerAblyChannelEvent,
   triggerAblyChannelGap,
-  triggerAblyConnectionClosed,
   triggerAblyConnectionState,
   triggerAblyEvent,
-  triggerAblyFailure,
   triggerAblyReauth,
   triggerAblyReconnect,
-  triggerAblyResume,
 } from "../../mocks/ably.ts";
 import { setMockConnectors } from "../../mocks/handlers/api-connectors.ts";
 import { setMockAgentPhoneIntegration } from "../../mocks/handlers/api-integrations-agentphone.ts";
@@ -88,25 +82,6 @@ interface WindowOpenCall {
 
 interface BrowserOpenMock {
   calls: WindowOpenCall[];
-  openedWindow: Window | null;
-}
-
-interface BrowserUrlOptions {
-  readonly apiOriginMarker?: string | null;
-}
-
-interface CanvasRender {
-  readonly background: string;
-  readonly height: number;
-  readonly width: number;
-}
-
-interface CanvasClipCircle {
-  readonly centerX: number;
-  readonly centerY: number;
-  readonly endAngle: number;
-  readonly radius: number;
-  readonly startAngle: number;
 }
 
 interface CanvasImageDraw {
@@ -117,22 +92,7 @@ interface CanvasImageDraw {
 }
 
 interface CanvasRenderingMock {
-  readonly clipCircles: CanvasClipCircle[];
   readonly imageDraws: CanvasImageDraw[];
-  readonly renders: CanvasRender[];
-}
-
-interface BrowserFedCmOptions {
-  readonly credentials?: boolean;
-  readonly identityCredential?: boolean;
-  readonly secureContext?: boolean;
-}
-
-interface BrowserWebAuthnOptions {
-  readonly credentials?: boolean;
-  readonly platformAuthenticatorResult?: boolean | "error";
-  readonly publicKeyCredential?: boolean;
-  readonly secureContext?: boolean;
 }
 
 interface LocationAssignMock {
@@ -149,7 +109,6 @@ interface ClipboardWriteMock {
 
 interface ClipboardRichWriteMock {
   writes: ClipboardItem[][];
-  rejectWith: (error: Error) => void;
 }
 
 interface BrowserDownload {
@@ -195,11 +154,6 @@ interface ImageDimensionsMockValue {
 
 type ImageDimensionsMockResult = ImageDimensionsMockValue | null | "pending";
 
-interface ImageDimensionsMock {
-  readonly createdUrls: string[];
-  readonly revokedUrls: string[];
-}
-
 interface MockWindow extends Window {
   closed: boolean;
   close: () => void;
@@ -216,12 +170,6 @@ interface PostHogInitialization {
   readonly config: Parameters<typeof posthog.init>[1];
 }
 
-interface PostHogIdentification {
-  readonly distinctId: Parameters<typeof posthog.identify>[0];
-  readonly properties: Parameters<typeof posthog.identify>[1];
-  readonly propertiesOnce: Parameters<typeof posthog.identify>[2];
-}
-
 interface PostHogMock {
   readonly refreshFeatureFlags: () => void;
   readonly deferFeatureFlags: () => {
@@ -231,7 +179,6 @@ interface PostHogMock {
   readonly setActiveSurveyIds: (ids: readonly string[]) => void;
   readonly surveyQueries: boolean[];
   readonly events: PostHogEvent[];
-  readonly identifications: PostHogIdentification[];
   readonly initializations: PostHogInitialization[];
 }
 
@@ -246,7 +193,6 @@ interface ClerkMock {
    */
   readonly deferAuthComponentMount: () => { readonly mount: () => void };
   readonly loads: readonly (MockedClerkLoadOptions | undefined)[];
-  readonly localizationRequests: ClerkLocalizationLocale[];
   readonly resourceRequests: ClerkResourceRequest[];
   /**
    * Hosted UI script requests; only auth pages and account switching add one.
@@ -302,7 +248,6 @@ function clearBrowserCookies(): void {
 
 export function createTestMocks(getSignal: () => AbortSignal) {
   let originalBrowserUrl: string | null = null;
-  let ownedApiOriginMarker: HTMLMetaElement | null = null;
   let clerkMock: ClerkMock | null = null;
   let postHogMock: PostHogMock | null = null;
   let sentryMock: SentryMock | null = null;
@@ -342,12 +287,6 @@ export function createTestMocks(getSignal: () => AbortSignal) {
         resolver: HttpResolverWithContext,
       ) => {
         server.use(mockHttp.patch(path, resolver));
-      },
-      delete: (
-        path: Parameters<typeof mockHttp.delete>[0],
-        resolver: HttpResolverWithContext,
-      ) => {
-        server.use(mockHttp.delete(path, resolver));
       },
     },
     data: {
@@ -411,13 +350,11 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       ): ReturnType<typeof mockBrowserWebSocket> => {
         return mockBrowserWebSocket(getSignal(), respond, options);
       },
-      url: (url: string, options: BrowserUrlOptions = {}): void => {
+      url: (url: string): void => {
         const firstNavigation = originalBrowserUrl === null;
         if (originalBrowserUrl === null) {
           originalBrowserUrl = window.location.href;
           restoreOnAbort(getSignal(), () => {
-            ownedApiOriginMarker?.remove();
-            ownedApiOriginMarker = null;
             if (originalBrowserUrl !== null) {
               window.location.href = originalBrowserUrl;
               originalBrowserUrl = null;
@@ -427,19 +364,6 @@ export function createTestMocks(getSignal: () => AbortSignal) {
         window.location.href = url;
         if (firstNavigation) {
           clearBrowserCookies();
-        }
-        ownedApiOriginMarker?.remove();
-        ownedApiOriginMarker = null;
-
-        const markerContent =
-          options.apiOriginMarker === undefined
-            ? productionApiOriginForUrl(url)
-            : options.apiOriginMarker;
-        if (markerContent !== null) {
-          ownedApiOriginMarker = document.createElement("meta");
-          ownedApiOriginMarker.name = "okou-api-origin";
-          ownedApiOriginMarker.content = markerContent;
-          document.head.append(ownedApiOriginMarker);
         }
       },
       open: (openedWindow: Window | null = null): BrowserOpenMock => {
@@ -485,110 +409,8 @@ export function createTestMocks(getSignal: () => AbortSignal) {
           restoreWindowProperty(window, "isSecureContext", original);
         });
       },
-      fedCm: (options: BrowserFedCmOptions = {}): void => {
-        const secureContextDescriptor = defineWindowProperty(
-          window,
-          "isSecureContext",
-          options.secureContext ?? true,
-        );
-        const credentialsDescriptor = defineWindowProperty(
-          navigator,
-          "credentials",
-          options.credentials === false
-            ? undefined
-            : {
-                get: () => {
-                  return Promise.resolve(null);
-                },
-              },
-        );
-        const identityCredentialDescriptor = defineWindowProperty(
-          window,
-          "IdentityCredential",
-          options.identityCredential === false
-            ? undefined
-            : class TestIdentityCredential {},
-        );
-        restoreOnAbort(getSignal(), () => {
-          restoreWindowProperty(
-            window,
-            "isSecureContext",
-            secureContextDescriptor,
-          );
-          restoreWindowProperty(
-            navigator,
-            "credentials",
-            credentialsDescriptor,
-          );
-          restoreWindowProperty(
-            window,
-            "IdentityCredential",
-            identityCredentialDescriptor,
-          );
-        });
-      },
-      webAuthn: (options: BrowserWebAuthnOptions = {}): void => {
-        const platformAuthenticatorResult = options.platformAuthenticatorResult;
-        const secureContextDescriptor = defineWindowProperty(
-          window,
-          "isSecureContext",
-          options.secureContext ?? true,
-        );
-        const credentialsDescriptor = defineWindowProperty(
-          navigator,
-          "credentials",
-          options.credentials === false
-            ? undefined
-            : {
-                get: () => {
-                  return Promise.resolve(null);
-                },
-              },
-        );
-        const publicKeyCredential =
-          options.publicKeyCredential === false
-            ? undefined
-            : platformAuthenticatorResult === undefined
-              ? class TestPublicKeyCredential {}
-              : class TestPublicKeyCredential {
-                  static isUserVerifyingPlatformAuthenticatorAvailable(): Promise<boolean> {
-                    return platformAuthenticatorResult === "error"
-                      ? Promise.reject(
-                          new Error("Platform authenticator check failed"),
-                        )
-                      : Promise.resolve(platformAuthenticatorResult);
-                  }
-                };
-        const publicKeyCredentialDescriptor = defineWindowProperty(
-          window,
-          "PublicKeyCredential",
-          publicKeyCredential,
-        );
-        restoreOnAbort(getSignal(), () => {
-          restoreWindowProperty(
-            window,
-            "isSecureContext",
-            secureContextDescriptor,
-          );
-          restoreWindowProperty(
-            navigator,
-            "credentials",
-            credentialsDescriptor,
-          );
-          restoreWindowProperty(
-            window,
-            "PublicKeyCredential",
-            publicKeyCredentialDescriptor,
-          );
-        });
-      },
       platform: (platform: string): void => {
         vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
-      },
-      maxTouchPoints: (maxTouchPoints: number): void => {
-        vi.spyOn(navigator, "maxTouchPoints", "get").mockReturnValue(
-          maxTouchPoints,
-        );
       },
       language: (language: string): void => {
         vi.spyOn(navigator, "language", "get").mockReturnValue(language);
@@ -672,17 +494,14 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       ): BrowserDownloadMock => {
         return mockBlobDownload(getSignal(), options.deferRead ?? false);
       },
-      audioContext: (): void => {
-        mockAudioContext(getSignal());
-      },
       voiceInput: (options?: VoiceInputMockOptions): void => {
         mockVoiceInput(getSignal(), options);
       },
       imageDimensions: (
         results:
           ImageDimensionsMockResult | readonly ImageDimensionsMockResult[],
-      ): ImageDimensionsMock => {
-        return mockImageDimensions(getSignal(), results);
+      ): void => {
+        mockImageDimensions(getSignal(), results);
       },
       requestCacheMode: (): void => {
         mockRequestCacheMode(getSignal());
@@ -776,24 +595,14 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       deferSubscribeOnChannel: (channelName: string, topic: string) => {
         return deferAblySubscribeOnChannel(channelName, topic, getSignal());
       },
-      deferNextSubscribe: () => {
-        return deferNextAblySubscribe(getSignal());
-      },
       trigger: triggerAblyEvent,
       triggerOnChannel: triggerAblyChannelEvent,
       triggerChannelGap: triggerAblyChannelGap,
       triggerConnectionState: triggerAblyConnectionState,
-      triggerFailure: triggerAblyFailure,
       triggerReconnect: triggerAblyReconnect,
-      triggerResume: triggerAblyResume,
       triggerReauth: (signal: AbortSignal = getSignal()) => {
         return triggerAblyReauth(signal);
       },
-      triggerConnectionClosed: triggerAblyConnectionClosed,
-      rejectSubscribe: (topic: string, message: string) => {
-        return rejectAblySubscribe(topic, message, getSignal());
-      },
-      rejectNextSubscribe: rejectNextAblySubscribe,
       rejectPresence: (message: string) => {
         return rejectAblyPresence(message, getSignal());
       },
@@ -816,7 +625,6 @@ function mockClerk(
   signal: AbortSignal,
   mockHttp: ReturnType<typeof createMockHttp>,
 ): ClerkMock {
-  const localizationRequests: ClerkLocalizationLocale[] = [];
   const unavailableLocalizations = new Set<ClerkLocalizationLocale>();
   const resource = mockClerkResource(signal);
   const originalClerk = Reflect.get(globalThis, "Clerk");
@@ -828,7 +636,6 @@ function mockClerk(
       if (!fixture) {
         return new HttpResponse(null, { status: 404 });
       }
-      localizationRequests.push(fixture.locale);
       if (unavailableLocalizations.has(fixture.locale)) {
         return new HttpResponse(null, { status: 503 });
       }
@@ -869,7 +676,6 @@ function mockClerk(
         return loadOptions;
       });
     },
-    localizationRequests,
     resourceRequests: resource.requests,
     uiRequests: resource.uiRequests,
     statusListenerCount: mockedClerkStatusListenerCount,
@@ -908,7 +714,6 @@ function mockPostHog(signal: AbortSignal): PostHogMock {
   );
   const surveyQueries: boolean[] = [];
   const events: PostHogEvent[] = [];
-  const identifications: PostHogIdentification[] = [];
   const initializations: PostHogInitialization[] = [];
   const capture = vi
     .spyOn(posthog, "capture")
@@ -924,12 +729,9 @@ function mockPostHog(signal: AbortSignal): PostHogMock {
       events.push({ name, properties, options });
       return undefined;
     });
-  const identify = vi
-    .spyOn(posthog, "identify")
-    .mockImplementation((id, properties, propertiesOnce) => {
-      distinctId = id ?? distinctId;
-      identifications.push({ distinctId: id, properties, propertiesOnce });
-    });
+  const identify = vi.spyOn(posthog, "identify").mockImplementation((id) => {
+    distinctId = id ?? distinctId;
+  });
   const init = vi.spyOn(posthog, "init").mockImplementation((key, config) => {
     initializations.push({ key, config });
     return posthog;
@@ -1056,7 +858,6 @@ function mockPostHog(signal: AbortSignal): PostHogMock {
   return {
     refreshFeatureFlags,
     events,
-    identifications,
     initializations,
     surveyQueries,
     deferFeatureFlags: () => {
@@ -1086,7 +887,7 @@ function mockWindowOpen(openedWindow: Window | null): BrowserOpenMock {
     });
     return openedWindow;
   });
-  return { calls, openedWindow };
+  return { calls };
 }
 
 function mockLocationAssign(): LocationAssignMock {
@@ -1266,20 +1067,11 @@ function mockClipboardWriteText(error?: Error): ClipboardWriteMock {
 
 function mockClipboardWrite(): ClipboardRichWriteMock {
   const writes: ClipboardItem[][] = [];
-  let rejection: Error | null = null;
   vi.spyOn(navigator.clipboard, "write").mockImplementation((items) => {
     writes.push(items);
-    if (rejection !== null) {
-      return Promise.reject(new Error(rejection.message, { cause: rejection }));
-    }
     return Promise.resolve();
   });
-  return {
-    writes,
-    rejectWith(error: Error) {
-      rejection = error;
-    },
-  };
+  return { writes };
 }
 
 function mockBlobDownload(
@@ -1341,74 +1133,11 @@ function mockBlobDownload(
   };
 }
 
-function mockAudioContext(signal: AbortSignal): void {
-  class TestAudioBuffer {
-    readonly duration: number;
-    private readonly channelData: Float32Array;
-
-    constructor(length: number, sampleRate: number) {
-      this.duration = length / sampleRate;
-      this.channelData = new Float32Array(length);
-    }
-
-    getChannelData(_channel: number): Float32Array {
-      return this.channelData;
-    }
-  }
-
-  class TestAudioBufferSource {
-    buffer: AudioBuffer | null = null;
-
-    connect(_destination: AudioDestinationNode): void {}
-
-    start(_when?: number): void {}
-  }
-
-  class TestAudioContext {
-    readonly currentTime = 0;
-    readonly destination = {} as AudioDestinationNode;
-
-    resume(): Promise<void> {
-      return Promise.resolve();
-    }
-
-    close(): Promise<void> {
-      return Promise.resolve();
-    }
-
-    createBuffer(
-      _numberOfChannels: number,
-      length: number,
-      sampleRate: number,
-    ): AudioBuffer {
-      return new TestAudioBuffer(length, sampleRate) as unknown as AudioBuffer;
-    }
-
-    createBufferSource(): AudioBufferSourceNode {
-      return new TestAudioBufferSource() as unknown as AudioBufferSourceNode;
-    }
-  }
-
-  const descriptor = defineWindowProperty(
-    window,
-    "AudioContext",
-    TestAudioContext,
-  );
-
-  restoreOnAbort(signal, () => {
-    restoreWindowProperty(window, "AudioContext", descriptor);
-  });
-}
-
 interface VoiceInputMockOptions {
   readonly opus?: boolean;
   readonly onPcmCapture?: (emit: (samples: Float32Array) => void) => void;
-  readonly onPcmPortClose?: () => void;
-  readonly onPcmDisconnect?: () => void;
   readonly finalPcmSamples?: Float32Array;
   readonly pcmWorkletReady?: () => Promise<void>;
-  readonly audioContextReady?: Promise<void>;
-  readonly durationSeconds?: number;
   readonly getUserMediaReady?: Promise<void>;
   readonly onAudioContextClose?: () => void;
   readonly onTrackStop?: () => void;
@@ -1497,11 +1226,7 @@ function mockVoiceInput(
       }
     }
 
-    disconnect(destination?: TestVoiceAudioWorkletNode): void {
-      if (destination instanceof TestVoiceAudioWorkletNode) {
-        options.onPcmDisconnect?.();
-      }
-    }
+    disconnect(): void {}
   }
 
   let sampleIndex = 0;
@@ -1540,7 +1265,7 @@ function mockVoiceInput(
     };
 
     resume(): Promise<void> {
-      return options.audioContextReady ?? Promise.resolve();
+      return Promise.resolve();
     }
 
     close(): Promise<void> {
@@ -1579,7 +1304,6 @@ function mockVoiceInput(
 
     close(): void {
       this.closed = true;
-      options.onPcmPortClose?.();
     }
 
     postMessage(message: unknown): void {
@@ -1587,13 +1311,7 @@ function mockVoiceInput(
         return;
       }
       const samples =
-        options.finalPcmSamples ??
-        new Float32Array(
-          Math.max(
-            0,
-            Math.round(16_000 * (options.durationSeconds ?? 1)) - 4096,
-          ),
-        );
+        options.finalPcmSamples ?? new Float32Array(16_000 - 4096);
       if (!options.finalPcmSamples) {
         samples.fill(0.1);
       }
@@ -1651,10 +1369,8 @@ function mockVoiceInput(
 function mockImageDimensions(
   signal: AbortSignal,
   results: ImageDimensionsMockResult | readonly ImageDimensionsMockResult[],
-): ImageDimensionsMock {
+): void {
   const pendingResults = Array.isArray(results) ? [...results] : [results];
-  const createdUrls: string[] = [];
-  const revokedUrls: string[] = [];
   let objectUrlIndex = 0;
 
   class TestImage extends EventTarget {
@@ -1694,17 +1410,13 @@ function mockImageDimensions(
     "createObjectURL",
     (_object: Blob | MediaSource) => {
       objectUrlIndex += 1;
-      const url = `blob:mock-image-${objectUrlIndex}`;
-      createdUrls.push(url);
-      return url;
+      return `blob:mock-image-${objectUrlIndex}`;
     },
   );
   const revokeObjectUrlDescriptor = defineWindowProperty(
     URL,
     "revokeObjectURL",
-    (url: string) => {
-      revokedUrls.push(url);
-    },
+    () => {},
   );
   const imageDescriptor = defineWindowProperty(
     window,
@@ -1717,16 +1429,12 @@ function mockImageDimensions(
     restoreWindowProperty(URL, "revokeObjectURL", revokeObjectUrlDescriptor);
     restoreWindowProperty(window, "Image", imageDescriptor);
   });
-
-  return { createdUrls, revokedUrls };
 }
 
 export interface BrowserWebSocketPeer {
   readonly id: number;
   readonly url: string;
   receive(data: string, onRead?: () => void): void;
-  /** Delivers one binary message as the `ArrayBuffer` a real socket hands over. */
-  receiveBinary(data: Uint8Array): void;
 }
 
 interface BrowserWebSocketOptions {
@@ -1734,15 +1442,6 @@ interface BrowserWebSocketOptions {
   readonly onConnecting?: (
     url: string,
     socket: BrowserWebSocketPeer & { open(): void },
-  ) => void;
-  /**
-   * Receives each binary message the page sends. A binary protocol answers
-   * through `peer.receiveBinary`; text messages still go to `respond`.
-   */
-  readonly onBinary?: (
-    data: Uint8Array,
-    url: string,
-    peer: BrowserWebSocketPeer,
   ) => void;
 }
 
@@ -1791,19 +1490,7 @@ function mockBrowserWebSocket(
 
     send(data: string | ArrayBuffer | ArrayBufferView): void {
       if (typeof data !== "string") {
-        if (!options.onBinary) {
-          throw new Error("Unexpected binary WebSocket message");
-        }
-        // A real socket copies the bytes; the page may reuse its buffer.
-        const bytes = ArrayBuffer.isView(data)
-          ? new Uint8Array(
-              data.buffer,
-              data.byteOffset,
-              data.byteLength,
-            ).slice()
-          : new Uint8Array(data.slice(0));
-        options.onBinary(bytes, this.url, this);
-        return;
+        throw new Error("Unexpected binary WebSocket message");
       }
       const response = respond(data, this.url, this);
       if (response === null) {
@@ -1826,14 +1513,6 @@ function mockBrowserWebSocket(
           });
         }
         this.dispatchEvent(incoming);
-      }
-    }
-
-    receiveBinary(data: Uint8Array): void {
-      if (this.readyState === TestWebSocket.OPEN) {
-        this.dispatchEvent(
-          new MessageEvent("message", { data: data.slice().buffer }),
-        );
       }
     }
 
@@ -1909,28 +1588,13 @@ function mockCanvasRendering(
   signal: AbortSignal,
   dataUrl?: string,
 ): CanvasRenderingMock {
-  const clipCircles: CanvasClipCircle[] = [];
   const imageDraws: CanvasImageDraw[] = [];
-  const renders: CanvasRender[] = [];
+  let renderCount = 0;
   const context = {
     fillStyle: "",
     imageSmoothingEnabled: false,
     imageSmoothingQuality: "low",
-    arc(
-      centerX: number,
-      centerY: number,
-      radius: number,
-      startAngle: number,
-      endAngle: number,
-    ) {
-      clipCircles.push({
-        centerX,
-        centerY,
-        radius,
-        startAngle,
-        endAngle,
-      });
-    },
+    arc() {},
     arcTo() {},
     beginPath() {},
     clearRect() {},
@@ -1971,15 +1635,11 @@ function mockCanvasRendering(
     } as typeof HTMLCanvasElement.prototype.getContext);
   const toDataURL = vi
     .spyOn(HTMLCanvasElement.prototype, "toDataURL")
-    .mockImplementation(function toDataURL(this: HTMLCanvasElement) {
-      renders.push({
-        background: String(context.fillStyle),
-        height: this.height,
-        width: this.width,
-      });
+    .mockImplementation(() => {
+      renderCount += 1;
       return (
         dataUrl ??
-        (renders.length === 1
+        (renderCount === 1
           ? "data:image/png;base64,AAAA"
           : "data:image/png;base64,AAAB")
       );
@@ -1996,7 +1656,7 @@ function mockCanvasRendering(
     toBlob.mockRestore();
   });
 
-  return { clipCircles, imageDraws, renders };
+  return { imageDraws };
 }
 
 function mockRequestCacheMode(signal: AbortSignal): void {
@@ -2053,12 +1713,4 @@ function restoreWindowProperty(
 
 function restoreOnAbort(signal: AbortSignal, restore: () => void): void {
   signal.addEventListener("abort", restore, { once: true });
-}
-
-function productionApiOriginForUrl(url: string): string | null {
-  const hostname = new URL(url, window.location.href).hostname;
-  if (hostname === "app.okou.ai") {
-    return "https://api.okou.ai";
-  }
-  return null;
 }
