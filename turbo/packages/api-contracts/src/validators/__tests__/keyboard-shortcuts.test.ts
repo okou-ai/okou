@@ -8,6 +8,8 @@ test.each([
   { rename: "mod+j", newChat: "mod+j" },
   { rename: "f2" },
   { rename: "mod+shift+e" },
+  { rename: "mod+shift+arrowup" },
+  { previousThread: "mod+j" },
   { rename: "ctrl+j" },
   { rename: "shift+mod+k" },
   { other: "mod+j" },

@@ -17,7 +17,7 @@ import { ROUTES } from "../route-paths.ts";
 import { openProjectEditor$ } from "../projects/project-ui.ts";
 import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
 import {
-  type GlobalShortcutBindings,
+  type NumberedShortcutBinding,
   setupGlobalShortcut,
 } from "../../lib/setup-global-shortcut.ts";
 import { shortcuts$ } from "./settings/user-preferences.ts";
@@ -65,27 +65,28 @@ export const setupChatListShortcut$ = command(
         shouldHandleShortcutPress(event)
       );
     };
-    const sectionBindings: GlobalShortcutBindings = {};
+    const sectionBindings: NumberedShortcutBinding[] = [];
     for (const [index, section] of sidebarSections.entries()) {
       const { alt, desktop } = sidebarSectionShortcuts(index);
       const run = () => {
         set(navigateSidebar$, section);
         set(showChatSidebar$, signal);
       };
-      sectionBindings[alt] = { shouldHandle: canSwitch, run };
+      sectionBindings.push({ action: alt, shouldHandle: canSwitch, run });
       if (desktop) {
-        sectionBindings[desktop] = {
+        sectionBindings.push({
+          action: desktop,
           allowInEditableTarget: true,
           shouldHandle: (event) => {
             return canSwitch(event) && !sessionOwnsKeyboard(event);
           },
           run,
-        };
+        });
       }
     }
     setupGlobalShortcut(
       {
-        ...sectionBindings,
+        numbered: sectionBindings,
         searchSidebar: {
           allowInEditableTarget: true,
           shouldHandle: canSwitch,
