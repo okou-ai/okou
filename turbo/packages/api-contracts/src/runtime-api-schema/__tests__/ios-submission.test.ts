@@ -5,8 +5,7 @@ import { gzipSync } from "node:zlib";
 import pinnedBuild from "../../../ios-submission/build.json" with { type: "json" };
 import type { ClientResponseTransform } from "../../client-transforms/types";
 import { runRuntimeApiSchemaCli } from "../command";
-import { iosGatePolicy } from "../ios-policy";
-import { auditedUnusedRoutes, checkIosSubmission } from "../ios-submission";
+import { checkIosSubmission } from "../ios-submission";
 import {
   readRuntimeApiSchemaDocument,
   type RuntimeApiRouteSnapshot,
@@ -103,174 +102,120 @@ describe("submitted iOS build compatibility", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("matches the routes used by build 325 by HTTP method and path", async () => {
+  it("protects every registration in build 435, including unified approvals and routes without Swift references", async () => {
     const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
-    const candidate = {
-      ...original,
-      routes: original.routes.filter(({ path }) => {
-        return ![
-          "/api/chat-connector-overview",
-          "/api/remote-devices",
-          "/api/ios-live-activities",
-          "/api/chat-threads/:threadId/artifacts",
-          "/api/realtime/token",
-          "/api/projects",
-          "/api/user-model-preference",
-        ].includes(path);
-      }),
-    };
-    const errors = await checkIosSubmission(pinned, candidate, null, []);
-    expect(errors).toEqual([
-      expect.stringContaining("GET /api/realtime/token "),
-      expect.stringContaining("POST /api/projects "),
-      expect.stringContaining("PUT /api/user-model-preference "),
-    ]);
-    const allRemoved = await checkIosSubmission(
+    expect(await checkIosSubmission(pinned, original, null, [])).toEqual([]);
+    const errors = await checkIosSubmission(
       pinned,
       { ...original, routes: [] },
       null,
       [],
     );
-    expect(allRemoved).toHaveLength(151);
+    expect(errors).toHaveLength(221);
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          "Submitted iOS 0.155.4 (435): GET /api/chat/actions/:actionId ",
+        ),
+        expect.stringContaining("POST /api/chat/actions/:actionId/decision "),
+        expect.stringContaining("GET /api/chat-connector-overview "),
+      ]),
+    );
+  });
+
+  it("blocks a submitted action that can only return errors even after production and main changed", async () => {
+    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
+    const candidate = original.routes.map((item) => {
+      if (item.method !== "GET" || item.path !== "/api/chat/actions/:actionId")
+        return item;
+      return { ...item, responses: { "404": item.responses["404"]! } };
+    });
+    const args = await submissionLintArgs(dir, pinned, candidate, candidate);
+    const report = join(dir, "report.json");
+    expect(
+      await runRuntimeApiSchemaCli([...args, "--report-out", report]),
+    ).toBe(1);
+    expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
+      findings: [],
+      errors: [
+        {
+          kind: "ios-submission-incompatible",
+          message: expect.stringContaining(
+            "GET /api/chat/actions/:actionId lost all success responses",
+          ),
+        },
+      ],
+    });
+  });
+
+  it("allows a remaining successful response but a transform cannot replace the last one", async () => {
+    const success = route.responses["200"]!;
+    const original = {
+      ...route,
+      responses: { "200": success, "202": success, "403": success },
+    };
+    await writeFile(
+      snapshot,
+      gzipSync(JSON.stringify({ ...submitted, routes: [original] })),
+    );
+    const remaining = { ...route, responses: { "202": success } };
+    expect(
+      await checkIosSubmission(
+        manifest,
+        { ...submitted, routes: [remaining] },
+        null,
+        [transform],
+      ),
+    ).toEqual([]);
+    const retired = { ...route, responses: { "403": success } };
+    expect(
+      await checkIosSubmission(
+        manifest,
+        { ...submitted, routes: [retired] },
+        null,
+        [transform],
+      ),
+    ).toEqual([
+      expect.stringContaining("GET /api/example lost all success responses"),
+    ]);
   });
 
   it.each([
-    { appStore: null, testFlight: "0.74.0", expected: 1 },
-    { appStore: null, testFlight: "0.105.0", expected: 0 },
-    { appStore: "0.105.0", testFlight: "0.105.0", expected: 1 },
+    { testFlight: "0.105.0", path: "/api/remote-devices" },
+    {
+      testFlight: "0.139.0",
+      path: "/api/chat-threads/:id/artifact-mention-candidates",
+    },
   ])(
-    "checks each audited removal with App Store floor $appStore and TestFlight floor $testFlight",
-    async ({ appStore, testFlight, expected }) => {
+    "blocks removal of GET $path from production at the former $testFlight exception",
+    async ({ testFlight, path }) => {
       const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
-      const retired = [
-        "ios.remoteDevicesContract.list",
-        "ios.remoteDevicesContract.create",
-        "ios.remoteDevicesContract.approve",
-        "ios.remoteDevicesContract.moveChannel",
-        "ios.remoteDevicesContract.moveConnection",
-        "ios.userPreferencesContract.get",
-      ];
-      const candidate = original.routes.filter(({ id }) => {
-        return !retired.includes(id);
-      });
-      expect(original.routes.length - candidate.length).toBe(retired.length);
-      const args = await submissionLintArgs(
-        dir,
-        pinned,
-        candidate,
-        original.routes,
-      );
+      const args = await submissionLintArgs(dir, pinned, original.routes, [
+        ...original.routes,
+        { ...newRoute, path },
+      ]);
       await writeFile(
         join(dir, "floor.json"),
         JSON.stringify({
-          appStoreMinimumSupportedVersion: appStore,
+          appStoreMinimumSupportedVersion: null,
           testFlightMinimumSupportedVersion: testFlight,
         }),
       );
       const report = join(dir, "report.json");
       expect(
         await runRuntimeApiSchemaCli([...args, "--report-out", report]),
-      ).toBe(expected);
+      ).toBe(1);
       expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
-        findings: retired.map(() => {
-          return { outcome: expected === 0 ? "proven" : "blocking" };
-        }),
+        findings: [
+          {
+            owner: "ios",
+            route: `GET ${path}`,
+            kind: "route-removed",
+            outcome: "blocking",
+          },
+        ],
         errors: [],
       });
-    },
-  );
-
-  it("retires only the chat-scoped artifact lookup after the 0.139.0 floor with build 325", async () => {
-    const path = "/api/chat-threads/:id/artifact-mention-candidates";
-    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
-    expect(original.routes).not.toContainEqual(
-      expect.objectContaining({ method: "GET", path }),
-    );
-    const floor = {
-      appStoreMinimumSupportedVersion: null,
-      testFlightMinimumSupportedVersion: "0.139.0",
-    };
-    const previous = { ...floor, testFlightMinimumSupportedVersion: "0.105.0" };
-    const store = { ...floor, appStoreMinimumSupportedVersion: "0.105.0" };
-    const audit = auditedUnusedRoutes(pinnedBuild);
-    const otherUpload = auditedUnusedRoutes({ ...pinnedBuild, build: "326" });
-    const published = {
-      "app-store": { ...pinnedBuild, publishedVersion: pinnedBuild.version },
-    };
-    expect(iosGatePolicy(floor, floor, {}, audit).iosRetiredRoutes).toEqual([
-      `GET ${path}`,
-    ]);
-    expect(
-      iosGatePolicy(
-        floor,
-        previous,
-        { testflight: { ...build, version: "0.139.0" } },
-        audit,
-      ).iosRetiredRoutes,
-    ).toEqual([]);
-    expect(iosGatePolicy(store, store, {}, audit).iosRetiredRoutes).toEqual([]);
-    expect(
-      iosGatePolicy(floor, floor, published, audit).iosRetiredRoutes,
-    ).toEqual([]);
-    expect(
-      iosGatePolicy(floor, floor, {}, otherUpload).iosRetiredRoutes,
-    ).toEqual([]);
-  });
-
-  it("blocks removal of GET /api/org for production even though build 325 does not use it", async () => {
-    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
-    const candidate = original.routes.filter(({ path }) => {
-      return path !== "/api/org";
-    });
-    const args = await submissionLintArgs(
-      dir,
-      pinned,
-      candidate,
-      original.routes,
-    );
-    await writeFile(
-      join(dir, "floor.json"),
-      JSON.stringify({
-        appStoreMinimumSupportedVersion: null,
-        testFlightMinimumSupportedVersion: "0.105.0",
-      }),
-    );
-    const report = join(dir, "report.json");
-    expect(
-      await runRuntimeApiSchemaCli([...args, "--report-out", report]),
-    ).toBe(1);
-    expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
-      findings: [
-        {
-          owner: "ios",
-          route: "GET /api/org",
-          kind: "route-removed",
-          outcome: "blocking",
-        },
-      ],
-      errors: [],
-    });
-  });
-
-  it.each([
-    ["GET", "/api/remote-devices"],
-    ["POST", "/api/remote-devices"],
-    ["GET", "/api/user-preferences"],
-  ] as const)(
-    "protects %s %s for a different upload of the same commit",
-    async (method, path) => {
-      const legacy = { ...newRoute, method, path };
-      await writeFile(
-        manifest,
-        JSON.stringify({ ...pinnedBuild, build: "326" }),
-      );
-      await writeFile(
-        join(dir, `${pinnedBuild.commit}.json.gz`),
-        gzipSync(JSON.stringify({ ...submitted, routes: [legacy] })),
-      );
-      expect(await checkIosSubmission(manifest, submitted, null, [])).toEqual([
-        expect.stringContaining(`${method} ${path} `),
-      ]);
     },
   );
 

@@ -3,8 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { object, string } from "zod";
 import { iosGatePolicy } from "./ios-policy";
-import { iosBuildIdentitySchema } from "../contracts/ios-client-compatibility";
-import { auditedUnusedRoutes, checkIosSubmission } from "./ios-submission";
+import { checkIosSubmission } from "./ios-submission";
 import { scanIosConsumption } from "./ios-consumption";
 import { reportIosUsage } from "./ios-usage";
 import { checkAndroidConsumption } from "./android-consumption";
@@ -279,11 +278,6 @@ async function readIosPolicy(
     await json(current),
     await json(base),
     receipt ? await json(receipt) : {},
-    submission
-      ? auditedUnusedRoutes(
-          iosBuildIdentitySchema.parse(await json(submission)),
-        )
-      : undefined,
   );
   return {
     ...policy,
