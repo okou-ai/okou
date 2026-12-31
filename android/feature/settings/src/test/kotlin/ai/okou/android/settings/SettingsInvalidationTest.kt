@@ -14,13 +14,13 @@ internal class SettingsInvalidationTest : SettingsModelTestFixture() {
     fun lateAdminAndQueuedWorkspaceReadsHonorTheDismissedBalanceNotice() =
         withSettingsApi { api, fixture ->
             val grantAdmin = CompletableDeferred<Boolean>()
-            val releaseBilling = gate()
+            val billingRead = SuspendGate()
             val service =
                 object : WorkspaceSettingsService by api.service {
                     override suspend fun recoveryBilling() =
                         api.service.recoveryBilling().also {
                             fixture.billingStatus = 400
-                            releaseBilling.await()
+                            billingRead.hold()
                         }
                 }
             val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
@@ -49,12 +49,13 @@ internal class SettingsInvalidationTest : SettingsModelTestFixture() {
             assertNull(late.refreshFailure)
 
             // Queue another refresh behind the authorized balance read and dismiss its notice.
+            billingRead.started.await()
             invalidations.emit(billing)
             val next =
                 checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
             assertNotSame(notice, next)
             balance.dismissRefreshFailure(next)
-            releaseBilling.complete(Unit)
+            billingRead.release.complete(Unit)
             val queued = balance.state.first { it.workspaceCredits.unavailable }
             assertTrue(queued.memberCredits.initialFailure)
             assertNotNull(queued.usagePack.value)
@@ -65,7 +66,7 @@ internal class SettingsInvalidationTest : SettingsModelTestFixture() {
     @Test
     fun aLateBalanceFailureStaysDismissedWhileTheNextBillingRefreshStarts() =
         withSettingsApi { api, fixture ->
-            val releaseOldBilling = gate()
+            val oldBilling = SuspendGate()
             val nextPackStarted = gate()
             val nextBillingGate = SuspendGate()
             var packReads = 0
@@ -82,10 +83,8 @@ internal class SettingsInvalidationTest : SettingsModelTestFixture() {
 
                     override suspend fun recoveryBilling(): WorkspaceBillingSummary {
                         when (++billingReads) {
-                            2 -> releaseOldBilling.await()
-                            3 -> {
-                                nextBillingGate.hold()
-                            }
+                            2 -> oldBilling.hold()
+                            3 -> nextBillingGate.hold()
                         }
                         return api.service.recoveryBilling()
                     }
@@ -109,12 +108,12 @@ internal class SettingsInvalidationTest : SettingsModelTestFixture() {
                 checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
             balance.dismissRefreshFailure(first)
 
-            // The personal read can start immediately. The workspace read is still queued
-            // behind the other half of the dismissed refresh; its non-terminal failure is
-            // suppressed while the queued billing refresh takes over.
+            // An invalidation during the role check can join the same billing read.
+            // Wait for dispatch so the next refresh must queue behind the dismissed one.
+            oldBilling.started.await()
             invalidations.emit(billing)
             nextPackStarted.await()
-            releaseOldBilling.signalAndAwait { nextBillingGate.started.await() }
+            oldBilling.release.signalAndAwait { nextBillingGate.started.await() }
             assertNull(balance.state.value.refreshFailure)
             assertFalse(balance.state.value.workspaceCredits.unavailable)
 
