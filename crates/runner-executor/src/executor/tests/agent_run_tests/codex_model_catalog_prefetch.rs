@@ -13,6 +13,7 @@ use crate::executor::agent_run::{RunControls, RunStart, run_in_sandbox};
 use crate::executor::codex_model_catalog_prefetch::{
     CodexModelCatalogPrefetchStart, PREFETCH_HOST_START_TIMEOUT, StartedCodexModelCatalogPrefetch,
 };
+use crate::executor::env::HostEnv;
 use crate::executor::tests::support::{
     RUN_IN_SANDBOX_TEST_TIMEOUT, create_overridden_sandbox, minimal_context, sandbox_exec_error,
     sandbox_write_file_error, spawn_run_in_sandbox_test,
@@ -116,6 +117,7 @@ async fn run_prefetch_state_machine(
             &*sandbox,
             &context,
             SandboxReuseResult::PoolMiss,
+            &HostEnv::default(),
             &cancellation,
         )
         .await,
@@ -360,6 +362,7 @@ async fn codex_catalog_prefetch_records_start_cancellation() {
             &*start_sandbox,
             &codex_oauth_context(),
             SandboxReuseResult::PoolMiss,
+            &HostEnv::default(),
             &start_cancel,
         )
         .await
@@ -401,6 +404,7 @@ async fn codex_catalog_prefetch_records_start_timeout() {
         &*sandbox,
         &codex_oauth_context(),
         SandboxReuseResult::PoolMiss,
+        &HostEnv::default(),
         &tokio_util::sync::CancellationToken::new(),
     )
     .await;
@@ -427,6 +431,7 @@ async fn codex_catalog_prefetch_records_start_failure() {
         &*sandbox,
         &codex_oauth_context(),
         SandboxReuseResult::PoolMiss,
+        &HostEnv::default(),
         &tokio_util::sync::CancellationToken::new(),
     )
     .await;
@@ -560,6 +565,7 @@ async fn codex_catalog_prefetch_prefers_guest_duration_and_falls_back_to_host_el
             &*sandbox,
             &context,
             SandboxReuseResult::PoolMiss,
+            &HostEnv::default(),
             &tokio_util::sync::CancellationToken::new(),
         )
         .await,
@@ -592,6 +598,46 @@ async fn codex_catalog_prefetch_prefers_guest_duration_and_falls_back_to_host_el
         host_duration_ops[0].1 > 0,
         "host elapsed duration should be recorded"
     );
+}
+
+#[tokio::test]
+async fn codex_catalog_prefetch_follows_the_selected_codex_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_executor_config(dir.path()).await;
+    for (flag, real_agent, expected_processes) in [
+        (Some("true"), None, 0),
+        (Some("1"), Some(false), 0),
+        (Some("true"), Some(true), 1),
+        (Some("false"), None, 1),
+        (None, None, 1),
+    ] {
+        let host_env = HostEnv {
+            use_mock_codex: flag.map(str::to_owned),
+            ..HostEnv::default()
+        };
+        let mut context = codex_oauth_context();
+        context.real_agent_in_preview = real_agent;
+        let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+        let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
+        let mut telemetry = test_telemetry(&config, &context);
+        let started = expect_usable_prefetch(
+            StartedCodexModelCatalogPrefetch::start(
+                &*sandbox,
+                &context,
+                SandboxReuseResult::PoolMiss,
+                &host_env,
+                &tokio_util::sync::CancellationToken::new(),
+            )
+            .await,
+        );
+        started.finish(&*sandbox, &mut telemetry).await;
+        assert_eq!(
+            overrides.start_process_calls().len(),
+            expected_processes,
+            "USE_MOCK_CODEX={flag:?}, real_agent_in_preview={real_agent:?}"
+        );
+        assert_eq!(prefetch_ops(&telemetry).len(), expected_processes);
+    }
 }
 
 async fn assert_codex_catalog_prefetch_skipped(

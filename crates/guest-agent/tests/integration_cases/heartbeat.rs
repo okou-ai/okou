@@ -40,7 +40,7 @@ async fn heartbeat_first_success() {
             TEST_RUN_ID.to_string(),
             http_client!(),
             shutdown_clone,
-            HeartbeatOptions::new(Framework::ClaudeCode, None),
+            HeartbeatOptions::new(Framework::ClaudeCode, true, None),
         )
         .await
     });
@@ -380,6 +380,7 @@ async fn integration_and_control_heartbeats_progress_while_the_other_request_is_
         CONTROL_INTERVAL,
         HeartbeatOptions::new(
             Framework::Antigravity,
+            false,
             Some(IntegrationHeartbeatConfig {
                 type_: IntegrationHeartbeatConfigType::Telegram,
                 interval_seconds: TYPING_INTERVAL.as_secs(),
@@ -426,6 +427,19 @@ async fn integration_and_control_heartbeats_progress_while_the_other_request_is_
 
 #[tokio::test]
 async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive() {
+    assert_codex_heartbeats(
+        false,
+        json!({"runId": TEST_RUN_ID, "checkSubscriptionUsage": true}),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn mock_codex_keeps_control_and_typing_heartbeats_without_subscription_checks() {
+    assert_codex_heartbeats(true, json!({"runId": TEST_RUN_ID})).await;
+}
+
+async fn assert_codex_heartbeats(use_mock_codex: bool, expected_control_body: serde_json::Value) {
     const CONTROL_INTERVAL: Duration = Duration::from_secs(60);
     const INTEGRATION_INTERVAL_SECS: u64 = 3;
 
@@ -442,7 +456,7 @@ async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive()
     let main_mock = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/heartbeat")
-            .json_body(json!({"runId": TEST_RUN_ID, "checkSubscriptionUsage": true}));
+            .json_body(expected_control_body);
         then.respond_with(move |_req| {
             main_observer_for_mock.record();
             json_http_response(200, json!({"ok": true}))
@@ -468,6 +482,7 @@ async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive()
         CONTROL_INTERVAL,
         HeartbeatOptions::new(
             Framework::Codex,
+            use_mock_codex,
             Some(IntegrationHeartbeatConfig {
                 type_: IntegrationHeartbeatConfigType::Telegram,
                 interval_seconds: INTEGRATION_INTERVAL_SECS,
