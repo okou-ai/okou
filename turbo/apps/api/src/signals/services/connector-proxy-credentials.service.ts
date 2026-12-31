@@ -221,7 +221,7 @@ export const customProxyCredentials$ = command(
     }
     const secrets: Record<string, string> = {};
     const credentials: string[] = [];
-    let refreshed = false;
+    let reauthorize = false;
     for (const name of extractFirewallTemplateReferences([api]).secrets) {
       const ref = current.authRefs.find((field) => {
         return field.secretName === name;
@@ -264,7 +264,9 @@ export const customProxyCredentials$ = command(
         if (result.value.kind !== "available") {
           return null;
         }
-        refreshed = result.value.status === "refreshed";
+        // Permission can change during a refresh even if another request
+        // persisted the token we ended up loading.
+        reauthorize = result.value.status !== "current";
         encrypted = result.value.encryptedAccessToken;
       }
       if (!encrypted) {
@@ -293,7 +295,7 @@ export const customProxyCredentials$ = command(
       throw admitted.error;
     }
     return {
-      kind: refreshed ? ("reauthorize" as const) : ("ready" as const),
+      kind: reauthorize ? ("reauthorize" as const) : ("ready" as const),
       secrets,
       vars: {},
       credentials,

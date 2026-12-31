@@ -16,6 +16,7 @@ import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthDeviceApiActions } from "./helpers/api-bdd-auth-device";
@@ -930,17 +931,98 @@ test("connector-account-proxy-016 refuses an MCP-only account with no HTTP permi
   expect(called).toBeFalsy();
 });
 
+async function connectOAuthRelay(
+  refreshResponse: (attempt: number) => Response | Promise<Response>,
+) {
+  const owner = actor();
+  const base = "https://relay.example.test/api";
+  mockOAuthProviderDns(context, [base]);
+  const provider = mockCustomConnectorOAuth2Provider(context, {
+    initialExpiresIn: 3600,
+    refreshResponse,
+  });
+  const custom = await connectors.createCustomConnector(owner, {
+    displayName: "OAuth relay",
+    prefixTemplates: [base + "/"],
+    fields: [],
+    headerInjections: [
+      {
+        name: "Authorization",
+        valueTemplate: "Bearer {{oauth.access_token}}",
+      },
+    ],
+    queryInjections: [],
+    permissionBundleRef: "builtin:slack@1",
+    authMode: "oauth",
+    oauthConfig: {
+      providerAdapter: "standard",
+      clientId: "relay-client",
+      authorizationUrl: provider.authorizationUrl,
+      tokenUrl: provider.tokenUrl,
+      tokenEndpointAuthMethod: "none",
+      pkceMethod: "S256",
+      scopes: ["chat.write"],
+      authorizationParams: {},
+    },
+  });
+  const url = await connectors.startCustomConnectorOAuth2(owner, custom.id);
+  const state = new URL(url).searchParams.get("state");
+  if (!state) {
+    throw new Error("Missing OAuth state");
+  }
+  const completed =
+    await connectors.completeCustomConnectorOAuth2CallbackResult({
+      code: "relay-code",
+      state,
+    });
+  expect(completed.body.status).toBe("success");
+  const [account] = await connectors.listCustomConnectorAccounts(
+    owner,
+    custom.id,
+  );
+  if (!account) {
+    throw new Error("Expected a custom OAuth connection");
+  }
+  await enable(owner);
+  const calls: string[] = [];
+  server.use(
+    http.post(base + "/chat.postMessage", ({ request }) => {
+      calls.push(request.headers.get("authorization") ?? "");
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  const connectionId = account.id;
+  function send() {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId },
+      body: {
+        customConnectorId: custom.id,
+        method: "POST",
+        path: "/chat.postMessage",
+        body: write.body,
+      },
+    });
+  }
+  function setWriteAllowed(allowed: boolean) {
+    return access.applyPermissions(owner, {
+      target: { kind: "custom", customConnectorId: custom.id },
+      mode: "replace",
+      grants: allowed
+        ? [{ permission: "chat:write", action: "allow", expiresIn: "1h" }]
+        : [],
+    });
+  }
+  return { provider, calls, send, setWriteAllowed };
+}
+
 test.each(["OAuth refresh", "DNS resolution"] as const)(
   "connector-account-proxy-017 rechecks a custom grant that expires during %s",
   async (phase) => {
-    const owner = actor();
     const start = now();
     mockNow(start);
-    const base = "https://relay.example.test/api";
-    mockOAuthProviderDns(context, [base]);
-    const provider = mockCustomConnectorOAuth2Provider(context, {
-      initialExpiresIn: 3600,
-      refreshResponse: () => {
+    const { provider, calls, send, setWriteAllowed } = await connectOAuthRelay(
+      () => {
         mockNow(start + 3_600_000);
         return HttpResponse.json({
           access_token: "rotated-token",
@@ -948,80 +1030,8 @@ test.each(["OAuth refresh", "DNS resolution"] as const)(
           expires_in: 3600,
         });
       },
-    });
-    const custom = await connectors.createCustomConnector(owner, {
-      displayName: "OAuth relay",
-      prefixTemplates: [base + "/"],
-      fields: [],
-      headerInjections: [
-        {
-          name: "Authorization",
-          valueTemplate: "Bearer {{oauth.access_token}}",
-        },
-      ],
-      queryInjections: [],
-      permissionBundleRef: "builtin:slack@1",
-      authMode: "oauth",
-      oauthConfig: {
-        providerAdapter: "standard",
-        clientId: "relay-client",
-        authorizationUrl: provider.authorizationUrl,
-        tokenUrl: provider.tokenUrl,
-        tokenEndpointAuthMethod: "none",
-        pkceMethod: "S256",
-        scopes: ["chat.write"],
-        authorizationParams: {},
-      },
-    });
-    const url = await connectors.startCustomConnectorOAuth2(owner, custom.id);
-    const state = new URL(url).searchParams.get("state");
-    if (!state) {
-      throw new Error("Missing OAuth state");
-    }
-    const completed =
-      await connectors.completeCustomConnectorOAuth2CallbackResult({
-        code: "relay-code",
-        state,
-      });
-    expect(completed.body.status).toBe("success");
-    const [account] = await connectors.listCustomConnectorAccounts(
-      owner,
-      custom.id,
     );
-    if (!account) {
-      throw new Error("Expected a custom OAuth connection");
-    }
-    await enable(owner);
-    const calls: string[] = [];
-    server.use(
-      http.post(base + "/chat.postMessage", ({ request }) => {
-        calls.push(request.headers.get("authorization") ?? "");
-        return HttpResponse.json({ ok: true });
-      }),
-    );
-    const connectionId = account.id;
-    function send() {
-      return accounts.proxy({
-        headers: bdd.authenticate(owner),
-        params: { connectionId },
-        body: {
-          customConnectorId: custom.id,
-          method: "POST",
-          path: "/chat.postMessage",
-          body: write.body,
-        },
-      });
-    }
-    function grant() {
-      return access.applyPermissions(owner, {
-        target: { kind: "custom", customConnectorId: custom.id },
-        mode: "replace",
-        grants: [
-          { permission: "chat:write", action: "allow", expiresIn: "1h" },
-        ],
-      });
-    }
-    await grant();
+    await setWriteAllowed(true);
     mockNow(start + 3_599_999);
     if (phase === "DNS resolution") {
       context.mocks.dns.resolve4.mockImplementationOnce(() => {
@@ -1034,7 +1044,7 @@ test.each(["OAuth refresh", "DNS resolution"] as const)(
       phase === "DNS resolution" ? 1 : 2,
     );
     expect(calls).toStrictEqual([]);
-    await grant();
+    await setWriteAllowed(true);
     await accept(send(), [200]);
     expect(calls).toStrictEqual(["Bearer rotated-token"]);
   },
@@ -1385,3 +1395,47 @@ test("connector-account-proxy-027 completes OAuth refresh when the requesting cl
     "Bearer rotated-drive-access",
   ]);
 });
+
+test.each([
+  { revoked: true, status: 403, writes: ["Bearer rotated-token"] },
+  {
+    revoked: false,
+    status: 200,
+    writes: ["Bearer rotated-token", "Bearer rotated-token"],
+  },
+])(
+  "connector-account-proxy-028 checks the grant after another request rotates the token (revoked=$revoked)",
+  async ({ revoked, status, writes }) => {
+    const start = now();
+    mockNow(start);
+    const refreshing = createDeferredPromise<void>(context.signal);
+    const resume = createDeferredPromise<void>(context.signal);
+    const { calls, send, setWriteAllowed } = await connectOAuthRelay(
+      async (attempt) => {
+        if (attempt === 1) {
+          refreshing.resolve();
+          await resume.promise;
+          return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+        }
+        return HttpResponse.json({
+          access_token: "rotated-token",
+          refresh_token: "rotated-refresh",
+          token_type: "Bearer",
+          expires_in: 3600,
+        });
+      },
+    );
+    await setWriteAllowed(true);
+    mockNow(start + 3_550_000);
+    const pending = send();
+    await refreshing.promise;
+    await accept(send(), [200]);
+    if (revoked) {
+      await setWriteAllowed(false);
+    }
+    resume.resolve();
+    const result = await pending;
+    expect(result.status).toBe(status);
+    expect(calls).toStrictEqual(writes);
+  },
+);
