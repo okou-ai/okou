@@ -103,16 +103,58 @@ class EmailSubscriptionSettingsTest {
     }
 
     @Test
+    fun aLatePreWriteReadCannotUndoTheConfirmedSubscription() = runTest {
+        val stale = CompletableDeferred<Unit>()
+        val fresh = initial.copy(subscribed = true, email = "updated@example.test")
+        var reads = 0
+        val service =
+            emailService(
+                onRead = {
+                    when (++reads) {
+                        1 -> initial
+                        2 ->
+                            withContext(NonCancellable) {
+                                stale.await()
+                                initial
+                            }
+                        else -> fresh
+                    }
+                },
+                onUpdate = { EmailSubscriptionUpdate(it) },
+            )
+        val model = openModel(service)
+        completeOnExit(stale) {
+            runStep { model.refresh() }
+            runStep { model.subscribe(true) }
+            assertEquals(fresh, model.state.value.read.value)
+        }
+        runCurrent()
+        assertEquals(fresh, model.state.value.read.value)
+        assertNull(model.state.value.desired)
+        assertEquals(3, reads)
+    }
+
+    @Test
     fun writeForbiddenClearsConfirmedStateAndCacheAndReportsOnce() = runTest {
         val cache = seededCache()
         var release = CompletableDeferred<Unit>()
-        val service = emailService {
-            release.await()
-            throw httpError(403)
-        }
+        var reads = 0
+        val service =
+            emailService(
+                onRead = {
+                    if (++reads == 2) throw httpError(429, retryAfter = 9)
+                    initial
+                },
+            ) {
+                release.await()
+                throw httpError(403)
+            }
         val model = openModel(service, cache = cache)
 
+        runStep { model.refresh() }
         subscribeAndRelease(model, release)
+        advanceUntilIdle()
+        assertEquals(2, reads)
         assertForbiddenWrite(model, cache, panelOpen = true)
 
         // Panel-closed 403 write clears confirmed state/cache and notifies Settings once.

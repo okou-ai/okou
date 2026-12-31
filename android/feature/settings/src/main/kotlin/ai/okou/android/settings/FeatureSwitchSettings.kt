@@ -98,7 +98,8 @@ class FeatureSwitchSettings(
         if (!visible) return
         when {
             !active -> cancelOrdinaryRead()
-            !catalogRead.running -> refresh()
+            catalogRead.running -> catalogRead.join()
+            else -> refresh()
         }
     }
 
@@ -116,8 +117,11 @@ class FeatureSwitchSettings(
     }
 
     private fun cancelOrdinaryRead() {
-        catalogRead.cancel(keepScheduledRetry = visible)
-        refreshAfterWrite = false
+        if (visible) catalogRead.pause()
+        else {
+            catalogRead.cancel()
+            refreshAfterWrite = false
+        }
         mutable.update {
             if (it.catalog.refreshFailure != null) {
                 it.copy(catalog = it.catalog.copy(refreshFailure = null))
@@ -162,8 +166,8 @@ class FeatureSwitchSettings(
                 writeJob?.isActive == true
         )
             return
-        refreshAfterWrite = catalogRead.pending
-        catalogRead.cancel()
+        refreshAfterWrite = catalogRead.takePending()
+        catalogRead.pause()
         mutable.update {
             it.copy(
                 pending = change,
@@ -244,7 +248,7 @@ class FeatureSwitchSettings(
                         writeJob = null
                         val shouldRefresh = saved || refreshAfterWrite
                         refreshAfterWrite = false
-                        if (shouldRefresh) refresh()
+                        if (shouldRefresh) catalogRead.join() else catalogRead.cancel()
                     }
                 }
             }

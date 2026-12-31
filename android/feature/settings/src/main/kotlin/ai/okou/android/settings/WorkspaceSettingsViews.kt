@@ -240,7 +240,7 @@ fun WorkspaceSettingsVisibility(
     // Track active Settings visit entry/exit in composition order before OkouNavDisplay child
     // pages, so rapid re-entry flushes a deferred reset before the reopened page calls show().
     if (inSettings) {
-        val visibleDestination = destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) }
+        val foreground = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
         DisposableEffect(model, activity) {
             if (pendingExitReset.value) {
                 pendingExitReset.value = false
@@ -259,7 +259,9 @@ fun WorkspaceSettingsVisibility(
                 }
             }
         }
-        SideEffect { model.visible(visibleDestination, fromSettings = fromSettings) }
+        SideEffect {
+            model.visible(destination, fromSettings = fromSettings, foreground = foreground)
+        }
     } else if (pendingExitReset.value) {
         // Observe mounted Settings scenes only while a deferred exit reset is pending so normal
         // Settings navigation and outside-Settings rendering incur zero extra recompositions.

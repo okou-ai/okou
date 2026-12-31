@@ -63,6 +63,7 @@ internal class SettingsReadRetryTest {
     @Test
     fun onlyARealResyncQueuesACatalogReadAfterARejectedWrite() = runTest {
         for (resync in listOf(false, true)) {
+            val start = currentTime
             val service = RateLimitedReads(testScheduler)
             val confirmed = LabFeatureSwitchCatalog(emptyList())
             service.catalog = confirmed
@@ -82,7 +83,11 @@ internal class SettingsReadRetryTest {
 
             assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
             assertEquals(confirmed, model.state.value.catalog.value)
-            assertEquals(if (resync) 2 else 1, service.times.size)
+            assertEquals(listOf(start), service.times)
+            service.releaseLast.complete(Unit)
+            advanceUntilIdle()
+            val expected = if (resync) listOf(0L, 9_000L, 18_000L) else listOf(0L)
+            assertEquals(expected, service.times.map { it - start })
             model.hide()
         }
     }

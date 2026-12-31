@@ -82,6 +82,7 @@ class EmailSubscriptionSettings(
     fun setPanelOpen(open: Boolean) {
         panelOpen = open
         if (!open) {
+            visible(false)
             val current = mutable.value
             mutable.value =
                 current.copy(saveFailure = null, read = current.read.copy(refreshFailure = null))
@@ -100,12 +101,12 @@ class EmailSubscriptionSettings(
     }
 
     fun visible(active: Boolean) {
-        if (visible == active) return
+        if (visible && active) return
         visible = active
         if (active) refresh()
         else {
             refreshAfterWrite = false
-            subscriptionRead.cancel()
+            if (panelOpen) subscriptionRead.pause() else subscriptionRead.cancel()
         }
     }
 
@@ -121,7 +122,7 @@ class EmailSubscriptionSettings(
         if (saving != null) return
         if (subscriptionRead.running) {
             refreshAfterWrite = true
-            subscriptionRead.cancel()
+            subscriptionRead.pause()
         }
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -254,6 +255,7 @@ class EmailSubscriptionSettings(
 
     private fun clearInaccessible(writeRejected: Boolean) {
         refreshAfterWrite = false
+        if (writeRejected) subscriptionRead.cancel()
         cache?.saveEmail(identity, null)
         val cleared =
             mutable.value.copy(
