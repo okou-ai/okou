@@ -1,6 +1,7 @@
 import AppKit
 import ClerkKit
 import OkouCore
+import OSLog
 
 /// Only the trusted Electron main process receives these events. Every chat
 /// operation belongs to one window, including during asynchronous teardown.
@@ -41,6 +42,10 @@ public final class NativeDesktop: NSObject {
     case "url":
       if let url = URL(string: value) { controller?.open([url]) }
     case "chat": controller?.receiveChat(value)
+    case "chat-navigation-failed":
+      // Only fixed navigation phases and failure codes arrive from the main process.
+      Logger(subsystem: "ai.okou.desktop", category: "chat").warning(
+        "Chat navigation failed (\(value, privacy: .public))")
     case "shutdown":
       if let controller {
         controller.shutdown { [send] in send(.drained) }

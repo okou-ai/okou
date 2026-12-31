@@ -53,6 +53,7 @@ const blockedLinks = [
 function chatPage(t) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const contents = new EventEmitter();
+  contents.getURL = () => contents.mainFrame.url;
   const start = () =>
     contents.emit("did-start-navigation", { isMainFrame: true });
   const commit = (status = 200) => {
@@ -61,17 +62,21 @@ function chatPage(t) {
     return { sender: contents, senderFrame: contents.mainFrame };
   };
   const failures = [];
+  const retries = [];
   const page = watchChatPage(
     contents,
     origin,
     { userId: "user", orgId: "org" },
     () => {},
-    (reason) => failures.push(reason),
+    (reason, _cause, retry) => {
+      failures.push(reason);
+      if (retry) retries.push(retry);
+    },
   );
   start();
   const first = commit();
   assert.ok(page.verify(first, "user", "org"));
-  return { contents, page, start, commit, first, failures };
+  return { contents, page, start, commit, first, failures, retries };
 }
 
 test("every full navigation gets its own verification deadline", (t) => {
@@ -103,6 +108,28 @@ test("every full navigation gets its own verification deadline", (t) => {
   start();
   assert.equal(page.verify(commit(), "user", "org"), false);
   assert.deepEqual(failures, ["failed"]);
+});
+
+test("retry after a timeout still requires the original workspace", (t) => {
+  const { page, contents, start, commit, failures, retries } = chatPage(t);
+  const thread = origin + "/chats/current";
+  contents.mainFrame.url = thread;
+  start();
+  const expired = commit();
+  t.mock.timers.tick(60_000);
+  const destinations = [];
+  contents.loadURL = (url) => {
+    destinations.push(url);
+    start();
+  };
+  const retry = retries.shift();
+  assert.ok(retry);
+  retry();
+  assert.deepEqual(destinations, [thread]);
+  assert.equal(page.verify(expired, "user", "org"), false);
+  assert.equal(page.verify(commit(), "user", "other"), false);
+  assert.deepEqual(failures, ["failed", "auth-failed"]);
+  assert.equal(retries.length, 0);
 });
 
 test("verified reloads cancel the deadline and preserve auth recovery", (t) => {

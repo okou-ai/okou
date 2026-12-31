@@ -19,7 +19,6 @@ const {
   configureNavigation,
   installAppLinks,
   canNavigate,
-  refreshMenuItem,
   settingsMenuItem,
 } = require(path.join(bundle, "policy.cjs"));
 const origin = "https://chat.example.test";
@@ -230,7 +229,7 @@ async function checkApplicationMenu(win) {
   const update = installApplicationMenu(win, origin, {
     ready: () => true,
     settings: settingsMenuItem(() => wc.send("chat:settings")),
-    refresh: refreshMenuItem(wc, origin, BrowserWindow),
+    canRetry: () => false,
     updates: () => assert.fail("Updates unavailable in preview"),
     quit: () => assert.fail("Unexpected quit"),
   });
@@ -499,6 +498,9 @@ async function checkRefresh(wc) {
   waitingFor("Command-R did-finish-load");
   await loaded;
   assert.equal(wc.getURL(), origin + "/");
+  assert.ok(
+    await wc.executeJavaScript('window.okouDesktop.verify("user", "org")'),
+  );
   waitingFor("Command-R navigation type");
   assert.equal(
     await wc.executeJavaScript(
@@ -621,8 +623,12 @@ async function run() {
     ClipboardItem: electron.ClipboardItem,
     dialog: electron.dialog,
   });
+  wc.ipc.handle("chat:verify", () => true);
   waitingFor("chat fixture loadURL");
   await wc.loadURL(origin);
+  assert.ok(
+    await wc.executeJavaScript('window.okouDesktop.verify("user", "org")'),
+  );
   win.focus();
   await checkWindowVisibility(wc);
   await checkNavigation(win);
