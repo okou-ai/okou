@@ -12,6 +12,26 @@ class WorkspaceSearchExcerptTest {
     }
 
     @Test
+    fun inlineHtmlAtTheEndOfADisclosureKeepsTheNextSearchTargetsSeparate() {
+        val source =
+            "<details><summary>Example</summary><img src=\"a.png\"></details>\n" +
+                "<kbd>\n**After**\n</kbd>\n<details><summary>Next</summary>Done</details>"
+        assertExcerpt(source, "a.png", "<img src=\"a.png\">", 10)
+        assertExcerpt(source, "After", " After", 1)
+        assertExcerpt(source, "Next", "Next", 0)
+    }
+
+    @Test
+    fun aDisplayDelimiterCannotPairAcrossAnInlineDisclosureCloser() {
+        val next = "<details><summary>Next</summary>\nSecond\n$$</details>"
+        for (body in listOf("$$", "$$\nFirst")) {
+            val source = "<details><summary>Cost</summary>\n$body</details>\r\nAfter\r\n$next"
+            assertExcerpt(source, "After", "After", 0)
+            assertExcerpt(source, "Next", "Next", 0)
+        }
+    }
+
+    @Test
     fun nestedListItemAndTableCellUseTheirVisibleText() {
         val list = "1. Confirm release timing\n   - Check **approval** today\n   - Send the brief"
         val table = "| Phase | Owner |\n| --- | --- |\n| Rollout | Ask `approval` owner |"

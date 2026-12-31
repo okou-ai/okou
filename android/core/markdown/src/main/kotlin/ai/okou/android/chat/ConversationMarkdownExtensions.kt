@@ -101,7 +101,7 @@ internal class CachedCjkMarkdownParsers(
                     builder(spans)
                         .apply {
                             if (disclosures != null) customBlockParserFactory(disclosures)
-                            if (parseMath) supportMath(input)
+                            if (parseMath) supportMath(input, disclosures?.boundaries.orEmpty())
                             if (checkLabels) inlineParserFactory(::FootnoteInlineParser)
                             if (links != null) customInlineContentParserFactory(links)
                             if (repairCjk) repairCjkDelimiters(source)
@@ -200,8 +200,11 @@ fun parseConversationMarkdownDocumentWithLinks(
     return parsers.parse(source, links)
 }
 
-private fun Parser.Builder.supportMath(source: String): Parser.Builder =
-    customBlockParserFactory(MarkdownMathBlockParserFactory(source))
+private fun Parser.Builder.supportMath(
+    source: String,
+    boundaries: Set<Int>,
+): Parser.Builder =
+    customBlockParserFactory(MarkdownMathBlockParserFactory(source, boundaries))
         .customInlineContentParserFactory(MarkdownMathInlineParserFactory)
 
 private fun Parser.Builder.repairCjkDelimiters(source: String): Parser.Builder =

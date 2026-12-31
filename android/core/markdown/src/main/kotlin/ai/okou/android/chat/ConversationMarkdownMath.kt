@@ -90,7 +90,10 @@ private fun String.isEscaped(offset: Int): Boolean {
 private fun String.isDisplayCloser(close: String, offset: Int): Boolean =
     startsWith(close, offset) && substring(offset + close.length).isHorizontalSpace()
 
-internal class MarkdownMathBlockParserFactory(source: String) : BlockParserFactory {
+internal class MarkdownMathBlockParserFactory(
+    source: String,
+    private val boundaries: Set<Int>,
+) : BlockParserFactory {
     private val lines by lazy(LazyThreadSafetyMode.NONE) { source.lines() }
 
     override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart? {
@@ -122,6 +125,8 @@ internal class MarkdownMathBlockParserFactory(source: String) : BlockParserFacto
                 .asReversed()
         val continued = StringBuilder(raw)
         for (index in first + 1 until lines.size) {
+            // Delimiters in separate sections cannot form one display formula.
+            if (index in boundaries) break
             val next = lines[index]
             val content = mathContainerContent(next, containers) ?: break
             val offset = content.index

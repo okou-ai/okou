@@ -176,6 +176,21 @@ class MarkdownDisclosureTest {
         val list = document.lastChild as OrderedList
         assertEquals(2, list.markerStartNumber)
         assertEquals("Install", (list.lastChild.firstChild.firstChild as Text).literal)
+
+        val example = "<details><summary>Sample</summary>**Example**</details>"
+        val section =
+            "<details><summary>Build</summary>Done</details>\n" +
+                "2. ```md\n   $example\r\n   ```\nAfter\n"
+        val fenced = section.repeat(2) + "<details><summary>Next</summary>Ready</details>"
+        val parsed = parseHistoryMarkdownDocument(fenced)
+        for (index in listOf(2, 6)) {
+            val code = checkNotNull(conversationMarkdownCode(fenced, "$index/0/0"))
+            assertTrue(code.closed)
+            assertEquals("$example\r\n", code.text)
+            val after = parsed.markdownBlockAt((index + 1).toString())
+            assertEquals("After", (after?.firstChild as Text).literal)
+        }
+        assertEquals("Next", (parsed.markdownBlockAt("8") as MarkdownSummary).label.literal)
     }
 
     @Test

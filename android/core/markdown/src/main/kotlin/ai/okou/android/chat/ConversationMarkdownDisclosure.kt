@@ -1,5 +1,8 @@
 package ai.okou.android.chat
 
+import org.commonmark.internal.DocumentBlockParser
+import org.commonmark.internal.ListBlockParser
+import org.commonmark.internal.ParagraphParser
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Document
@@ -41,7 +44,7 @@ private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 
 // Remain literal HTML until both ends and a label have been found at document level.
 private class DisclosureLine(
-    val offset: Int,
+    val line: SourceSpan,
     val opening: Boolean?,
     val label: Text?,
     val closes: Boolean,
@@ -68,22 +71,53 @@ internal class DisclosureBlockFactory : BlockParserFactory {
     private val unpairedBodies = mutableSetOf<Int>()
     private val pairedLines = mutableSetOf<Int>()
     private val inlineClosers = mutableListOf<Int>()
+    private val splitTextLines = mutableSetOf<Int>()
+    private val listCandidates = mutableSetOf<Int>()
+    private val listStarts = mutableSetOf<Int>()
+    private var foundList = false
     private var replay = false
 
-    fun confirm(offset: Int) {
-        pairedLines.add(offset)
-        unpairedBodies.remove(offset)
+    // Only the replay can rely on the first pass's confirmed boundaries.
+    val boundaries: Set<Int>
+        get() = if (replay) pairedLines else emptySet()
+
+    fun confirm(line: SourceSpan) {
+        if (replay) return
+        pairedLines.add(line.lineIndex + addedLinesBefore(line.inputIndex))
+        unpairedBodies.remove(line.inputIndex)
     }
 
-    fun splitBefore(offset: Int) {
-        inlineClosers.add(offset)
+    fun splitBefore(end: SourceSpan, block: Node) {
+        inlineClosers.add(end.inputIndex)
+        pairedLines.add(end.lineIndex + inlineClosers.size)
+        for (line in block.sourceSpans) {
+            if (line.lineIndex < end.lineIndex) continue
+            splitTextLines.add(line.inputIndex)
+            if (line.lineIndex == end.lineIndex + 1 && line.inputIndex in listCandidates) {
+                if (listStarts.add(line.inputIndex)) foundList = true
+            }
+        }
     }
+
+    // No block starts on an inserted newline. The insertion point counts prior splits.
+    private fun addedLinesBefore(offset: Int) = -inlineClosers.binarySearch(offset) - 1
 
     // Reuse only confirmed pairs. Give CommonMark the real end of each body line
     // before it decides on headings, dividers and the next paragraph. Replace the
     // opening '<' of each inline closer so all input offsets remain unchanged.
     fun prepareReparse(source: String): String? {
         if (replay || (unpairedBodies.isEmpty() && inlineClosers.isEmpty())) return null
+        // A numbered list starting after a closer can own an indented code example
+        // that looked like a section. Discover its real blocks before splitting tags.
+        if (foundList) {
+            foundList = false
+            listCandidates.clear()
+            pairedLines.clear()
+            unpairedBodies.clear()
+            inlineClosers.clear()
+            splitTextLines.clear()
+            return source
+        }
         replay = true
         if (inlineClosers.isEmpty()) return source
         val input = StringBuilder(source)
@@ -100,9 +134,7 @@ internal class DisclosureBlockFactory : BlockParserFactory {
                     val spans = parent.sourceSpans
                     val first = spans.firstOrNull()
                     if (first != null && first.inputIndex > inlineClosers.first()) {
-                        // No block crosses a confirmed closer or starts on an inserted
-                        // newline. The insertion point counts the preceding newlines.
-                        val added = -inlineClosers.binarySearch(first.inputIndex) - 1
+                        val added = addedLinesBefore(first.inputIndex)
                         parent.sourceSpans = spans.map {
                             SourceSpan.of(
                                 it.lineIndex - added,
@@ -118,29 +150,57 @@ internal class DisclosureBlockFactory : BlockParserFactory {
         )
     }
 
+    // A list starting above 1 cannot interrupt a paragraph. Ask CommonMark what
+    // would start here if the preceding text ended at a confirmed closer.
+    private fun orderedList(
+        state: ParserState,
+        matched: MatchedBlockParser,
+        offset: Int,
+    ): BlockStart? {
+        val root =
+            object : MatchedBlockParser by matched {
+                override fun getMatchedBlockParser() = DocumentBlockParser()
+            }
+        val list = ListBlockParser.Factory().tryStart(state, root) ?: return BlockStart.none()
+        if (offset in listStarts) return list
+        listCandidates.add(offset)
+        return BlockStart.none()
+    }
+
     override fun tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): BlockStart? {
         val start = state.nextNonSpaceIndex
         val line = state.line
         val span = checkNotNull(line.sourceSpan)
         val lineStart = span.inputIndex
+        val matched = matchedBlockParser.matchedBlockParser.block
+        if (
+            state.index == 0 &&
+                matched is Paragraph &&
+                matched.parent is Document &&
+                line.content.getOrNull(start)?.isDigit() == true
+        ) {
+            return orderedList(state, matchedBlockParser, lineStart)
+        }
         if (
             replay &&
                 line.content.firstOrNull() == '/' &&
                 inlineClosers.binarySearch(lineStart - 1) >= 0
         ) {
-            val end = DisclosureLine(lineStart, null, null, true, "<" + line.content)
+            val end = DisclosureLine(span, null, null, true, "<" + line.content)
             return BlockStart.of(LiteralLineParser(end)).atIndex(start)
         }
-        if (
-            state.indent >= 4 ||
-                line.content.getOrNull(start) != '<' ||
-                !disclosureTag.matchesAt(line.content, start)
-        )
+        if (state.indent >= 4 || line.content.getOrNull(start) != '<') return BlockStart.none()
+        if (!disclosureTag.matchesAt(line.content, start)) {
+            // Either side of a split can now start with a standalone inline tag.
+            // A new HTML block would consume subsequent sections up to a blank line.
+            if (replay && lineStart + state.index in splitTextLines && matched !is Paragraph)
+                return BlockStart.of(ParagraphParser()).atIndex(start)
             return BlockStart.none()
+        }
         // Isolate even unsupported wrappers. Their real tags still affect nesting, and
         // CommonMark's HTML block would otherwise take the following section with them.
         val literal = line.content.subSequence(start, line.content.length).trimEnd().toString()
-        if (replay && lineStart !in pairedLines) {
+        if (replay && span.lineIndex !in pairedLines) {
             val raw = HtmlBlock().apply { this.literal = literal }
             return BlockStart.of(LiteralLineParser(raw)).atIndex(start)
         }
@@ -158,7 +218,7 @@ internal class DisclosureBlockFactory : BlockParserFactory {
         val bodyStart = afterOpening + (summary?.value?.length ?: 0)
         val closes = closingTag.matches(literal.subSequence(bodyStart, literal.length).trimStart())
         val node =
-            DisclosureLine(lineStart, opening?.let { it.groups[1] != null }, label, closes, literal)
+            DisclosureLine(span, opening?.let { it.groups[1] != null }, label, closes, literal)
         // Consume only the prefix on a fresh line. Inside a container or another
         // header, the example stays literal. CommonMark starts the body at its
         // original column and can continue the paragraph on subsequent lines.
@@ -271,7 +331,7 @@ private class DisclosureResolver(
     }
 
     private fun DisclosureLine.consume() {
-        factory.confirm(offset)
+        factory.confirm(line)
         unlink()
     }
 
@@ -291,7 +351,7 @@ private class DisclosureResolver(
             block.sourceSpans =
                 block.sourceSpans.dropLast(1) + line.subSpan(0, end.inputIndex - line.inputIndex)
             unlink()
-        } else factory.splitBefore(end.inputIndex)
+        } else factory.splitBefore(end, block)
         return true
     }
 }
