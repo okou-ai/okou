@@ -258,6 +258,70 @@ function siteFile(path: string, content: string) {
 }
 
 describe("artifact downloads", () => {
+  it.each([
+    ["report.pdf", "application/pdf"],
+    [
+      "review.pptx",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ],
+  ])(
+    "keeps the %s download filename independent of its extensionless display title",
+    async (filename, contentType) => {
+      const storage = installSignedObjectStorage();
+      const owner = bdd.user();
+      await publicPlanLifecycle(context, owner, "pro").update("active");
+      const headers = signIn(owner);
+      const uploads = setupApp({
+        context,
+        routes: [...uploadsPrepareRoutes, ...uploadsCompleteRoutes],
+      })(uploadsContract);
+      const references = setupApp({
+        context,
+        routes: artifactReferenceRoutes,
+      })(artifactReferencesContract);
+      const bytes = Buffer.from("download metadata test");
+      const prepared = await accept(
+        uploads.prepare({
+          headers,
+          body: {
+            filename,
+            contentType,
+            size: bytes.length,
+            purpose: "artifact",
+          },
+        }),
+        [200],
+      );
+      if (!("uploadUrl" in prepared.body)) {
+        throw new Error("Expected a single upload");
+      }
+      storage.upload(
+        prepared.body.uploadUrl,
+        bytes,
+        contentType,
+        prepared.body.uploadHeaders,
+      );
+      const title = "Quarterly review";
+      const completed = await accept(
+        uploads.complete({ headers, body: { id: prepared.body.id, title } }),
+        [200],
+      );
+      const reference = artifactReferenceFromUrl(completed.body.url);
+      const resolved = await accept(
+        references.resolve({ headers, params: { reference } }),
+        [200],
+      );
+      expect(resolved.body).toMatchObject({
+        title,
+        filename,
+        contentType,
+      });
+      expect(storage.signed(resolved.body.downloadUrl).disposition).toBe(
+        `attachment; filename*=UTF-8''${filename}`,
+      );
+    },
+  );
+
   it("artifact-downloads-007 lets an outsider list a public site's files for cloning", async () => {
     host.captureHostedSitesS3();
     const owner = bdd.user();

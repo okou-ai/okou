@@ -574,7 +574,8 @@ describe("sandbox hosted previews", () => {
 
     expect(pending.body).toStrictEqual({ available: false });
     expect(published.body).toMatchObject({
-      title: "Quarterly & Annual",
+      // The catalog publication title wins over the HTML <title>.
+      title: "Cover site",
       description: "Public summary",
     });
     expect(published.body.imageUrl).toContain("/cdn-cgi/image/");
