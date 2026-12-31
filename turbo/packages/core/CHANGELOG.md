@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1074.1](https://github.com/okou-ai/okou/compare/core-v8.1074.0...core-v8.1074.1) (2026-12-31)
+
+
+### Refactoring
+
+* remove zoom connector feature switch ([#61731](https://github.com/okou-ai/okou/issues/61731)) ([320f580](https://github.com/okou-ai/okou/commit/320f580af350f988baccc4e4523e5c805cace146))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.135.0
+
 ## [8.1074.0](https://github.com/okou-ai/okou/compare/core-v8.1073.0...core-v8.1074.0) (2026-12-31)
 
 

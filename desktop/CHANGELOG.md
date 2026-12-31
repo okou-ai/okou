@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.71.0](https://github.com/okou-ai/okou/compare/desktop-v1.70.8...desktop-v1.71.0) (2026-12-31)
+
+
+### Features
+
+* **app:** show live local agent sessions in the workspace sidebar ([#61698](https://github.com/okou-ai/okou/issues/61698)) ([add1344](https://github.com/okou-ai/okou/commit/add13443c75efa5810d1e5f532dbb950e46d99f2))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.70.8](https://github.com/okou-ai/okou/compare/desktop-v1.70.7...desktop-v1.70.8) (2026-12-31)
 
 

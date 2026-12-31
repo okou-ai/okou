@@ -14,6 +14,24 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.10.0](https://github.com/okou-ai/okou/compare/app-v1.9.0...app-v1.10.0) (2026-12-31)
+
+
+### Features
+
+* **app:** keep workspace panels in a vertical tab list ([#61700](https://github.com/okou-ai/okou/issues/61700)) ([13cc253](https://github.com/okou-ai/okou/commit/13cc25374c7c433dd78f488f4a7ead3963d97444))
+* **app:** show live local agent sessions in the workspace sidebar ([#61698](https://github.com/okou-ai/okou/issues/61698)) ([add1344](https://github.com/okou-ai/okou/commit/add13443c75efa5810d1e5f532dbb950e46d99f2))
+* attribute new signups to the first authorized mcp client ([#61720](https://github.com/okou-ai/okou/issues/61720)) ([89088d2](https://github.com/okou-ai/okou/commit/89088d2074385d83f79a442f6d1effafc1654925))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.135.0
+    * @okouai/core bumped to 8.1074.1
+    * @okouai/ui bumped to 1.40.11
+
 ## [1.9.0](https://github.com/okou-ai/okou/compare/app-v1.8.0...app-v1.9.0) (2026-12-31)
 
 
