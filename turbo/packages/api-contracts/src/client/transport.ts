@@ -95,8 +95,12 @@ function mergeHeaders(
   return headers;
 }
 
+function responseStatuses(route: ClientRoute) {
+  return "statuses" in route ? route.statuses : route.responses;
+}
+
 function responseStatusKey(route: ClientRoute, status: number) {
-  const statuses = "statuses" in route ? route.statuses : route.responses;
+  const statuses = responseStatuses(route);
   if (Object.hasOwn(statuses, status)) {
     return status;
   }
@@ -140,16 +144,30 @@ async function parseResponseBody(
   return response.blob();
 }
 
+const { process: nodeProcess } = globalThis as {
+  process?: { versions?: { undici?: string } };
+};
+
 export async function trpcRestFetchApi(
   args: ApiFetcherArgs,
   options: { readonly parseResponseBody?: boolean } = {},
 ): Promise<ApiFetcherResponse> {
-  const response = await fetch(args.path, {
+  const init: RequestInit = {
     ...args.fetchOptions,
     method: args.method,
     headers: args.headers,
     body: args.body,
-  });
+  };
+  // Undici can discard a streaming 3xx body even without Location. Keep
+  // provider responses readable in Node. Browsers hide manual redirects.
+  if (
+    init.redirect === undefined &&
+    nodeProcess?.versions?.undici &&
+    Object.hasOwn(responseStatuses(args.route), "default")
+  ) {
+    init.redirect = "manual";
+  }
+  const response = await fetch(args.path, init);
 
   return {
     status: response.status,

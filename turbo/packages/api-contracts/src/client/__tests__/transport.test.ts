@@ -1,3 +1,5 @@
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { number, object, string } from "zod";
 import {
@@ -191,29 +193,6 @@ const validationDescriptor: ClientDescriptor<typeof validationContract> = {
 };
 
 describe("response validation compatibility", () => {
-  it("preserves provider errors through the generated proxy descriptor in strict mode", async () => {
-    const upstream = {
-      ...result,
-      status: 502,
-      body: { message: "Bad Gateway" },
-    };
-    const client = initClient(connectorAccountsContract, {
-      baseUrl: "https://api.example.test/",
-      throwOnUnknownStatus: true,
-      api: async () => {
-        return upstream;
-      },
-    });
-    const response = await client.proxy({
-      params: { connectionId: "00000000-0000-4000-8000-000000276861" },
-      headers: {},
-      body: { connectorSlug: "github", method: "GET", path: "/user" },
-    });
-    expectTypeOf(response.status).toEqualTypeOf<number>();
-    expectTypeOf(response.body).toBeUnknown();
-    expect(response).toStrictEqual(upstream);
-  });
-
   it("uses the default schema only for statuses without a specific response", () => {
     const routes = c.router({
       get: {
@@ -345,6 +324,45 @@ function dataRequest(
 }
 
 describe("native fetch transport", () => {
+  it.each([
+    { status: 302, message: "Found" },
+    { status: 307, message: "Temporary Redirect" },
+    { status: 502, message: "Bad Gateway" },
+  ])(
+    "preserves provider status $status and its body through the strict proxy client",
+    async ({ status, message }) => {
+      const baseUrl = "https://api.example.test";
+      const server = setupServer(
+        http.post(baseUrl + connectorAccountsContract.proxy.path, () => {
+          // The proxy strips Location, even for provider redirects.
+          return HttpResponse.json(
+            { message },
+            { status, headers: { "Cache-Control": "no-store" } },
+          );
+        }),
+      );
+      server.listen({ onUnhandledRequest: "error" });
+      try {
+        const client = initClient(connectorAccountsContract, {
+          baseUrl,
+          throwOnUnknownStatus: true,
+        });
+        const response = await client.proxy({
+          params: { connectionId: "00000000-0000-4000-8000-000000276861" },
+          headers: {},
+          body: { connectorSlug: "github", method: "GET", path: "/user" },
+        });
+        expectTypeOf(response.status).toEqualTypeOf<number>();
+        expectTypeOf(response.body).toBeUnknown();
+        expect(response.status).toBe(status);
+        expect(response.body).toStrictEqual({ message });
+        expect(response.headers.get("cache-control")).toBe("no-store");
+      } finally {
+        server.close();
+      }
+    },
+  );
+
   it.each([
     { payload: "", expected: undefined },
     { payload: "null", expected: null },
