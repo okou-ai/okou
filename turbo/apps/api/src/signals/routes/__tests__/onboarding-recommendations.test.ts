@@ -454,19 +454,17 @@ test("keeps Gmail capability hints without mailbox reads under remediation", asy
 });
 
 test.each([
-  ["google-drive", "_googleOAuthRemediation", true, true],
-  ["google-drive", "_googleOAuthRemediation", false, false],
-  ["google-drive", "_googleOAuthRemediation", false, true],
-  ["google-docs", "_googleOAuthRemediation", true, true],
-  ["google-sheets", "_googleOAuthRemediation", true, true],
-  ["google-docs", "_googleDocsOAuthRemediation", true, true],
-  ["google-sheets", "_googleSheetsOAuthRemediation", true, true],
+  ["google-drive", true, true],
+  ["google-drive", false, false],
+  ["google-drive", false, true],
+  ["google-docs", true, true],
+  ["google-sheets", true, true],
 ] as const)(
-  "%s only samples recent files when permitted (%s at collection %s and completion %s)",
-  async (slug, key, enabled, enabledAtCompletion) => {
+  "%s only samples recent files when permitted (remediation at collection %s and completion %s)",
+  async (slug, enabled, enabledAtCompletion) => {
     const actor = createBddApi(context).user();
     await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-      [key]: enabled,
+      _googleOAuthRemediation: enabled,
     });
     mockGoogleDriveConnectorOAuth();
     await connect(actor, slug);
@@ -498,7 +496,7 @@ test.each([
     }
     if (enabled !== enabledAtCompletion) {
       await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-        [key]: enabledAtCompletion,
+        _googleOAuthRemediation: enabledAtCompletion,
       });
     }
     if (enabledAtCompletion) {

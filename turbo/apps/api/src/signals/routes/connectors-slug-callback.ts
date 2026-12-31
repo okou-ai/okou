@@ -580,7 +580,6 @@ const completeClaimedConnectorCallback$ = command(
           stored.userId,
           signal,
         ),
-        connectorSlug,
       )
     ) {
       return callbackFailure(

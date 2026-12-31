@@ -377,7 +377,7 @@ const check$ = command(
         routingVariables: {},
       }) ||
       (isLegacyFileConnector(connectorSlug) &&
-        workspaceMcpOnly(await get(features$), connectorSlug))
+        workspaceMcpOnly(await get(features$)))
     ) {
       return {
         error: denied("This endpoint requires a different connector transport"),
