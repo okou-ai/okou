@@ -1,8 +1,12 @@
-import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import {
+  artifactSnapshot,
+  serveArtifactDirectory,
+} from "../../../mocks/artifact-snapshot.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -45,6 +49,51 @@ function delayedRead() {
     },
   };
 }
+
+test("A directory refresh survives token renewal and stops when the account changes", async () => {
+  const user = { id: "library-owner", fullName: "Library owner" };
+  const file = artifact({ title: "Private plan.txt" });
+  const pending = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    artifactSyncContract.read,
+    async ({ request, query, respond }) => {
+      const page = artifactSnapshot([file]);
+      if (query.since === undefined) {
+        return respond(200, page);
+      }
+      pending.resolve(request.signal);
+      await release.promise;
+      return respond(200, { ...page, reset: false, upserts: [] });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/artifacts",
+    auth: { user, session: { id: "library-session", token: "original" } },
+  });
+  const card = await findArtifactAction(file.title);
+  window.dispatchEvent(new Event("online"));
+  const request = await pending.promise;
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(user, { id: "library-session", token: "renewed" });
+    clerk.stateChanged();
+  });
+  expect(request.aborted).toBeFalsy();
+  expect(card).toBeEnabled();
+
+  act(() => {
+    clerk.user(
+      { id: "other", fullName: "Other" },
+      { id: "other-session", token: "new" },
+    );
+    clerk.stateChanged();
+  });
+  release.resolve();
+  expect(request.aborted).toBeTruthy();
+  expect(card).not.toBeInTheDocument();
+});
 
 test("A delayed Favorites response cannot replace the reopened list", async () => {
   const reading = delayedRead();

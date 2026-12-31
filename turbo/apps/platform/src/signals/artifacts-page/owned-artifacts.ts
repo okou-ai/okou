@@ -24,6 +24,7 @@ import {
 } from "../utils.ts";
 
 interface Owner {
+  id: symbol;
   key: string;
   scope: { userId: string; orgId: string };
   cache: ReturnType<typeof artifactCache>;
@@ -34,14 +35,16 @@ const current$ = state<Owner | null>(null);
 const resetDirectory$ = resetSignal();
 const opening$ = state<Promise<void> | null>(null);
 const initialRead$ = state<Promise<void> | null>(null);
-const artifactOwner$ = computed((get) => {
+const activeDirectory$ = computed((get) => {
   const current = get(current$);
-  return current?.key === get(authenticatedSessionKey$) ? current : null;
+  return current?.key === get(authenticatedSessionKey$)
+    ? { id: current.id, directory: current.directory }
+    : null;
 });
 const refreshArtifactDirectory$ = command(
-  async ({ get, set }, key: string, signal: AbortSignal) => {
-    const owner = get(artifactOwner$);
-    if (!owner || owner.key !== key) {
+  async ({ get, set }, id: symbol, signal: AbortSignal) => {
+    const owner = get(current$);
+    if (!owner || get(activeDirectory$)?.id !== id) {
       return;
     }
     const client = get(apiClient$)(artifactSyncContract);
@@ -58,7 +61,7 @@ const refreshArtifactDirectory$ = command(
         { showErrorToast: false },
       );
       signal.throwIfAborted();
-      if (owner !== get(artifactOwner$)) {
+      if (get(activeDirectory$)?.id !== id) {
         return;
       }
       if (
@@ -78,7 +81,7 @@ const refreshArtifactDirectory$ = command(
     }
     const saved = await owner.cache.save(owner.directory, directory);
     signal.throwIfAborted();
-    if (get(artifactOwner$) === owner) {
+    if (get(activeDirectory$)?.id === id) {
       set(current$, { ...owner, directory: saved });
     }
   },
@@ -86,16 +89,16 @@ const refreshArtifactDirectory$ = command(
 
 // An invalidation during the first snapshot must not cancel readers waiting
 // on it. Collapse changes during a sync into a single follow-up delta.
-const syncDirectory$ = throttleCommand(refreshArtifactDirectory$, 0, (key) => {
-  return key;
+const syncDirectory$ = throttleCommand(refreshArtifactDirectory$, 0, (id) => {
+  return id;
 });
 
 export const reconcileDirectory$ = command(({ get, set }) => {
-  const owner = get(artifactOwner$);
-  if (!owner) {
+  const owner = get(current$);
+  if (!owner || owner.id !== get(activeDirectory$)?.id) {
     return;
   }
-  const read = set(syncDirectory$, owner.key, owner.signal);
+  const read = set(syncDirectory$, owner.id, owner.signal);
   if (!owner.directory) {
     set(initialRead$, read);
   }
@@ -137,6 +140,8 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     return;
   }
   set(current$, {
+    // A reopened directory must not join a trailing refresh from its previous lifetime.
+    id: Symbol(),
     scope,
     key,
     cache,
@@ -160,7 +165,7 @@ export const runArtifactDirectory$ = command(
     set(opening$, opening);
     await opening;
     signal.throwIfAborted();
-    if (!get(artifactOwner$)) {
+    if (!get(activeDirectory$)) {
       return;
     }
     // Reconcile also covers online and visibility changes before Ably attaches.
@@ -178,11 +183,11 @@ export const runArtifactDirectory$ = command(
 );
 
 export const localArtifacts$ = computed(async (get) => {
-  if (!get(artifactOwner$)?.directory) {
+  if (!get(activeDirectory$)?.directory) {
     await get(opening$);
     await get(initialRead$);
   }
-  const directory = get(artifactOwner$)?.directory;
+  const directory = get(activeDirectory$)?.directory;
   if (!directory) {
     return [];
   }

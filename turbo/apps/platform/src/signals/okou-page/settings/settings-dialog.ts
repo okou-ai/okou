@@ -374,7 +374,7 @@ export const setSettingsDialogOpen$ = command(
 
     // Settings navigates the page even when opened from a persistent sidebar.
     source.throwIfAborted();
-    const pageSignal = get(pageRouter.session$)?.signal ?? source;
+    const pageSignal = set(pageRouter.readSignal$) ?? source;
     set(invalidateEmailSubscription$);
     set(refreshWalletConnection$);
     if (!get(internalSettingsDialogOpen$)) {

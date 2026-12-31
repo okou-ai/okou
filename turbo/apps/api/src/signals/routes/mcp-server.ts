@@ -11,7 +11,7 @@ import { threadSnapshotResponse } from "../external/mcp-thread-snapshot";
 import { mcpThreadSnapshotContract } from "@okouai/api-contracts/contracts/mcp-chat-snapshots";
 import { env } from "../../lib/env";
 import { httpError } from "../../lib/error";
-import { downloadS3Buffer } from "../external/s3";
+import { downloadS3Buffer$ } from "../external/s3";
 import { getChatThreadSnapshot } from "../services/chat-thread-event.service";
 import { isOwnedChatThreadSnapshotObjectKey } from "../services/chat-thread-snapshot-object";
 import { randomUUID } from "node:crypto";
@@ -152,29 +152,31 @@ const mcpRevokeChat$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
-const mcpThreadSnapshot$ = command(async ({ get }, signal: AbortSignal) => {
-  const { userId, orgId } = get(organizationAuthContext$);
-  const snapshot = await get(getChatThreadSnapshot({ userId, orgId }));
-  signal.throwIfAborted();
-  if (!snapshot) {
-    return {
-      status: 200 as const,
-      body: { chatThreads: [], latestEventId: null, latestSeqId: null },
-    };
-  }
-  if (!isOwnedChatThreadSnapshotObjectKey(snapshot.objectKey, userId, orgId)) {
-    throw new Error("Invalid chat thread snapshot object key");
-  }
-  const compressed = await get(
-    downloadS3Buffer(
-      env("R2_USER_STORAGES_BUCKET_NAME"),
-      snapshot.objectKey,
+const mcpThreadSnapshot$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const { userId, orgId } = get(organizationAuthContext$);
+    const snapshot = await get(getChatThreadSnapshot({ userId, orgId }));
+    signal.throwIfAborted();
+    if (!snapshot) {
+      return {
+        status: 200 as const,
+        body: { chatThreads: [], latestEventId: null, latestSeqId: null },
+      };
+    }
+    if (
+      !isOwnedChatThreadSnapshotObjectKey(snapshot.objectKey, userId, orgId)
+    ) {
+      throw new Error("Invalid chat thread snapshot object key");
+    }
+    const compressed = await set(
+      downloadS3Buffer$,
+      { bucket: env("R2_USER_STORAGES_BUCKET_NAME"), key: snapshot.objectKey },
       signal,
-    ),
-  );
-  signal.throwIfAborted();
-  return await threadSnapshotResponse(compressed, snapshot, signal);
-});
+    );
+    signal.throwIfAborted();
+    return await threadSnapshotResponse(compressed, snapshot, signal);
+  },
+);
 
 const realtimeUnauthorized = httpError(
   401,

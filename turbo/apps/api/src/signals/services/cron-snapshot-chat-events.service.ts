@@ -51,9 +51,9 @@ import { now, nowDate } from "../../lib/time";
 import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
 import {
   deleteS3Objects,
-  downloadS3Buffer,
+  downloadS3Buffer$,
   listS3ObjectsPage,
-  putImmutableS3Object,
+  putImmutableS3Object$,
   type S3Object,
   type S3DownloadFailureDiagnostics,
 } from "../external/s3";
@@ -638,7 +638,7 @@ interface ArchivePrefix {
 
 const downloadArchivePrefix$ = command(
   async (
-    { get },
+    { set },
     bucket: string,
     candidate: SnapshotCandidate,
     signal: AbortSignal,
@@ -656,13 +656,16 @@ const downloadArchivePrefix$ = command(
     }
     let diagnostics: S3DownloadFailureDiagnostics | undefined;
     const downloaded = await settle(
-      get(
-        downloadS3Buffer(bucket, head.source.objectKey, {
-          signal,
+      set(
+        downloadS3Buffer$,
+        {
+          bucket,
+          key: head.source.objectKey,
           onFailure: (failure) => {
             diagnostics = failure;
           },
-        }),
+        },
+        signal,
       ),
       signal,
     );
@@ -862,17 +865,16 @@ const archiveThread$ = command(async function archiveThread(
     source?.objectKey !== objectKey &&
     existingObjectReference === undefined
   ) {
-    await get(
-      putImmutableS3Object(
+    await set(
+      putImmutableS3Object$,
+      {
         bucket,
-        objectKey,
-        compressed,
-        ARCHIVE_CONTENT_TYPE,
-        {
-          signal,
-          contentEncoding: ARCHIVE_CONTENT_ENCODING,
-        },
-      ),
+        key: objectKey,
+        body: compressed,
+        contentType: ARCHIVE_CONTENT_TYPE,
+        contentEncoding: ARCHIVE_CONTENT_ENCODING,
+      },
+      signal,
     );
   }
   signal.throwIfAborted();

@@ -389,14 +389,14 @@ export function Workspace({
   chat: boolean;
 }) {
   const panel = useWorkspacePanel();
-  const sidebar = useGet(sidebarRouter.session$);
+  const sidebarSignal = sidebarRouter.useSignal();
   const unified = useGet(workspaceModeEnabled$);
   return (
     <PageLayout
       sidebar={
         unified ? (
-          sidebar && (
-            <ViewLifetime value={sidebar.signal}>
+          sidebarSignal && (
+            <ViewLifetime value={sidebarSignal}>
               <WorkspaceSidebar />
             </ViewLifetime>
           )

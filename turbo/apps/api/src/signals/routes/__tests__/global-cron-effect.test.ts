@@ -7,7 +7,11 @@ import { connectedConnectorsRoutes } from "../connected-connectors";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { artifactCatalogRoutes } from "../artifact-catalog";
-import { DeleteObjectsCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectsCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatSearchContract,
@@ -855,9 +859,39 @@ describe("chat event snapshots", () => {
     if (!entry) {
       throw new Error("Missing shared conversation artifact");
     }
-    mockNow(now() + 8 * 24 * 60 * 60 * 1000);
-    await compact();
-    clearMockNow();
+    const deadline = new AbortController();
+    const interrupted = setupApp({
+      context,
+      routes: cronCompactChatThreadSnapshotsRoutes,
+      signal: AbortSignal.any([context.signal, deadline.signal]),
+      rethrowErrors: true,
+    })(cronCompactChatThreadSnapshotsContract);
+    const timeout = new DOMException("Compaction deadline", "TimeoutError");
+    const send = context.mocks.s3.send.getMockImplementation()!;
+    context.mocks.s3.send.mockImplementation(async (command, options) => {
+      const result = await send(command, options);
+      if (
+        command instanceof PutObjectCommand &&
+        command.input.Key?.startsWith("artifact-snapshots/")
+      ) {
+        deadline.abort(timeout);
+      }
+      return result;
+    });
+    await withMockNowForTest(now() + 8 * 24 * 60 * 60 * 1000, async () => {
+      await expect(
+        interrupted.compact({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+      ).rejects.toBe(timeout);
+      context.mocks.s3.send.mockImplementation(send);
+      // A completed upload alone must neither publish the checkpoint nor retire its tail.
+      await expect(withUnavailableR2Object(null, read)).resolves.toStrictEqual(
+        before,
+      );
+      await expect(read(0)).resolves.toStrictEqual({ ...before, reset: false });
+      await compact();
+    });
     // Retention has retired the creation. An expired cursor needs a full replacement.
     await expect(read(0)).resolves.toStrictEqual(before);
     const artifactId = entry.artifact.id;

@@ -1,12 +1,9 @@
 import { canOpenViewer, thisMac$ } from "./desktop-computer.ts";
 import { workspaceModeEnabled$ } from "./external/feature-switch.ts";
-import {
-  panelCollapsed$,
-  panelParams,
-  panelSession$,
-} from "./chat-page/panel-location.ts";
+import { panelCollapsed$, panelParams } from "./chat-page/panel-location.ts";
 import { isNodeTab, type NodeTab } from "./panel-routes.ts";
 import {
+  panelRouter,
   panelSearchParams$,
   navigatePanel$,
   updatePanelSearchParams$,
@@ -139,7 +136,7 @@ function createNodePanel() {
       // On Mac a URL alone must not start a shell. Only a click can open
       // the first stream, owned by the same panel as subsequent tab changes.
       if (mac !== undefined && !get(terminal.opened$)) {
-        const owner = get(panelSession$)?.signal;
+        const owner = set(panelRouter.readSignal$);
         if (owner && !owner.aborted) {
           set(terminal.sync$, target.connectionId, owner);
         }

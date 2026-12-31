@@ -55,7 +55,7 @@ import { db$, writeDb$ } from "../external/db";
 import { publishBrowserUserActionChangedSafely$ } from "../external/realtime";
 import {
   deleteS3Objects,
-  downloadS3BufferWithMaxBytes,
+  downloadS3BufferWithMaxBytes$,
   generatePresignedPutUrl,
 } from "../external/s3";
 import { safeSync, settle, settleIncludingAbort } from "../utils";
@@ -1387,7 +1387,7 @@ function validSubmittedFiles(
 
 const materializeBrowserFileChoice$ = command(
   async (
-    { get },
+    { set },
     row: RequestRow,
     entry: Extract<SubmittedBrowserValue, { files: unknown }>,
     signal: AbortSignal,
@@ -1401,13 +1401,14 @@ const materializeBrowserFileChoice$ = command(
       contentBase64: string;
     }[] = [];
     for (const [index, file] of entry.files.entries()) {
-      const buffer = await get(
-        downloadS3BufferWithMaxBytes(
-          env("R2_USER_STORAGES_BUCKET_NAME"),
-          temporaryFileKey(row, index),
-          BROWSER_USER_ACTION_MAX_FILE_BYTES,
-          signal,
-        ),
+      const buffer = await set(
+        downloadS3BufferWithMaxBytes$,
+        {
+          bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+          key: temporaryFileKey(row, index),
+          maxBytes: BROWSER_USER_ACTION_MAX_FILE_BYTES,
+        },
+        signal,
       );
       signal.throwIfAborted();
       if (buffer.length !== file.size) {
