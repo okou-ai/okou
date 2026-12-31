@@ -17,6 +17,23 @@ export const sidebarSections = [
 export type SidebarSection = (typeof sidebarSections)[number];
 export type WorkspaceSection = SidebarSection | "workflows";
 
+export interface SidebarMove {
+  readonly to: SidebarSection;
+  readonly direction: "forward" | "backward";
+}
+
+/** Skills sits outside the switches, before the first of them. */
+export function sidebarMove(
+  from: WorkspaceSection,
+  to: SidebarSection,
+): SidebarMove {
+  const order: readonly WorkspaceSection[] = sidebarSections;
+  return {
+    to,
+    direction: order.indexOf(to) > order.indexOf(from) ? "forward" : "backward",
+  };
+}
+
 export function sidebarSection(params: URLSearchParams): WorkspaceSection {
   const section = params.get("sb_type");
   if (section === "workflows" || section === "skills") {
