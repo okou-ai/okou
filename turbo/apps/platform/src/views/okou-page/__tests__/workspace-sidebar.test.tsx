@@ -2951,6 +2951,25 @@ test("Command-Option brackets switch panels and Command-Shift-W closes only the 
   await within(panel()).findByText("Ship the build");
 });
 
+test("The panel close shortcut names the open skill and Undo restores it", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  const workflow = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [workflow];
+  });
+  await openWorkspace(threadPath + "?sb_type=workflows");
+  click(await findFastControl("link", "Open Sales Research"));
+  await within(panel()).findByRole("heading", { name: "Sales Research" });
+  fireEvent.keyDown(document, { key: "W", metaKey: true, shiftKey: true });
+  await expect(
+    screen.findByText("Closed Sales Research"),
+  ).resolves.toBeInTheDocument();
+  click(await button("Undo"));
+  await within(panel()).findByRole("heading", { name: "Sales Research" });
+  expect(query().get("pnl_workflowId")).toBe(workflow.id);
+});
+
 test("Only the standalone app takes the close shortcut for a visible panel", async () => {
   const page = workspacePage(threadPath + "?sb_type=artifacts");
   const media = context.mocks.browser.matchMedia((query) => {

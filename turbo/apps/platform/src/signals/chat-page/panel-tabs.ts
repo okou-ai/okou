@@ -139,7 +139,7 @@ function panelLabel(type: PanelType) {
 }
 
 // The workspace already has these names, including for inactive tabs.
-export const panelDirectoryTitle$ = computed((get) => {
+const panelDirectoryTitle$ = computed((get) => {
   const artifacts = get(artifactTitles$);
   const threads = get(chatThreadMetaMap$);
   const computers = get(savedComputers$);
@@ -249,6 +249,24 @@ export const savedPanelTitles$ = computed(async (get) => {
       return [tab.query, tab.title];
     }),
   );
+});
+
+// The strip, picker and keyboard close all name the same resource. A detail
+// result only applies to the selection that requested it.
+export const panelTabName$ = computed((get) => {
+  const directoryTitle = get(panelDirectoryTitle$);
+  return (
+    tab: PanelTab,
+    detail: Awaited<ReturnType<typeof panelDetailTitle$.read>>,
+    saved?: ReadonlyMap<string, string>,
+  ) => {
+    const title =
+      directoryTitle(tab) ||
+      (detail?.query === tab.query && detail.title) ||
+      saved?.get(tab.query) ||
+      tab.title;
+    return { ...tab, title };
+  };
 });
 
 // A conversation can own only one composer. Check again on activation
@@ -614,17 +632,30 @@ export const canCloseActivePanelTab$ = computed((get) => {
 export const closeActivePanelTab$ = command(
   async ({ get, set }, target: EventTarget | null, signal: AbortSignal) => {
     const snapshot = get(panelTabs$);
-    const { active } = await snapshot;
+    // A failed preview must still be closable. Only the close notification
+    // needs the detail name, never the tab selection.
+    const [selection, detail] = await Promise.allSettled([
+      snapshot,
+      get(panelDetailTitle$),
+    ]);
     signal.throwIfAborted();
+    if (selection.status === "rejected") {
+      throw selection.reason;
+    }
+    const { active } = selection.value;
     if (!active || snapshot !== get(panelTabs$) || get(panelCollapsed$)) {
       return;
     }
+    const tab = get(panelTabName$)(
+      active,
+      detail.status === "fulfilled" ? detail.value : undefined,
+    );
     // Only transfer focus when the shortcut came from the panel tab strip.
     const trigger =
       target instanceof HTMLElement && target.closest("[data-panel-tab-row]")
         ? target
         : document.body;
-    await set(closePanelTab$, active, trigger, signal);
+    await set(closePanelTab$, tab, trigger, signal);
   },
 );
 

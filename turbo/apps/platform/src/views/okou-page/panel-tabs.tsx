@@ -36,7 +36,7 @@ import {
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   activatePanelTab$,
-  panelDirectoryTitle$,
+  panelTabName$,
   panelDetailTitle$,
   savedPanelTitles$,
   closePanelTab$,
@@ -269,16 +269,11 @@ function PanelTabList() {
 // Resolve labels separately from selection, just like the main tabs. The
 // menu and the strip must agree even during the first preview of a file.
 export function usePanelTabName() {
-  const directoryTitle = useGet(panelDirectoryTitle$);
+  const name = useGet(panelTabName$);
   const detail = useLastResolved(panelDetailTitle$);
   const saved = useLastResolved(savedPanelTitles$);
   return (tab: PanelTab) => {
-    const title =
-      directoryTitle(tab) ||
-      (detail?.query === tab.query && detail.title) ||
-      saved?.get(tab.query) ||
-      tab.title;
-    return { ...tab, title };
+    return name(tab, detail, saved);
   };
 }
 
