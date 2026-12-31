@@ -3158,6 +3158,10 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.SessionRestore,
         args.featureSwitchContext,
       ),
+      [FeatureSwitchKey.SubscriptionUsageReminder]: isFeatureEnabled(
+        FeatureSwitchKey.SubscriptionUsageReminder,
+        args.featureSwitchContext,
+      ),
       [FeatureSwitchKey.ArtifactThreePointTiming]: isFeatureEnabled(
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,

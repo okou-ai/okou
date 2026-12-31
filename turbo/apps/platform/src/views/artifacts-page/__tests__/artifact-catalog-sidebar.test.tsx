@@ -502,6 +502,28 @@ test("Closing a loading sidebar cancels its preview and allows a later reopen", 
   expect(frame).toHaveAttribute("src", `${url}#navpanes=0`);
 });
 
+test("A Library image that no longer exists reports it in the dialog it opened", async () => {
+  const summary = artifact({ kind: "image", title: "ridge.png" });
+  serveCatalog(summary);
+  const reading = context.mocks.deferred<void>();
+  context.mocks.api(artifactCatalogContract.get, async ({ respond }) => {
+    await reading.promise;
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Artifact not found" },
+    });
+  });
+  await openCatalog();
+  click(await findArtifactAction(summary.title));
+  const dialog = await screen.findByRole("dialog", { name: "Artifact" });
+
+  reading.resolve();
+  await within(dialog).findByText("This artifact is no longer available.");
+  click(getButtonByName("Close artifact", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+});
+
 test("A catalog pop-out resolves the file in its own window", async () => {
   const summary = artifact({ title: "report.pdf" });
   const { detail } = storedFile(summary, "report.pdf", "application/pdf");

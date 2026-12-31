@@ -4063,6 +4063,44 @@ test.each(["Terminal", "Agent", "Desktop"])(
   },
 );
 
+test("quick switches between a pinned Agent session and another computer’s dashboard follow each click", async () => {
+  const mac = crypto.randomUUID();
+  const desk = crypto.randomUUID();
+  mockDevice(mac, false, true, desk);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  arrangeDesktop({ ids: [], requests: [], agent: true });
+  await setupPage({
+    context,
+    path: `/?sb_type=devices&pnl_type=agent&pnl_connectionId=${mac}&pnl_agentSession=two&pnl_pinned=1`,
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  await findFastControl("tab", /Agent.*two/);
+  click(await findFastControl("button", "Desk"));
+  await findFastControl("tab", "Desk · Dashboard");
+  const agent = await findFastControl("tab", "Build Mac");
+  const dashboard = await findFastControl("tab", "Desk");
+  click(agent);
+  click(dashboard);
+  expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
+    desk,
+  );
+  expect(dashboard).toHaveAttribute("aria-selected", "true");
+
+  click(agent);
+  await expect(findFastControl("tab", /Agent.*two/)).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(agent).toHaveAttribute("aria-selected", "true");
+  expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
+    mac,
+  );
+});
+
 test("the terminal keeps its selected shell across pages until unpinned", async () => {
   const connectionId = crypto.randomUUID();
   const shell = crypto.randomUUID();

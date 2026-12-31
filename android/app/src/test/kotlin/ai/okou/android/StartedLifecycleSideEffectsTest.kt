@@ -85,8 +85,8 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         val builtInTools =
             BuiltInToolsSettings(scope, toolsService, identity, null, { true }, { throw it }) {}
         val featureSwitches =
-            FeatureSwitchSettings(scope, api.service, { true }, { throw it }, {}, {})
-        val modelUsage = ModelUsageSettings(scope, api.service, { true }, { throw it }, {})
+            FeatureSwitchSettings(scope, api.service.settings, { true }, { throw it }, {}, {})
+        val modelUsage = ModelUsageSettings(scope, api.service.settings, { true }, { throw it }, {})
         val toolsSnackbar = SnackbarHostState()
         val lifecycle =
             mountScoped(ScopedTheme.Okou) {

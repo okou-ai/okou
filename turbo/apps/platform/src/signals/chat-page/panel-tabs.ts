@@ -49,6 +49,12 @@ const activePanelTab$ = computed((get) => {
   return { id: tabId(params), icon, query: query.toString() };
 });
 
+// The tab strip can still be showing the last saved rows when the user
+// switches back. Base UI ignores clicks on the tab marked as selected.
+export const activePanelTabId$ = computed((get) => {
+  return get(activePanelTab$)?.id;
+});
+
 function panelLabel(type: PanelType) {
   return i18n.t(($) => {
     if (isNodeTab(type)) {

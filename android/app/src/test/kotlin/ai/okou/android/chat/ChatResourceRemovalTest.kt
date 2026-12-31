@@ -6,7 +6,6 @@ import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import androidx.lifecycle.ViewModelStore
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -252,8 +251,7 @@ class ChatResourceRemovalTest : ChatCacheStoreFixture() {
         }
         failDeletes(root)
         val dispatcher = StandardTestDispatcher(testScheduler)
-        ChatCacheStore(ApplicationProvider.getApplicationContext(), root, dispatcher).useCache {
-            store ->
+        testChatCacheStore(root, dispatcher).useCache { store ->
             // Enter both deletions before the dispatcher starts the first owner's disk IO.
             val first = ChatArtifactCache(store.open(identity) { true })
             val earlier =
@@ -452,8 +450,7 @@ class ChatResourceRemovalTest : ChatCacheStoreFixture() {
             val root = temporary.newFolder()
             withArtifactCache(root) { it.seed(CHAT_PERSONAL) }
             val dispatcher = StandardTestDispatcher(testScheduler)
-            val store =
-                ChatCacheStore(ApplicationProvider.getApplicationContext(), root, dispatcher)
+            val store = testChatCacheStore(root, dispatcher)
             val snapshot = ChatCacheSnapshot(root, store)
             store.useCache {
                 withTestMain(dispatcher) {
@@ -521,78 +518,77 @@ class ChatResourceRemovalTest : ChatCacheStoreFixture() {
 
             val dispatcher = StandardTestDispatcher(testScheduler)
             withTestMain(dispatcher) {
-                ChatCacheStore(ApplicationProvider.getApplicationContext(), root, dispatcher)
-                    .useCache { store ->
-                        val lease1 = store.open(identity) { true }
-                        val owners1 = ViewModelStore()
-                        val model1 =
-                            owners1.own(
+                testChatCacheStore(root, dispatcher).useCache { store ->
+                    val lease1 = store.open(identity) { true }
+                    val owners1 = ViewModelStore()
+                    val model1 =
+                        owners1.own(
+                            "catalog",
+                            ArtifactCatalogModel(
+                                api.service.artifacts,
+                                ChatArtifactCache(lease1),
+                            ) {
+                                throw it
+                            },
+                        )
+                    val jobs1 = owners1.viewModelScopeJobs()
+                    val busyWrite =
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            ChatArtifactCache(lease1)
+                                .saveArtifactCatalog(CHAT_IN_PROJECT, fresh, appendedTo = null)
+                        }
+                    model1.evictDeniedCatalogs()
+                    lease1.close()
+                    owners1.clear()
+
+                    val lease2 = store.open(identity.copy(sessionId = "replacement")) { true }
+                    val cache2 = ChatArtifactCache(lease2)
+                    val owners2 = ViewModelStore()
+                    var jobs2: List<Job> = emptyList()
+                    try {
+                        assertNull(cache2.loadArtifactCatalog(CHAT_PERSONAL))
+                        assertNull(cache2.loadRelatedResources(CHAT_PERSONAL))
+                        assertNull(cache2.loadWorkflowResources())
+                        busyWrite.join()
+                        drainScopeJobs(jobs1)
+
+                        cache2.seed(CHAT_PERSONAL)
+                        cache2.saveWorkflowResources(workflows)
+                        val model2 =
+                            owners2.own(
                                 "catalog",
-                                ArtifactCatalogModel(
-                                    api.service.artifacts,
-                                    ChatArtifactCache(lease1),
-                                ) {
+                                ArtifactCatalogModel(api.service.artifacts, cache2) {
                                     throw it
                                 },
                             )
-                        val jobs1 = owners1.viewModelScopeJobs()
-                        val busyWrite =
-                            launch(start = CoroutineStart.UNDISPATCHED) {
-                                ChatArtifactCache(lease1)
-                                    .saveArtifactCatalog(CHAT_IN_PROJECT, fresh, appendedTo = null)
-                            }
-                        model1.evictDeniedCatalogs()
+                        jobs2 = owners2.viewModelScopeJobs()
+                        model2.evictDeniedCatalogs()
+                        lease2.close()
+                        owners2.clear()
+
+                        store.withLease(identity.copy(sessionId = "authorized")) { lease3 ->
+                            val cache3 = ChatArtifactCache(lease3)
+                            cache3.saveArtifactCatalog(CHAT_PERSONAL, fresh, appendedTo = null)
+                            cache3.saveRelatedResources(CHAT_PERSONAL, freshRelated)
+                            cache3.saveWorkflowResources(freshWorkflows)
+                            model2.evictDeniedCatalogs()
+                            drainScopeJobs(jobs2)
+                            assertEquals(fresh, cache3.loadArtifactCatalog(CHAT_PERSONAL))
+                            assertEquals(
+                                freshRelated,
+                                cache3.loadRelatedResources(CHAT_PERSONAL),
+                            )
+                            assertEquals(freshWorkflows, cache3.loadWorkflowResources())
+                        }
+                    } finally {
+                        lease2.close()
+                        owners2.clear()
+                        drainScopeJobs(jobs2)
                         lease1.close()
                         owners1.clear()
-
-                        val lease2 = store.open(identity.copy(sessionId = "replacement")) { true }
-                        val cache2 = ChatArtifactCache(lease2)
-                        val owners2 = ViewModelStore()
-                        var jobs2: List<Job> = emptyList()
-                        try {
-                            assertNull(cache2.loadArtifactCatalog(CHAT_PERSONAL))
-                            assertNull(cache2.loadRelatedResources(CHAT_PERSONAL))
-                            assertNull(cache2.loadWorkflowResources())
-                            busyWrite.join()
-                            drainScopeJobs(jobs1)
-
-                            cache2.seed(CHAT_PERSONAL)
-                            cache2.saveWorkflowResources(workflows)
-                            val model2 =
-                                owners2.own(
-                                    "catalog",
-                                    ArtifactCatalogModel(api.service.artifacts, cache2) {
-                                        throw it
-                                    },
-                                )
-                            jobs2 = owners2.viewModelScopeJobs()
-                            model2.evictDeniedCatalogs()
-                            lease2.close()
-                            owners2.clear()
-
-                            store.withLease(identity.copy(sessionId = "authorized")) { lease3 ->
-                                val cache3 = ChatArtifactCache(lease3)
-                                cache3.saveArtifactCatalog(CHAT_PERSONAL, fresh, appendedTo = null)
-                                cache3.saveRelatedResources(CHAT_PERSONAL, freshRelated)
-                                cache3.saveWorkflowResources(freshWorkflows)
-                                model2.evictDeniedCatalogs()
-                                drainScopeJobs(jobs2)
-                                assertEquals(fresh, cache3.loadArtifactCatalog(CHAT_PERSONAL))
-                                assertEquals(
-                                    freshRelated,
-                                    cache3.loadRelatedResources(CHAT_PERSONAL),
-                                )
-                                assertEquals(freshWorkflows, cache3.loadWorkflowResources())
-                            }
-                        } finally {
-                            lease2.close()
-                            owners2.clear()
-                            drainScopeJobs(jobs2)
-                            lease1.close()
-                            owners1.clear()
-                            drainScopeJobs(jobs1)
-                        }
+                        drainScopeJobs(jobs1)
                     }
+                }
             }
 
             withArtifactCache(root, otherWorkspace) {

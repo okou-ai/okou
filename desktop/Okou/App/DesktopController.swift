@@ -96,7 +96,6 @@ final class DesktopController: NSObject {
   }
 
   @objc private func workspaceDidWake(_ notification: Notification) {
-    DesktopTelemetry.hangs?.didWake()
     guard !terminating else { return }
     updates.scheduleUpdateProbe()
     Task { await model.synchronizeSession() }

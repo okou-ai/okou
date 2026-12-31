@@ -285,18 +285,23 @@ test("New chat keeps the unpinned panel and the current sidebar in the link and 
   ).toBeInTheDocument();
 });
 
-test("The Mac sidebar toggle keeps keyboard focus through collapse and reopen", async () => {
-  desktop();
-  await openWorkspace(threadPath);
-  const user = userEvent.setup();
-  const toggle = await button("Hide sidebar");
-  toggle.focus();
-  await user.keyboard("{Enter}");
-  await expect(button("Show sidebar")).resolves.toHaveFocus();
-  await user.keyboard("{Enter}");
-  await expect(button("Hide sidebar")).resolves.toHaveFocus();
-  await expect(button("Search chats")).resolves.toBeInTheDocument();
-});
+test.each(["web", "Mac"])(
+  "The %s sidebar toggle keeps keyboard focus through collapse and reopen",
+  async (platform) => {
+    if (platform === "Mac") {
+      desktop();
+    }
+    await openWorkspace(threadPath);
+    const user = userEvent.setup();
+    const toggle = await button("Hide sidebar");
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    await expect(button("Show sidebar")).resolves.toHaveFocus();
+    await user.keyboard("{Enter}");
+    await expect(button("Hide sidebar")).resolves.toHaveFocus();
+    await expect(button("Search chats")).resolves.toBeInTheDocument();
+  },
+);
 
 test("The Mac creation menu shows both native shortcuts and opens the project editor", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
@@ -1716,6 +1721,41 @@ async function deleteReleaseFromSidebar() {
   });
   expect(location.pathname).toBe(threadPath);
 }
+
+test("An image from the sidebar opens in one dialog without showing the right panel first", async () => {
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  const image = artifact({ id: documentId, title: "Trail.png" });
+  const reading = context.mocks.deferred<void>();
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [image], nextCursor: null });
+  });
+  context.mocks.api(artifactCatalogContract.get, async ({ respond }) => {
+    await reading.promise;
+    return respond(
+      200,
+      fileArtifactDetail(image, {
+        filename: image.title,
+        contentType: "image/png",
+        fileId: "a0000000-0000-4000-a000-000000000012",
+        url: "https://files.example.test/trail.png",
+      }),
+    );
+  });
+  await setupPage(page);
+  click(await button("Trail.png"));
+
+  const dialog = await screen.findByRole("dialog", { name: "Artifact" });
+  expect(panel()).toBeEmptyDOMElement();
+  await expect(
+    findFastControl("button", "Close artifact", dialog),
+  ).resolves.toBeEnabled();
+
+  reading.resolve();
+  await expect(
+    screen.findByRole("dialog", { name: "Trail.png preview" }),
+  ).resolves.toBeInTheDocument();
+  expect(panel()).toBeEmptyDOMElement();
+});
 
 test("Deleting a file in the sidebar leaves a different preview open", async () => {
   await openArtifactsForDeletion();

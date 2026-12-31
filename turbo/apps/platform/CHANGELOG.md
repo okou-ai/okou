@@ -14,6 +14,30 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.7.0](https://github.com/okou-ai/okou/compare/app-v1.6.0...app-v1.7.0) (2026-12-31)
+
+
+### Features
+
+* **image:** enable qwen image 3.5 for everyone ([#61642](https://github.com/okou-ai/okou/issues/61642)) ([3a70d67](https://github.com/okou-ai/okou/commit/3a70d678babacf32961d29732671a8842d21bc4b))
+* sync built-in connector accounts and permissions from member event streams ([#61589](https://github.com/okou-ai/okou/issues/61589)) ([25308cb](https://github.com/okou-ai/okou/commit/25308cbed82a46608e0c0706d9b74cd867c3f120))
+* sync personal remote devices across web, ios and android ([#61588](https://github.com/okou-ai/okou/issues/61588)) ([ae3fb69](https://github.com/okou-ai/okou/commit/ae3fb69504b780083d6b20b0b43502ddaf4e7ebe))
+
+
+### Bug Fixes
+
+* **app:** make panel tabs respond to edge clicks and rapid switches ([#61654](https://github.com/okou-ai/okou/issues/61654)) ([c33d445](https://github.com/okou-ai/okou/commit/c33d44520416e90ec0f52b7eb5933d3210047f09))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.133.0
+    * @okouai/connectors bumped to 3.40.1
+    * @okouai/core bumped to 8.1072.0
+    * @okouai/ui bumped to 1.40.8
+
 ## [1.6.0](https://github.com/okou-ai/okou/compare/app-v1.5.1...app-v1.6.0) (2026-12-31)
 
 

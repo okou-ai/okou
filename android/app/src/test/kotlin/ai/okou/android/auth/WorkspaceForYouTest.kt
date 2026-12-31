@@ -6,6 +6,7 @@ import ai.okou.android.chat.ChatChanges
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.foryou.cardIds
 import ai.okou.android.settings.ProactiveSetting
+import ai.okou.android.settings.WorkspaceSettingsService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
@@ -73,7 +74,11 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
             check(
                 memberAuth(),
                 configure = {
-                    it.proactivePreferences = api.service.proactivePreferences
+                    it.settings =
+                        object : WorkspaceSettingsService by it.settings {
+                            override val proactivePreferences =
+                                api.service.settings.proactivePreferences
+                        }
                     if (it.identity.workspaceId == "org-a") it.forYou = feed
                 },
             ) { session, resources ->

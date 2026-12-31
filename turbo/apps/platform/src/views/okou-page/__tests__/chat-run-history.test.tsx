@@ -1372,7 +1372,9 @@ async function openProgress(enabled: boolean) {
   return { panel, send: await stream.promise, update, user, node };
 }
 
-async function reconnectDiagnosticsAfter(cause: "withdrawal" | "crash") {
+async function reconnectDiagnosticsAfter(
+  cause: "publication_withdrawn" | "timeout" | "crash",
+) {
   const sentry = context.mocks.sentry();
   initSentry();
   const network = context.mocks.browser.networkState(true);
@@ -1383,17 +1385,17 @@ async function reconnectDiagnosticsAfter(cause: "withdrawal" | "crash") {
     await screen.findByRole("complementary", { name: "Run activity" }),
   );
 
-  if (cause === "withdrawal") {
-    node.withdrawPublication();
-  } else {
+  if (cause === "crash") {
     node.crash();
+  } else {
+    node.closeTransport(cause);
   }
   await panel.findByText("Live updates paused");
   await rail.findByText("Live updates paused");
   expect(rail.getByText("Read source")).toBeInTheDocument();
   expect(panel.queryByText("10.0 t/s")).toBeNull();
   expect(node.activeConnections()).toBe(0);
-  expect(sentry.reports).toHaveLength(cause === "withdrawal" ? 0 : 1);
+  expect(sentry.reports).toHaveLength(cause === "crash" ? 1 : 0);
 
   mockNow(now() + 60_000, context.signal);
   network.changeTo(false);
@@ -1405,10 +1407,13 @@ async function reconnectDiagnosticsAfter(cause: "withdrawal" | "crash") {
   return sentry;
 }
 
-test("a withdrawn diagnostics publication pauses live statistics quietly until reconnect", async () => {
-  const sentry = await reconnectDiagnosticsAfter("withdrawal");
-  expect(sentry.reports).toStrictEqual([]);
-});
+test.each(["publication_withdrawn", "timeout"] as const)(
+  "live statistics pause quietly and reconnect after a streaming %s",
+  async (cause) => {
+    const sentry = await reconnectDiagnosticsAfter(cause);
+    expect(sentry.reports).toStrictEqual([]);
+  },
+);
 
 test("a node crash pauses live statistics and reports the lost stream once", async () => {
   const sentry = await reconnectDiagnosticsAfter("crash");
