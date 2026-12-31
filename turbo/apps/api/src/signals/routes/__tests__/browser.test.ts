@@ -743,7 +743,7 @@ async function setupBrowserAuthorizationScenario() {
   const created = await accept(
     authorizationClient().create({
       headers: bearerHeaders(launched.execution.sandboxToken),
-      body: {},
+      body: { presentation: { title: "查询物流进度" } },
     }),
     [200],
   );
@@ -783,10 +783,12 @@ async function assertForeignAuthorizationIsolation(
     approvalClient().get({
       headers: signIn(owned.actor),
       params: { actionId: requestToken },
+      query: { details: "grouped" },
     }),
     [200],
   );
   expect(ownerRead.body).toMatchObject({
+    dialog: { description: expect.stringContaining("查询物流进度") },
     threadId: launched.threadId,
     expiresAt: created.expiresAt,
     status: "pending",

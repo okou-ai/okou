@@ -454,11 +454,11 @@ test("keeps Gmail capability hints without mailbox reads under remediation", asy
 });
 
 test.each([
-  ["google-drive", "_googleDriveOAuthRemediation", true, true],
-  ["google-drive", "_googleDriveOAuthRemediation", false, false],
-  ["google-drive", "_googleDriveOAuthRemediation", false, true],
-  ["google-docs", "_googleDriveOAuthRemediation", true, true],
-  ["google-sheets", "_googleDriveOAuthRemediation", true, true],
+  ["google-drive", "_googleOAuthRemediation", true, true],
+  ["google-drive", "_googleOAuthRemediation", false, false],
+  ["google-drive", "_googleOAuthRemediation", false, true],
+  ["google-docs", "_googleOAuthRemediation", true, true],
+  ["google-sheets", "_googleOAuthRemediation", true, true],
   ["google-docs", "_googleDocsOAuthRemediation", true, true],
   ["google-sheets", "_googleSheetsOAuthRemediation", true, true],
 ] as const)(
@@ -466,8 +466,6 @@ test.each([
   async (slug, key, enabled, enabledAtCompletion) => {
     const actor = createBddApi(context).user();
     await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-      _googleOAuthRemediation: !enabled,
-      _googleSlidesOAuthRemediation: !enabled,
       [key]: enabled,
     });
     mockGoogleDriveConnectorOAuth();

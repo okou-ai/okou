@@ -211,7 +211,7 @@ internal class WorkspaceApprovalCardTest : ConversationActionCardTestFixture() {
                 toolContext = "google-workspace-drive-mcp · share_file · drive · user@example.com",
             )
         backend.onRead = { _, _ -> pendingMemberForm(payload) }
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleDriveOAuthRemediation"))
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
         render { ElicitationActionCard(request) }
         awaitCardText("Allow once").clickAndExpect { await("Response submitted") }
         onIdle {
@@ -222,11 +222,11 @@ internal class WorkspaceApprovalCardTest : ConversationActionCardTestFixture() {
 
     @Test
     fun workspaceSwitchEnablesDirectActionsForTheScopesOfferedByThisForm() {
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
+        switches.value = FeatureSwitchSnapshot(full = emptySet())
         render { ElicitationActionCard(request) }
         await("Share file?")
         text("Submit").assertIsNotEnabled()
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleDriveOAuthRemediation"))
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
         waitGone(hasText("Submit"), 5_000)
         text("Always").performClick()
         awaitCardText("Always allow this file").clickAndExpect { await("Response submitted") }

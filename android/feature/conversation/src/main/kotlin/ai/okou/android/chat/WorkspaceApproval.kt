@@ -119,10 +119,6 @@ fun McpElicitationPayload.workspaceApproval(
     if (source == null || !workspaceElicitationSource.matches(source)) return null
     val rollout =
         when (source) {
-            "google-drive",
-            "google-workspace-drive-mcp" -> "_googleDriveOAuthRemediation"
-            "google-slides",
-            "google-workspace-slides-mcp" -> "_googleSlidesOAuthRemediation"
             "google-docs",
             "google-workspace-docs-mcp" -> "_googleDocsOAuthRemediation"
             "google-sheets",

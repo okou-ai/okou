@@ -227,7 +227,7 @@ function createVoiceDraftMutations(
     }
     const upload = await set(data.startUpload$, id, signal);
     signal.throwIfAborted();
-    await set(
+    const result = await set(
       capture.start$,
       {
         append: async (samples, sequence) => {
@@ -248,11 +248,16 @@ function createVoiceDraftMutations(
       signal,
     );
     signal.throwIfAborted();
+    if (result?.status === "permission-denied") {
+      set(data.discardUpload$, id, signal);
+    }
+    return result;
   });
   const finish$ = command(async ({ set }, signal: AbortSignal) => {
     await set(capture.finish$, signal);
     signal.throwIfAborted();
-    return await set(deliver$, signal);
+    const clipId = await set(deliver$, signal);
+    return clipId ? ({ status: "delivered", clipId } as const) : undefined;
   });
   return { start$, finish$, discard$ };
 }
@@ -366,13 +371,13 @@ function createVoiceActionBindings(
           : pending === "starting"
             ? set(start$, set(resetStart$, signal))
             : set(finish$, signal);
-      const clipId = await operation.finally(() => {
+      const result = await operation.finally(() => {
         if (get(invocation$) === invocation) {
           set(invocation$, { action: pending, active: false });
         }
       });
       signal.throwIfAborted();
-      return clipId ?? undefined;
+      return result ?? undefined;
     },
   );
   const root$ = state<{ readonly element: HTMLElement } | null>(null);

@@ -213,7 +213,9 @@ test.each([
     const { writes } = installApproval(context, view);
     await chatWithActions(context, actionLink);
     const card = await approvalCard(view.dialog.title);
-    await user.click(card.getByText("Details"));
+    await user.click(
+      card.getByText(view.dialog.reviewRequired ? "Review" : "Details"),
+    );
     const dialog = within(await screen.findByRole("dialog"));
     for (const detail of view.dialog.details) {
       expect(dialog.getByText(detail)).toBeInTheDocument();
@@ -236,6 +238,68 @@ test.each([
     ]);
   },
 );
+test("grouped approvals preview names, keep permissions visible and approve from the card", async () => {
+  const user = userEvent.setup();
+  const view = remote([control(), network()]);
+  view.dialog = {
+    ...view.dialog,
+    details: [],
+    reviewRequired: false,
+    groups: [
+      {
+        type: "group",
+        title: "Devices",
+        description: "Run commands",
+        icon: "terminal",
+        previewCount: 1,
+        items: [{ label: "Build Mac" }, { label: "Test Mac" }],
+      },
+      {
+        type: "group",
+        title: "Network",
+        description: "Forward traffic",
+        previewCount: 0,
+        items: [{ label: "Workstation" }],
+      },
+    ],
+  };
+  const { writes } = installApproval(context, view);
+  await chatWithActions(context, actionLink);
+  const card = await approvalCard(view.dialog.title);
+  await user.click(card.getByText("Details"));
+  const panel = await screen.findByRole("dialog");
+  const dialog = within(panel);
+  expect(dialog.getByText("Build Mac")).toBeInTheDocument();
+  expect(dialog.queryByText("Test Mac")).toBeNull();
+  expect(dialog.queryByText("Workstation")).toBeNull();
+  const more = await findFastControl("button", /show more/i, panel);
+  more.focus();
+  await user.keyboard("{Enter}");
+  expect(dialog.getByText("Test Mac")).toBeInTheDocument();
+  await user.click(dialog.getByText("Forward traffic"));
+  expect(dialog.getByText("Workstation")).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(card.getByText("Details")).toHaveFocus();
+  });
+  await user.click(card.getByLabelText(/more/i));
+  await user.click(await screen.findByText(/24 hours/i));
+  expect(writes).toStrictEqual([]);
+  await user.click(card.getByText(/24 hours/i));
+  await card.findByText("Approved · Task queued");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(writes).toStrictEqual([
+    {
+      id: reviewId,
+      decision: {
+        choice: "approve",
+        duration: "24h",
+        reviewedPolicy: "1h,24h",
+      },
+    },
+  ]);
+});
+
 test("the standalone device batch requires review of both services even with one duration", async () => {
   const user = userEvent.setup();
   const view = remote([control(), network()], ["1h"]);
@@ -243,7 +307,7 @@ test("the standalone device batch requires review of both services even with one
   await standalone(context, path);
   const card = await approvalCard(view.dialog.title);
   expect(card.queryByLabelText(/more/i)).toBeNull();
-  await user.click(card.getByText(/1 hour/i));
+  await user.click(card.getByText("Review"));
   const dialog = within(await screen.findByRole("dialog"));
   expect(dialog.getByText(/exec, fs, desktop, resources/u)).toBeInTheDocument();
   expect(dialog.getByText(/forward/u)).toBeInTheDocument();

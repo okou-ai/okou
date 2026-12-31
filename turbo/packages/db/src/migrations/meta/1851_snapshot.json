@@ -1,5 +1,5 @@
 {
-  "id": "81d63912-9a6d-470b-9e2b-417bfcc6af5f",
+  "id": "0f284f8b-43d4-4ea9-b066-0b05a62fff73",
   "prevId": "55bfbd56-c2d0-4779-b526-1600c4834f84",
   "version": "7",
   "dialect": "postgresql",
@@ -5416,6 +5416,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "presentation": {
+          "name": "presentation",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "resume_on": {
           "name": "resume_on",
           "type": "text",
@@ -9449,13 +9455,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "has_local_agent_session": {
-          "name": "has_local_agent_session",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "supported_capabilities": {
           "name": "supported_capabilities",
           "type": "jsonb",
@@ -9625,34 +9624,6 @@
           ],
           "isUnique": true,
           "where": "gateway_credential_hash IS NOT NULL AND revoked_at IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_computer_use_hosts_with_sessions": {
-          "name": "idx_computer_use_hosts_with_sessions",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "has_local_agent_session AND revoked_at IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

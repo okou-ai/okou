@@ -199,7 +199,7 @@ test("pf-345 (1/3) reuses the exact Google Drive connector account per default a
   expect(chatAccountId).not.toBe(defaultId);
   await apis.connectors.updateFeatureSwitches(
     { ...owner, orgRole: "org:member", email: "picker-default@example.test" },
-    { _googleDriveOAuthRemediation: true },
+    { _googleOAuthRemediation: true },
   );
 
   const thread = await accept(
@@ -359,8 +359,7 @@ test("picker requires a separate OAuth connection and refreshes it with its issu
   const baseTime = now();
   mockNow(baseTime);
   await apis.connectors.updateFeatureSwitches(actor, {
-    _googleDriveOAuthRemediation: true,
-    _googleSlidesOAuthRemediation: true,
+    _googleOAuthRemediation: true,
   });
   const drive = await connectGoogleDriveAccount(
     apis,
@@ -393,7 +392,7 @@ test("picker requires a separate OAuth connection and refreshes it with its issu
     accessToken: "drive-access-legacy",
   });
   await apis.connectors.updateFeatureSwitches(actor, {
-    _googleDriveOAuthRemediation: false,
+    _googleOAuthRemediation: false,
   });
   mockNow(baseTime + 3550 * 1000);
   const recorder = mockGoogleDriveConnectorOAuth({
@@ -419,7 +418,7 @@ test("picker reads through Drive MCP only for the same account and never retries
     email: "picker@example.test",
   } satisfies ApiTestUser;
   await apis.connectors.updateFeatureSwitches(actor, {
-    _googleDriveOAuthRemediation: true,
+    _googleOAuthRemediation: true,
   });
   const subject = randomUUID();
   const regular = await connectGoogleDriveAccount(
