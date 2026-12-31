@@ -7,6 +7,7 @@ import {
   panelRouteParams$,
   pathParams$,
   sidebarSearchParams$,
+  sidebarSection$,
   updateSidebarSearchParams$,
 } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
@@ -46,6 +47,24 @@ export const desktopChatList$ = computed((get) => {
     !get(mobileChatViewport$) &&
     (layout === "chat" || (layout === "sidebar" && get(desktopWorkspaceMode$)))
   );
+});
+
+// Only lists with a current selection own the previous/next shortcuts.
+// In particular, a connector row can launch authorization.
+export const sidebarNavigationTarget$ = computed((get) => {
+  const section = get(sidebarSection$);
+  if (!get(desktopWorkspaceMode$)) {
+    // A mobile directory also lives at /, but is not the chat list.
+    return section === "chats" && isChatRoute(get(activeRoute$))
+      ? section
+      : null;
+  }
+  if (!get(desktopChatList$)) {
+    return null;
+  }
+  return section === "chats" || section === "devices" || section === "artifacts"
+    ? section
+    : null;
 });
 
 // The hosted app ships separately. Only a Mac helper that can move the

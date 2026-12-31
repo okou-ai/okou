@@ -25,7 +25,7 @@ import {
 import { panelCollapsed$, panelSession$ } from "./panel-location.ts";
 import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 
-function tabId(params: URLSearchParams) {
+export function panelTabId(params: URLSearchParams) {
   const path = panelPath(params);
   // Selecting a draft can reuse the thread's mail runtime.
   const draft =
@@ -46,7 +46,7 @@ const activePanelTab$ = computed((get) => {
   const query = new URLSearchParams(params);
   query.delete("pnl_fullscreen");
   query.delete("pnl_collapsed");
-  return { id: tabId(params), icon, query: query.toString() };
+  return { id: panelTabId(params), icon, query: query.toString() };
 });
 
 // The tab strip can still be showing the last saved rows when the user
@@ -237,7 +237,7 @@ export const beforePanelChange$ = command(
     if (!active) {
       return;
     }
-    const leaving = tabId(next) !== active.id;
+    const leaving = panelTabId(next) !== active.id;
     const folded = get(panelCollapsed$);
     const folding = !leaving && !folded && next.get("pnl_collapsed") === "1";
     if (!leaving && !folding) {

@@ -100,6 +100,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Use Qwen Image 3.5 for image generation and editing in place of Qwen Image 3.",
     enabled: true,
   },
+  [FeatureSwitchKey.ApprovalPresentation]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Include task context written by the agent in approval details.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -368,7 +374,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Enable the Zoom connector (OAuth 2.0) for meetings, past participants, and cloud recordings access",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.RealAgentInPreview]: {
     maintainer: "ethan@okou.ai",

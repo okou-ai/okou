@@ -1,3 +1,4 @@
+import { approvalGuidance } from "../../lib/approval";
 import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { Command } from "commander";
 import {
@@ -20,6 +21,7 @@ interface Options extends AccountMutationOptions {
 
 export const connectorOAuthStartCommand = addAccountMutationOptions(
   new Command("start")
+    .addHelpText("after", approvalGuidance["connector.authorize"])
     .description(
       "Start an existing OAuth, OpenID, or automatic member connection flow",
     )

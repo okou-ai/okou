@@ -26,12 +26,12 @@ private class MailActions : Dispatcher() {
     override fun dispatch(request: RecordedRequest): MockResponse {
         if (request.method != "GET") return MockResponse().setResponseCode(405)
         val args =
-            when (request.path) {
+            when (request.requestUrl?.encodedPath) {
                 "/api/chat/actions/$draftAction" -> """{"draftId":"$firstMailId"}"""
                 "/api/chat/actions/$batchAction" -> """{"batchId":"$mailBatchId"}"""
                 else -> return MockResponse().setResponseCode(404)
             }
-        val id = request.path!!.substringAfterLast('/')
+        val id = request.requestUrl!!.pathSegments.last()
         return """{"schemaVersion":1,"actionId":"$id","threadId":"thread",
             "request":{"actionType":"email.review","arguments":$args},"status":"pending",
             "continued":false,"dialog":{"title":"Check emails","description":"Review emails",

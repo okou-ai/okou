@@ -512,6 +512,11 @@ pub const USE_MOCK_CLAUDE_ENV: &str = "USE_MOCK_CLAUDE";
 /// guest-agent treats `true` or `1` as enabled.
 pub const USE_MOCK_CODEX_ENV: &str = "USE_MOCK_CODEX";
 
+/// Whether the runner and guest should select mock Codex for this flag value.
+pub fn mock_codex_enabled(value: &str) -> bool {
+    matches!(value, "true" | "1")
+}
+
 /// Optional test/debug override for the mock Claude binary path.
 ///
 /// Unset means the guest-agent uses its compiled default mock binary path.

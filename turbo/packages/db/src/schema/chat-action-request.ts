@@ -13,6 +13,7 @@ import {
 import type {
   ActionArguments,
   ActionDialog,
+  ActionPresentation,
   ActionResult,
 } from "@okouai/db/jsonb-contracts/chat-action-request";
 import { chatThreads } from "./chat-thread";
@@ -29,6 +30,7 @@ export const chatActionRequests = pgTable(
     schemaVersion: smallint("schema_version").notNull().default(1),
     arguments: jsonb("arguments").$type<ActionArguments>().notNull(),
     dialog: jsonb("dialog").$type<ActionDialog>().notNull(),
+    presentation: jsonb("presentation").$type<ActionPresentation>(),
     resumeOn: text("resume_on")
       .$type<"approved" | "decided" | "explicit" | "never">()
       .notNull(),

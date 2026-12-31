@@ -53,6 +53,7 @@ beforeEach(async () => {
   const reset = (command: Command) => {
     for (const option of [
       "json",
+      "approval",
       "startDate",
       "endDate",
       "startingAfter",
@@ -168,6 +169,9 @@ describe("okou wallet", () => {
   it("uses integer cents, an explicit stable intent and test mode without exposing extra provider fields", async () => {
     let requestBody: unknown;
     server.use(
+      http.get(`${origin}/api/feature-switches/enabled`, () => {
+        return HttpResponse.json({ enabled: ["approvalPresentation"] });
+      }),
       http.post(`${origin}/api/wallet/spend`, async ({ request }) => {
         requestBody = await request.json();
         return HttpResponse.json({
@@ -190,10 +194,13 @@ describe("okou wallet", () => {
       spend.merchantUrl,
       "--context",
       context,
+      "--approval",
+      JSON.stringify({ title: "Compare supplier prices" }),
       "--test",
       "--json",
     ]);
     expect(requestBody).toEqual({
+      presentation: { title: "Compare supplier prices" },
       intentId,
       amount: 3500,
       currency: "usd",
@@ -256,6 +263,9 @@ describe("okou wallet", () => {
       const url = new URL(spend.approvalUrl);
       let body: unknown;
       server.use(
+        http.get(`${origin}/api/feature-switches/enabled`, () => {
+          return HttpResponse.json({ enabled: [] });
+        }),
         http.post(`${origin}/api/wallet/connect`, async ({ request }) => {
           body = await request.json();
           return HttpResponse.json({
@@ -264,7 +274,16 @@ describe("okou wallet", () => {
           });
         }),
       );
-      await run(json ? ["connect", "--json"] : ["connect"]);
+      await run(
+        json
+          ? [
+              "connect",
+              "--json",
+              "--approval",
+              JSON.stringify({ title: "Review access" }),
+            ]
+          : ["connect"],
+      );
       expect(body).toStrictEqual({});
       if (json) {
         expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toStrictEqual({

@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
 import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { Command, InvalidArgumentError } from "commander";
 import chalk from "chalk";
@@ -32,6 +34,7 @@ interface TransactionsOptions extends JsonOption {
 
 interface AccessRequestOptions {
   readonly reason: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string;
 }
 
@@ -81,6 +84,7 @@ async function runBankingRequest(
 
 const accessRequestCommand = new Command()
   .name("access-request")
+  .addOption(approvalOption("bank.access"))
   .description("Ask the current web chat user to grant banking access")
   .requiredOption("--reason <purpose>", "Why banking data is needed")
   .requiredOption(
@@ -108,6 +112,7 @@ const accessRequestCommand = new Command()
       const url = await requestChatAction(
         { actionType: "bank.access", arguments: { reason } },
         callback?.prompt,
+        options.approval,
       );
       console.log("Banking access requires user approval:");
       console.log(url);
