@@ -48,24 +48,35 @@ function apple(options = {}) {
         relationships: { territory: { data: { id } } },
       })),
     "/v1/builds": [
-      { id: "b", attributes: { ...testable, ...options.buildAttrs } },
+      {
+        id: "b",
+        attributes: {
+          ...testable,
+          buildAudienceType: "APP_STORE_ELIGIBLE",
+          ...options.buildAttrs,
+        },
+      },
     ],
     "/v1/builds/b/buildBetaDetail": {
       data: {
         attributes: {
           internalBuildState: options.internalState ?? "IN_BETA_TESTING",
-          externalBuildState: "IN_BETA_TESTING",
+          externalBuildState: options.externalState ?? "IN_BETA_TESTING",
         },
       },
     },
     [`/v1/apps/${appId}/betaGroups`]: [
-      { id: "i", attributes: { name: "Team", isInternalGroup: true } },
-      { id: "e", attributes: { name: "Public", isInternalGroup: false } },
+      { id: "i", attributes: { name: "Internal", isInternalGroup: true } },
+      { id: "e", attributes: { name: "Public Beta", isInternalGroup: false } },
+      { id: "p", attributes: { name: "Partners", isInternalGroup: false } },
     ],
-    "/v1/betaGroups/i/relationships/builds": [{ id: "b" }],
+    "/v1/betaGroups/i/relationships/builds": options.internalBuilds ?? [
+      { id: "b" },
+    ],
     "/v1/betaGroups/e/relationships/builds": options.externalBuilds ?? [
       { id: "b" },
     ],
+    "/v1/betaGroups/p/relationships/builds": [{ id: "b" }],
   };
   const read = async (path) => {
     const result = resources[path.split("?")[0]];
@@ -89,8 +100,7 @@ const beta = {
   channel: "testflight",
   version,
   build,
-  internalGroup: "Team",
-  externalGroups: "Public",
+  internalGroup: "Internal",
 };
 const product = {
   trackId: Number(appId),
@@ -170,19 +180,23 @@ test("verifies a previously public minimum against a newer live replacement and 
 
 test("TestFlight requires a currently valid build assigned to each supported group", async () => {
   assert.deepEqual((await verifyDistribution(apple(), beta)).groups, [
-    "Team",
-    "Public",
+    "Internal",
+    "Public Beta",
   ]);
   await assert.rejects(
     verifyDistribution(
       apple({ internalState: "READY_FOR_BETA_TESTING" }),
       beta,
     ),
-    /not in testing for group Team/,
+    /not in testing for group Internal/,
+  );
+  await assert.rejects(
+    verifyDistribution(apple({ internalBuilds: [] }), beta),
+    /unavailable to Internal/,
   );
   await assert.rejects(
     verifyDistribution(apple({ externalBuilds: [] }), beta),
-    /unavailable to Public/,
+    /unavailable to Public Beta/,
   );
   await assert.rejects(
     verifyDistribution(
@@ -195,6 +209,29 @@ test("TestFlight requires a currently valid build assigned to each supported gro
     verifyDistribution(apple({ buildAttrs: { expired: true } }), beta),
     /expired/,
   );
+});
+
+test("an assigned build waiting for external review cannot authorize a TestFlight upgrade", async () => {
+  await assert.rejects(
+    verifyDistribution(apple({ externalState: "WAITING_FOR_BETA_REVIEW" }), {
+      ...beta,
+      externalGroups: "",
+    }),
+    /not in testing for group Public Beta/,
+  );
+});
+
+test("configured groups extend the required TestFlight audience", async () => {
+  const options = { ...beta, externalGroups: "Partners" };
+  await assert.rejects(
+    verifyDistribution(apple({ externalBuilds: [{ id: "older" }] }), options),
+    /unavailable to Public Beta/,
+  );
+  assert.deepEqual((await verifyDistribution(apple(), options)).groups, [
+    "Internal",
+    "Partners",
+    "Public Beta",
+  ]);
 });
 
 function publisher(head, overrides = {}) {
@@ -310,8 +347,9 @@ test("PRs accept only fresh, scope-matched receipts from the latest main dispatc
       };
     };
   assert.equal(
-    (await readAvailability(read([run]), repo, "US,JP", now))["app-store"]
-      .commit,
+    (await readAvailability(read([run]), repo, { countries: "US,JP" }, now))[
+      "app-store"
+    ].commit,
     sha,
   );
   for (const [reader, regions] of [
@@ -321,13 +359,16 @@ test("PRs accept only fresh, scope-matched receipts from the latest main dispatc
     [read([run], 86400000), "US,JP"],
     [read([{ ...run, head_branch: "feature" }]), "US,JP"],
   ])
-    assert.deepEqual(await readAvailability(reader, repo, regions, now), {});
+    assert.deepEqual(
+      await readAvailability(reader, repo, { countries: regions }, now),
+      {},
+    );
 });
 
-test("a beta receipt stops authorizing a raise when the Apple build expires", async () => {
+test("a TestFlight raise requires a live receipt for the full supported audience", async () => {
   const now = Date.parse("2026-11-23T12:00:00Z");
   const repository = "okou-ai/okou";
-  const read = (expiry) => async (path) =>
+  const read = (expiry, audience) => async (path) =>
     path.includes("workflows/")
       ? {
           workflow_runs: [
@@ -352,7 +393,7 @@ test("a beta receipt stops authorizing a raise when the Apple build expires", as
               conclusion: "success",
               steps: [
                 {
-                  name: `iOS availability receipt testflight ${version} ${build} ${sha} ${"b".repeat(64)} ${expiry} -`,
+                  name: `iOS availability receipt testflight ${version} ${build} ${sha} ${createHash("sha256").update(audience).digest("hex")} ${expiry} -`,
                   conclusion: "success",
                   completed_at: new Date(now - 1000).toISOString(),
                 },
@@ -360,16 +401,41 @@ test("a beta receipt stops authorizing a raise when the Apple build expires", as
             },
           ],
         };
+  const audience = JSON.stringify(["Internal", "Public Beta"]);
+  const receipt = read(now + 1, audience);
+  const expected = { testflight: { version, build, commit: sha } };
   assert.deepEqual(
-    (await readAvailability(read(now + 1), repository, "", now)).testflight,
-    { version, build, commit: sha },
+    await readAvailability(receipt, repository, {}, now),
+    expected,
   );
-  assert.deepEqual(await readAvailability(read(now), repository, "", now), {});
+  assert.deepEqual(
+    await readAvailability(read(now, audience), repository, {}, now),
+    {},
+  );
+  for (const incomplete of [
+    "Internal",
+    JSON.stringify(["Internal", "Partners"]),
+  ]) {
+    assert.deepEqual(
+      await readAvailability(read(now + 1, incomplete), repository, {}, now),
+      {},
+    );
+  }
+  const config = { externalGroups: "Public Beta\nPartners" };
+  assert.deepEqual(
+    await readAvailability(receipt, repository, config, now),
+    {},
+  );
+  const extended = JSON.stringify(["Internal", "Partners", "Public Beta"]);
+  assert.deepEqual(
+    await readAvailability(read(now + 1, extended), repository, config, now),
+    expected,
+  );
 });
 
-test("internal-only builds are valid for TestFlight availability", async () => {
+test("internal-only builds cannot authorize a TestFlight upgrade", async () => {
   const internal = apple({
     buildAttrs: { buildAudienceType: "INTERNAL_ONLY" },
   });
-  assert.equal((await verifyDistribution(internal, beta)).appleBuildId, "b");
+  await assert.rejects(verifyDistribution(internal, beta), /external testing/);
 });
