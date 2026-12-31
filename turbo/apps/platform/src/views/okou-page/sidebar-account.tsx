@@ -45,10 +45,7 @@ import { openClerkAccountSettings$ } from "../../signals/clerk-account-settings.
 import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
 import { refreshAccountMenuOnOpen$ } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import {
-  macWorkspaceTitlebar$,
-  type AccountAction,
-} from "../../signals/okou-page/nav.ts";
+import type { AccountAction } from "../../signals/okou-page/nav.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   openDefaultSettings$,
@@ -126,7 +123,6 @@ function renderAccountTrigger(
   visible: boolean,
   avatarShape: "circle" | "square",
   expanded: boolean,
-  workspaceMenu: boolean,
 ) {
   const size = expanded ? "sm" : "md+";
   const avatar = visible ? (
@@ -153,7 +149,7 @@ function renderAccountTrigger(
           : "shrink-0 p-0"
       }
     >
-      {workspaceMenu ? (
+      {expanded ? (
         <span className="relative shrink-0">
           {avatar}
           <PendingInvitationsBadge />
@@ -700,7 +696,6 @@ export function AccountDropdown({
   const viewSignal = useViewSignal();
   // The account mark aligns with the rounded-square workspace logo in the rail.
   const avatarShape = "square";
-  const workspaceMenu = useGet(macWorkspaceTitlebar$) && expanded;
 
   const handleMenuOpenChange = (open: boolean) => {
     if (!open) {
@@ -725,7 +720,6 @@ export function AccountDropdown({
             accountVisible,
             avatarShape,
             expanded,
-            workspaceMenu,
           )}
         />
 
@@ -739,7 +733,7 @@ export function AccountDropdown({
             display={accountDisplay}
             visible={accountVisible}
           />
-          {workspaceMenu && <OrgSwitcher submenu />}
+          {expanded && <OrgSwitcher submenu />}
           <AccountUsageGroup
             onOpenCreditBalance={handleOpenCreditBalance}
             onOpenModel={handleOpenModel}

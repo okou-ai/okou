@@ -195,8 +195,6 @@ struct HostRequest<'a> {
 #[serde(rename_all = "camelCase")]
 struct AccessRequest<'a> {
     endpoint_id: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    catalog: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -532,16 +530,12 @@ impl ApiClient {
         &self,
         connection_id: &str,
         endpoint_id: &str,
-        catalog: bool,
     ) -> Result<serde_json::Value, ApiError> {
         let url = format!(
             "{}/api/computer-use/hosts/{connection_id}/v3-access",
             self.base_url
         );
-        let body = AccessRequest {
-            endpoint_id,
-            catalog: catalog.then_some(true),
-        };
+        let body = AccessRequest { endpoint_id };
         self.authed_post_json(&url, &body, Duration::from_secs(10))
             .await
     }
@@ -666,7 +660,7 @@ mod tests {
         .await;
         let token = TokenManager::static_token("test".into()).unwrap();
         let client = ApiClient::with_token_manager(server.url(), Arc::new(token)).unwrap();
-        let access = || client.v3_access("host", "endpoint", false);
+        let access = || client.v3_access("host", "endpoint");
         assert!(matches!(access().await, Err(ApiError::Unauthorized)));
         assert!(matches!(access().await, Err(ApiError::Forbidden)));
         assert!(matches!(
@@ -693,23 +687,16 @@ mod tests {
         let body = json!({"endpointId": endpoint_id});
         let mut device = body.clone();
         device["hostId"] = json!("host");
-        let mut catalog = body.clone();
-        catalog["catalog"] = json!(true);
-        for (request_catalog, expected) in [(false, body), (true, catalog)] {
-            let access = api
-                .mock_async(|when, then| {
-                    when.method(POST)
-                        .path("/api/computer-use/hosts/host/v3-access")
-                        .json_body(expected);
-                    then.json_body(json!({"control":0,"network":0}));
-                })
-                .await;
-            client
-                .v3_access("host", &endpoint_id, request_catalog)
-                .await
-                .unwrap();
-            access.assert_async().await;
-        }
+        let access = api
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/api/computer-use/hosts/host/v3-access")
+                    .json_body(body);
+                then.json_body(json!({"control":0,"network":0}));
+            })
+            .await;
+        client.v3_access("host", &endpoint_id).await.unwrap();
+        access.assert_async().await;
         let token = api
             .mock_async(|when, then| {
                 when.method(POST)

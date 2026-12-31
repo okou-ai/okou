@@ -64,7 +64,6 @@ import {
 } from "../../signals/route.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { WorkspaceCreateMenu } from "./workspace-create-menu.tsx";
-import { OrgSwitcher } from "./org-switcher.tsx";
 import {
   AccountDropdownContainer,
   SidebarChats,
@@ -121,9 +120,13 @@ function OpenTab({ section }: { readonly section: SidebarSection }) {
     <span
       aria-hidden
       className={cn(
-        "pointer-events-none absolute top-0 -bottom-[0.5px] -z-10 rounded-t-xl border border-b-0 border-border bg-workspace-canvas",
-        "before:absolute before:right-full before:bottom-0 before:size-2.5 before:bg-[radial-gradient(circle_at_0_0,transparent_9.25px,var(--color-border)_9.5px,var(--color-border)_10px,var(--color-workspace-canvas)_10.25px)]",
-        "after:absolute after:bottom-0 after:left-full after:size-2.5 after:bg-[radial-gradient(circle_at_100%_0,transparent_9.25px,var(--color-border)_9.5px,var(--color-border)_10px,var(--color-workspace-canvas)_10.25px)]",
+        // The top border adds exactly one rendered hairline to the tab height,
+        // even when WebKit rounds the sheet's border up at the current zoom.
+        "pointer-events-none absolute top-0 -z-10 box-content h-full rounded-t-xl border border-b-0 border-border bg-workspace-canvas",
+        // Fade from the border color at zero alpha. Older WebKit blends
+        // `transparent` through black, leaving dark specks along both curves.
+        "before:absolute before:right-full before:bottom-0 before:size-2.5 before:bg-[radial-gradient(circle_at_0_0,hsl(var(--border)/0)_9.25px,var(--color-border)_9.5px,var(--color-border)_10px,var(--color-workspace-canvas)_10.25px)]",
+        "after:absolute after:bottom-0 after:left-full after:size-2.5 after:bg-[radial-gradient(circle_at_100%_0,hsl(var(--border)/0)_9.25px,var(--color-border)_9.5px,var(--color-border)_10px,var(--color-workspace-canvas)_10.25px)]",
         "motion-safe:transition-[left,right] motion-safe:before:transition-opacity",
         switchMotion,
         "motion-safe:before:duration-300",
@@ -191,7 +194,7 @@ function SidebarSwitches() {
   return (
     <nav
       className={cn(
-        "relative isolate z-1 hidden h-10 w-fit min-w-0 items-center md:flex",
+        "relative isolate hidden h-10 w-fit min-w-0 items-center md:flex",
         // A switch is a 32px slot and the gap before it. The first keeps the
         // full gap at every width, so its icon stays on the rows' axis.
         "[--start:2.5rem] [--gap:0.5rem] [--step:calc(2rem+var(--gap))] @max-[17rem]:[--gap:0.25rem] @max-[15.5rem]:[--gap:0rem]",
@@ -667,8 +670,8 @@ export function WorkspaceSidebarHeader({
     <div
       className={cn(
         SIDEBAR_INSET_CLASS,
-        "hidden md:flex shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
-        titlebar ? "h-12 justify-between" : "h-14",
+        "hidden md:flex shrink-0 items-center justify-between gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+        titlebar ? "h-12" : "h-14",
         // Only the controls intercept the resize seam as it passes underneath.
         pinned &&
           "absolute top-0 inset-x-0 z-2 min-w-max gap-1 pointer-events-none *:pointer-events-auto [&_a]:[-webkit-user-drag:none]",
@@ -679,11 +682,6 @@ export function WorkspaceSidebarHeader({
         <WorkspaceSidebarToggle hidden={hidden} />
       ) : (
         <span aria-hidden className={SIDEBAR_ICON_SLOT_CLASS} />
-      )}
-      {!titlebar && (
-        <div className="min-w-0 flex-1">
-          <OrgSwitcher sidebar />
-        </div>
       )}
       {!mobile && <WorkspaceCreateMenu />}
     </div>
@@ -792,7 +790,9 @@ export function WorkspaceSidebar() {
     >
       {!pinned && <WorkspaceSidebarHeader />}
       <DirectoryHeading section={section} />
-      <div className="@container shrink-0">
+      {/* Older WebKit gives the query container its own stacking context.
+          Raise it above the sheet so the tab covers the top border. */}
+      <div className="@container z-1 shrink-0">
         <SidebarSwitches />
       </div>
       <div

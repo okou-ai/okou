@@ -606,7 +606,6 @@ test("Switching directories preserves the draft editor, project actions and side
     threadPath + "?pnl_type=chat&pnl_threadId=" + other.id + "#review",
   );
   expect(screen.queryByTestId("labeled-nav-rail")).toBeNull();
-  await expect(button("Switch workspace")).resolves.toBeInTheDocument();
   await fill(await findComposerEditor(), "Review the release draft");
   await within(panel()).findByText("Pending review", {
     selector: '[data-testid="chat-thread-header-title"]',

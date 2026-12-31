@@ -4,7 +4,6 @@ import {
   type IrohHostTransport,
   NODE_V3_PRESENCE,
   NODE_TUNNEL_V3_CAPABILITY,
-  NODE_TERMINAL_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   REMOTE_SHARE_CAPABILITY,
@@ -37,9 +36,7 @@ import {
   bodyResultOf,
   pathParamsOf,
 } from "../context/request";
-import { currentRequestRuntime } from "../../lib/request-runtime";
-import { catalogAdmission } from "../../lib/agent-catalog-relay";
-import { authorization$, request$, setResHeader$ } from "../context/hono";
+import { authorization$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
   computerUseHostRealtime,
@@ -589,7 +586,7 @@ const v3AccessRoute = Object.freeze({
 const v3Access$ = hostBodyHandler(
   pathParamsOf(v3AccessRoute),
   bodyResultOf(v3AccessRoute),
-  async ({ get, set }, { auth, params, body }, signal) => {
+  async ({ set }, { auth, params, body }, signal) => {
     if (!body.endpointId) {
       return invalidConnection;
     }
@@ -598,7 +595,6 @@ const v3Access$ = hostBodyHandler(
       { ...auth.identity, ...params, endpointId: body.endpointId },
       signal,
     );
-    const catalog = currentRequestRuntime()?.storage.AGENT_CATALOG;
     if (
       !host?.supportedCapabilities.includes(NODE_V3_PRESENCE) ||
       requiredHostUpgrade(host)
@@ -609,22 +605,6 @@ const v3Access$ = hostBodyHandler(
     return {
       status: 200 as const,
       body: {
-        ...(body.catalog &&
-        catalog &&
-        host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)
-          ? {
-              catalog: await catalogAdmission(
-                catalog,
-                auth.identity,
-                get(request$).url,
-                {
-                  role: "host",
-                  id: host.id,
-                  endpointId: body.endpointId,
-                },
-              ),
-            }
-          : {}),
         control: host.controlRevocation,
         network: host.networkRevocation,
         endpointId: body.endpointId,

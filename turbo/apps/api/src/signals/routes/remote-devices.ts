@@ -42,12 +42,6 @@ import {
 } from "@okouai/api-contracts/contracts/remote-devices";
 
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { currentRequestRuntime } from "../../lib/request-runtime";
-import { catalogAdmission } from "../../lib/agent-catalog-relay";
-import {
-  NODE_TERMINAL_CAPABILITY,
-  supportsTunnelV3,
-} from "@okouai/api-contracts/contracts/node-tunnel";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import {
@@ -150,62 +144,6 @@ const agentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await set(syncAgentHosts$, owner, since, signal);
   signal.throwIfAborted();
   return { status: 200 as const, body };
-});
-
-const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const request = await get(bodyResultOf(remoteDevicesContract.agentCatalog));
-  signal.throwIfAborted();
-  if (!request.ok) {
-    return request.response;
-  }
-  const owner = get(organizationAuthContext$);
-  if ((await get(verificationDecision$)) === false) {
-    return verificationRequired;
-  }
-  const namespace = currentRequestRuntime()?.storage.AGENT_CATALOG;
-  if (!namespace) {
-    return providerUnavailable("Catalog relay unavailable");
-  }
-  const rows = await get(db$)
-    .select({
-      id: computerUseHosts.id,
-      capabilities: computerUseHosts.supportedCapabilities,
-    })
-    .from(computerUseHosts)
-    .where(
-      and(
-        ownedConnection(owner),
-        eq(computerUseHosts.hasLocalAgentSession, true),
-        inArray(computerUseHosts.id, request.data.connections),
-      ),
-    );
-  signal.throwIfAborted();
-  const hosts = rows
-    .filter((row) => {
-      return (
-        supportsTunnelV3(row.capabilities) &&
-        row.capabilities.includes(NODE_TERMINAL_CAPABILITY)
-      );
-    })
-    .map(({ id }) => {
-      return id;
-    });
-  if (!hosts.length) {
-    return badRequestMessage("No eligible computers");
-  }
-  const lease = await catalogAdmission(namespace, owner, get(request$).url, {
-    role: "viewer",
-    hosts,
-  });
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: {
-      ...lease,
-      connections: hosts,
-    },
-  };
 });
 
 const directoryItems$ = command(
@@ -715,10 +653,6 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.agentHosts,
     handler: authRoute(ownerAuth, agentHosts$),
-  },
-  {
-    route: remoteDevicesContract.agentCatalog,
-    handler: authRoute(ownerAuth, catalog$),
   },
   {
     route: remoteDevicesContract.list,

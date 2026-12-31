@@ -620,7 +620,6 @@ describe("node tunnel routes", () => {
         });
       expect(host?.supportsTerminal).toBeTruthy();
       expect(host?.supportsAgent).toBeTruthy();
-      expect(host?.supportsAgentCatalog).toBeTruthy();
       const sessionId = randomUUID();
       const authorize = (connectionId: string) => {
         return nodeTunnelApi.authorizeStream({
