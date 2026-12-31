@@ -489,7 +489,13 @@ fun SettingsTrigger(
         awaitFallbackFocus = awaitFallbackFocus,
         keepOpenWhenHidden = keepOpenWhenHidden,
         dismissToken = dismissToken,
-        menu = { expanded, dismiss -> if (expanded) content(dismiss) },
+        menu = { expanded, dismiss ->
+            if (expanded) {
+                // Only the trigger owns the section's restore marker. Closing a menu inside
+                // the sheet must leave that marker intact until the sheet itself closes.
+                CompositionLocalProvider(LocalSettingsRowPin provides null) { content(dismiss) }
+            }
+        },
         trigger = trigger,
     )
 }
