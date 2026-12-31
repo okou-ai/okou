@@ -148,10 +148,43 @@ export async function stopAudioActivityMonitorAndWait(
 export async function openMedia(signal: AbortSignal) {
   const audioConfig = await resolveAudioConfig();
   signal.throwIfAborted();
+  // A site with microphone access already granted can still be blocked by
+  // the system. Not all browsers support querying the microphone permission.
+  const [permission, request] = await Promise.allSettled([
+    navigator.permissions?.query({ name: "microphone" }),
+    requestMicrophone(audioConfig.constraints, signal),
+  ]);
+  signal.throwIfAborted();
+  if (request.status === "fulfilled") {
+    return request.value;
+  }
+  const error: unknown = request.reason;
+  const state =
+    permission.status === "fulfilled" ? permission.value?.state : undefined;
+  const policy = (document as DocumentWithFeaturePolicy).featurePolicy;
+  if (
+    error instanceof DOMException &&
+    error.name === "NotAllowedError" &&
+    state !== "granted" &&
+    policy?.allowsFeature("microphone") !== false
+  ) {
+    return null;
+  }
+  throw error;
+}
+
+interface DocumentWithFeaturePolicy extends Document {
+  readonly featurePolicy?: { allowsFeature(name: string): boolean };
+}
+
+async function requestMicrophone(
+  constraints: MediaTrackConstraints,
+  signal: AbortSignal,
+) {
   // getUserMedia cannot be cancelled. Release a late stream before propagating
   // cancellation, and own every acquired track before recorder setup can fail.
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: audioConfig.constraints,
+    audio: constraints,
   });
   if (signal.aborted) {
     stopAllTracks(stream);

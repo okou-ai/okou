@@ -1146,10 +1146,11 @@ function createComposerSubmissionSignals(
         return;
       }
       // An empty recording must never send the text already in the editor.
-      const clipId = await set(voice.run$, "finish-voice", viewSignal);
-      if (!clipId) {
+      const result = await set(voice.run$, "finish-voice", viewSignal);
+      if (result?.status !== "delivered") {
         return;
       }
+      const { clipId } = result;
       // The recording must leave the tray before the normal composer can send.
       const [action, modelAvailable] = await Promise.all([
         get(primaryAction.primaryAction$),
