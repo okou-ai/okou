@@ -51,6 +51,7 @@ export function installArtifactStorageHttp(
   const objects = new Map<string, { bytes: ArrayBuffer; headers: Headers }>();
   const puts: { key: string; body: string }[] = [];
   const headPaths: string[] = [];
+  const putPaths: string[] = [];
   function read(method: "HEAD" | "GET", url: URL) {
     if (method === "GET" && url.searchParams.get("list-type") === "2") {
       return list(url);
@@ -116,6 +117,7 @@ export function installArtifactStorageHttp(
         return new HttpResponse(null, { status: 405 });
       }
       const path = decodeURIComponent(url.pathname);
+      putPaths.push(path);
       const current = objects.get(path);
       const match = request.headers.get("if-match");
       if (
@@ -155,5 +157,5 @@ export function installArtifactStorageHttp(
       return new HttpResponse(null, { headers: { etag } });
     }),
   );
-  return { endpoint, puts, headPaths, signedPuts };
+  return { endpoint, puts, headPaths, putPaths, signedPuts };
 }

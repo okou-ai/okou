@@ -1,6 +1,6 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { randomUUID } from "node:crypto";
 
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import { createStore } from "ccstate";
 import { http } from "msw";
@@ -24,17 +24,13 @@ const context = testContext();
 const { app, shares, signIn, threadWithMessage, setupVisibilityStorage } =
   createThreadSharingFixture(context);
 const visibility = app(sharedThreadVisibilityContract);
-const catalog = app(artifactCatalogContract);
 
 async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
-  const listed = await accept(
-    catalog.list({
-      headers: signIn(member),
-      query: { kind: "shared-thread", chatThreadId: threadId },
-    }),
-    [200],
-  );
-  return listed.body.artifacts;
+  const listed = await readPersonalArtifacts(context, signIn(member), {
+    kind: "shared-thread",
+    chatThreadId: threadId,
+  });
+  return listed.artifacts;
 }
 
 /** Title model fixture that records every shared-title request it answers. */

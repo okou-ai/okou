@@ -66,7 +66,7 @@ class CachedMentionApplication : FreshWorkspaceAccessApplication() {
                 object : WorkspaceSettingsService by base.settings {
                     override suspend fun featureSwitches(): EnabledFeatureSwitches {
                         authorizationResponse.await()
-                        return EnabledFeatureSwitches(listOf("artifactLocalSync"))
+                        return EnabledFeatureSwitches(emptyList())
                     }
                 }
         }

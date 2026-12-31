@@ -20,7 +20,8 @@ import {
 import { macComputer } from "./desktop-chat-test-helpers.ts";
 import { completedMarkdownReply } from "./markdown-page-test-helpers.ts";
 import { findEnabledButton } from "./chat-run-test-fixtures.ts";
-import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
@@ -2653,13 +2654,10 @@ test("Devices manages pairing and a single computer never gets a separate home s
 
 test("the composer can mention an exact live Agent while other @ results are pending", async () => {
   const pending = context.mocks.deferred<void>();
-  context.mocks.api(
-    artifactMentionCandidatesContract.search,
-    async ({ respond }) => {
-      await pending.promise;
-      return respond(200, { artifacts: [] });
-    },
-  );
+  context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
+    await pending.promise;
+    return respond(200, artifactSnapshot([]));
+  });
   const sent = context.mocks.deferred<{
     prompt: string;
     userMessage?: UserMessageDocument;
@@ -4390,6 +4388,9 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
   const pin = await findFastControl("button", label);
   expect(pin).toHaveAttribute("aria-pressed", "true");
   input.focus();
+  expect(
+    fireEvent.keyDown(input, { key: "{", ctrlKey: true, shiftKey: true }),
+  ).toBeTruthy();
   await userEvent.setup().keyboard("{Control>}{Alt>}s{/Alt}{/Control}");
   expect(pin).toHaveAttribute("aria-pressed", "true");
   await waitFor(() => {

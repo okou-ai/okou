@@ -183,27 +183,26 @@ class CanonicalWorkspaceSessionTest {
             """{"chatThreadId":"$CHAT_PERSONAL","role":"user","content":"launch notes","createdAt":"$CHAT_DATE","seqId":23,"runId":null}"""
         server.enqueueJson(
             """{"results":[{"chatThreadId":"$CHAT_PERSONAL","matchedMessage":$message,"matchedRanges":[{"start":0,"end":6}]}]}""",
-            """{"artifacts":[{"id":"cover","kind":"image","title":"launch cover","thumbnail":{"url":"$thumbnail"},"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"nextCursor":"more"}""",
+            """{"userId":"user-a","orgId":"org-a","reset":true,"throughSeq":1,"more":false,"deletes":[],"upserts":[{"threadId":null,"artifact":{"id":"cover","kind":"image","title":"launch cover","thumbnail":{"url":"$thumbnail"},"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}}]}""",
         )
 
         val search = session.search
         val hit = search.searchMessages("launch").single()
         assertEquals(CHAT_PERSONAL, hit.threadId)
         assertEquals(23L, hit.seqId)
+        session.artifacts.refreshDirectory("user-a", "org-a")
         val page = search.searchArtifacts("launch")
         assertEquals(
             SearchArtifactHit("cover", "launch cover", ArtifactKind.Image, thumbnail),
             page.hits.single(),
         )
-        assertEquals("more", page.nextCursor)
+        assertNull(page.nextCursor)
 
         val messages = server.requireRequest("GET", "/api/chat/search?keyword=launch")
         val catalog = server.requireRequest()
         val url = checkNotNull(catalog.requestUrl)
-        assertEquals("/api/artifacts/catalog", url.encodedPath)
-        assertEquals("launch", url.queryParameter("keyword"))
-        assertEquals("25", url.queryParameter("limit"))
-        assertNull(url.queryParameter("cursor"))
+        assertEquals("/api/artifacts/sync", url.encodedPath)
+        assertNull(url.query)
         val sessionId = checkNotNull(messages.getHeader("X-Client-Session-Id"))
         assertEquals(sessionId, catalog.getHeader("X-Client-Session-Id"))
     }
@@ -212,13 +211,17 @@ class CanonicalWorkspaceSessionTest {
     fun replacingTheWorkspaceRetiresSearchAndProvidesANewRealtimeService() = runTest {
         val (search, realtime) = owner().use { it.search to it.realtime }
         owner(workspaceId = "org-b").use { replacement ->
-            server.enqueueJson("""{"results":[]}""", """{"artifacts":[],"nextCursor":null}""")
+            server.enqueueJson(
+                """{"results":[]}""",
+                """{"userId":"user-a","orgId":"org-b","reset":true,"throughSeq":0,"more":false,"deletes":[],"upserts":[]}""",
+            )
             expectFailure<IllegalStateException> { search.searchMessages("launch") }
             expectFailure<IllegalStateException> { search.searchArtifacts("launch") }
             val active = replacement.search
             val updates = replacement.realtime
             assertNotSame(realtime, updates)
             assertTrue(active.searchMessages("launch").isEmpty())
+            replacement.artifacts.refreshDirectory("user-a", "org-b")
             assertTrue(active.searchArtifacts("launch").hits.isEmpty())
             assertSame(active, replacement.search)
             assertSame(updates, replacement.realtime)

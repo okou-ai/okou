@@ -1,6 +1,6 @@
-import { isShortcutAction } from "@okouai/api-contracts/validators/keyboard-shortcuts";
 import {
-  sidebarItemShortcuts,
+  shortcutBinding,
+  type GlobalShortcutAction,
   type Shortcuts,
 } from "../../lib/global-keyboard-shortcuts.ts";
 import { useGet, useSet } from "ccstate-react";
@@ -23,7 +23,6 @@ import {
 } from "../../signals/chat-page/chat-shortcut-help.ts";
 import { i18n } from "../../i18n/index.ts";
 import { ShortcutHelpDialog } from "../components/shortcut-help-dialog.tsx";
-import { COMPOSER_VOICE_INPUT_SHORTCUT } from "../../lib/composer-voice-input-shortcut.ts";
 import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 
 type ShortcutLabelId =
@@ -49,6 +48,8 @@ type ShortcutLabelId =
   | "sendMessage"
   | "setIcon"
   | "showShortcuts"
+  | "switchToNextPanel"
+  | "switchToPreviousPanel"
   | "togglePanel"
   | "togglePanelPin"
   | "toggleSidebar"
@@ -57,7 +58,7 @@ type ShortcutLabelId =
   | "voiceInput";
 
 interface ShortcutDefinition {
-  readonly key: string;
+  readonly key: GlobalShortcutAction | "enter" | "escape";
   readonly labelId: ShortcutLabelId;
 }
 
@@ -85,6 +86,8 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
     key: "togglePanelPin",
     labelId: "togglePanelPin",
   },
+  { key: "switchToPreviousPanel", labelId: "switchToPreviousPanel" },
+  { key: "switchToNextPanel", labelId: "switchToNextPanel" },
   {
     key: "newChat",
     labelId: "newChat",
@@ -101,8 +104,8 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
 ] as const satisfies readonly ShortcutDefinition[];
 
 const WORKSPACE_SIDEBAR_SHORTCUTS = [
-  { key: sidebarItemShortcuts.previous, labelId: "previousSidebarItem" },
-  { key: sidebarItemShortcuts.next, labelId: "nextSidebarItem" },
+  { key: "previousThread", labelId: "previousSidebarItem" },
+  { key: "nextThread", labelId: "nextSidebarItem" },
 ] as const satisfies readonly ShortcutDefinition[];
 
 const PROJECT_FOLD_SHORTCUTS = [
@@ -120,7 +123,7 @@ const COMPOSER_SHORTCUT_SECTION = {
   titleId: "composer",
   shortcuts: [
     { key: "enter", labelId: "sendMessage" },
-    { key: COMPOSER_VOICE_INPUT_SHORTCUT, labelId: "voiceInput" },
+    { key: "voiceInput", labelId: "voiceInput" },
     { key: "escape", labelId: "blurComposer" },
   ],
 } as const satisfies ShortcutSectionDefinition;
@@ -153,18 +156,18 @@ const CHAT_THREAD_SHORTCUT_SECTIONS = [
         key: "toggleChatPin",
         labelId: "togglePin",
       },
-      { key: "shift+f2", labelId: "changeIcon" },
-      { key: "ctrl+shift+1", labelId: "setIcon" },
-      { key: "ctrl+shift+0", labelId: "clearIcon" },
+      { key: "changeIcon", labelId: "changeIcon" },
+      { key: { group: "threadIcon", digit: 1 }, labelId: "setIcon" },
+      { key: { group: "threadIcon", digit: 0 }, labelId: "clearIcon" },
     ],
   },
   {
     titleId: "messages",
     shortcuts: [
-      { key: "mod+arrowup", labelId: "scrollTop" },
-      { key: "mod+arrowdown", labelId: "scrollBottom" },
-      { key: sidebarItemShortcuts.previous, labelId: "previousThread" },
-      { key: sidebarItemShortcuts.next, labelId: "nextThread" },
+      { key: "scrollTop", labelId: "scrollTop" },
+      { key: "scrollBottom", labelId: "scrollBottom" },
+      { key: "previousThread", labelId: "previousThread" },
+      { key: "nextThread", labelId: "nextThread" },
       ...PROJECT_FOLD_SHORTCUTS,
     ],
   },
@@ -177,7 +180,7 @@ const AGENT_CHAT_SHORTCUT_SECTIONS = [
     titleId: "global",
     shortcuts: [
       ...GLOBAL_NAVIGATION_SHORTCUTS,
-      { key: sidebarItemShortcuts.next, labelId: "openFirstThread" },
+      { key: "nextThread", labelId: "openFirstThread" },
     ],
   },
   PINNED_SHORTCUT_SECTION,
@@ -299,6 +302,12 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     showShortcuts: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.showShortcuts;
     }),
+    switchToNextPanel: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToNextPanel;
+    }),
+    switchToPreviousPanel: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToPreviousPanel;
+    }),
     togglePanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
@@ -365,6 +374,16 @@ function localizeShortcutSections(
           if (shortcut.labelId === "togglePanel") {
             return context.canTogglePanel;
           }
+          if (
+            shortcut.labelId === "switchToPreviousPanel" ||
+            shortcut.labelId === "switchToNextPanel"
+          ) {
+            return (
+              context.workspaceMode &&
+              context.desktopChatList &&
+              context.canTogglePanel
+            );
+          }
           if (shortcut.labelId === "togglePanelPin") {
             return context.canTogglePanelPin;
           }
@@ -378,7 +397,10 @@ function localizeShortcutSections(
               ? "searchSidebar"
               : shortcut.key;
           return {
-            key: isShortcutAction(key) ? bindings[key].binding : key,
+            key:
+              key === "enter" || key === "escape"
+                ? key
+                : shortcutBinding(key, bindings),
             label: shortcutLabels[shortcut.labelId],
           };
         })

@@ -1,3 +1,5 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import {
   artifactCatalogContract,
   chatArtifactCatalogChangedEvent,
@@ -104,8 +106,11 @@ async function setupPublication(
       sent.resolve(body);
     },
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [...catalog], nextCursor: null });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(
+      200,
+      artifactSnapshot([...catalog], NAVIGATION_ARTIFACT_THREAD_ID),
+    );
   });
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
     if (params.artifactId === ARTIFACT_ID && oldDetailUnavailable) {

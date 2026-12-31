@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { createHash, randomUUID } from "node:crypto";
 import {
   CompleteMultipartUploadCommand,
@@ -941,14 +942,8 @@ describe("private attachments through normal chat send", () => {
       bdd.completeOnboarding(actor),
     ]);
 
-    const catalog = await accept(
-      artifactCatalogClient.list({
-        headers: sessionHeaders(actor),
-        query: { limit: 50 },
-      }),
-      [200],
-    );
-    const artifactEntry = catalog.body.artifacts.find((entry) => {
+    const catalog = await readPersonalArtifacts(context, sessionHeaders(actor));
+    const artifactEntry = catalog.artifacts.find((entry) => {
       return entry.title === artifactUpload.filename;
     });
     if (!artifactEntry) {
@@ -997,13 +992,7 @@ describe("private attachments through normal chat send", () => {
 
     const [afterDeleteCatalog, threadEvents, retainedFileUrl] =
       await Promise.all([
-        accept(
-          artifactCatalogClient.list({
-            headers: sessionHeaders(actor),
-            query: { limit: 50 },
-          }),
-          [200],
-        ),
+        readPersonalArtifacts(context, sessionHeaders(actor)),
         chat.listThreadEvents(actor, thread.id),
         accept(
           webFilesClient.fileUrl({
@@ -1014,7 +1003,7 @@ describe("private attachments through normal chat send", () => {
         ),
       ]);
     expect(
-      afterDeleteCatalog.body.artifacts.some((entry) => {
+      afterDeleteCatalog.artifacts.some((entry) => {
         return entry.id === artifactEntry.id;
       }),
     ).toBeFalsy();

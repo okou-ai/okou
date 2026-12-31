@@ -115,6 +115,8 @@
         "sendMessage": "发送消息",
         "setIcon": "设置图标（Ctrl+Shift+1-9）",
         "showShortcuts": "显示快捷键",
+        "switchToNextPanel": "下一个面板",
+        "switchToPreviousPanel": "上一个面板",
         "togglePanel": "展开或折叠右侧面板",
         "togglePanelPin": "固定 / 取消固定面板",
         "togglePin": "置顶 / 取消置顶聊天",

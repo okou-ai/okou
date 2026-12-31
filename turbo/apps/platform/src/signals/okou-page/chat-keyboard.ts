@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { workspaceChatComposerSignals$ } from "./workspace-composer-signals.ts";
-import { COMPOSER_VOICE_INPUT_SHORTCUT } from "../../lib/composer-voice-input-shortcut.ts";
+import { shortcuts$ } from "./settings/user-preferences.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 
 export const setupChatKeyboardShortcuts$ = command(
@@ -8,7 +8,7 @@ export const setupChatKeyboardShortcuts$ = command(
     signal.throwIfAborted();
     setupGlobalShortcut(
       {
-        [COMPOSER_VOICE_INPUT_SHORTCUT]: {
+        voiceInput: {
           allowInEditableTarget: true,
           run: () => {
             set(get(workspaceChatComposerSignals$).voice.toggle$);
@@ -16,6 +16,11 @@ export const setupChatKeyboardShortcuts$ = command(
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );

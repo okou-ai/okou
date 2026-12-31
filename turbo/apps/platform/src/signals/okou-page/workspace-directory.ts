@@ -11,17 +11,15 @@ import { timeout } from "signal-timers";
 import { now } from "../../lib/time.ts";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import {
-  artifactLocalSyncEnabled$,
-  workspaceModeEnabled$,
-} from "../external/feature-switch.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import {
   createArtifactDirectory,
   catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { openThreadRemote$ } from "../chat-page/panel-coordinator.ts";
+import { activePanelTabId$, panelTabId } from "../chat-page/panel-tabs.ts";
+import type { PanelTab } from "../external/panel-tab-store.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
@@ -33,6 +31,7 @@ import {
 } from "../external/connectors.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import {
+  panelPinned$,
   panelSearchParams$,
   sidebarSection$,
   sidebarSearchParams$,
@@ -234,8 +233,7 @@ const artifactKeyword$ = computed((get) => {
 const remoteKeyword$ = artifactSearch.debouncedFor(artifactKeyword$);
 export const sidebarCatalog = createArtifactDirectory(
   computed(async (get) => {
-    return get(artifactLocalSyncEnabled$) &&
-      get(directoryFilter$) !== "favorites"
+    return get(directoryFilter$) !== "favorites"
       ? get(artifactKeyword$)
       : await get(remoteKeyword$);
   }),
@@ -267,11 +265,7 @@ export const searchDirectory$ = command(
       params.delete("sb_search");
     }
     if (get(sidebarSection$) === "artifacts") {
-      if (
-        search.trim() &&
-        (!get(artifactLocalSyncEnabled$) ||
-          get(directoryFilter$) === "favorites")
-      ) {
+      if (search.trim() && get(directoryFilter$) === "favorites") {
         set(artifactSearch.scheduleKeyword$, search.trim(), signal);
       } else {
         set(artifactSearch.cancel$);
@@ -386,7 +380,7 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
   });
 });
 
-type Resource =
+export type DirectoryResource =
   | { type: "device"; deviceId: string }
   | { type: "dashboard"; connectionId: string }
   | {
@@ -397,17 +391,31 @@ type Resource =
     };
 
 export const openDirectoryResource$ = command(
-  ({ get, set }, resource: Resource) => {
+  ({ get, set }, resource: DirectoryResource, tabs?: readonly PanelTab[]) => {
     if (!get(workspaceModeEnabled$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    if (resource.type === "dashboard") {
-      set(openThreadRemote$, undefined, resource);
-      return;
+    const params = panelParams(resource);
+    // Open the requested view, but keep a matching tab's pin. The current
+    // URL owns changes that have not yet reached the saved tab strip.
+    if (get(desktopWorkspaceMode$)) {
+      const id = panelTabId(params);
+      const pinned =
+        id === get(activePanelTabId$)
+          ? get(panelPinned$)
+          : tabs?.some((tab) => {
+              return (
+                tab.id === id &&
+                new URLSearchParams(tab.query).get("pnl_pinned") === "1"
+              );
+            });
+      if (pinned) {
+        params.set("pnl_pinned", "1");
+      }
     }
     set(prepareNarrowPanelScroll$);
-    set(navigatePanel$, panelParams(resource));
+    set(navigatePanel$, params);
   },
 );
 

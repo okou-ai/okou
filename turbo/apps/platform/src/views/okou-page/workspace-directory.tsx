@@ -51,6 +51,7 @@ import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { now } from "../../lib/time.ts";
+import { panelTabs$ } from "../../signals/chat-page/panel-tabs.ts";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSearchParams$ } from "../../signals/route.ts";
 import { artifactPreviewKind } from "../../signals/artifacts-page/artifact-location.ts";
@@ -68,6 +69,7 @@ import {
   directoryCategory$,
   directoryFilter$,
   directorySearch$,
+  type DirectoryResource,
   openDirectoryResource$,
   sidebarCatalog,
   sidebarConnectorList$,
@@ -250,12 +252,25 @@ function useDeviceGrant(
   };
 }
 
-function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
+function useOpenDirectoryResource() {
+  const tabs = useLastResolved(panelTabs$);
+  const open = useSet(openDirectoryResource$);
+  return (resource: DirectoryResource) => {
+    open(resource, tabs?.tabs);
+  };
+}
+
+function DeviceRow({
+  device,
+  open,
+}: {
+  readonly device: RemoteDirectoryDevice;
+  readonly open: (resource: DirectoryResource) => void;
+}) {
   const { t } = useTranslation();
   const filter = useGet(directoryFilter$);
   const paired = device.connections[0];
   const host = useDeviceHost(paired);
-  const showDetails = useSet(openDirectoryResource$);
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const row = useDeviceRow(device, now());
@@ -298,9 +313,9 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
       }
       onClick={() => {
         if (offline) {
-          showDetails({ type: "device", deviceId: device.id });
+          open({ type: "device", deviceId: device.id });
         } else {
-          showDetails({ type: "dashboard", connectionId: paired.id });
+          open({ type: "dashboard", connectionId: paired.id });
         }
       }}
     />
@@ -308,6 +323,7 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
 }
 
 function DeviceRows() {
+  const open = useOpenDirectoryResource();
   useGet(deviceAccessExpiry$);
   const filter = useGet(directoryFilter$);
   const { t } = useTranslation();
@@ -384,7 +400,9 @@ function DeviceRows() {
                 })}
               </DirectoryGroupHeader>
               {items.map((device) => {
-                return <DeviceRow key={device.id} device={device} />;
+                return (
+                  <DeviceRow key={device.id} device={device} open={open} />
+                );
               })}
             </SidebarList>
           )
@@ -395,6 +413,7 @@ function DeviceRows() {
 }
 
 function ArtifactRow({
+  open,
   artifact,
   entry,
   time,
@@ -404,8 +423,8 @@ function ArtifactRow({
   readonly entry: CatalogRow;
   readonly time: string;
   readonly selected: boolean;
+  readonly open: (resource: DirectoryResource) => void;
 }) {
-  const open = useSet(openDirectoryResource$);
   const covers = useLoadable(entry.batch.covers$);
   const cover =
     covers.state === "hasData" ? covers.data[artifact.id] : undefined;
@@ -470,6 +489,7 @@ function artifactPeriod(day: number, today: number) {
 }
 
 function ArtifactRows() {
+  const open = useOpenDirectoryResource();
   const { t } = useTranslation();
   const list = useLoadable(sidebarCatalog.list$);
   const [paging, more] = useLoadableSet(sidebarCatalog.loadMore$);
@@ -532,6 +552,7 @@ function ArtifactRows() {
     const rows = groups.get(label) ?? [];
     rows.push(
       <ArtifactRow
+        open={open}
         key={artifact.id}
         entry={entry}
         artifact={artifact}
@@ -702,7 +723,7 @@ export function WorkspaceDirectory({
   }
   return (
     <>
-      <ArtifactRows />
+      <ArtifactRows key={session} />
       <ArtifactDeleteDialog origin="workspace" />
     </>
   );

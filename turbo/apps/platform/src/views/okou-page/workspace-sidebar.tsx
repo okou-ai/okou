@@ -26,7 +26,10 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { IN_VITEST } from "../../env.ts";
-import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
+import {
+  numberedShortcutBinding,
+  sidebarSectionShortcuts,
+} from "../../lib/global-keyboard-shortcuts.ts";
 import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ASSISTANT_NAME } from "../../signals/branding.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
@@ -272,7 +275,7 @@ function SidebarSwitches() {
             {labels[key]}
             {shortcut.desktop && (
               <kbd className="ms-2 font-sans opacity-70">
-                {getShortcutLabel(shortcut.desktop)}
+                {getShortcutLabel(numberedShortcutBinding(shortcut.desktop))}
               </kbd>
             )}
           </TooltipHint>
