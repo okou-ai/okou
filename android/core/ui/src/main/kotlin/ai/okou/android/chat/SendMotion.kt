@@ -694,7 +694,7 @@ suspend fun LazyListState.glideTo(
     startHeight: (Int) -> Int? = { null },
     itemHeight: (Int) -> Int? = startHeight,
 ) {
-    var jumpStart = 0f
+    var jumpRemaining = 0f
     if (abs(firstVisibleItemIndex - index) > GlidingRows) {
         // Skip hidden rows but let LazyColumn measure the one nearest the viewport.
         // Otherwise that row can need composition and layout on the first moving frame.
@@ -712,15 +712,12 @@ suspend fun LazyListState.glideTo(
             start++
         }
         scrollToItem(start, offset)
-        // After skipping rows we still start one screen away, unless the list hit its far edge.
-        if (start > index && canScrollForward) jumpStart = -info.viewportSize.height.toFloat()
+        // Unless the list hit its far edge, the distance is known even if a visible reply
+        // resizes and changes the average height of the rows on screen.
+        if (canScrollForward) jumpRemaining = -info.viewportSize.height.toFloat()
     }
     scroll {
-        val initial = estimateScrollTo(index, itemHeight)
-        if (initial == 0f) return@scroll
-        // A more negative estimate would move farther than the one-screen jump. Keep using
-        // the known distance for missing heights as shorter rows enter and change the average.
-        var jumpRemaining = if (initial < jumpStart) jumpStart else 0f
+        if (estimateScrollTo(index, itemHeight, jumpRemaining) == 0f) return@scroll
         var previous = 0f
         var carry = 0f
         animate(0f, 1f, animationSpec = OkouMotion.transition()) { value, _ ->
@@ -781,7 +778,8 @@ internal fun LazyListState.estimateScrollTo(
         var distance = first.offset.toFloat()
         for (item in index until first.index) {
             val height = itemHeight(item)
-            if (height == null && jumpRemaining < 0f) return jumpRemaining
+            // Match the integer offsets reported by LazyColumn without dropping fractional scroll.
+            if (height == null && jumpRemaining < 0f) return jumpRemaining.roundToInt().toFloat()
             distance -= height?.let { it + spacing } ?: averageStride
         }
         return distance

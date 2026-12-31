@@ -164,14 +164,26 @@ internal class SendMotionTest : CoreUiContentFixture() {
 
     @Test
     fun farGlideKeepsItsPaceAsShortRowsEnterBesideALongReply() {
-        // Only the long reply is visible at first. Each entering row lowers the visible average.
-        showReverseList(count = 40, height = 480.dp) { if (it == 13) 1300.dp else 36.dp }
+        checkGlidePastReply(initialHeight = 1300.dp)
+    }
+
+    @Test
+    fun farGlideKeepsItsPaceWhenTheVisibleReplyGrowsAfterPositioning() {
+        checkGlidePastReply(initialHeight = 36.dp)
+    }
+
+    private fun checkGlidePastReply(initialHeight: Dp) {
+        var replyHeight by mutableStateOf(initialHeight)
+        showReverseList(count = 40, height = 480.dp) { if (it == 13) replyHeight else 36.dp }
         val recent = compose.runOnIdle { measured.filterKeys { it <= 4 } }
         compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
         compose.withManualClock {
             compose.runOnIdle {
                 scope.launch(start = CoroutineStart.UNDISPATCHED) { state.glideTo(0, recent::get) }
                 assertEquals(13, state.firstVisibleItemIndex)
+                // Whether already tall or growing away from the destination, the visible reply
+                // should not set the pace for the unmeasured short rows.
+                replyHeight = 1300.dp
             }
             // Halfway through the glide we should still have about half a screen left.
             compose.mainClock.advanceTimeBy(128)
