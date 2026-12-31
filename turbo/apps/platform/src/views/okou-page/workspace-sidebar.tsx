@@ -129,7 +129,9 @@ function SwitchLabel({
   readonly selected: boolean;
 }) {
   // Keep the intrinsic width available while collapsing. Show an ellipsis
-  // only if the label still overflows once the switch has opened.
+  // only if the label still overflows once the switch has opened. The label
+  // ends as far from the tab's edge as its icon starts: the lead before the
+  // switch, then the clear side of the icon's slot.
   return (
     <span
       className={cn(
@@ -142,7 +144,7 @@ function SwitchLabel({
     >
       <span
         className={cn(
-          "truncate pr-2.5 mask-r-from-[calc(100%-0.625rem)]",
+          "truncate pr-[calc(var(--lead)+0.5rem)] mask-r-from-[calc(100%-0.625rem)]",
           selected
             ? "motion-safe:transition-[text-overflow] motion-safe:transition-discrete motion-safe:delay-300 motion-safe:duration-0"
             : "text-clip",
@@ -196,8 +198,8 @@ function SidebarSwitches() {
             size="sm"
             iconSize="md"
             className={cn(
-              "justify-start gap-0 px-0",
-              index === 0 ? "ml-2" : "ml-(--gap)",
+              "ml-(--lead) justify-start gap-0 px-0",
+              index === 0 ? "[--lead:0.5rem]" : "[--lead:var(--gap)]",
               selected &&
                 "text-foreground hover:bg-transparent active:bg-transparent",
             )}
