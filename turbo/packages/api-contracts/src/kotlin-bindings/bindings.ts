@@ -101,6 +101,8 @@ import {
 import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
 import { usageRecordContract } from "../contracts/usage-record";
 import { usageMembersContract } from "../contracts/usage";
+import { connectorSyncContract } from "../contracts/connector-sync";
+import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
 import { artifactSyncContract } from "../contracts/artifact-sync";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
@@ -110,7 +112,6 @@ import {
   artifactSummarySchema,
 } from "../contracts/artifact-catalog";
 import { artifactFavoritesContract } from "../contracts/artifact-favorites";
-import { artifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
 import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
@@ -623,22 +624,16 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   ...connectorBindings,
   {
+    domain: "connectors",
+    name: "syncConnectors",
+    response: "ConnectorSyncPage",
+    route: connectorSyncContract.read,
+  },
+  {
     domain: "artifacts",
     name: "syncArtifacts",
     response: "ArtifactSyncPage",
     route: artifactSyncContract.read,
-  },
-  {
-    domain: "artifacts",
-    name: "artifactCatalog",
-    response: "ArtifactCatalog",
-    route: artifactCatalogContract.list,
-  },
-  {
-    domain: "artifacts",
-    name: "searchArtifactMentions",
-    response: "ArtifactMentionResults",
-    route: artifactMentionCandidatesContract.search,
   },
   {
     domain: "artifacts",
@@ -1230,6 +1225,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     response: "ChatActionView",
     route: chatActionsContract.decide,
     alternateResponse: { status: 202, type: "ChatActionHandoff" },
+  },
+  {
+    name: "syncRemoteDevices",
+    domain: "remote-devices",
+    response: "RemoteDeviceSyncPage",
+    route: remoteDeviceSyncContract.read,
   },
   {
     name: "remoteDeviceDirectory",
@@ -2005,6 +2006,9 @@ const favoriteDetailBase = fileDetail
 
 const threadDraftFields = chatThreadByIdContract.patch.body.shape;
 
+const directoryDevice =
+  remoteDevicesContract.list.responses[200].shape.devices.element;
+
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ...accountAuthTypes,
   ...customConnectorTypeBindings,
@@ -2232,21 +2236,15 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    domain: "connectors",
+    name: "ConnectorSyncPage",
+    schema: connectorSyncContract.read.responses[200],
+    direction: "output",
+  },
+  {
     domain: "artifacts",
     name: "ArtifactSyncPage",
     schema: artifactSyncContract.read.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "artifacts",
-    name: "ArtifactCatalog",
-    schema: artifactCatalogContract.list.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "artifacts",
-    name: "ArtifactMentionResults",
-    schema: artifactMentionCandidatesContract.search.responses[200],
     direction: "output",
   },
   {
@@ -3155,6 +3153,54 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "ComputerStreamGrant",
     domain: "remote-devices",
     schema: nodeTunnelContract.authorizeStream.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItemConnectionsItemKind",
+    domain: "remote-devices",
+    schema: directoryDevice.shape.connections.element.shape.kind,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItemSharing",
+    domain: "remote-devices",
+    schema: directoryDevice.shape.sharing.unwrap(),
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItemServicesItem",
+    domain: "remote-devices",
+    schema: directoryDevice.shape.services.unwrap().element,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItemSoftware",
+    domain: "remote-devices",
+    schema: directoryDevice.shape.software.unwrap(),
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItemResourcePolicy",
+    domain: "remote-devices",
+    schema: directoryDevice.shape.resourcePolicy.unwrap(),
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceDirectoryDevicesItem",
+    domain: "remote-devices",
+    schema: directoryDevice,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "RemoteDeviceSyncPage",
+    domain: "remote-devices",
+    schema: remoteDeviceSyncContract.read.responses[200],
     direction: "output",
   },
   {

@@ -9,7 +9,8 @@ core_test_checks=(
   :core:api:test :core:api-artifacts:test
   :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test
   :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test
-  :core:auth:testDebugUnitTest :core:chat:test :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest
+  :core:auth:testDebugUnitTest :core:chat:test :core:chat-cache:testDebugUnitTest
+  :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest
   :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest
   :core:ui:testDebugUnitTest
 )
@@ -121,7 +122,8 @@ if [[ ${1:-} == --ci-feature-tests ]]; then
 fi
 
 module_lint=(
-  :core:action-cards:lintDebug :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug
+  :core:action-cards:lintDebug :core:auth:lintDebug :core:chat-cache:lintDebug
+  :core:database:lintDebug :core:markdown:lintDebug
   :core:media:lintDebug :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug
   "${feature_lint_checks[@]}"
 )

@@ -412,7 +412,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         block: (ConversationHistoryModel) -> Unit,
     ) {
         val storage =
-            ChatCacheStore(compose.activity.application, temporary.newFile(), ioDispatcher).also {
+            testChatCacheStore(temporary.newFile(), ioDispatcher).also {
                 cache = it
             }
         val lease = storage.open(fixture.identity) { true }

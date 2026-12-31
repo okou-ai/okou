@@ -1,5 +1,7 @@
+import { LocalAgentReference } from "./local-agent-reference.tsx";
 import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
+import { MainTabs } from "./main-tabs.tsx";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import {
@@ -351,6 +353,12 @@ import type {
   ChatPanelSignals,
   ThinkingIndicators,
 } from "../../signals/chat-page/chat-panel-signals.ts";
+import { fixedShortcuts } from "@okouai/api-contracts/validators/keyboard-shortcuts";
+import {
+  ariaShortcut,
+  numberedShortcutBinding,
+  numberedShortcutModifiers,
+} from "../../lib/global-keyboard-shortcuts.ts";
 import { CHAT_THREAD_EMOJI_OPTIONS } from "../../signals/chat-page/chat-thread-title.ts";
 import {
   chatThreadEmojiActiveCategory$,
@@ -528,16 +536,18 @@ export function AutomationMenuButton({
 export function ChatThreadHeaderTitle({
   thread,
   readOnly = false,
+  emptyTitle,
 }: {
   thread: ChatPanelSignals;
   readOnly?: boolean;
+  emptyTitle?: string;
 }) {
   const threadTitle = useGet(thread.threadTitle$)?.trim() ?? "";
   const threadTitleEmoji = useGet(thread.threadTitleEmoji$);
   const threadTitleText = useGet(thread.threadTitleText$);
   const optimisticCreateUnsettled = useGet(thread.optimisticCreateUnsettled$);
   const editable = !readOnly && !optimisticCreateUnsettled;
-  const title = readOnly ? threadTitle : threadTitleText;
+  const title = readOnly ? threadTitle : threadTitleText || emptyTitle;
   const openRenameChatThreadDialog = useSet(
     openRenameChatThreadDialogForThreadId$,
   );
@@ -601,7 +611,22 @@ function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
     <>
       <div className="flex min-w-0 items-center gap-2 pr-3 mac-window:pr-0">
         {!side && <SidebarReveal />}
-        <ChatThreadHeaderTitle thread={thread} readOnly={shareOnly} />
+        {side ? (
+          <ChatThreadHeaderTitle thread={thread} readOnly={shareOnly} />
+        ) : (
+          <MainTabs>
+            <ChatThreadHeaderTitle
+              thread={thread}
+              emptyTitle={
+                unified
+                  ? t(($) => {
+                      return $.chat.newChat;
+                    })
+                  : undefined
+              }
+            />
+          </MainTabs>
+        )}
         {!shareOnly && (
           <SettledChatThreadActions thread={thread}>
             <ChatThreadMutedButton thread={thread} />
@@ -708,7 +733,7 @@ function ChatThreadEmojiMenuButton({
                 aria-label={t(($) => {
                   return $.chat.thread.changeIcon;
                 })}
-                aria-keyshortcuts="Shift+F2"
+                aria-keyshortcuts={ariaShortcut(fixedShortcuts.changeIcon)}
                 variant="quiet"
                 size="icon-xs"
                 iconSize="md"
@@ -735,7 +760,7 @@ function ChatThreadEmojiMenuButton({
           })}
         </span>
         <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-          {getShortcutLabel("shift+f2")}
+          {getShortcutLabel(fixedShortcuts.changeIcon)}
         </kbd>
       </TooltipHint>
       <PopoverContent align="start" className="w-80 p-0" aria-busy={busy}>
@@ -1183,9 +1208,11 @@ function ChatThreadEmojiSection({
   // as a quiet hint next to the label rather than repeating it on each emoji.
   // getShortcutParts keeps the modifiers OS-aware (⌃⇧ on Mac, Ctrl+Shift else).
   const shortcutHint = showShortcutDigits
-    ? `${formatModifierPrefix(getShortcutParts("ctrl+shift"))} + ${t(($) => {
-        return $.chat.shortcuts.number;
-      })}`
+    ? `${formatModifierPrefix(getShortcutParts(numberedShortcutModifiers.threadIcon))} + ${t(
+        ($) => {
+          return $.chat.shortcuts.number;
+        },
+      )}`
     : null;
   return (
     <div
@@ -1256,7 +1283,12 @@ function ChatThreadEmojiGrid({
           showShortcutDigits && index < 9 ? index + 1 : null;
         const shortcutLabel =
           shortcutDigit !== null
-            ? getShortcutLabel(`ctrl+shift+${shortcutDigit}`)
+            ? getShortcutLabel(
+                numberedShortcutBinding({
+                  group: "threadIcon",
+                  digit: shortcutDigit,
+                }),
+              )
             : undefined;
         return (
           <button
@@ -2193,7 +2225,7 @@ function ChatThread({
       tabIndex={-1}
     >
       <ChatResponseFeedbackDialog signals={thread.responseFeedback}>
-        <ChatThreadContent thread={thread} />
+        <ChatThreadContent thread={thread} isMain={isMain} />
       </ChatResponseFeedbackDialog>
       {isMain ? <ChatThreadAppSkeletonHandoff thread={thread} /> : null}
     </Panel>
@@ -2233,7 +2265,7 @@ function ChatThreadPane({
       tabIndex={-1}
     >
       {!isMain && <ThreadPanelHeader title={title} onClose={close} />}
-      {pane && <ChatThreadNotFound />}
+      {pane && <ChatThreadNotFound isMain={isMain} />}
     </Panel>
   );
 }
@@ -2951,9 +2983,10 @@ function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
   );
 }
 
-function ChatThreadNotFound() {
+function ChatThreadNotFound({ isMain }: { isMain?: boolean }) {
   const { t } = useTranslation();
-  return (
+  const desktop = useGet(desktopWorkspaceMode$);
+  const message = (
     <main
       data-chat-thread-not-found
       className="flex min-h-0 flex-1 items-center justify-center px-6 py-16 text-center"
@@ -2964,6 +2997,23 @@ function ChatThreadNotFound() {
         })}
       </h1>
     </main>
+  );
+  if (!desktop || !isMain) {
+    return message;
+  }
+  return (
+    <ChatPageLayout
+      header={
+        <>
+          <SidebarReveal />
+          <MainTabs />
+          <ChatPageActions>{null}</ChatPageActions>
+        </>
+      }
+      footer={null}
+    >
+      {message}
+    </ChatPageLayout>
   );
 }
 
@@ -2979,14 +3029,20 @@ export function ChatThreadFeedbackSlot({
   return <ChatFeedbackSelection feedback={thread.feedback} />;
 }
 
-function ChatThreadContent({ thread }: { thread: ChatPanelSignals }) {
+function ChatThreadContent({
+  thread,
+  isMain,
+}: {
+  thread: ChatPanelSignals;
+  isMain?: boolean;
+}) {
   const exists = useGet(thread.threadExists$);
   const ready = useGet(thread.initialEventsReady$);
   const events = useLoadable(thread.initialEventsRequest$);
   const contentReady = useSet(hideAppSkeletonOnContentReadyRef$);
   const { t } = useTranslation();
   if (!exists) {
-    return <ChatThreadNotFound />;
+    return <ChatThreadNotFound isMain={isMain} />;
   }
   // Rows can be ready before the read receipt checks thread indicators.
   // A workspace switch also cancels the old archive while the new draft loads.
@@ -3059,6 +3115,7 @@ function ChatThreadBody({ thread }: { thread: ChatPanelSignals }) {
   return (
     <>
       <ChatPageLayout
+        divided
         header={<ChatThreadHeader thread={thread} />}
         footer={<ChatThreadBottomBar thread={thread} />}
       >
@@ -6147,6 +6204,9 @@ function UserMessageInlinePart({
     case "artifact": {
       return <UserMessageArtifactReference part={part} />;
     }
+    case "local_agent": {
+      return <LocalAgentReference part={part} />;
+    }
     case "remote_device": {
       return <DeviceReference part={part} threadId={threadId} />;
     }
@@ -6699,7 +6759,22 @@ function useUserMessageMenu(
   };
 }
 
-function PagedUserMessage({
+// A server continuation can consist entirely of context for the agent.
+function isAgentContextOnly(event: EnrichedChatEvent) {
+  const parts = event.userMessageRenderDocument?.document.parts;
+  return (
+    parts?.length &&
+    parts.every((part) => {
+      return part.type === "additional_info" || part.type === "model";
+    })
+  );
+}
+
+function PagedUserMessage(props: Parameters<typeof UserMessageRow>[0]) {
+  return isAgentContextOnly(props.event) ? null : <UserMessageRow {...props} />;
+}
+
+function UserMessageRow({
   event,
   thread,
   stackedOnPrevious = false,

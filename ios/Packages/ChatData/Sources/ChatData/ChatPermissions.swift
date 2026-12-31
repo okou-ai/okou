@@ -76,10 +76,13 @@ public struct ChatPermissionSnapshot: Sendable {
   public let grants: [ChatPermissionRule]
 }
 
-/// Uses the same current-user grants and catalog metadata as the PWA permission card.
 public struct ChatPermissions: Sendable {
   private let client: APIClient
-  public init(client: APIClient) { self.client = client }
+  private let sync: ChatSync?
+  public init(client: APIClient, sync: ChatSync? = nil) {
+    self.client = client
+    self.sync = sync
+  }
 
   func connectorPermissions(slug: String) async throws -> ChatPermissionSnapshot {
     async let rules = connectorGrants(slug: slug)
@@ -117,7 +120,7 @@ public struct ChatPermissions: Sendable {
       "/api/connector-permissions", method: "PUT",
       body: JSONEncoder().encode(
         Body(target: .builtin(slug), mode: reset ? "replace" : "patch", grants: edits)))
+    await sync?.invalidateConnectors()
     return try result.rules(slug: slug)
   }
-
 }

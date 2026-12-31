@@ -76,7 +76,7 @@ export const decisionWrite$ = command(
     row: ActionRow,
     decision: ChatActionDecision,
     signal: AbortSignal,
-    receipt?: { id: string; message: UserMessageInputDocument },
+    receipt?: { id?: string; message: UserMessageInputDocument },
   ): Promise<ActionWrite | undefined> => {
     const denied = wasDenied(decision);
     const explicit = decision.choice === "continue";

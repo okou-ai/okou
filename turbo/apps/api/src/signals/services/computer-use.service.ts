@@ -11,6 +11,7 @@ import {
   supportsV3ServiceSessions,
   NODE_RESOURCES_CAPABILITY,
   NODE_AGENT_CAPABILITY,
+  NODE_AGENT_CATALOG,
   NODE_AGENT_PTY_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
@@ -26,7 +27,7 @@ import {
   computerAccessAllowed,
   serviceDeadline$,
 } from "./remote-service-access";
-import { randomUUID } from "node:crypto";
+
 import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
 import { command } from "ccstate";
@@ -45,10 +46,7 @@ import { compareAndroidVersions } from "@okouai/api-contracts/validators/android
 import { validAndroidHost } from "./android-node-host";
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
 import { providerUnavailable } from "../../lib/error";
-import {
-  nullableDriverValueDecoder,
-  pgTextDecoder,
-} from "../../lib/db-structured-result";
+
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import {
@@ -64,11 +62,15 @@ import {
   publishMemberSignal$,
 } from "../external/realtime";
 import { settle, settleIncludingAbort } from "../utils";
-import { remoteConnectionAuditSql } from "./audit-event-sql";
+import {
+  registerInstallation$,
+  revokeRemoteDevice$,
+  updateRemoteDevice$,
+  type RevokeDevice,
+} from "./remote-device-mutation";
 import {
   computerUseHostAuthorityCondition,
   nodeHostSessionId,
-  NODE_HOST_SESSION_PREFIX,
   generateNodeHostCredential,
   checkPresenceAuthority$,
   resolveComputerUseHost$,
@@ -150,7 +152,13 @@ function normalizeCapabilities(capabilities: readonly string[]): string[] {
     ),
   ]
     .filter((capability) => {
-      return capability.length > 0;
+      // Installed clients may still advertise these. Tool discovery belongs
+      // to the encrypted session, including on legacy registration paths.
+      return (
+        capability.length > 0 &&
+        capability !== NODE_AGENT_CAPABILITY &&
+        capability !== NODE_AGENT_CATALOG
+      );
     })
     .slice(0, 50);
 }
@@ -185,7 +193,17 @@ function sameIrohTransport(
   left: ComputerUseIrohTransport | null | undefined,
   right: ComputerUseIrohTransport | null | undefined,
 ): boolean {
-  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+  // PostgreSQL jsonb reorders object keys. Compare the route itself so
+  // re-sending it with session presence does not invalidate all devices.
+  if (!left || !right) {
+    return !left && !right;
+  }
+  return (
+    left.endpointId === right.endpointId &&
+    left.endpointRegistration === right.endpointRegistration &&
+    sameStringArray(left.relayUrls, right.relayUrls) &&
+    sameStringArray(left.directAddrs, right.directAddrs)
+  );
 }
 
 function verifyHostIrohTransport(
@@ -409,8 +427,17 @@ const publishComputerUseHostsChanged$ = command(
       readonly userId: string;
       readonly orgId: string;
     },
+    profileChanged = true,
   ): Promise<void> => {
-    await set(publishMemberSignal$, owner, COMPUTER_USE_HOSTS_CHANGED_TOPIC);
+    // A profile update wakes both readers, even when it includes a session
+    // change. A first or last session alone only affects Agent discovery.
+    await set(
+      publishMemberSignal$,
+      owner,
+      profileChanged
+        ? COMPUTER_USE_HOSTS_CHANGED_TOPIC
+        : "localAgentHostsChanged",
+    );
   },
 );
 
@@ -436,6 +463,7 @@ function serializeHost(
 interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
   readonly installationId: string;
   readonly hostKind: ComputerUseHostKind;
+  readonly hasLocalAgentSession?: boolean;
   readonly hostName: string;
   readonly appVersion: string;
   readonly osVersion: string;
@@ -473,79 +501,6 @@ const clearHostShares$ = command(
       .delete(remoteShares)
       .where(eq(remoteShares.connectionId, connectionId));
     signal.throwIfAborted();
-  },
-);
-
-type RegisterInstallationParams = (
-  | StartComputerUseHostParams
-  | (EnrollNodeHostParams & { readonly credentialHash: string })
-) & {
-  readonly verifiedIrohTransport?: ComputerUseIrohTransport | null;
-};
-
-const registerInstallation$ = command(
-  async ({ set }, params: RegisterInstallationParams, signal: AbortSignal) => {
-    const db = set(writeDb$);
-    const hosts = computerUseHosts;
-    const node = "credentialHash" in params;
-    const { displayName, appVersion, osVersion, supportedCapabilities } =
-      normalizeHostRegistration(params);
-    const now = nowDate();
-    const status = node ? "offline" : "online";
-    const candidateId = randomUUID();
-    const registration = {
-      appVersion,
-      osVersion,
-      supportedCapabilities,
-      permissions: params.permissions,
-      irohTransport: params.verifiedIrohTransport ?? null,
-      sessionValidatedAt: now,
-      nodeCredentialHash: node ? params.credentialHash : undefined,
-      status,
-      lastSeenAt: now,
-      updatedAt: now,
-    };
-
-    // Reconnect the same installation atomically. A different host kind cannot
-    // take over its identity, and only the first enrollment records node_added.
-    const [host] = await db
-      .insert(hosts)
-      .values({
-        ...registration,
-        id: candidateId,
-        orgId: params.orgId,
-        userId: params.userId,
-        installationId: params.installationId,
-        hostKind: params.hostKind,
-        displayName,
-        sessionId: node ? nodeHostSessionId(candidateId) : params.sessionId,
-        createdAt: now,
-      })
-      .onConflictDoUpdate({
-        target: [hosts.orgId, hosts.userId, hosts.installationId],
-        targetWhere: sql`${hosts.installationId} IS NOT NULL AND ${hosts.revokedAt} IS NULL`,
-        setWhere: eq(hosts.hostKind, params.hostKind),
-        set: {
-          ...registration,
-          displayName: sql`CASE WHEN ${hosts.nameCustomized} THEN ${hosts.displayName} ELSE ${displayName} END`,
-          sessionId: node
-            ? sql`${NODE_HOST_SESSION_PREFIX} || ${hosts.id}::text`
-            : params.sessionId,
-        },
-      })
-      .returning({
-        id: hosts.id,
-        ...(node && {
-          auditEventId: remoteConnectionAuditSql(
-            "connection.node_added",
-            eq(hosts.id, candidateId),
-          ),
-        }),
-      });
-    signal.throwIfAborted();
-    return host
-      ? { status: "registered" as const, ...host }
-      : { status: "invalid_host_profile" as const };
   },
 );
 
@@ -605,7 +560,11 @@ export const startComputerUseHost$ = command(
     }
     const host = await set(
       registerInstallation$,
-      { ...params, verifiedIrohTransport: verified.value },
+      {
+        ...params,
+        ...normalizeHostRegistration(params),
+        verifiedIrohTransport: verified.value,
+      },
       signal,
     );
     if (host.status !== "registered") {
@@ -630,6 +589,7 @@ interface EnrollNodeHostParams {
   readonly orgId: string;
   readonly installationId: string;
   readonly hostKind: ComputerUseHostKind;
+  readonly hasLocalAgentSession?: boolean;
   readonly hostName: string;
   readonly appVersion: string;
   readonly osVersion: string;
@@ -671,7 +631,7 @@ export const enrollNodeComputerUseHost$ = command(
     const { credential, hash } = generateNodeHostCredential();
     const host = await set(
       registerInstallation$,
-      { ...params, credentialHash: hash },
+      { ...params, ...normalizeHostRegistration(params), credentialHash: hash },
       signal,
     );
     if (host.status !== "registered") {
@@ -701,6 +661,7 @@ export const startNodeComputerUseHost$ = command(
       readonly orgId: string;
       readonly credentialHash: string;
       readonly hostKind: ComputerUseHostKind;
+      readonly hasLocalAgentSession?: boolean;
       readonly hostName: string;
       readonly appVersion: string;
       readonly osVersion: string;
@@ -762,11 +723,17 @@ export const startNodeComputerUseHost$ = command(
     if (!verified.ok || !verified.value) {
       return { status: "invalid_iroh_transport" };
     }
-    const [host] = await db
-      .update(computerUseHosts)
-      .set({
+    const host = await set(
+      updateRemoteDevice$,
+      params,
+      and(
+        eq(computerUseHosts.nodeCredentialHash, params.credentialHash),
+        eq(computerUseHosts.hostKind, "standalone"),
+      ),
+      {
         displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
         sessionId: nodeHostSessionId(params.connectionId),
+        hasLocalAgentSession: params.hasLocalAgentSession ?? false,
         sessionValidatedAt: now,
         appVersion,
         osVersion,
@@ -776,20 +743,9 @@ export const startNodeComputerUseHost$ = command(
         status: "online",
         lastSeenAt: now,
         updatedAt: now,
-      })
-      .where(
-        and(
-          eq(computerUseHosts.id, params.connectionId),
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          eq(computerUseHosts.nodeCredentialHash, params.credentialHash),
-          eq(computerUseHosts.hostKind, "standalone"),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .returning({
-        id: computerUseHosts.id,
-      });
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (!host) {
       return { status: "invalid_session" };
@@ -814,56 +770,10 @@ export const startNodeComputerUseHost$ = command(
 export const revokeNodeComputerUseHost$ = command(
   async (
     { set },
-    params: {
-      readonly connectionId: string;
-      readonly orgId: string;
-      readonly userId: string;
-      readonly credentialHash?: string;
-      readonly sessionId?: string;
-    },
+    params: RevokeDevice,
     signal: AbortSignal,
   ): Promise<StopComputerUseHostResult> => {
-    const db = set(writeDb$);
-    const now = nowDate();
-    const [revoked] = await db
-      .update(computerUseHosts)
-      .set({
-        status: "offline",
-        revokedAt: now,
-        nodeCredentialHash: null,
-        irohTransport: null,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(computerUseHosts.id, params.connectionId),
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-          params.credentialHash
-            ? eq(computerUseHosts.nodeCredentialHash, params.credentialHash)
-            : params.sessionId
-              ? eq(computerUseHosts.sessionId, params.sessionId)
-              : undefined,
-        ),
-      )
-      .returning({
-        auditEventId: remoteConnectionAuditSql(
-          "connection.node_removed",
-          eq(computerUseHosts.hostKind, "standalone"),
-        ).as("audit_event_id"),
-        id: computerUseHosts.id,
-        userId: computerUseHosts.userId,
-        orgId: computerUseHosts.orgId,
-        hostKind: computerUseHosts.hostKind,
-        // UPDATE clears the transport. The statement snapshot still identifies
-        // the channel to notify, including on PostgreSQL 17.
-        endpointId: sql`(SELECT previous.iroh_transport->>'endpointId'
-            FROM ${computerUseHosts} previous
-            WHERE previous.id = ${computerUseHosts}.id)`.mapWith(
-          nullableDriverValueDecoder(pgTextDecoder),
-        ),
-      });
+    const revoked = await set(revokeRemoteDevice$, params, signal);
     signal.throwIfAborted();
     if (!revoked) {
       return { status: "invalid_connection" };
@@ -914,7 +824,6 @@ interface NodeAccessParams {
   readonly established: boolean;
   readonly terminal?: boolean;
   readonly dialerTerminal?: boolean;
-  readonly localAgent?: boolean;
   readonly orgId: string;
   readonly userId: string;
   readonly connectionId: string;
@@ -965,8 +874,6 @@ const resolveOnlineTargetHost$ = command(
       return { status: "host_offline" as const };
     }
     if (
-      (params.localAgent &&
-        !host.supportedCapabilities.includes(NODE_AGENT_CAPABILITY)) ||
       (params.chrome && !supportsHostChrome(host)) ||
       (params.requireScreenForDesktop &&
         params.services.includes("desktop") &&
@@ -1122,7 +1029,6 @@ export const syncComputerUseHostState$ = command(
     params: ComputerUseHostAuthority & HostRuntime,
     signal: AbortSignal,
   ): Promise<SyncComputerUseHostStateResult> => {
-    const db = set(writeDb$);
     const { displayName, appVersion, osVersion, supportedCapabilities } =
       normalizeHostRegistration(params);
 
@@ -1150,41 +1056,54 @@ export const syncComputerUseHostState$ = command(
     const irohChanged =
       verifiedIroh.value !== undefined &&
       !sameIrohTransport(host.irohTransport, verifiedIroh.value);
-    const stateChanged =
+    const sessionsChanged =
+      params.hasLocalAgentSession !== undefined &&
+      host.hasLocalAgentSession !== params.hasLocalAgentSession;
+    const profileChanged =
       (!host.nameCustomized && host.displayName !== displayName) ||
       host.appVersion !== appVersion ||
       host.osVersion !== osVersion ||
       !sameStringArray(host.supportedCapabilities, supportedCapabilities) ||
       !samePermissions(host.permissions, params.permissions) ||
       irohChanged;
-    if (!stateChanged) {
+    if (!profileChanged && !sessionsChanged) {
       return { status: "ok", connectionId: host.id };
     }
 
-    const updated = await db
-      .update(computerUseHosts)
-      .set({
-        displayName: host.nameCustomized ? host.displayName : displayName,
-        appVersion,
-        osVersion,
-        supportedCapabilities,
-        permissions: params.permissions,
-        ...(verifiedIroh.value !== undefined
-          ? { irohTransport: verifiedIroh.value }
-          : {}),
-        status: "online",
-        lastSeenAt: now,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          computerUseHostAuthorityCondition(params),
-          sql`${computerUseHosts}.xmin = ${host.rowVersion}::xid`,
-        ),
-      );
+    const updated = await set(
+      updateRemoteDevice$,
+      params,
+      and(
+        computerUseHostAuthorityCondition(params),
+        // A concurrent rename or access change must not swallow the only
+        // first/last-session event. Guard an isolated bit flip by its old
+        // value while keeping the full profile's row-version guard.
+        profileChanged
+          ? sql`${computerUseHosts}.xmin = ${host.rowVersion}::xid`
+          : eq(
+              computerUseHosts.hasLocalAgentSession,
+              host.hasLocalAgentSession,
+            ),
+      ),
+      profileChanged
+        ? {
+            hasLocalAgentSession: params.hasLocalAgentSession,
+            displayName: host.nameCustomized ? host.displayName : displayName,
+            appVersion,
+            osVersion,
+            supportedCapabilities,
+            permissions: params.permissions,
+            irohTransport: verifiedIroh.value,
+            status: "online",
+            lastSeenAt: now,
+            updatedAt: now,
+          }
+        : { hasLocalAgentSession: params.hasLocalAgentSession, updatedAt: now },
+      signal,
+    );
     signal.throwIfAborted();
-    if ((updated.rowCount ?? 0) > 0) {
-      await set(publishComputerUseHostsChanged$, host);
+    if (updated) {
+      await set(publishComputerUseHostsChanged$, host, profileChanged);
       signal.throwIfAborted();
     }
     return { status: "ok", connectionId: host.id };

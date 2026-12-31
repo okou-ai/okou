@@ -70,6 +70,9 @@
     "total": "Total tokens"
   },
   "appShell": {
+    "closeMainTab": "Close tab",
+    "homeTab": "Home",
+    "mainTabs": "Main tabs",
     "panelStart": {
       "allArtifacts": "All artifacts",
       "gitChanges": "Git changes",
@@ -79,8 +82,8 @@
       "sidebarTitle": "Open from the sidebar",
       "title": "Open in the right panel"
     },
+    "panelTabClosed": "Closed {{title}}",
     "panelTabs": "Panel tabs",
-    "pinPanel": "Pin panel",
     "pwaNavigation": {
       "back": "Back",
       "backToChats": "Back to chats",
@@ -89,6 +92,7 @@
       "me": "Me",
       "navigation": "Main navigation"
     },
+    "reopenTab": "Reopen closed tab",
     "shortcutHelp": {
       "close": "Close keyboard shortcuts",
       "description": "Available shortcuts on this page",
@@ -104,8 +108,10 @@
         "collapseProject": "Collapse Project",
         "expandProject": "Expand Project",
         "newChat": "New chat",
+        "nextSidebarItem": "Select next sidebar item",
         "nextThread": "Next thread",
         "openFirstThread": "Open first thread",
+        "previousSidebarItem": "Select previous sidebar item",
         "previousThread": "Previous thread",
         "renameChat": "Rename chat",
         "scrollBottom": "Scroll to bottom",
@@ -113,8 +119,9 @@
         "sendMessage": "Send message",
         "setIcon": "Set icon (Ctrl+Shift+1-9)",
         "showShortcuts": "Show shortcuts",
+        "switchToNextPanel": "Next panel",
+        "switchToPreviousPanel": "Previous panel",
         "togglePanel": "Toggle right panel",
-        "togglePanelPin": "Pin / unpin panel",
         "togglePin": "Pin / unpin chat",
         "toggleSidebar": "Toggle sidebar"
       },
@@ -156,6 +163,7 @@
         "newProject": "New project",
         "open": "Show sidebar",
         "openInNewTab": "Open in a new tab",
+        "searchAgents": "Search agents",
         "searchChats": "Search chats",
         "searchConnectors": "Search connectors",
         "skills": "Skills",
@@ -171,8 +179,7 @@
         "organizationFallback": "Organization",
         "switch": "Switch workspace"
       }
-    },
-    "unpinPanel": "Unpin panel"
+    }
   },
   "artifacts": {
     "access": {
@@ -1644,7 +1651,7 @@
       },
       "capabilities": "Explore Okou capabilities",
       "create": {
-        "challengeTemplates": "Challenge templates",
+        "campaign": "Campaign",
         "description": "From your first idea to something ready to share.",
         "documentFormats": "Doc · PDF · Sheet",
         "title": "Create"
@@ -5913,6 +5920,7 @@
     "deleteDevice": "Delete device",
     "deleteTitle": "Delete {{device}}?",
     "devicePermissions": "Device permissions",
+    "disk": "Disk",
     "empty": "No remote devices yet.",
     "extendAccess": "Extend access",
     "find": "Search devices",
@@ -5920,10 +5928,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Could not load remote devices.",
+    "localAgents": "Local agents",
     "mac": "Mac",
+    "memory": "Memory",
     "minutesLeft": "{{minutes}}m left",
     "moreOptions": "More options for {{name}}",
     "name": "Device name",
+    "newDesktop": "New desktop",
+    "noAgents": "No local agents",
     "noConnections": "No connections",
     "noConnectionsHelp": "Add a connection to reach this device.",
     "noMatches": "No matching devices",
@@ -5953,8 +5965,10 @@
     "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this device can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing connections may stay open.",
     "sharingScope": "Sharing scope",
     "specificMembers": "Specific members",
+    "staleUsage": "Out of date",
     "stopAndAsk": "Stop and ask next time",
     "stopNetworkAccess": "Stop network access",
+    "systemUsage": "System usage",
     "taskHint": "What should I do on this device?",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",

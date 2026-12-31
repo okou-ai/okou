@@ -8,6 +8,10 @@ export interface RuleDocs {
 
 export const createRule = ESLintUtils.RuleCreator<RuleDocs>((name) => {
   switch (name) {
+    case "no-direct-connector-write":
+      return "https://github.com/okou-ai/okou/blob/main/docs/api/database.md#connector-writes";
+    case "no-direct-remote-device-write":
+      return "https://github.com/okou-ai/okou/blob/main/docs/api/database.md#remote-device-writes";
     case "no-direct-artifact-write":
       return "https://github.com/okou-ai/okou/blob/main/docs/api/database.md#artifact-writes";
     case "no-direct-chat-thread-write":

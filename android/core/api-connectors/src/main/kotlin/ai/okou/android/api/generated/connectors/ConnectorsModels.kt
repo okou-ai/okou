@@ -1284,6 +1284,7 @@ data class ConnectorOverviewItem(
     val `label`: String,
     val `icon`: ConnectorOverviewItemIcon?,
     val `hasPermissions`: Boolean,
+    val `integrationManaged`: Boolean? = null,
     val `accounts`: List<ConnectorOverviewItemAccountsItem>,
 )
 
@@ -2205,6 +2206,13 @@ enum class ConnectorAccountInspectionResultsItemVariant1ReconnectReason {
 }
 
 @Serializable
+data class ConnectorAccountInspectionResultsItemVariant1Setup(
+    val `scopeMismatch`: Boolean? = null,
+    val `tokenExpiresAt`: String?,
+    val `oauthScopes`: List<String>?,
+)
+
+@Serializable
 data class ConnectorAccountInspectionResultsItemVariant1(
     val `missingRequiredFields`: List<String>,
     val `configuredFieldKeys`: List<String>,
@@ -2219,6 +2227,7 @@ data class ConnectorAccountInspectionResultsItemVariant1(
     val `connectionStatus`: ConnectorAccountInspectionResultsItemVariant1ConnectionStatus,
     val `reconnectReason`: ConnectorAccountInspectionResultsItemVariant1ReconnectReason?,
     val `supportsReconnectCard`: CanonicalTrue? = null,
+    val `setup`: ConnectorAccountInspectionResultsItemVariant1Setup? = null,
 ) : ConnectorAccountInspectionResultsItem
 
 @Serializable
@@ -4177,6 +4186,63 @@ data class ConnectorExternalCompleteRequest(
     val `code`: String,
 )
 
+@Serializable
+data class ConnectorSyncPageAccountsUpsertsItem(
+    val `id`: String,
+    val `connectorSlug`: String,
+    val `displayName`: String?,
+    val `externalEmail`: String?,
+    val `externalUsername`: String?,
+    val `externalId`: String?,
+    val `authMethod`: String,
+    val `isDefault`: Boolean,
+    val `chatAccessAllowed`: Boolean,
+    val `chatAccessExpiresAt`: String?,
+    val `needsReconnect`: Boolean,
+    val `reconnectReason`: String?,
+    val `createdAt`: String,
+    val `updatedAt`: String,
+)
+
+@Serializable
+data class ConnectorSyncPageAccounts(
+    val `throughSeq`: Long,
+    val `reset`: Boolean,
+    val `deletes`: List<String>,
+    val `upserts`: List<ConnectorSyncPageAccountsUpsertsItem>,
+)
+
+@Serializable
+enum class ConnectorSyncPagePermissionsUpsertsItemAction {
+    @SerialName("allow") ALLOW,
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class ConnectorSyncPagePermissionsUpsertsItem(
+    val `id`: String,
+    val `connectorSlug`: String,
+    val `permission`: String,
+    val `action`: ConnectorSyncPagePermissionsUpsertsItemAction,
+    val `expiresAt`: String?,
+)
+
+@Serializable
+data class ConnectorSyncPagePermissions(
+    val `throughSeq`: Long,
+    val `reset`: Boolean,
+    val `deletes`: List<String>,
+    val `upserts`: List<ConnectorSyncPagePermissionsUpsertsItem>,
+)
+
+@Serializable
+data class ConnectorSyncPage(
+    val `userId`: String,
+    val `orgId`: String,
+    val `accounts`: ConnectorSyncPageAccounts,
+    val `permissions`: ConnectorSyncPagePermissions,
+)
+
 @Serializable(with = ConnectorAccountPoliciesQuerySerializer::class)
 sealed interface ConnectorAccountPoliciesQuery
 
@@ -4496,8 +4562,14 @@ enum class ConnectorAccountInspectQueryIncludeReconnectAction {
 }
 
 @Serializable
+enum class ConnectorAccountInspectQueryIncludeSetup {
+    @SerialName("true") TRUE,
+}
+
+@Serializable
 data class ConnectorAccountInspectQuery(
     val `includeReconnectAction`: ConnectorAccountInspectQueryIncludeReconnectAction? = null,
+    val `includeSetup`: ConnectorAccountInspectQueryIncludeSetup? = null,
 )
 
 @Serializable(with = ConnectorAccountImpactQuerySerializer::class)

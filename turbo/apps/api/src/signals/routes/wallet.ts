@@ -1,3 +1,4 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { now } from "../../lib/time";
 import { env } from "../../lib/env";
 import { createChatAction$, loadChatAction$ } from "../services/chat-actions";
@@ -148,6 +149,7 @@ const connect$ = walletRoute(
       createChatAction$,
       {
         schemaVersion: 1,
+        presentation: input.data.presentation,
         request: { actionType: "wallet.connect", arguments: {} },
       },
       signal,
@@ -211,7 +213,7 @@ const presentSpend$ = command(
     { set },
     owner: WalletOwner & { chatThreadId?: string | null },
     spend: WalletSpend,
-    create: boolean,
+    create: { readonly presentation?: ApprovalPresentation } | undefined,
     signal: AbortSignal,
   ) => {
     if (!spend.approvalUrl && !spend.action?.url && !spend.autoContinue) {
@@ -222,6 +224,7 @@ const presentSpend$ = command(
         createChatAction$,
         {
           schemaVersion: 1,
+          presentation: create.presentation,
           request: {
             actionType: "wallet.approval",
             arguments: { requestId: spend.id },
@@ -271,9 +274,16 @@ const createSpend$ = walletRoute(
       if (!input.ok) {
         return input.response;
       }
-      const spend = await set(createWalletSpend$, owner, input.data, signal);
+      const { presentation, ...purchase } = input.data;
+      const spend = await set(createWalletSpend$, owner, purchase, signal);
       signal.throwIfAborted();
-      const display = await set(presentSpend$, owner, spend, true, signal);
+      const display = await set(
+        presentSpend$,
+        owner,
+        spend,
+        { presentation },
+        signal,
+      );
       signal.throwIfAborted();
       if (
         spend.autoContinue &&
@@ -319,7 +329,7 @@ const getSpend$ = walletRoute(
         signal,
       );
       signal.throwIfAborted();
-      return set(presentSpend$, owner, spend, false, signal);
+      return set(presentSpend$, owner, spend, undefined, signal);
     },
   ),
 );
@@ -341,7 +351,7 @@ const cancelSpend$ = walletRoute(
         signal,
       );
       signal.throwIfAborted();
-      return set(presentSpend$, owner, spend, false, signal);
+      return set(presentSpend$, owner, spend, undefined, signal);
     },
   ),
 );

@@ -243,6 +243,10 @@ export const clientDescriptorManifest = [
     contracts: ["connectorPermissionsContract"],
   },
   {
+    module: "connector-sync",
+    contracts: ["connectorSyncContract"],
+  },
+  {
     module: "connectors-slug-callback",
     contracts: ["builtinConnectorsSlugCallbackContract"],
   },
@@ -656,6 +660,10 @@ export const clientDescriptorManifest = [
   {
     module: "registry-resources",
     contracts: ["registryResourceDownloadContract"],
+  },
+  {
+    module: "remote-device-sync",
+    contracts: ["remoteDeviceSyncContract"],
   },
   {
     module: "remote-devices",

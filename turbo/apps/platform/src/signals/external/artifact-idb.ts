@@ -2,9 +2,16 @@ import { openDB, type DBSchema } from "idb";
 import type { ArtifactDirectory } from "@okouai/core/artifact-replay";
 import type { ArtifactDirectoryRow } from "@okouai/api-contracts/contracts/artifact-sync";
 
+// A single structured clone commits both the relationship map and its cursor.
+// Keep the version-1 stores readable by already open directory-only tabs.
+export interface FavoriteCheckpoint {
+  readonly throughSeq: number;
+  readonly rows: ReadonlyMap<string, string>;
+}
+
 interface CatalogDatabase extends DBSchema {
   artifacts: { key: string; value: ArtifactDirectoryRow };
-  metadata: { key: string; value: number };
+  metadata: { key: string; value: number | FavoriteCheckpoint };
 }
 
 export function artifactCache(
@@ -33,7 +40,7 @@ export function artifactCache(
       tx.objectStore("artifacts").getAll(),
       tx.done,
     ]);
-    return throughSeq === undefined
+    return typeof throughSeq !== "number"
       ? undefined
       : { ...scope, throughSeq, rows };
   }
@@ -50,7 +57,7 @@ export function artifactCache(
     const seq = await meta.get("seq");
     if (seq !== previous?.throughSeq) {
       // Another tab may already have advanced part or all of this suffix.
-      if (seq === undefined || seq >= next.throughSeq) {
+      if (typeof seq !== "number" || seq >= next.throughSeq) {
         await tx.done;
         return read();
       }
@@ -77,6 +84,32 @@ export function artifactCache(
     await Promise.all([...writes, meta.put(next.throughSeq, "seq"), tx.done]);
     return next;
   }
+  async function readFavorites() {
+    const tx = (await open()).transaction("metadata");
+    const [saved] = await Promise.all([tx.store.get("favorites"), tx.done]);
+    return typeof saved === "object" ? saved : undefined;
+  }
+  async function saveFavorites(
+    previous: FavoriteCheckpoint | null | undefined,
+    next: FavoriteCheckpoint | null,
+  ) {
+    const tx = (await open()).transaction("metadata", "readwrite");
+    const saved = await tx.store.get("favorites");
+    const latest = typeof saved === "object" ? saved : undefined;
+    if (
+      latest?.throughSeq !== previous?.throughSeq &&
+      (!latest || !next || latest.throughSeq >= next.throughSeq)
+    ) {
+      await tx.done;
+      return latest;
+    }
+    // A pre-stream server cannot maintain a saved cursor across rollback.
+    const write = next
+      ? tx.store.put(next, "favorites")
+      : tx.store.delete("favorites");
+    await Promise.all([write, tx.done]);
+    return next;
+  }
   async function retire() {
     const db = await database;
     const tx = db.transaction(["metadata", "artifacts"], "readwrite");
@@ -90,6 +123,8 @@ export function artifactCache(
   return {
     read,
     save,
+    readFavorites,
+    saveFavorites,
     retire,
     async close() {
       (await database).close();

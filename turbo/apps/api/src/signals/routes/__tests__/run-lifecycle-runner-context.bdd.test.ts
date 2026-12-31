@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
+import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -22,10 +23,7 @@ import {
   type ExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
-import {
-  webhookClerkContract,
-  webhookCompleteContract,
-} from "@okouai/api-contracts/contracts/webhooks";
+import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { jwtVerify } from "jose";
@@ -45,6 +43,7 @@ import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { authMeRoutes } from "../auth-me";
+import { builtinTemplatesRoutes } from "../builtin-templates";
 import { chatEventsRoutes } from "../chat-events";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { featureSwitchesRoutes } from "../feature-switches";
@@ -54,7 +53,6 @@ import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
 import { userPreferencesRoutes } from "../user-preferences";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -64,6 +62,7 @@ import {
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
 import { createRouteMocks } from "./helpers/route-test";
@@ -91,6 +90,35 @@ const CODEX_MODEL = "gpt-6-astra";
 const DEFAULT_PROFILE = "vm0/default";
 const SCHOOLHOUSE_TEMPLATE_ID = "template:html-ppt-schoolhouse";
 
+// Pin the templates that defer connector setup to a command. A missing
+// instruction in either vocabulary must fail that workspace's test.
+const TEMPLATES_WITH_CONNECTOR_COMMAND = [
+  "workflow-template:auto-merge-github-prs",
+  "workflow-template:file-sentry-crashes-github",
+  "workflow-template:draft-github-release-notes-notion",
+  "workflow-template:github-idea-to-notion-spec",
+  "workflow-template:post-release-notes-slack",
+  "workflow-template:sync-linear-roadmap-notion",
+  "workflow-template:track-feature-usage-posthog",
+  "workflow-template:check-posthog-signup-funnel",
+  "workflow-template:draft-newsletter-mailchimp",
+  "workflow-template:compare-google-ads-last-month",
+  "workflow-template:catch-leads-gmail",
+  "workflow-template:new-gmail-contacts-hubspot",
+  "workflow-template:prep-google-calendar-meetings",
+  "workflow-template:send-bugs-github-slack",
+  "workflow-template:highlight-key-emails-gmail",
+  "workflow-template:gmail-reconnect-reminders",
+  "workflow-template:sync-asana-projects-notion",
+  "workflow-template:file-gmail-invoices-drive",
+  "workflow-template:chase-overdue-asana-tasks",
+  "workflow-template:catch-calendar-conflicts",
+  "workflow-template:sort-gmail-draft-replies",
+  "workflow-template:research-calendar-meetings",
+  "workflow-template:summarize-gmail-newsletters",
+  "workflow-template:flagged-gmail-todoist-tasks",
+] as const;
+
 const STANDARD_DISALLOWED_TOOLS = Object.freeze([
   "CronCreate",
   "CronList",
@@ -116,14 +144,14 @@ const connectors = createConnectorBddApi(context);
 const routeMocks = createRouteMocks(context);
 
 const authMeApi = setupApp({ context, routes: authMeRoutes })(authContract);
-const webhooksClerkApi = setupApp({
-  context,
-  routes: webhooksClerkRoutes,
-})(webhookClerkContract);
 const personalModelProvidersApi = setupApp({
   context,
   routes: meModelProvidersUpsertRoutes,
 })(personalModelProvidersMainContract);
+const builtinTemplatesApi = setupApp({
+  context,
+  routes: builtinTemplatesRoutes,
+})(builtinTemplatesContract);
 const chatEventsApi = setupApp({
   context,
   routes: chatEventsRoutes,
@@ -419,23 +447,6 @@ function createDirectRunnerHarness(
   };
 }
 
-async function provisionOrg(actor: ApiTestUser): Promise<void> {
-  if (!actor.orgId) {
-    throw new Error("Expected a workspace actor");
-  }
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_bdd_clerk");
-  context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
-    id: actor.orgId,
-    createdBy: actor.userId,
-    maxAllowedMemberships: 3,
-  });
-  context.mocks.clerk.verifyWebhook.mockResolvedValueOnce({
-    type: "organization.created",
-    data: { id: actor.orgId, created_by: actor.userId, created_at: now() },
-  });
-  await accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [200]);
-}
-
 async function addPersonalClaudeProvider(actor: ApiTestUser): Promise<void> {
   signIn(actor);
   await accept(
@@ -544,7 +555,7 @@ async function setupNativeRunMember(
 
   await Promise.all([
     runner.register(),
-    provisionOrg(actor),
+    deliverOrganizationCreated(context, actor),
     addPersonalClaudeProvider(actor),
     ...(options.includeCodex ? [addPersonalCodexProvider(actor)] : []),
   ]);
@@ -804,6 +815,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "Run limit: 2 hours",
         "# Agent Tools",
         "okou --help",
+        "When it offers --approval",
         "okou <channel> --help",
         "slack, imessage",
         ", email",
@@ -1091,6 +1103,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
       await setFeatureSwitches(setup.actor, {
         [FeatureSwitchKey.Banking]: true,
+        [FeatureSwitchKey.ApprovalPresentation]: false,
       });
 
       const launched = await setup.launchChatRun(setup.actor, {
@@ -1100,6 +1113,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const prompt = launched.execution.appendSystemPrompt ?? "";
       expect(prompt).toContain("okou banking --help");
       expect(prompt).toContain("Require account grant");
+      expect(prompt).not.toContain("When it offers --approval");
       expect(prompt).toContain("Never request pasted data");
     },
   );
@@ -1329,6 +1343,85 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "Never switch tools to replay a write",
       ]) {
         expect(chromePrompt).toContain(instruction);
+      }
+    },
+  );
+
+  it.each([
+    {
+      enabled: true,
+      noun: "skill",
+      command: "skill or automation command",
+      other: "workflow",
+      flag: "1",
+    },
+    {
+      enabled: false,
+      noun: "workflow",
+      command: "workflow or trigger command",
+      other: "skill",
+      flag: undefined,
+    },
+  ])(
+    "sends built-in $noun templates to the Runner with workflowAsSkills=$enabled",
+    async ({ enabled, noun, command, other, flag }) => {
+      const setup = await setupNativeRunMember();
+      await setFeatureSwitches(setup.actor, {
+        [FeatureSwitchKey.WorkflowAsSkills]: enabled,
+      });
+      const catalog = await accept(
+        builtinTemplatesApi.get({ headers: SESSION_HEADERS }),
+        [200],
+      );
+      const templates = catalog.body.workflows;
+      const prompt = "Compare the selected templates before creating a draft.";
+      const { execution } = await setup.launchChatRun(setup.actor, {
+        prompt,
+        model: CLAUDE_MODEL,
+        userMessage: {
+          version: 1,
+          parts: [
+            { type: "text", text: prompt },
+            ...templates.map(({ id, title }) => {
+              return {
+                type: "template",
+                titleSnapshot: title,
+                template: {
+                  type: "workflow",
+                  selection: { workflowTemplateId: id },
+                },
+              } as const;
+            }),
+          ],
+        },
+      });
+
+      expect(execution.platformEnvironment.OKOU_WORKFLOW_AS_SKILLS).toBe(flag);
+      expect(execution.appendSystemPrompt).toContain(`okou ${noun} guide`);
+      const sections = execution.prompt.split("## Template #").slice(1);
+      expect(sections).toHaveLength(templates.length);
+      const guidanceById = new Map(
+        templates.map(({ id }, index) => {
+          return [id, sections[index]] as const;
+        }),
+      );
+      for (const { id, title } of templates) {
+        const section = guidanceById.get(id);
+        expect(section, id).toContain(
+          `built-in ${noun} template: ${title} (${id})`,
+        );
+        expect(section, id).toContain(`Run okou ${noun} guide`);
+        expect(section, id).not.toContain(`Run okou ${other} guide`);
+        expect(section, id).toContain(`Do not execute an existing ${noun}.`);
+        expect(section, id).toContain(`Create the ${noun} draft first.`);
+        expect(section, id).toContain(
+          "Keep the draft without an automation until the user confirms",
+        );
+        expect(section, id).not.toContain(`${other} draft`);
+      }
+
+      for (const id of TEMPLATES_WITH_CONNECTOR_COMMAND) {
+        expect(guidanceById.get(id), id).toContain(command);
       }
     },
   );

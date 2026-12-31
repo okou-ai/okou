@@ -2,6 +2,7 @@ import {
   array,
   boolean,
   coerce,
+  iso,
   number,
   object,
   string,
@@ -18,6 +19,22 @@ export const artifactDirectoryRowSchema = object({
 });
 export type ArtifactDirectoryRow = Infer<typeof artifactDirectoryRowSchema>;
 
+// Only the signed-in member's relation. No authority or file metadata.
+export const userArtifactSchema = object({
+  artifactId: uuid(),
+  createdAt: iso.datetime({ precision: 6 }),
+});
+export type UserArtifact = Infer<typeof userArtifactSchema>;
+
+const userArtifactPageSchema = object({
+  reset: boolean(),
+  throughSeq: number().int().nonnegative(),
+  more: boolean(),
+  upserts: array(userArtifactSchema),
+  deletes: array(uuid()),
+});
+export type UserArtifactPage = Infer<typeof userArtifactPageSchema>;
+
 // Disjoint sets: only the last event per id in this contiguous page survives.
 // A reset atomically replaces the entire local catalog, even when empty.
 export const artifactSyncPageSchema = object({
@@ -28,6 +45,7 @@ export const artifactSyncPageSchema = object({
   more: boolean(),
   upserts: array(artifactDirectoryRowSchema),
   deletes: array(uuid()),
+  favorites: userArtifactPageSchema.optional(),
 });
 export type ArtifactSyncPage = Infer<typeof artifactSyncPageSchema>;
 
@@ -36,7 +54,11 @@ export const artifactSyncContract = initContract().router({
     method: "GET",
     path: "/api/artifacts/sync",
     headers: authHeadersSchema,
-    query: object({ since: coerce.number().int().nonnegative().optional() }),
+    query: object({
+      since: coerce.number().int().nonnegative().optional(),
+      // Omit for directory-only readers. -1 requests the initial relation snapshot.
+      favoritesSince: coerce.number().int().min(-1).optional(),
+    }),
     responses: {
       200: artifactSyncPageSchema,
       400: apiErrorSchema,

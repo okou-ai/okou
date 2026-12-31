@@ -5391,6 +5391,48 @@
       "when": 1798649070088,
       "tag": "1848_chat_action_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 1849,
+      "version": "7",
+      "when": 1798677135589,
+      "tag": "1849_owned_remote_device_stream",
+      "breakpoints": true
+    },
+    {
+      "idx": 1850,
+      "version": "7",
+      "when": 1798683592607,
+      "tag": "1850_builtin_connector_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 1851,
+      "version": "7",
+      "when": 1798688998069,
+      "tag": "1851_approval_presentation",
+      "breakpoints": true
+    },
+    {
+      "idx": 1852,
+      "version": "7",
+      "when": 1798693956982,
+      "tag": "1852_local_agent_presence",
+      "breakpoints": true
+    },
+    {
+      "idx": 1853,
+      "version": "7",
+      "when": 1798699090419,
+      "tag": "1853_mcp_attribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 1854,
+      "version": "7",
+      "when": 1798700351329,
+      "tag": "1854_user_artifact_events",
+      "breakpoints": true
     }
   ]
 }

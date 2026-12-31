@@ -416,6 +416,7 @@ private fun ForYouScrollRegion(
             snapshotFlow { state.canScrollBackward }
                 .collectLatest { more ->
                     val target = if (more) 0f else 1f
+                    if (topEdge.value == target) return@collectLatest
                     if (reduced) topEdge.snapTo(target)
                     else topEdge.animateTo(target, OkouMotion.transition())
                 }
@@ -424,6 +425,7 @@ private fun ForYouScrollRegion(
             snapshotFlow { state.maxValue != Int.MAX_VALUE && state.canScrollForward }
                 .collectLatest { more ->
                     val target = if (more) 0f else 1f
+                    if (bottomEdge.value == target) return@collectLatest
                     if (reduced) bottomEdge.snapTo(target)
                     else bottomEdge.animateTo(target, OkouMotion.transition())
                 }

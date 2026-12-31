@@ -38,7 +38,6 @@ import {
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
 const browsers = createBrowserFixtures(context);
@@ -454,8 +453,7 @@ async function browserForm(
 ) {
   const provider = browsers.profileProvider();
   const page = installForm(provider, fields);
-  const { owned, start, runnerIdentity, featureActor } =
-    await browsers.fixture(provider);
+  const { owned, start, runnerIdentity } = await browsers.fixture(provider);
   const chat = source === "slack" ? await runFromSlack(owned) : await start();
   const runHeaders = {
     authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
@@ -548,7 +546,6 @@ async function browserForm(
   return {
     page,
     api,
-    featureActor,
     runHeaders,
     member,
     createBody,
@@ -566,8 +563,10 @@ test("fills one code across six exact controls alongside an independent field", 
       kind: "one_time_code" as const,
     };
   });
-  const { action, page, api, runHeaders, createBody, featureActor } =
-    await browserForm([...digits, { key: "name", type: "text", kind: "text" }]);
+  const { action, page, createBody } = await browserForm([
+    ...digits,
+    { key: "name", type: "text", kind: "text" },
+  ]);
   page.byKey("digit0").maxLength = 1;
   page.byKey("digit0").pattern = "[0-9]";
   page.byKey("digit2").required = true;
@@ -580,14 +579,7 @@ test("fills one code across six exact controls alongside an independent field", 
     fieldKind: "one_time_code",
     backendNodeIds: [1, 2, 3, 4, 5, 6],
   });
-  await accept(api.create({ headers: runHeaders, body }), [400]);
-  await updateFeatureSwitchesForUser(context, featureActor, {
-    browserInputTargets: true,
-  });
   const current = await action(body);
-  await updateFeatureSwitchesForUser(context, featureActor, {
-    browserInputTargets: false,
-  });
   expect(current.created.fields).toHaveLength(2);
   expect(current.created.fields[0]).toMatchObject({
     key: "code",
@@ -644,15 +636,12 @@ test.each([
 ])(
   "stops filling a split code when changing $after removes $removed",
   async ({ after, removed, written }) => {
-    const { action, page, createBody, featureActor } = await browserForm([
+    const { action, page, createBody } = await browserForm([
       { key: "name", type: "text", kind: "text" },
       { key: "first", type: "tel", kind: "one_time_code" },
       { key: "middle", type: "tel", kind: "one_time_code" },
       { key: "last", type: "tel", kind: "one_time_code" },
     ]);
-    await updateFeatureSwitchesForUser(context, featureActor, {
-      browserInputTargets: true,
-    });
     const body = createBody(["name"]);
     body.fields.push({
       key: "code",
@@ -682,14 +671,10 @@ test.each([
 );
 
 test("checks the order and identity of grouped text inputs before and during writes", async () => {
-  const { action, page, api, runHeaders, createBody, featureActor } =
-    await browserForm([
-      { key: "left", type: "text", kind: "text" },
-      { key: "right", type: "text", kind: "text" },
-    ]);
-  await updateFeatureSwitchesForUser(context, featureActor, {
-    browserInputTargets: true,
-  });
+  const { action, page, api, runHeaders, createBody } = await browserForm([
+    { key: "left", type: "text", kind: "text" },
+    { key: "right", type: "text", kind: "text" },
+  ]);
   const body = createBody([]);
   const field = {
     key: "pair",

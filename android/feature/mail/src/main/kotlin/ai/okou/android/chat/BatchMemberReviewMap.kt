@@ -32,6 +32,20 @@ internal class BatchMemberReviewMap private constructor(private val root: Node?)
         return if (next === current) this else BatchMemberReviewMap(next)
     }
 
+    /** Compare observed snapshots, even when the collector skipped several puts or a reset. */
+    fun forEachChangeFrom(
+        previous: BatchMemberReviewMap,
+        visit: (String, BatchMemberReview?, BatchMemberReview?) -> Unit,
+    ) {
+        previous.root?.forEachUnshared(root) { old ->
+            val current = get(old.key)
+            if (old.value != current) visit(old.key, old.value, current)
+        }
+        root?.forEachUnshared(previous.root) { current ->
+            if (current.key !in previous) visit(current.key, null, current.value)
+        }
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is Map<*, *>) return false
@@ -56,8 +70,7 @@ internal class BatchMemberReviewMap private constructor(private val root: Node?)
                 }
                 is Branch -> {
                     val bit = 1 shl ((hash ushr shift) and LevelMask)
-                    if ((node.bitmap and bit) == 0) return null
-                    node = node.children[Integer.bitCount(node.bitmap and (bit - 1))]
+                    node = node.child(bit) ?: return null
                     shift += BitsPerLevel
                 }
             }
@@ -89,7 +102,29 @@ internal class BatchMemberReviewMap private constructor(private val root: Node?)
             get() = leaves.size
     }
 
-    private class Branch(val bitmap: Int, val children: Array<Node>, override val size: Int) : Node
+    private class Branch(val bitmap: Int, val children: Array<Node>, override val size: Int) :
+        Node {
+        fun child(bit: Int): Node? =
+            if (bitmap and bit == 0) null else children[Integer.bitCount(bitmap and (bit - 1))]
+    }
+
+    // An insertion can split a leaf or shift child indices. Match branches by hash slot and
+    // let the caller compare keys at the frontier, including full-hash collisions.
+    private fun Node.forEachUnshared(other: Node?, visit: (Leaf) -> Unit) {
+        if (this === other) return
+        when (this) {
+            is Leaf -> visit(this)
+            is Collision -> leaves.forEach(visit)
+            is Branch -> {
+                var slots = bitmap
+                for (child in children) {
+                    val bit = Integer.lowestOneBit(slots)
+                    child.forEachUnshared((other as? Branch)?.child(bit), visit)
+                    slots = slots xor bit
+                }
+            }
+        }
+    }
 
     private class EntrySet(private val map: BatchMemberReviewMap) :
         AbstractSet<Map.Entry<String, BatchMemberReview>>() {

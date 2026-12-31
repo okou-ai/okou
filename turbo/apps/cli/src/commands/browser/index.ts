@@ -1,3 +1,6 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { spawnSync } from "node:child_process";
 
 import chalk from "chalk";
@@ -19,9 +22,6 @@ import {
   browserUserActionFieldKindSchema,
   browserUserActionGroupedFieldKindSchema,
 } from "@okouai/api-contracts/contracts/browser-user-actions";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   NEVER,
   array,
@@ -38,11 +38,7 @@ import {
   leaseBrowser,
   type BrowserUserActionCreateResponse,
 } from "../../lib/api/domains/browser";
-import {
-  ApiRequestError,
-  getClientConfig,
-  handleError,
-} from "../../lib/api/core/client-factory";
+import { ApiRequestError } from "../../lib/api/core/client-factory";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import {
   attachChrome,
@@ -705,7 +701,7 @@ const inputRequestCommand = new Command()
 
 Notes:
   - Input selectors and refs are resolved locally and are never sent to the API
-  - For one code split across real single-character inputs, use one field with ordered targets in page order (text or one_time_code, when enabled). Use target for a single input even if it looks like several boxes. Keep unrelated fields separate. Limit the request to ${BROWSER_USER_ACTION_MAX_FIELDS} controls total.
+  - For one code split across real single-character inputs, use one text or one_time_code field with targets in page order. Use target for a single input even if it looks like several boxes. Keep unrelated fields separate. Limit the request to ${BROWSER_USER_ACTION_MAX_FIELDS} controls total.
   - Resolving an @eN ref focuses it but never types, clicks, or submits the website form
   - input-request failures identify a safe error code, affected --field position when known, and next action
   - input-request --json errors are one JSON object on stderr and exit nonzero
@@ -745,32 +741,6 @@ Notes:
         throw invalidRequest(
           `--callback-prompt must be 1-${BROWSER_USER_ACTION_MAX_CALLBACK_PROMPT_LENGTH} characters`,
         );
-      }
-      if (
-        fields.some((field) => {
-          return field.targets.length > 1;
-        })
-      ) {
-        const client = initClient(
-          featureSwitchesContract,
-          await getClientConfig(),
-        );
-        const result = await client.enabled({});
-        if (result.status !== 200) {
-          handleError(
-            result,
-            "Unable to check grouped Browser input availability.",
-          );
-        }
-        if (
-          !result.body.enabled.includes(FeatureSwitchKey.BrowserInputTargets)
-        ) {
-          throw new BrowserInputRequestError(
-            "BROWSER_INPUT_TARGETS_DISABLED",
-            "Grouped Browser inputs are disabled",
-            "Request each control separately with target.",
-          );
-        }
       }
       const loginGuidance = fields.some((field) => {
         return ["username", "password", "one_time_code"].includes(
@@ -827,6 +797,26 @@ export const browserCommand = new Command()
   .name("browser")
   .description("Use a managed remote browser through agent-browser")
   .addCommand(useCommand)
+  .addCommand(
+    new Command("request-access")
+      .description(
+        "Ask for Cloud Browser access only when this chat requires consent. Stop on denial.",
+      )
+      .addOption(approvalOption("browser.authorize"))
+      .action(
+        withErrorHandler(
+          async (options: { readonly approval?: ApprovalPresentation }) => {
+            const url = await requestChatAction(
+              { actionType: "browser.authorize", arguments: {} },
+              undefined,
+              options.approval,
+            );
+            console.log(url);
+            console.log(formatLinkInstruction({ endTurn: true }));
+          },
+        ),
+      ),
+  )
   .addCommand(profilesCommand)
   .addCommand(chromeTabsCommand)
   .addCommand(chromePluginCommand, { hidden: true })

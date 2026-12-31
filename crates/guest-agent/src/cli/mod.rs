@@ -945,7 +945,7 @@ impl<'a> CliExecutionControls<'a> {
 pub async fn execute_cli_with_controls_for_config_started_at(
     heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
-    controls: CliExecutionControls<'_>,
+    mut controls: CliExecutionControls<'_>,
     config: &env::GuestConfig,
     paths: &paths::GuestPaths,
     execution_started_at: Instant,
@@ -983,8 +983,11 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     let sources = suggestions
         .into_iter()
         .chain([inner_voice::CONNECTORS])
-        .map(|route| http.clone().passive_whisper(route));
+        .map(|route| http.clone().whisper(route));
     let voice = passive_voice::PassiveVoice::start(sources);
+    if config.feature_flags.get("subscriptionUsageReminder") == Some(&true) && http.has_api() {
+        controls.active_input.watch_subscription_usage(http.clone());
+    }
     let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
     runtime.passive_voice = voice.as_ref();
     let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;

@@ -5,6 +5,7 @@ import { chatActionsRoutes } from "../chat-actions";
 import {
   mcpConnectorsContract,
   type ToolRequest,
+  type ToolResult,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -36,8 +37,7 @@ const mcp = setupApp({ context, routes: mcpConnectorsRoutes })(
 async function driveAccount() {
   const actor = createBddApi(context).user();
   await connectors.updateFeatureSwitches(actor, {
-    _googleDriveOAuthRemediation: true,
-    _googleOAuthRemediation: false,
+    _googleOAuthRemediation: true,
   });
   const connectionId = await connectFiles(actor, slug);
   const { id: threadId } = await createChatFilesBddApi(context).createThread(
@@ -86,9 +86,6 @@ async function connectFiles(
 
 test("drive and Slides isolate same-user credentials, permissions and endpoints and stop an active Run on rollback", async () => {
   const { actor, connectionId, threadId } = await driveAccount();
-  await connectors.updateFeatureSwitches(actor, {
-    _googleSlidesOAuthRemediation: true,
-  });
   const slidesId = await connectFiles(actor, slides);
   expect(slidesId).not.toBe(connectionId);
   await createRunConnectorSelectionHelper(context).withThreadRun(
@@ -191,8 +188,7 @@ test("drive and Slides isolate same-user credentials, permissions and endpoints 
         "Allow Google Drive to use share_file",
       );
       await connectors.updateFeatureSwitches(actor, {
-        _googleOAuthRemediation: true,
-        _googleDriveOAuthRemediation: false,
+        _googleOAuthRemediation: false,
       });
       await accept(toolConfirmation(context, member, query.requestId), [404]);
       await accept(
@@ -209,24 +205,13 @@ test("drive and Slides isolate same-user credentials, permissions and endpoints 
         }),
         [409],
       );
-      await expect(routes()).resolves.toMatchObject([
-        { slug: slides, connectionId: slidesId },
-      ]);
-      await firewall.requestFirewallAuth(
-        host,
-        access("slides", "https://slidesmcp.googleapis.com/mcp/v1"),
-        [200],
-      );
+      await expect(routes()).resolves.toStrictEqual([]);
       await accept(mcp.tools(write), [404]);
       await firewall.requestFirewallAuth(
         host,
         access("drive", "https://drivemcp.googleapis.com/mcp/v1"),
         [424],
       );
-      await connectors.updateFeatureSwitches(actor, {
-        _googleSlidesOAuthRemediation: false,
-      });
-      await expect(routes()).resolves.toStrictEqual([]);
       await firewall.requestFirewallAuth(
         host,
         access("slides", "https://slidesmcp.googleapis.com/mcp/v1"),
@@ -236,12 +221,10 @@ test("drive and Slides isolate same-user credentials, permissions and endpoints 
   );
 });
 
-test("keeps Sheets read access when a pending Docs edit is blocked on rollback", async () => {
+test("isolates editor accounts and blocks both services and pending approvals on rollback", async () => {
   const actor = createBddApi(context).user();
   await connectors.updateFeatureSwitches(actor, {
-    _googleDocsOAuthRemediation: true,
-    _googleSheetsOAuthRemediation: true,
-    _googleOAuthRemediation: false,
+    _googleOAuthRemediation: true,
   });
   const docsId = await connectFiles(actor, docs);
   const sheetsId = await connectFiles(actor, sheets);
@@ -290,21 +273,56 @@ test("keeps Sheets read access when a pending Docs edit is blocked on rollback",
         actor.orgRole,
       );
       const query = { requestId: pending.body.requestId, threadId: id };
-      await accept(toolConfirmation(context, member, query.requestId), [200]);
-      await connectors.updateFeatureSwitches(actor, {
-        _googleDocsOAuthRemediation: false,
-        _googleOAuthRemediation: true,
-      });
-      await accept(toolConfirmation(context, member, query.requestId), [404]);
-      const remaining = await accept(mcp.list({ headers }), [200]);
-      expect(remaining.body.connectors).toMatchObject([
-        {
+      const form = await accept(
+        toolConfirmation(context, member, query.requestId),
+        [200],
+      );
+      const editors = await accept(mcp.list({ headers }), [200]);
+      expect(editors.body.connectors).toContainEqual(
+        expect.objectContaining({
           slug: sheets,
           connectionId: sheetsId,
           endpoint: spreadsheets,
-          toolPermissions: { allowed: values },
-        },
-      ]);
+          toolPermissions: expect.objectContaining({ allowed: values }),
+        }),
+      );
+      await connectors.updateFeatureSwitches(actor, {
+        _googleOAuthRemediation: false,
+      });
+      await accept(toolConfirmation(context, member, query.requestId), [404]);
+      await accept(
+        actions.decide({
+          headers: member,
+          params: {
+            actionId: new URL(pending.body.actionUrl).pathname.slice(9),
+          },
+          body: {
+            choice: "respond",
+            token: form.body.token,
+            answer: { action: "accept", content: { duration: "1h" } },
+          },
+        }),
+        [409],
+      );
+      const remaining = await accept(mcp.list({ headers }), [200]);
+      expect(remaining.body.connectors).toStrictEqual([]);
+      await accept(
+        mcp.tools({ headers, body: { ...edit, connectionId: docsId } }),
+        [404],
+      );
+      await accept(
+        mcp.tools({
+          headers,
+          body: {
+            action: "call",
+            slug: sheets,
+            connectionId: sheetsId,
+            toolName: "get_values",
+            arguments: { spreadsheetId: "plan", range: "Data!A1" },
+          },
+        }),
+        [404],
+      );
     },
   );
 });
@@ -464,14 +482,12 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
 const editorChanges: readonly {
   server: string;
   editor: typeof slides | typeof docs | typeof sheets;
-  key: string;
   toolName: string;
   args: Extract<ToolRequest, { action: "call" }>["arguments"];
 }[] = [
   {
     server: "slides",
     editor: slides,
-    key: "_googleSlidesOAuthRemediation",
     toolName: "update_presentation",
     args: {
       presentationId: "existing-deck",
@@ -482,7 +498,6 @@ const editorChanges: readonly {
   {
     server: "docs",
     editor: docs,
-    key: "_googleDocsOAuthRemediation",
     toolName: "update_doc",
     args: {
       documentId: "existing-doc",
@@ -500,7 +515,6 @@ const editorChanges: readonly {
   {
     server: "sheets",
     editor: sheets,
-    key: "_googleSheetsOAuthRemediation",
     toolName: "update_formulas",
     args: {
       spreadsheetId: "existing-sheet",
@@ -511,7 +525,6 @@ const editorChanges: readonly {
   {
     server: "sheets",
     editor: sheets,
-    key: "_googleSheetsOAuthRemediation",
     toolName: "batch_clear_values",
     args: {
       spreadsheetId: "existing-sheet",
@@ -521,12 +534,11 @@ const editorChanges: readonly {
 ];
 
 test.each(editorChanges)(
-  "$toolName needs no Drive connection and resumes only the approved file and changes",
-  async ({ server, editor, key, toolName, args }) => {
+  "$toolName resumes the approved changes without Drive and respects a subsequent Google refusal",
+  async ({ server, editor, toolName, args }) => {
     const actor = createBddApi(context).user();
     await connectors.updateFeatureSwitches(actor, {
-      [key]: true,
-      _googleDriveOAuthRemediation: false,
+      _googleOAuthRemediation: true,
     });
     const connectionId = await connectFiles(actor, editor);
     const { id: threadId } = await createChatFilesBddApi(context).createThread(
@@ -539,64 +551,107 @@ test.each(editorChanges)(
       actor,
       threadId,
       async ({ headers }) => {
-        const pending = await accept(
-          mcp.tools({
-            headers,
-            body: {
-              ...target,
-              server,
-              action: "call",
-              arguments: args,
-            },
-          }),
-          [200],
-        );
-        if (
-          pending.body.kind !== "approval" ||
-          pending.body.source !== "okou"
-        ) {
-          throw new Error("Missing editor tool grant");
-        }
+        const input = { ...target, server, arguments: args };
         const member = { authorization: "Bearer clerk-session" };
         createRouteMocks(context).clerk.session(
           actor.userId,
           actor.orgId,
           actor.orgRole,
         );
-        const query = { requestId: pending.body.requestId, threadId };
-        const form = await accept(
-          toolConfirmation(context, member, query.requestId),
+        const decide = async (
+          pending: ToolResult,
+          source: "okou" | "provider",
+        ) => {
+          if (pending.kind !== "approval" || pending.source !== source) {
+            throw new Error("Missing " + source + " editor approval");
+          }
+          const { requestId } = pending;
+          const form = await accept(
+            toolConfirmation(context, member, requestId),
+            [200],
+          );
+          if (source === "okou") {
+            expect(form.body.payload.message).toContain(
+              "Allow Google " +
+                server[0]!.toUpperCase() +
+                server.slice(1) +
+                " to use " +
+                toolName,
+            );
+          } else {
+            expect(form.body.payload.source).toBe(editor);
+          }
+          await accept(
+            actions.decide({
+              headers: member,
+              params: {
+                actionId: new URL(pending.actionUrl).pathname.slice(9),
+              },
+              body: {
+                choice: "respond",
+                token: form.body.token,
+                answer: {
+                  action: "accept",
+                  content:
+                    source === "okou"
+                      ? { duration: "1h" }
+                      : { approval_choice: "DENY_ONCE" },
+                },
+              },
+            }),
+            [200],
+          );
+          const resume = () => {
+            return mcp.tools({
+              headers,
+              body: { ...target, action: "resume", requestId },
+            });
+          };
+          const result = await accept(resume(), [200]);
+          await accept(resume(), [409]);
+          return result.body;
+        };
+        const grantRequest = await accept(
+          mcp.tools({ headers, body: { ...input, action: "call" } }),
           [200],
         );
-        expect(form.body.payload.message).toContain(
-          "Allow Google " +
-            server[0]!.toUpperCase() +
-            server.slice(1) +
-            " to use " +
-            toolName,
-        );
-        await accept(
-          actions.decide({
-            headers: member,
-            params: {
-              actionId: new URL(pending.body.actionUrl).pathname.slice(9),
-            },
-            body: {
-              choice: "respond",
-              token: form.body.token,
-              answer: { action: "accept", content: { duration: "1h" } },
-            },
-          }),
-          [200],
-        );
-        const ready = await accept(
+        await expect(decide(grantRequest.body, "okou")).resolves.toMatchObject({
+          kind: "ready",
+          arguments: args,
+        });
+        const confirmation = await accept(
           mcp.tools({
             headers,
-            body: { ...target, action: "resume", requestId: query.requestId },
+            body: {
+              ...input,
+              action: "confirm",
+              prompt: {
+                key: "decision",
+                state: "editor-state",
+                payload: {
+                  v: 1,
+                  message: "Apply these changes?",
+                  requestedSchema: {
+                    type: "object",
+                    required: ["approval_choice"],
+                    properties: {
+                      approval_choice: {
+                        type: "string",
+                        enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                      },
+                    },
+                  },
+                },
+              },
+            },
           }),
           [200],
         );
-        expect(ready.body).toMatchObject({ kind: "ready", arguments: args });
+        await expect(
+          decide(confirmation.body, "provider"),
+        ).resolves.toStrictEqual({
+          kind: "refused",
+        });
       },
     );
   },

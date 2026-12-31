@@ -1,3 +1,4 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { readFile } from "node:fs/promises";
 import { array, strictObject, string, url as zUrl } from "zod";
 import {
@@ -27,6 +28,7 @@ const batchFileSchema = array(
 
 export async function resolvePermissionRequestBatch(args: {
   readonly batchFile: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string | undefined;
 }) {
   let input: unknown;
@@ -73,6 +75,7 @@ export async function resolvePermissionRequestBatch(args: {
   const url = await permissionActionUrl(
     userPermissionGrantBatchItemsSchema.parse(items),
     args.callbackPrompt,
+    args.approval,
   );
   return { items, summaries, hasAws, url };
 }

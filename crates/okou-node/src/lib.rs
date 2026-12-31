@@ -1,5 +1,7 @@
 pub(crate) mod activity_log;
 pub use activity_log::configure as configure_activity_log;
+#[cfg(any(target_os = "macos", all(unix, not(target_os = "android"), test)))]
+pub mod allocator;
 pub mod api;
 pub mod config;
 pub mod directories;

@@ -954,6 +954,21 @@ export const runInnerVoiceContract = c.router({
     summary:
       "Return an Inner Voice reminder about For You suggestions linked to this thread",
   },
+  subscriptionUsage: {
+    method: "POST",
+    path: "/api/runs/current/inner-voice/subscription-usage",
+    headers: authHeadersSchema,
+    body: object({}).strict(),
+    responses: {
+      200: object({ prompt: string().nullable() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary:
+      "Return a wrap-up reminder from the Run's cached subscription usage",
+  },
 });
 
 /**

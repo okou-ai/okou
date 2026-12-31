@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
@@ -598,14 +599,11 @@ function referenceFromArtifactUrl(url: string): {
 }
 
 async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
-  const listed = await accept(
-    catalog.list({
-      headers: signIn(member),
-      query: { kind: "shared-thread", chatThreadId: threadId },
-    }),
-    [200],
-  );
-  return listed.body.artifacts;
+  const listed = await readPersonalArtifacts(context, signIn(member), {
+    kind: "shared-thread",
+    chatThreadId: threadId,
+  });
+  return listed.artifacts;
 }
 
 async function turnWithDelayedConfirmation() {

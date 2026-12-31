@@ -9,6 +9,7 @@ command. [Artifact tools](../artifacts/) own build, fetch, verification and smok
 | Immutable App asset publication                | `publish-okou-app-assets.sh`                 |
 | Shared development R2 cache credentials        | `r2-cache-credentials.sh`                    |
 | Release PR refresh readiness check             | `check-release-refresh-ready.sh`             |
+| Deployment inputs for a release commit         | `resolve-release-inputs.py`                  |
 | Release PR gates                               | `pass-release-pr-ci-gates.sh`                |
 | Google Play internal testing release           | `upload-android-play.py`                     |
 | Browser extension publication                  | `publish-browser-extension.mjs`              |
@@ -36,6 +37,19 @@ rollback floors and workflow signing/notarization ordering intact. Running tests
 or moving tools does not publish a release. Follow the
 [GitHub scripts standard](../../../docs/github-scripts.md) and
 [deployment compatibility](../../../docs/deployment-compatibility.md).
+
+## Retrying a partial release
+
+Use **Re-run failed jobs** on the original release workflow. The creation
+action reports only releases it created in that attempt. After creation
+succeeds, a separate read-only job compares the release commit's manifest
+with its first parent. It verifies every changed component's published
+GitHub release and tag commit before enabling deployment. Desktop promotion
+creates the additional `okou-desktop` distribution release later.
+
+If verification fails, check the reported tag and commit. Re-running failed
+jobs preserves the successful creation job's outputs even after the PR is
+tagged. A new run with no pending release PR has no creation result to reuse.
 
 ## Production rollback
 

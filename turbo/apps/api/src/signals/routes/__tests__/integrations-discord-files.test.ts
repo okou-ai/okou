@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 
@@ -972,14 +973,8 @@ describe("Canonical Discord file publication and delivery", () => {
     expect(completed.body.error.code).toBe("INVALID_FILE");
     expect(completed.body.error.message.toLowerCase()).toContain("checksum");
 
-    const catalog = await accept(
-      app(artifactCatalogContract).list({
-        headers: signIn(admin),
-        query: {},
-      }),
-      [200],
-    );
-    expect(catalog.body.artifacts).toStrictEqual([]);
+    const catalog = await readPersonalArtifacts(context, signIn(admin));
+    expect(catalog.artifacts).toStrictEqual([]);
   });
 
   it("integrations-discord-files-018 publishes one canonical artifact and delivers it to Discord", async () => {
@@ -1045,15 +1040,9 @@ describe("Canonical Discord file publication and delivery", () => {
       },
     });
 
-    const catalog = await accept(
-      app(artifactCatalogContract).list({
-        headers: signIn(admin),
-        query: {},
-      }),
-      [200],
-    );
-    expect(catalog.body.artifacts).toHaveLength(1);
-    const [listedArtifact] = catalog.body.artifacts;
+    const catalog = await readPersonalArtifacts(context, signIn(admin));
+    expect(catalog.artifacts).toHaveLength(1);
+    const [listedArtifact] = catalog.artifacts;
     if (!listedArtifact) {
       throw new Error("Expected one catalog artifact");
     }

@@ -35,6 +35,7 @@ import { finalizeOrgMemberRemovalCleanup$ } from "./org-data.service";
 import { cancelAndRefundOrgBillingForDeletion$ } from "./org-deletion-billing.service";
 import { stopRevokedRuns$ } from "./runner-control.service";
 import { deleteFeatureGuideReceipts$ } from "./feature-guides.service";
+import { deleteMcpAttribution$ } from "./mcp-attribution.service";
 import { deleteWechatOwnerData$ } from "./wechat-owner-cleanup.service";
 import { deleteEmailOwnerData$ } from "./email-channel-maintenance.service";
 import { workflowScheduleRevocationRows } from "./workflow-automation-enqueue.service";
@@ -251,6 +252,7 @@ export const cleanupClerkDeletedOrgBilling$ = command(
 export const cleanupClerkDeletedUser$ = command(
   async ({ set }, userId: string, signal: AbortSignal): Promise<void> => {
     await set(deleteFeatureGuideReceipts$, userId, signal);
+    await set(deleteMcpAttribution$, userId, signal);
     await set(cleanupClerkDeletedOwner$, { kind: "user", userId }, signal);
   },
 );

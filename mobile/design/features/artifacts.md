@@ -52,9 +52,11 @@ saving. On failure restore the last confirmed choice with
 
 In `Filter artifacts`, `Favorites` replaces the type filter. Keep the keyword
 and group newest first by local time added. Show `No favorites yet` for an
-empty collection. Skip inaccessible items during paging. Where a saved
-relation remains, show `Unavailable` without a name or image and offer only
-removal.
+empty collection. Match saved IDs to personal artifacts in the active
+workspace before filtering or paging. Saving a shared file leaves its
+title, preview and permissions out of this directory. Open the original
+link to check access online. If a legacy response shows `Unavailable`,
+offer only removal, without a name or image.
 
 ### Delete
 
@@ -68,9 +70,9 @@ its name and `Cancel` / destructive `Delete`. Explain the effect for that type.
 
 Lock the dialog during `Deleting…`. On failure keep it open with
 `Couldn’t delete artifact.` and allow retry. On success remove the entry across
-directories, search and resources. Close matching previews. Keep saved
-favorites unavailable until removed. Recheck permission when reopening the
-original chat file.
+directories, search and resources. Close matching previews. A saved relation
+can survive deletion. Hide it from the personal list while its target is
+missing. Recheck permission when reopening the original chat file.
 
 ## Preview framing and containers
 

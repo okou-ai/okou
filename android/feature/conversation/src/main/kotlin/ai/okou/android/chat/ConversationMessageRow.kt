@@ -285,6 +285,9 @@ fun ConversationMessageRow(
                                 earlier = if (last) entry.work else emptyList(),
                                 findHighlight = findHighlight?.takeIf { it.messageId == result.id },
                                 links = links,
+                                beforeParsedLayout =
+                                    if (result.streaming) LocalBeforeRichContentResize.current
+                                    else null,
                                 code = codeActions,
                                 actionContext = actionContext,
                                 optionsText = optionsText,

@@ -511,7 +511,7 @@ function useGrantSummary(
   const { t } = useTranslation();
   const { slug, toolName } = grant.target;
   const gmail = isGmail(slug);
-  const remediation = useGoogleRemediation(slug);
+  const remediation = useGoogleRemediation();
   const name = gmail
     ? t(($) => {
         return $.chat.elicitation.gmail.name;
@@ -1271,7 +1271,7 @@ function preventComposingEnter(event: KeyboardEvent<HTMLFormElement>) {
 }
 
 function useWorkspaceChoices(form: ElicitationFormSignals | null | undefined) {
-  const remediation = useGoogleRemediation(form?.payload.source);
+  const remediation = useGoogleRemediation();
   // The tool context comes from the authenticated confirmation, never from chat text.
   if (!form?.toolContext) {
     return;

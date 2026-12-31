@@ -71,6 +71,9 @@
     "total": "Tokens totales"
   },
   "appShell": {
+    "closeMainTab": "Cerrar pestaña",
+    "homeTab": "Inicio",
+    "mainTabs": "Pestañas principales",
     "panelStart": {
       "allArtifacts": "Todos los artefactos",
       "gitChanges": "Cambios de Git",
@@ -80,8 +83,8 @@
       "sidebarTitle": "Abrir desde la barra lateral",
       "title": "Abrir en el panel derecho"
     },
+    "panelTabClosed": "Se cerró «{{title}}»",
     "panelTabs": "Pestañas del panel",
-    "pinPanel": "Fijar panel",
     "pwaNavigation": {
       "back": "Volver",
       "backToChats": "Volver a los chats",
@@ -90,6 +93,7 @@
       "me": "Yo",
       "navigation": "Navegación principal"
     },
+    "reopenTab": "Volver a abrir la pestaña cerrada",
     "shortcutHelp": {
       "close": "Cerrar atajos de teclado",
       "description": "Atajos disponibles en esta página",
@@ -105,8 +109,10 @@
         "collapseProject": "Contraer proyecto",
         "expandProject": "Expandir proyecto",
         "newChat": "Nuevo chat",
+        "nextSidebarItem": "Seleccionar el siguiente elemento de la barra lateral",
         "nextThread": "Siguiente hilo",
         "openFirstThread": "Abrir primer hilo",
+        "previousSidebarItem": "Seleccionar el elemento anterior de la barra lateral",
         "previousThread": "Hilo anterior",
         "renameChat": "Renombrar chat",
         "scrollBottom": "Desplázate hasta abajo",
@@ -114,8 +120,9 @@
         "sendMessage": "Enviar mensaje",
         "setIcon": "Asignar icono (Ctrl+Mayús+1-9)",
         "showShortcuts": "Mostrar atajos de teclado",
+        "switchToNextPanel": "Panel siguiente",
+        "switchToPreviousPanel": "Panel anterior",
         "togglePanel": "Mostrar u ocultar el panel derecho",
-        "togglePanelPin": "Fijar / desfijar panel",
         "togglePin": "Fijar / desfijar chat",
         "toggleSidebar": "Mostrar u ocultar la barra lateral"
       },
@@ -157,6 +164,7 @@
         "newProject": "Nuevo proyecto",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir en una pestaña nueva",
+        "searchAgents": "Buscar agentes",
         "searchChats": "Buscar chats",
         "searchConnectors": "Buscar conectores",
         "skills": "Habilidades",
@@ -172,8 +180,7 @@
         "organizationFallback": "Organización",
         "switch": "Cambiar de espacio de trabajo"
       }
-    },
-    "unpinPanel": "Desfijar panel"
+    }
   },
   "artifacts": {
     "access": {
@@ -1655,7 +1662,7 @@
       },
       "capabilities": "¿Qué puede hacer Okou?",
       "create": {
-        "challengeTemplates": "Plantillas de concursos",
+        "campaign": "Campaña",
         "description": "Convierte tu idea en algo que puedas compartir.",
         "documentFormats": "Documento · PDF · Hoja de cálculo",
         "title": "Crear"
@@ -5958,6 +5965,7 @@
     "deleteDevice": "Eliminar dispositivo",
     "deleteTitle": "¿Eliminar {{device}}?",
     "devicePermissions": "Permisos del dispositivo",
+    "disk": "Disco",
     "empty": "Aún no hay dispositivos remotos.",
     "extendAccess": "Ampliar acceso",
     "find": "Buscar dispositivos",
@@ -5965,10 +5973,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "No se pudieron cargar los dispositivos remotos.",
+    "localAgents": "Agentes locales",
     "mac": "Mac",
+    "memory": "Memoria",
     "minutesLeft": "Quedan {{minutes}} min",
     "moreOptions": "Más opciones para {{name}}",
     "name": "Nombre del dispositivo",
+    "newDesktop": "Nuevo escritorio",
+    "noAgents": "No hay agentes locales",
     "noConnections": "Sin conexiones",
     "noConnectionsHelp": "Añade una conexión para acceder a este dispositivo.",
     "noMatches": "No hay dispositivos que coincidan",
@@ -5998,8 +6010,10 @@
     "sharingHelp": "Los miembros pueden ver y controlar el escritorio. Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este dispositivo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones activas pueden permanecer abiertas.",
     "sharingScope": "Compartido con",
     "specificMembers": "Miembros específicos",
+    "staleUsage": "Datos desactualizados",
     "stopAndAsk": "Detener y preguntar la próxima vez",
     "stopNetworkAccess": "Detener el acceso a la red",
+    "systemUsage": "Uso del sistema",
     "taskHint": "¿Qué quieres que haga en este dispositivo?",
     "title": "Dispositivos remotos",
     "unavailable": "Este dispositivo no está disponible.",

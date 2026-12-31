@@ -223,7 +223,10 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
     }
     get(reload$);
     const response = await accept(
-      get(apiClient$)(chatActionsContract).get({ params }),
+      get(apiClient$)(chatActionsContract).get({
+        params,
+        query: { details: "grouped" },
+      }),
       [200, 404],
       undefined,
       { showErrorToast: false },

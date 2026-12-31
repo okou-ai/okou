@@ -7,7 +7,6 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.ConversationHistoryModel as HistoryModel
 import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryCursor as Cursor
-import androidx.test.core.app.ApplicationProvider
 import java.io.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -32,7 +31,7 @@ internal abstract class ConversationHistoryTestFixture : AppFilesFixture() {
         WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace", "member")
 
     protected fun cache(root: File = temporary.newFolder()) =
-        ChatCacheStore(ApplicationProvider.getApplicationContext(), root).also { stores += it }
+        testChatCacheStore(root).also { stores += it }
 
     @After fun close() = runBlocking { stores.forEach { it.close() } }
 

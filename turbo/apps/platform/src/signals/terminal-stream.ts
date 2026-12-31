@@ -2,7 +2,7 @@ import type {
   NodeTunnelSession,
   NodeTunnelStream,
 } from "@okouai/core/node-tunnel/session";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state, type Command, type State } from "ccstate";
 import { animationFrame } from "signal-timers";
 import type { ITheme } from "ghostty-web";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
@@ -13,7 +13,7 @@ import {
   terminalDevice,
 } from "./remote-device-directory.ts";
 import { createResourceMonitor } from "./node-resources.ts";
-import { reverify$ } from "./reverification.ts";
+import { reverifyWithPrompt$ } from "./reverification.ts";
 import {
   detach,
   onRef,
@@ -69,18 +69,10 @@ function createTerminalElement(host: HTMLDivElement | null) {
   return element;
 }
 
-export function createTerminalStream(
-  target: "agent" | "terminal",
-  location: "standalone" | "sidebar",
-  run$: Command<Promise<void>, [TerminalStream, AbortSignal]>,
-  resetView$: Command<void, [StreamPhase]>,
-) {
-  const reset$ = resetSignal();
-  const resetStream$ = resetSignal();
+function createTerminalHost(surface$: State<HTMLDivElement | null>) {
   // A stream owns its screen. React can mount the host before or after the
   // first snapshot, and can replace it without restarting the connection.
   const host$ = state<HTMLDivElement | null>(null);
-  const surface$ = state<HTMLDivElement | null>(null);
   const { link$, setLink$, dismissLink$ } = createTerminalLinks();
   const mount$ = onRef(
     command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
@@ -102,8 +94,35 @@ export function createTerminalStream(
     }),
   );
 
+  return {
+    mount$,
+    host$: computed((get) => {
+      return get(host$);
+    }),
+    link$,
+    setLink$,
+    dismissLink$,
+  };
+}
+
+export function createTerminalStream(
+  target: "agent" | "terminal",
+  location: "standalone" | "sidebar",
+  run$: Command<Promise<void>, [TerminalStream, AbortSignal]>,
+  resetView$: Command<void, [StreamPhase]>,
+) {
+  const reset$ = resetSignal();
+  const resetStream$ = resetSignal();
+  const surface$ = state<HTMLDivElement | null>(null);
+  const { mount$, host$, link$, setLink$, dismissLink$ } =
+    createTerminalHost(surface$);
   const connect$ = command(
-    async ({ get, set }, connectionId: string, parent: AbortSignal) => {
+    async (
+      { get, set },
+      connectionId: string,
+      passive: boolean,
+      parent: AbortSignal,
+    ) => {
       parent.throwIfAborted();
       const signal = set(reset$, parent);
       const element = createTerminalElement(get(host$));
@@ -131,7 +150,11 @@ export function createTerminalStream(
             return;
           }
         }
-        const verified = await set(reverify$, signal);
+        const verified = await set(
+          reverifyWithPrompt$,
+          passive ? "silent" : null,
+          signal,
+        );
         signal.throwIfAborted();
         if (!verified) {
           phase = "denied";
@@ -194,9 +217,11 @@ export function createTerminalStream(
     opened$: computed((get) => {
       return get(surface$) !== null;
     }),
-    open$: command(({ set }, id: string, signal: AbortSignal) => {
-      detach(set(connect$, id, signal), Reason.Daemon);
-    }),
+    open$: command(
+      ({ set }, id: string, signal: AbortSignal, passive?: boolean) => {
+        detach(set(connect$, id, !!passive, signal), Reason.Daemon);
+      },
+    ),
     close$: command(({ get, set }) => {
       if (get(surface$)) {
         set(reset$);
@@ -438,7 +463,9 @@ export function createScreen(
   let screen: ReturnType<typeof mountScreen> | undefined;
   const active = () => {
     return (
-      !signal.aborted && element.isConnected && !element.closest("[hidden]")
+      !signal.aborted &&
+      element.isConnected &&
+      !element.closest("[hidden], [inert]")
     );
   };
   function resize(focus = false) {

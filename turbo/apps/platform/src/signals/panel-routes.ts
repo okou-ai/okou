@@ -1,8 +1,8 @@
 // Switching tools keeps the device connection alive.
-export type NodeTab =
+export type NodeTool =
   "dashboard" | "terminal" | "desktop" | "agent" | "project";
 
-export function isNodeTab(value: unknown): value is NodeTab {
+export function isNodeTool(value: unknown): value is NodeTool {
   return (
     value === "dashboard" ||
     value === "terminal" ||
@@ -14,7 +14,7 @@ export function isNodeTab(value: unknown): value is NodeTab {
 
 const panelTypes = [
   "start",
-  "device",
+  "node",
   "sharedThread",
   "image",
   "chat",
@@ -28,17 +28,15 @@ const panelTypes = [
   "computers",
   "automations",
   "queue",
+  "skill",
 ] as const;
 
-export type PanelType = (typeof panelTypes)[number] | NodeTab;
+export type PanelType = (typeof panelTypes)[number];
 
 export function isPanel(id: string | null): id is PanelType {
-  return (
-    isNodeTab(id) ||
-    panelTypes.some((type) => {
-      return type === id;
-    })
-  );
+  return panelTypes.some((type) => {
+    return type === id;
+  });
 }
 
 // Decode the resource directly from existing links. The remaining fields
@@ -48,14 +46,17 @@ export function panelPath(params: URLSearchParams) {
   if (!isPanel(type)) {
     return null;
   }
-  if (isNodeTab(type)) {
+  if (type === "node") {
     return {
-      type: "node" as const,
-      pathParams: { connectionId: params.get("pnl_connectionId") },
+      type,
+      pathParams: {
+        deviceId: params.get("pnl_deviceId"),
+        connectionId: params.get("pnl_connectionId"),
+      },
     };
   }
-  if (type === "device") {
-    return { type, pathParams: { deviceId: params.get("pnl_deviceId") } };
+  if (type === "skill") {
+    return { type, pathParams: { workflowId: params.get("pnl_workflowId") } };
   }
   if (type === "start" || type === "queue") {
     return { type, pathParams: null };

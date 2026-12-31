@@ -10278,6 +10278,43 @@
         }
       }
     },
+    "Favorited": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Als Favorit markiert" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "En favoritos" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Dans les favoris" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "पसंदीदा में जोड़ा गया" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Ditambahkan ke favorit" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Nei preferiti" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "お気に入りに追加済み" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "즐겨찾기에 추가됨" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Nos favoritos" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已收藏" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已收藏" }
+        }
+      }
+    },
     "File": {
       "localizations": {
         "de": {

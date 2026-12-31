@@ -1,3 +1,5 @@
+import { savedComputers$ } from "../../signals/owned-computers.ts";
+import { ApiError } from "../../lib/api-error.ts";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -145,11 +147,7 @@ import {
   remoteResource$,
   remoteResourceSearchParams,
 } from "../../signals/remote-resource-detail.ts";
-import {
-  withDefaultPanelPin$,
-  searchParams$,
-  updateSearchParams$,
-} from "../../signals/route.ts";
+import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
 import { detach, onDomEventFn, Reason } from "../../signals/utils.ts";
 import {
   AccessPolicyDropdown,
@@ -274,6 +272,52 @@ export function RemoteDevicePolicyControl({
       fullWidth={fullWidth}
       formatExpiry={remoteDeviceAccessUntilText}
     />
+  );
+}
+
+// No device actions are mounted until the live directory has resolved.
+export function SavedComputers({
+  term,
+  error,
+  children,
+}: {
+  readonly term: string;
+  readonly error?: unknown;
+  readonly children: React.ReactNode;
+}) {
+  const rows = useGet(savedComputers$);
+  const { t } = useTranslation();
+  const matches = rows.filter((row) => {
+    return row.displayName.toLocaleLowerCase().includes(term);
+  });
+  if (
+    !matches.length ||
+    (error instanceof ApiError && error.status >= 400 && error.status < 500)
+  ) {
+    return <>{children}</>;
+  }
+  return (
+    <section className="grid gap-2 px-3 py-2">
+      <p className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.computers.mine;
+        })}
+      </p>
+      {matches.map((row) => {
+        return (
+          <div
+            key={row.id}
+            className="min-w-0 rounded-surface border border-divider px-3 py-2"
+          >
+            <p className="truncate text-sm font-medium">{row.displayName}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {row.osVersion}
+            </p>
+          </div>
+        );
+      })}
+      {error !== undefined && children}
+    </section>
   );
 }
 
@@ -1017,28 +1061,26 @@ function DeleteDeviceButton({
   );
 }
 
-function useViewerLink() {
-  const withDefaultPanelPin = useGet(withDefaultPanelPin$);
-  const mac = useGet(thisMac$);
+function useViewerLink(deviceId: string) {
   const open = useSet(openDirectoryViewer$);
   return (
     type: "terminal" | "desktop",
     connectionId: string,
     keywords?: string,
   ) => {
-    const searchParams = withDefaultPanelPin(
-      new URLSearchParams({
-        ...directoryParams,
-        ...(keywords ? { keywords } : {}),
-        pnl_type: type,
-        pnl_connectionId: connectionId,
-      }),
-    );
+    const searchParams = new URLSearchParams({
+      ...directoryParams,
+      ...(keywords ? { keywords } : {}),
+      pnl_type: "node",
+      pnl_tool: type,
+      pnl_deviceId: deviceId,
+      pnl_connectionId: connectionId,
+    });
     return {
       options: { searchParams },
       onClick(event: MouseEvent<HTMLAnchorElement>) {
-        if (mac !== undefined && shouldHandleLinkClick(event)) {
-          // A copied URL still requires confirmation on the receiving Mac.
+        if (shouldHandleLinkClick(event)) {
+          // A copied URL alone cannot grant input control.
           event.preventDefault();
           open(searchParams);
         }
@@ -1049,7 +1091,7 @@ function useViewerLink() {
 
 function useDeviceLinks(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
-  const viewerLink = useViewerLink();
+  const viewerLink = useViewerLink(device.id);
   const desktop = device.connections.find((item) => {
     return item.supportsRemoteDesktop;
   });
@@ -1458,7 +1500,8 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
     params.set("keywords", keywords);
   }
   if (paired) {
-    params.set("pnl_type", "dashboard");
+    params.set("pnl_type", "node");
+    params.set("pnl_deviceId", device.id);
     params.set("pnl_connectionId", paired.id);
   }
 
@@ -1526,7 +1569,7 @@ function ComputerRowActions({
   readonly offline: boolean;
   readonly keywords: string;
 }) {
-  const viewerLink = useViewerLink();
+  const viewerLink = useViewerLink(device.id);
   return (
     <>
       {(paired || device.services) && (
@@ -1822,9 +1865,13 @@ export function RemoteDeviceDirectory() {
     >
       {!unified && <RemoteSharingDialog />}
       {loading ? (
-        <Skeleton className="w-full h-40 rounded-surface" />
+        <SavedComputers term={term}>
+          <Skeleton className="w-full h-40 rounded-surface" />
+        </SavedComputers>
       ) : load.state === "hasError" ? (
-        <RemoteDeviceLoadError />
+        <SavedComputers term={term} error={load.error}>
+          <RemoteDeviceLoadError />
+        </SavedComputers>
       ) : devices?.length === 0 ? (
         <ConnectFirstDevice />
       ) : visible && (visible.length || !term) ? (

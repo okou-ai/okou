@@ -326,6 +326,25 @@ fun ComputersCatalogBody(
             showConnect = showConnect,
         )
     val remoteSections = plan.remoteSections
+    val saved =
+        remember(
+            directory.savedComputers,
+            remoteSections,
+            scope,
+            query,
+            directory.directoryFailure,
+        ) {
+            if (
+                remoteSections != null ||
+                    scope == ComputersDirectoryScope.SharedWithMe ||
+                    directory.directoryFailure == RemoteDeviceReadFailure.Unavailable
+            )
+                emptyList()
+            else
+                directory.savedComputers.filter {
+                    it.displayName.contains(query, ignoreCase = true)
+                }
+        }
     val connect: () -> Unit = { model?.openComputerSetup() }
     val visibleDevices =
         remember(plan.showPhone, plan.matchedPhone, remoteSections) {
@@ -420,6 +439,7 @@ fun ComputersCatalogBody(
                 !plan.showPhone &&
                 !plan.preparingPhone &&
                 remoteSections == null &&
+                saved.isEmpty() &&
                 directory.directoryFailure != null &&
                 !directory.directoryRefreshing
         ) {
@@ -514,6 +534,26 @@ fun ComputersCatalogBody(
                             )
                         }
                     }
+                    if (saved.isNotEmpty()) {
+                        item(key = "saved-computers-heading") {
+                            WorkspaceSearchGroupHeading(
+                                stringResource(R.string.computers_scope_mine),
+                                Modifier.padding(horizontal = 16.dp),
+                                topPadding = OkouSpace.sm,
+                            )
+                        }
+                        items(saved, key = { "saved-computer-${it.id}" }) { row ->
+                            OkouListItem(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                supportingContent = { Text(row.osVersion) },
+                                trailingContent = {
+                                    Text(stringResource(R.string.computers_status_unavailable))
+                                },
+                            ) {
+                                Text(row.displayName)
+                            }
+                        }
+                    }
                     when {
                         remoteSections == null &&
                             directory.directoryFailure != null &&
@@ -526,6 +566,7 @@ fun ComputersCatalogBody(
                                 )
                             }
                         }
+                        remoteSections == null && saved.isNotEmpty() -> Unit
                         remoteSections == null -> {
                             // Its room is held before it shows: were the cloud card first in the
                             // list, the list would stay on it as the computers arrive above.

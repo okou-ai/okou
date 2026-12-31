@@ -75,6 +75,42 @@ class ConnectorModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ConnectorUiState())
     val uiState = mutableState.asStateFlow()
+
+    fun directoryChanged() {
+        if (!authorized()) return
+        val saved = service.directory.current?.overview()
+        val confirmed = mutableState.value.connected.isConfirmed
+        mutableState.update { state ->
+            val existing = state.connected
+            val custom = existing.data.orEmpty().filterKeys { it is ConnectorTarget.Custom }
+            val builtins =
+                saved.orEmpty().mapValues { (key, entry) ->
+                    entry.copy(entry = existing.data?.get(key)?.entry ?: entry.entry)
+                }
+            state.copy(
+                connected =
+                    existing.copy(
+                        data =
+                            (custom + builtins).takeUnless {
+                                saved == null && it.isEmpty()
+                            },
+                    ),
+            )
+        }
+        if (canLoad()) {
+            if (confirmed) refreshDirectory(browse = false, custom = false)
+            val target = mutableState.value.target
+            if (target is ConnectorTarget.Builtin) refreshAccounts(target, invalidate = true)
+        }
+    }
+
+    private fun ConnectorRead<Map<ConnectorTarget, ConnectedService>>.forDirectoryEntry():
+        ConnectorRead<Map<ConnectorTarget, ConnectedService>> {
+        val live = forEntry()
+        if (live.isConfirmed || !authorized()) return live
+        return live.copy(data = service.directory.current?.overview())
+    }
+
     var renameEditor by mutableStateOf<ConnectorRenameEditor?>(null)
         private set
 
@@ -691,7 +727,7 @@ class ConnectorModel(
                 val accounts = state.accounts.confirmed().retaining(state.cachedAccounts).forEntry()
                 state.copy(
                     browse = if (loadBrowse) state.browse.forEntry() else state.browse,
-                    connected = state.connected.forEntry(),
+                    connected = state.connected.forDirectoryEntry(),
                     customConnectors =
                         if (loadCustom) state.customConnectors.forEntry()
                         else state.customConnectors,
@@ -738,7 +774,7 @@ class ConnectorModel(
             val matches = state.matches?.let { it.copy(entries = it.entries.forEntry()) }
             state.copy(
                 browse = if (wantsBrowse && loadBrowse) state.browse.forEntry() else state.browse,
-                connected = state.connected.forEntry(),
+                connected = state.connected.forDirectoryEntry(),
                 customConnectors =
                     if (loadCustom) state.customConnectors.forEntry() else state.customConnectors,
                 matches = matches,

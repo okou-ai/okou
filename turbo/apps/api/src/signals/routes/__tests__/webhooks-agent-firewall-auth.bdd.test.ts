@@ -1809,14 +1809,9 @@ describe("FW-6: Test OAuth token resolution", () => {
     },
   );
 
-  it.each([
-    { gmail: true, drive: false, slides: false, docs: false, sheets: false },
-    { gmail: false, drive: true, slides: false, docs: false, sheets: true },
-    { gmail: false, drive: false, slides: true, docs: true, sheets: false },
-    { gmail: true, drive: true, slides: true, docs: true, sheets: true },
-  ])(
-    "routes file and mail tasks independently with Gmail $gmail, Drive $drive, Slides $slides, Docs $docs and Sheets $sheets",
-    async ({ gmail, drive, slides, docs, sheets }) => {
+  it.each([true, false])(
+    "rechecks all five Google services on a live Run with shared remediation initially %s",
+    async (shared) => {
       const harness = await readyRunHarness();
       const { actor } = harness;
       const connections = createPublicFirewallConnections(context);
@@ -1838,11 +1833,10 @@ describe("FW-6: Test OAuth token resolution", () => {
       });
       const connectors = createConnectorBddApi(context);
       await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: gmail,
-        [FeatureSwitchKey.GoogleDriveOAuthRemediation]: drive,
-        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: slides,
-        [FeatureSwitchKey.GoogleDocsOAuthRemediation]: docs,
-        [FeatureSwitchKey.GoogleSheetsOAuthRemediation]: sheets,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: shared,
+        // An older client can submit conflicting personal editor overrides.
+        _googleDocsOAuthRemediation: !shared,
+        _googleSheetsOAuthRemediation: !shared,
       });
       const { execution } = await harness.launchRun(
         "Read a spreadsheet and mail",
@@ -1886,12 +1880,11 @@ describe("FW-6: Test OAuth token resolution", () => {
           },
         });
       };
-      const checkEditor = async (
-        server: "docs" | "sheets",
-        enabled: boolean,
-      ) => {
+      const initialStatus = shared ? 424 : 200;
+      const switchedStatus = shared ? 200 : 424;
+      for (const server of ["docs", "sheets"] as const) {
         const slug = server === "docs" ? "google-docs" : "google-sheets";
-        if (enabled) {
+        if (shared) {
           await accept(directAuth(slug), [424]);
         } else {
           const result = await accept(directAuth(slug), [200]);
@@ -1899,61 +1892,45 @@ describe("FW-6: Test OAuth token resolution", () => {
             "Bearer " + server + "-access",
           );
         }
-        expect(
-          execution.appendSystemPrompt?.includes(
-            "google-workspace-" + server + "-mcp",
-          ),
-        ).toBe(enabled);
+      }
+      for (const api of [0, 1, 2, 3]) {
+        await accept(directAuth("google-drive", api), [initialStatus]);
+      }
+      if (shared) {
+        await accept(directAuth("google-drive", 4), [424]);
+      }
+      await accept(directAuth("gmail"), [initialStatus]);
+      const prompt = execution.appendSystemPrompt;
+      const flag = shared ? "1" : undefined;
+      for (const server of ["drive", "slides", "docs", "sheets"]) {
+        expect(prompt?.includes("google-workspace-" + server + "-mcp")).toBe(
+          shared,
+        );
         expect(
           execution.platformEnvironment[
             "OKOU_GOOGLE_" + server.toUpperCase() + "_MCP_ONLY"
           ],
-        ).toBe(enabled ? "1" : undefined);
-      };
-      await checkEditor("docs", docs);
-      await checkEditor("sheets", sheets);
-      for (const api of [0, 1, 2]) {
-        await accept(directAuth("google-drive", api), [drive ? 424 : 200]);
+        ).toBe(flag);
       }
-      await accept(directAuth("google-drive", 3), [slides ? 424 : 200]);
-      if (drive || slides) {
-        await accept(directAuth("google-drive", 4), [424]);
-      }
-      await accept(directAuth("gmail"), [gmail ? 424 : 200]);
-      const prompt = execution.appendSystemPrompt;
-      expect(prompt?.includes("google-workspace-drive-mcp")).toBe(drive);
-      expect(prompt?.includes("google-workspace-slides-mcp")).toBe(slides);
       expect(prompt?.includes("An existing link needs no Drive search")).toBe(
-        slides,
+        shared,
       );
       expect(
         prompt?.includes(
           "Never use direct REST, scripts or bearer tokens for Gmail data.",
         ),
-      ).toBe(gmail);
-      expect(execution.platformEnvironment.OKOU_GOOGLE_DRIVE_MCP_ONLY).toBe(
-        drive ? "1" : undefined,
-      );
-      expect(execution.platformEnvironment.OKOU_GOOGLE_SLIDES_MCP_ONLY).toBe(
-        slides ? "1" : undefined,
-      );
-      expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(
-        gmail ? "1" : undefined,
-      );
+      ).toBe(shared);
+      expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(flag);
 
-      // Re-evaluate a live Run, including the sibling service on the same account.
+      // Re-evaluate a live Run, including both routes on the Drive account.
       await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: !gmail,
-        [FeatureSwitchKey.GoogleDriveOAuthRemediation]: !drive,
-        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: !slides,
-        [FeatureSwitchKey.GoogleDocsOAuthRemediation]: !docs,
-        [FeatureSwitchKey.GoogleSheetsOAuthRemediation]: !sheets,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: !shared,
       });
-      await accept(directAuth("google-drive"), [drive ? 200 : 424]);
-      await accept(directAuth("google-drive", 3), [slides ? 200 : 424]);
-      await accept(directAuth("google-docs"), [docs ? 200 : 424]);
-      await accept(directAuth("google-sheets"), [sheets ? 200 : 424]);
-      await accept(directAuth("gmail"), [gmail ? 200 : 424]);
+      await accept(directAuth("google-drive"), [switchedStatus]);
+      await accept(directAuth("google-drive", 3), [switchedStatus]);
+      await accept(directAuth("google-docs"), [switchedStatus]);
+      await accept(directAuth("google-sheets"), [switchedStatus]);
+      await accept(directAuth("gmail"), [switchedStatus]);
     },
   );
 

@@ -1,3 +1,4 @@
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatActionsRoutes } from "../chat-actions";
 import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
@@ -2850,6 +2851,10 @@ describe("POST /api/webhooks/gmail", () => {
       expect(runner.acceptedOrder).toHaveLength(1);
       const manualRunId = runner.acceptedOrder[0] ?? "";
 
+      // Keep the existing REST watch and apply the owner's current policy to the next Run.
+      await updateFeatureSwitchesForUser(context, admin.actor, {
+        _googleOAuthRemediation: true,
+      });
       const pushed = await accept(pushGmail(mailbox.email, "101"), [200]);
       expect(pushed.body).toStrictEqual({
         success: true,
@@ -2879,6 +2884,16 @@ describe("POST /api/webhooks/gmail", () => {
       expect(execution.prompt).toContain(`"${mailbox.email}"`);
       expect(execution.prompt).toContain('"cc": []');
       expect(execution.prompt).toContain('"subject": "Invoice needs a reply"');
+      expect(execution.appendSystemPrompt).toContain(
+        "google-workspace-docs-mcp",
+      );
+      expect(execution.appendSystemPrompt).toContain(
+        "google-workspace-sheets-mcp",
+      );
+      expect(execution.platformEnvironment.OKOU_GOOGLE_DOCS_MCP_ONLY).toBe("1");
+      expect(execution.platformEnvironment.OKOU_GOOGLE_SHEETS_MCP_ONLY).toBe(
+        "1",
+      );
       expect(execution.appendSystemPrompt).toContain("# Identity");
     },
   );

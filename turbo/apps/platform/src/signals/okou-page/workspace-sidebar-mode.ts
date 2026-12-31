@@ -6,15 +6,16 @@ export const desktopWorkspaceMode$ = computed((get) => {
   return get(workspaceModeEnabled$) && !get(mobileChatViewport$);
 });
 
-// The primary switches and the bottom tabs share their order. Workflows is
-// reached through Settings or Me, outside the four keyboard shortcuts.
+// Agent is a desktop workspace switch. Keep the mobile bottom bar stable.
 export const sidebarSections = [
   "chats",
+  "agents",
   "devices",
   "connectors",
   "artifacts",
 ] as const;
 export type SidebarSection = (typeof sidebarSections)[number];
+export type SidebarNavigationDirection = "prev" | "next";
 export type WorkspaceSection = SidebarSection | "workflows";
 
 export interface SidebarMove {

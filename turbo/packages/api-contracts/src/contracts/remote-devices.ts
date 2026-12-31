@@ -1,6 +1,7 @@
 import {
   array,
   boolean,
+  coerce,
   discriminatedUnion,
   enum as zEnum,
   iso,
@@ -146,6 +147,28 @@ export const remoteDevicesContract = c.router({
     path: "/api/remote-devices/directory",
     headers: authHeadersSchema,
     responses: { ...errors, 200: directory },
+  },
+  hasPersonalComputer: {
+    method: "GET",
+    path: "/api/remote-devices/personal-computer",
+    headers: authHeadersSchema,
+    responses: { ...errors, 200: object({ hasComputer: boolean() }) },
+  },
+  agentHosts: {
+    method: "GET",
+    path: "/api/remote-devices/agent-catalog/hosts",
+    headers: authHeadersSchema,
+    query: object({ since: coerce.number().int().nonnegative().optional() }),
+    responses: {
+      ...errors,
+      200: object({
+        throughSeq: number().int().nonnegative(),
+        reset: boolean(),
+        more: boolean(),
+        upserts: array(device.pick({ id: true, displayName: true })),
+        deletes: array(uuid()),
+      }),
+    },
   },
   agentCatalog: {
     method: "POST",

@@ -27,10 +27,10 @@ import { db$, writeDb$ } from "../external/db";
 import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
 import {
   remoteDeviceStatementTime,
+  ownedConnection,
   type RemoteDeviceOwner,
 } from "./remote-device-access";
 import { availableServices } from "./remote-service-access";
-import { ownedConnection } from "./remote-device-directory";
 import {
   remoteServiceGroup,
   remoteServiceSchema,

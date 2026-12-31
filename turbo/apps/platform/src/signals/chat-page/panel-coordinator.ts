@@ -1,4 +1,4 @@
-import type { NodeTab } from "../panel-routes.ts";
+import type { NodeTool } from "../panel-routes.ts";
 import {
   navigatePanel$,
   updatePanelSearchParams$,
@@ -14,7 +14,7 @@ import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { panelParams } from "./panel-location.ts";
 
 import { projects$ } from "../projects/projects.ts";
-import { thisMac$ } from "../desktop-computer.ts";
+
 import { nodePanel } from "../remote-node.ts";
 import { command, computed } from "ccstate";
 import {
@@ -229,7 +229,12 @@ export const openThreadAutomations$ = command(({ set }, threadId: string) => {
   set(navigatePanel$, panelParams({ type: "automations", threadId }));
 });
 export const openThreadCatalogArtifact$ = command(
-  ({ set }, threadId: string, artifactId: string) => {
+  (
+    { set },
+    threadId: string,
+    artifactId: string,
+    previewKind: "image" | undefined,
+  ) => {
     set(prepareNarrowPanelScroll$);
     set(
       navigatePanel$,
@@ -237,6 +242,7 @@ export const openThreadCatalogArtifact$ = command(
         type: "artifact",
         threadId,
         artifactId,
+        previewKind,
       }),
     );
   },
@@ -301,7 +307,12 @@ export const openThreadMailDraft$ = command(
 );
 
 // Project and new-chat composers have no thread to own their sidebar.
-type RemoteTarget = { type: NodeTab; connectionId: string; projectId?: string };
+type RemoteTarget = {
+  type: NodeTool;
+  deviceId?: string;
+  connectionId: string;
+  projectId?: string;
+};
 
 export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
   if (signal.aborted) {
@@ -312,21 +323,20 @@ export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
 });
 
 export const openThreadRemote$ = command(
-  ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
+  ({ set }, threadId: string | undefined, target: RemoteTarget) => {
     set(prepareNarrowPanelScroll$);
     set(
       navigatePanel$,
       panelParams({
-        type: target.type,
+        type: "node",
+        tool: target.type === "dashboard" ? undefined : target.type,
+        deviceId: target.deviceId,
         connectionId: target.connectionId,
         projectId: target.projectId,
         threadId,
       }),
     );
-    if (
-      (target.type === "desktop" || target.type === "terminal") &&
-      get(thisMac$) !== undefined
-    ) {
+    if (target.type === "desktop" || target.type === "terminal") {
       set(nodePanel.select$, target.type);
     }
   },
@@ -356,7 +366,13 @@ export const openThreadBrowserSession$ = command(
 export const openArtifactSidebar$ = command(
   (
     { get, set },
-    ref: { url?: string; file?: File; groupId?: string; threadId?: string },
+    ref: {
+      url?: string;
+      file?: File;
+      groupId?: string;
+      threadId?: string;
+      kind?: string;
+    },
   ): boolean => {
     if (ref.file || !ref.url) {
       return false;
@@ -383,7 +399,12 @@ export const openArtifactSidebar$ = command(
               groupId: ref.groupId,
               imageId: galleryImageId(ref.url),
             }
-          : { type: "attachment", threadId, attachmentId },
+          : {
+              type: "attachment",
+              threadId,
+              attachmentId,
+              previewKind: ref.kind === "image" ? "image" : undefined,
+            },
       ),
     );
     return true;

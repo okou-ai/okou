@@ -1,3 +1,4 @@
+import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
 import { PanelTabs } from "./panel-tabs.tsx";
 import type {
   CSSProperties,
@@ -34,7 +35,10 @@ import {
   workspacePanelWidth$,
 } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { WorkspaceSidebarHeader } from "./workspace-sidebar.tsx";
+import {
+  WorkspaceSidebarHeader,
+  WorkspaceSidebarToggle,
+} from "./workspace-sidebar.tsx";
 import { ResizeSeam } from "./resize-seam.tsx";
 import {
   CHAT_LIST_MAX_WIDTH,
@@ -227,6 +231,7 @@ function Sidebar({
     return (
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
+          data-workspace-sidebar-drawer=""
           side="left"
           className="gap-0 p-0 [&>[data-slot=sheet-close]]:hidden"
           style={{ width }}
@@ -246,13 +251,27 @@ function Sidebar({
       open={!hidden}
       className={cn(
         "min-h-0 shrink-0",
-        titlebar && "relative",
+        unified && "relative",
         directory ? "flex max-md:flex-1" : "hidden",
         unified && split ? "workspace-wide:flex" : "md:flex",
       )}
     >
-      {/* The Mac controls stay mounted while only the list clips to zero. */}
-      {titlebar && <WorkspaceSidebarHeader pinned hidden={hidden} />}
+      {/* Keep the toggle outside the moving panes, even mid-transition.
+          On Mac the entire titlebar stays put. */}
+      {titlebar ? (
+        <WorkspaceSidebarHeader pinned hidden={hidden} />
+      ) : unified ? (
+        <WorkspaceSidebarToggle
+          hidden={hidden}
+          className={cn(
+            // The resize seam crosses this target while the sidebar folds.
+            "absolute left-2 top-3 z-2 mac-window:[app-region:no-drag]",
+            // Sharing and other replacement headers omit the reveal controls.
+            hidden &&
+              "hidden group-has-[[data-sidebar-reveal]]/workspace-sheet:inline-flex",
+          )}
+        />
+      ) : null}
       <Collapsible.Panel
         render={(props, state) => {
           return (
@@ -359,6 +378,32 @@ function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
   };
 }
 
+function PanelContent({
+  panel,
+  showTabs,
+}: {
+  readonly panel: WorkspacePanel;
+  readonly showTabs: boolean;
+}) {
+  const unified = useGet(desktopWorkspaceMode$);
+  if (!unified) {
+    return panel.content;
+  }
+  return (
+    <div className="group/panel-frame relative flex min-h-0 min-w-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {panel.content}
+      </div>
+      {showTabs && <PanelTabs />}
+      {showTabs && !panel.fullscreen && (
+        <div className="absolute top-0 right-2 z-30 flex h-(--panel-header-height) items-center gap-0.5 border-b border-transparent mac-control:[app-region:no-drag]">
+          <WorkspacePanelToggle pressed />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SplitPane({
   children,
   header,
@@ -423,8 +468,7 @@ function SplitPane({
           {session && !panel.overlay && (
             <ViewLifetime value={session.signal}>
               {open && <span ref={ready} hidden />}
-              {showTabs && <PanelTabs />}
-              {panel.content}
+              <PanelContent panel={panel} showTabs={showTabs} />
             </ViewLifetime>
           )}
         </div>
@@ -463,6 +507,8 @@ export function PageFrame(props: FrameProps) {
           "md:my-2 md:mr-2",
           unified ? "md:ml-2" : "md:rounded-2xl md:border md:border-border",
         ],
+        // Every pane's header lines up with the 48px title bar.
+        titlebar && "[--panel-header-height:3rem]",
         // A 32px toggle, 4px gap and 64px create menu stay outside the clipped list.
         // Offset the drag region itself so Electron doesn't swallow their clicks.
         titlebar &&

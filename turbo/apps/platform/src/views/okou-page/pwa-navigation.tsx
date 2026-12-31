@@ -13,7 +13,6 @@ import { cn } from "@okouai/ui";
 import { sidebarSection$, sidebarSearchParams$ } from "../../signals/route.ts";
 import {
   sectionParams,
-  sidebarSections,
   type SidebarSection,
 } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
@@ -136,6 +135,9 @@ function useActiveTab(): SidebarSection | "me" {
 export function usePwaLabels() {
   const { t } = useTranslation();
   return {
+    agents: t(($) => {
+      return $.localAgent.title;
+    }),
     workflows: t(($) => {
       return $.appShell.sidebar.navigation.workflows;
     }),
@@ -196,7 +198,7 @@ export function PwaBottomNavigation() {
   const current = useActiveTab();
   const labels = usePwaLabels();
   const keys = unified
-    ? ([...sidebarSections, "me"] as const)
+    ? (["chats", "devices", "connectors", "artifacts", "me"] as const)
     : (["chats", "connectors", "devices", "artifacts", "me"] as const);
   return (
     <nav

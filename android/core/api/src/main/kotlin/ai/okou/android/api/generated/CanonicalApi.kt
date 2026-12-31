@@ -179,6 +179,7 @@ interface CanonicalApi {
     suspend fun `getChatAction`(
         @Header("Authorization") token: String,
         @Path("actionId") `pathActionId`: String,
+        @Query("details") `queryDetails`: String? = null,
     ): Response<ChatActionView>
 
     @POST("/api/chat/actions/{actionId}/decision")

@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { command, computed, type Computed } from "ccstate";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -102,6 +103,7 @@ const applyConnectorAccountPolicy$ = command(
         ),
       )
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         ...policyColumns(),
         auditEventId: connectorAccountAuditSql("account.access_changed").as(
           "audit_event_id",

@@ -90,8 +90,8 @@ describe("Android generated consumption CLI", () => {
     ],
     [
       `${generatedKotlinArtifactsRelativeDirectory}/ArtifactsApi.kt`,
-      '@GET("/api/artifacts/catalog")',
-      '@POST("/api/artifacts/catalog")',
+      '@GET("/api/artifacts/sync")',
+      '@POST("/api/artifacts/sync")',
     ],
     [
       `${generatedKotlinBrowserRelativeDirectory}/BrowserApi.kt`,

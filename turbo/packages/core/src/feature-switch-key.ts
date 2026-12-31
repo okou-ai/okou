@@ -14,9 +14,12 @@ export enum FeatureSwitchKey {
   RealtimeDrafts = "realtimeDrafts",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ArtifactUploadFormat = "_artifactUploadFormat",
-  ArtifactLocalSync = "artifactLocalSync",
+  ConnectorLocalSync = "connectorLocalSync",
+  RemoteDeviceLocalSync = "remoteDeviceLocalSync",
   ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
+  ArtifactMentionRanking = "artifactMentionRanking",
   QwenImage35 = "qwenImage35",
+  ApprovalPresentation = "approvalPresentation",
   ImageModelGuidance = "imageModelGuidance",
   ChallengeTemplates = "challengeTemplates",
   DesktopWebChat = "desktopWebChat",
@@ -36,11 +39,6 @@ export enum FeatureSwitchKey {
   TestOauthConnector = "_testOauthConnector",
   GmailFilterScope = "_gmailFilterScope",
   GoogleOAuthRemediation = "_googleOAuthRemediation",
-  GoogleDriveOAuthRemediation = "_googleDriveOAuthRemediation",
-  GoogleSlidesOAuthRemediation = "_googleSlidesOAuthRemediation",
-  GoogleDocsOAuthRemediation = "_googleDocsOAuthRemediation",
-  GoogleSheetsOAuthRemediation = "_googleSheetsOAuthRemediation",
-  ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
   FeishuIntegration = "_feishuIntegration",
   LarkIntegration = "larkIntegration",
@@ -53,8 +51,8 @@ export enum FeatureSwitchKey {
   CollapseLongUserMessages = "collapseLongUserMessages",
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
-  BrowserInputTargets = "browserInputTargets",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
+  SubscriptionUsageReminder = "subscriptionUsageReminder",
   ChatForms = "chatForms",
   ChatMediaQuote = "chatMediaQuote",
   ChatMediaGallery = "chatMediaGallery",
@@ -64,30 +62,4 @@ export enum FeatureSwitchKey {
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
   ComposerRoundControls = "composerRoundControls",
   IosComposerTemplates = "iosComposerTemplates",
-}
-
-// Use the same rollout for a service's OAuth entry point and its agent policy.
-// Graduate one service at a time by removing its cases from this mapping.
-export function googleRemediationSwitch(source?: string): FeatureSwitchKey {
-  switch (source) {
-    case "google-drive":
-    case "google-workspace-drive-mcp": {
-      return FeatureSwitchKey.GoogleDriveOAuthRemediation;
-    }
-    case "google-slides":
-    case "google-workspace-slides-mcp": {
-      return FeatureSwitchKey.GoogleSlidesOAuthRemediation;
-    }
-    case "google-docs":
-    case "google-workspace-docs-mcp": {
-      return FeatureSwitchKey.GoogleDocsOAuthRemediation;
-    }
-    case "google-sheets":
-    case "google-workspace-sheets-mcp": {
-      return FeatureSwitchKey.GoogleSheetsOAuthRemediation;
-    }
-    default: {
-      return FeatureSwitchKey.GoogleOAuthRemediation;
-    }
-  }
 }

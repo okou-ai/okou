@@ -9,8 +9,6 @@ import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItem
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
-import ai.okou.android.api.generated.artifacts.ArtifactCatalogQuery
-import ai.okou.android.api.generated.artifacts.ArtifactCatalogQueryKind
 import ai.okou.android.api.generated.artifacts.ArtifactDetail
 import ai.okou.android.api.generated.artifacts.ArtifactDetailQuery
 import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant1
@@ -33,7 +31,6 @@ import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant2
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant2Kind
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant3
 import ai.okou.android.api.generated.artifacts.ResolveArtifactReferenceQuery
-import ai.okou.android.api.generated.artifacts.artifactCatalog
 import ai.okou.android.api.generated.artifacts.artifactDetail
 import ai.okou.android.api.generated.artifacts.artifactFavorites
 import ai.okou.android.api.generated.artifacts.resolveArtifactReference
@@ -52,6 +49,8 @@ import java.io.File
 import java.io.OutputStream
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -64,16 +63,6 @@ enum class ArtifactFilter {
     Images,
     Presentations,
 }
-
-internal fun ArtifactFilter.toWireKind(): ArtifactCatalogQueryKind? =
-    when (this) {
-        ArtifactFilter.All -> null
-        ArtifactFilter.Favorites -> error("Favorites has its own collection")
-        ArtifactFilter.Files -> ArtifactCatalogQueryKind.FILE
-        ArtifactFilter.Websites -> ArtifactCatalogQueryKind.HOSTED_SITE
-        ArtifactFilter.Images -> ArtifactCatalogQueryKind.IMAGE
-        ArtifactFilter.Presentations -> ArtifactCatalogQueryKind.PRESENTATION
-    }
 
 data class ArtifactQuery(
     val filter: ArtifactFilter = ArtifactFilter.All,
@@ -101,6 +90,13 @@ data class ArtifactItem(
 data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: String?)
 
 data class ArtifactMentionItem(val id: String, val title: String, val sourceChatTitle: String?)
+
+data class ArtifactMentionContext(
+    val visibleThreads: Map<String, String?>,
+    val ranked: Boolean = false,
+    val threadId: String? = null,
+    val projectThreads: Set<String> = emptySet(),
+)
 
 class ArtifactThumbnailRead(
     val originalVersion: String?,
@@ -366,32 +362,30 @@ class ArtifactService(
     suspend fun mentionCandidates(
         keyword: String,
         localOnly: Boolean = false,
-        visibleThreads: () -> Map<String, String?>,
+        context: () -> ArtifactMentionContext,
     ): List<ArtifactMentionItem> {
         val directory = if (localOnly) directorySource.current else directorySource.read()
-        if (directory != null) {
-            return withContext(Dispatchers.Default) {
-                directory.mentions(keyword, visibleThreads())
-            }
-        }
-        if (localOnly) return emptyList()
-        val result = transport.read(service) { searchArtifactMentions(it, queryKeyword = keyword) }
-        return result.artifacts.map {
-            ArtifactMentionItem(it.id, it.title, it.sourceChatThread.title)
+        if (directory == null) return emptyList()
+        return withContext(Dispatchers.Default) {
+            directory.mentions(keyword, context())
         }
     }
 
     private val directorySource = ArtifactDirectorySource()
 
     val directoryAvailable = directorySource.available
+    private val favoriteWrites = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val favoriteChanges = favoriteWrites.asSharedFlow()
+    internal val localFavorites
+        get() = directorySource.current?.favoriteTimes
 
-    fun prepareDirectory() = directorySource.prepare()
+    fun closeDirectory() = directorySource.close()
 
     fun directoryFailed(error: Exception) = directorySource.failed(error)
 
-    suspend fun installDirectory(snapshot: ArtifactSyncPage?) {
+    suspend fun installDirectory(snapshot: ArtifactSyncPage) {
         directorySource.install(
-            withContext(Dispatchers.Default) { snapshot?.let(::OwnedArtifactDirectory) },
+            withContext(Dispatchers.Default) { OwnedArtifactDirectory(snapshot) },
         )
     }
 
@@ -399,9 +393,12 @@ class ArtifactService(
         val previous = directorySource.current?.snapshot
         var next = previous
         do {
-            val page = transport.read(service) { syncArtifacts(it, next?.throughSeq) }
+            val page =
+                transport.read(service) {
+                    syncArtifacts(it, next?.throughSeq, next?.favorites?.throughSeq ?: -1L)
+                }
             next = withContext(Dispatchers.Default) { page.applyTo(next, owner, workspace) }
-        } while (page.more)
+        } while (page.more || page.favorites?.more == true)
         if (next === previous) return null
         installDirectory(next)
         return next
@@ -412,7 +409,10 @@ class ArtifactService(
         cursor: String?,
         limit: Int = 40,
     ): ArtifactPage {
-        if (query.filter == ArtifactFilter.Favorites) {
+        val directory = directorySource.read()
+        // Drop Android's list and status reads once directory-only APIs are
+        // neither serving traffic nor retained for production rollback.
+        if (query.filter == ArtifactFilter.Favorites && directory.favoriteTimes == null) {
             val page =
                 transport.read(service) {
                     artifactFavorites(
@@ -441,36 +441,17 @@ class ArtifactService(
                 )
             }
         }
-        directorySource.read()?.let { directory ->
-            return withContext(Dispatchers.Default) { directory.page(query, cursor, limit) }
-        }
-        if (cursor?.startsWith("owned:") == true) throw ApiFailure.IncompatibleResponse()
-        val page =
-            transport.read(service) {
-                artifactCatalog(
-                    it,
-                    ArtifactCatalogQuery(
-                        limit = limit.toLong(),
-                        chatThreadId = query.chatThreadId,
-                        kind = query.filter.toWireKind(),
-                        keyword = query.keyword.ifBlank { null },
-                        cursor = cursor,
-                    ),
-                )
-            }
-        if (page.nextCursor != null && (page.nextCursor == cursor || page.artifacts.isEmpty())) {
-            throw ApiFailure.IncompatibleResponse()
-        }
-        return withContext(Dispatchers.Default) {
-            ArtifactPage(
-                page.artifacts.map { it.toItem() },
-                page.nextCursor,
-            )
-        }
+        return withContext(Dispatchers.Default) { directory.page(query, cursor, limit) }
     }
 
-    internal suspend fun favoriteStatus(ids: List<String>): Map<String, Boolean> =
-        transport.read(service) { artifactFavoriteStatus(it, ids.joinToString(",")) }.favorites
+    internal suspend fun favoriteStatus(ids: List<String>): Map<String, Boolean> {
+        localFavorites?.let { times ->
+            return ids.associateWith { it in times }
+        }
+        return transport
+            .read(service) { artifactFavoriteStatus(it, ids.joinToString(",")) }
+            .favorites
+    }
 
     internal suspend fun resolveFavorite(url: String) =
         transport.read(service) { resolveArtifactFavorite(it, url) }
@@ -485,6 +466,7 @@ class ArtifactService(
                 transport.write(service) { unfavoriteArtifact(it, id) }.artifactId
             }
         if (confirmed != id) throw ApiFailure.IncompatibleResponse()
+        if (localFavorites != null) favoriteWrites.tryEmit(Unit)
     }
 
     internal suspend fun delete(id: String) {

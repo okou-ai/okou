@@ -1,3 +1,4 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
@@ -252,9 +253,7 @@ test("unified-chat-workspace-006 Cancellation and window blur release both divid
 
 test("Widening a catalog preview leaves the conversation list at its original width on return", async () => {
   const summary = artifact({ title: "launch-plan.zip" });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [summary], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [summary]);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(
       200,
@@ -303,7 +302,6 @@ test.each([
   "Navigation cancels a held sidebar resize with a $width px chat list even when the panel stays open",
   async ({ x, width }) => {
     const { panel, list, user } = await workspace(1000, true);
-    click(await findFastControl("button", "Pin panel"));
     const column = screen
       .getByTestId("chat-list-column")
       .closest<HTMLElement>('[data-sidebar-layout-owner="chat-list"]')!;

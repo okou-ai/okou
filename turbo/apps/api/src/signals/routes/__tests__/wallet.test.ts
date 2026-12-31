@@ -690,15 +690,21 @@ describe("Link wallet Run flows", () => {
         shared_payment_token: "spt_secret_005",
       };
       server.use(
-        http.post("https://api.link.com/spend_requests", () => {
-          return HttpResponse.json(
-            linkSpendFixture(spendId("sr_005"), input, {
-              status: remoteStatus,
-              amount: remoteAmount,
-              ...leakyExtras,
-            }),
-          );
-        }),
+        http.post(
+          "https://api.link.com/spend_requests",
+          async ({ request }) => {
+            await expect(request.text()).resolves.not.toContain(
+              "Check supplier prices",
+            );
+            return HttpResponse.json(
+              linkSpendFixture(spendId("sr_005"), input, {
+                status: remoteStatus,
+                amount: remoteAmount,
+                ...leakyExtras,
+              }),
+            );
+          },
+        ),
         http.get(
           `https://api.link.com/spend_requests/${spendId("sr_005")}`,
           () => {
@@ -714,10 +720,31 @@ describe("Link wallet Run flows", () => {
       );
 
       const first = await accept(
-        clients.wallet.createSpend({ headers: member.runHeaders, body: input }),
+        clients.wallet.createSpend({
+          headers: member.runHeaders,
+          body: { ...input, presentation: { title: "Check supplier prices" } },
+        }),
         [200],
       );
       expect(first.body.status).toBe("pending_approval");
+      const actions = setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
+      );
+      const preview = await accept(
+        actions.get({
+          headers: sessionHeadersFor(member.actor),
+          params: { actionId: first.body.id },
+          query: { details: "grouped" },
+        }),
+        [200],
+      );
+      expect(preview.body.dialog).toMatchObject({
+        title: "Review test purchase on Link",
+        description:
+          "Example Books · 35.00 USD · Agent · Check supplier prices",
+        actions: [{ id: "open" }],
+        reviewRequired: true,
+      });
       expect(new URL(first.body.approvalUrl!).pathname).toBe(
         "/actions/" + first.body.id,
       );

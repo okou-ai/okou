@@ -7,6 +7,7 @@ import { composerDraftContract } from "../contracts/composer-draft";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
 import { artifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
 import { artifactReferencesContract } from "../contracts/artifact-references";
+import { connectorSyncContract } from "../contracts/connector-sync";
 import { artifactSyncContract } from "../contracts/artifact-sync";
 import { bankingWorkspaceContract } from "../contracts/banking";
 import {
@@ -88,6 +89,7 @@ import {
 } from "../contracts/personal-model-providers";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { projectsContract } from "../contracts/projects";
+import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 import { remotesContract } from "../contracts/remotes";
 import { runModelsMainContract } from "../contracts/run-models";
@@ -144,6 +146,8 @@ export const iosClientContracts: readonly {
   { id: "ios.composerDraftContract.sync", route: composerDraftContract.sync },
   { id: "ios.composerDraftContract.get", route: composerDraftContract.get },
   { id: "ios.composerDraftContract.patch", route: composerDraftContract.patch },
+  // Installed iOS builds still decode the empty catalog and mention lists.
+  // Keep both contracts until the supported floors require directory readers.
   {
     id: "ios.artifactCatalogContract.list",
     route: artifactCatalogContract.list,
@@ -160,6 +164,7 @@ export const iosClientContracts: readonly {
     id: "ios.artifactReferencesContract.resolve",
     route: artifactReferencesContract.resolve,
   },
+  { id: "ios.connectorSyncContract.read", route: connectorSyncContract.read },
   { id: "ios.artifactSyncContract.read", route: artifactSyncContract.read },
   { id: "ios.feedContract.reflection", route: feedContract.reflection },
   { id: "ios.feedContract.summary", route: feedContract.summary },
@@ -602,6 +607,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.chatActionsContract.decide",
     route: chatActionsContract.decide,
+  },
+  {
+    id: "ios.remoteDeviceSyncContract.read",
+    route: remoteDeviceSyncContract.read,
   },
   {
     id: "ios.remoteDevicesContract.directory",

@@ -17,9 +17,12 @@ export function automationEventDestination(
     pathname,
   );
   const params = new URLSearchParams(search);
-  const workflowId = match?.[1];
-  const automationId = params.get("automationId");
-  const workspaceId = params.get("workspaceId");
+  const panel =
+    params.get("pnl_type") === "skill" &&
+    params.get("pnl_tab") === "automations";
+  const workflowId = panel ? params.get("pnl_workflowId") : match?.[1];
+  const automationId = params.get(panel ? "pnl_automationId" : "automationId");
+  const workspaceId = params.get(panel ? "pnl_workspaceId" : "workspaceId");
   if (
     !workflowId ||
     !UUID_PATH_SEGMENT.test(workflowId) ||
@@ -30,7 +33,8 @@ export function automationEventDestination(
     return null;
   }
   return {
-    directory: pathname.startsWith("/skills/") ? "skills" : "workflows",
+    directory:
+      panel || pathname.startsWith("/skills/") ? "skills" : "workflows",
     workflowId,
     automationId,
     workspaceId,

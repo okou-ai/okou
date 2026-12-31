@@ -105,6 +105,7 @@ test.each([
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-drive-mcp"],
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-slides-mcp"],
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-docs-mcp"],
+  ["DENY_ONCE", "Don't allow", false, true, "google-workspace-docs-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-docs-mcp"],
   [
     "ALLOW_RESOURCE_ALWAYS",
@@ -113,6 +114,7 @@ test.each([
     true,
     "google-workspace-sheets-mcp",
   ],
+  ["DENY_ONCE", "Don't allow", false, true, "google-workspace-sheets-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-sheets-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-slides-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-drive-mcp"],
@@ -158,18 +160,7 @@ test.each([
       host: "app.okou.ai",
       path,
       featureSwitches: {
-        [FeatureSwitchKey.GoogleOAuthRemediation]:
-          source === "google-gmail-mcp" ? enabled : !enabled,
-        [FeatureSwitchKey.GoogleDriveOAuthRemediation]:
-          source === "google-drive" || source === "google-workspace-drive-mcp"
-            ? enabled
-            : !enabled,
-        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]:
-          source === "google-workspace-slides-mcp" ? enabled : !enabled,
-        [FeatureSwitchKey.GoogleDocsOAuthRemediation]:
-          source === "google-workspace-docs-mcp" ? enabled : !enabled,
-        [FeatureSwitchKey.GoogleSheetsOAuthRemediation]:
-          source === "google-workspace-sheets-mcp" ? enabled : !enabled,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: enabled,
       },
     });
     const card = await screen.findByTestId("elicitation-action-card");
@@ -272,9 +263,7 @@ test.each([
       host: "app.okou.ai",
       path: toolReview(context, requestId, RUN_THREAD_ID).path,
       featureSwitches: {
-        [source === "google-drive"
-          ? FeatureSwitchKey.GoogleDriveOAuthRemediation
-          : FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
       },
     });
     const card = await screen.findByTestId("elicitation-action-card");

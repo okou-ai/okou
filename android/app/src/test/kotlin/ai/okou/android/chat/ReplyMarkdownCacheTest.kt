@@ -4,7 +4,6 @@ import ai.okou.android.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ConversationActionContext as ActionContext
 import androidx.compose.runtime.*
-import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
@@ -82,8 +81,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
 
     @Test
     fun rememberReplyMarkdownCacheReplacesAndClearsOnOwnerSwitchAndDispose() {
-        val cacheStore =
-            ChatCacheStore(ApplicationProvider.getApplicationContext(), temporary.newFolder())
+        val cacheStore = testChatCacheStore(temporary.newFolder())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val leaseA =
             cacheStore.open(WorkspaceIdentity("https://api.okou.ai", "u1", "s1", "w1")) { true }

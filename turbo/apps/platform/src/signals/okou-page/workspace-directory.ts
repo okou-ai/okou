@@ -1,3 +1,10 @@
+import { agentSearch$, searchAgents$ } from "../agent-catalog.ts";
+import { customOverview$ } from "./connector-overview.ts";
+import {
+  localConnectorAccounts$,
+  usingConnectorDirectory$,
+} from "../connector-directory.ts";
+import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
 import { customConnectorAccountProjectionVersion$ } from "./connector-account-projection.ts";
@@ -8,17 +15,16 @@ import { timeout } from "signal-timers";
 import { now } from "../../lib/time.ts";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import {
-  artifactLocalSyncEnabled$,
-  workspaceModeEnabled$,
-} from "../external/feature-switch.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import {
   createArtifactDirectory,
   catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { openThreadRemote$ } from "../chat-page/panel-coordinator.ts";
+import type { PanelTab } from "../external/panel-tab-store.ts";
+import { activatePanelTab$ } from "../chat-page/panel-tabs.ts";
+import { expandWorkspacePanel$ } from "../chat-page/panel-coordinator.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
@@ -50,10 +56,51 @@ import {
 } from "./settings/custom-connectors.ts";
 import {
   desktopWorkspaceMode$,
+  type SidebarNavigationDirection,
   type SidebarSection,
 } from "./workspace-sidebar-mode.ts";
 
+// Follow the rendered filter and group order, skipping headers and row menus.
+// The open panel marks its row with aria-current. Keep focus in the editor.
+function selectDirectoryRow(
+  section: "agents" | "devices" | "artifacts",
+  direction: SidebarNavigationDirection,
+) {
+  const rows = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(
+      `[data-workspace-sidebar="${section}"] button[data-directory-item]:not(:disabled)`,
+    ),
+  );
+  const current = rows.findIndex((row) => {
+    return row.getAttribute("aria-current") === "true";
+  });
+  const step = direction === "next" ? 1 : -1;
+  const target =
+    current === -1 ? rows.at(step === 1 ? 0 : -1) : rows[current + step];
+  target?.scrollIntoView({ block: "nearest" });
+  target?.click();
+}
+
+export const selectAdjacentAgent$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("agents", direction);
+  },
+);
+
+export const selectAdjacentDevice$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("devices", direction);
+  },
+);
+
+export const selectAdjacentArtifact$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("artifacts", direction);
+  },
+);
+
 export const directoryFilters = {
+  agents: ["all"],
   connectors: ["all", "connected", "attention", "custom"],
   devices: [
     "all",
@@ -104,6 +151,9 @@ export const mountDeviceExpiry$ = onRef(
 );
 
 export const directorySearch$ = computed((get) => {
+  if (get(sidebarSection$) === "agents") {
+    return get(agentSearch$);
+  }
   return get(sidebarSearchParams$).get("sb_search") ?? "";
 });
 export const directoryFilter$ = computed((get): DirectoryFilter => {
@@ -187,8 +237,7 @@ const artifactKeyword$ = computed((get) => {
 const remoteKeyword$ = artifactSearch.debouncedFor(artifactKeyword$);
 export const sidebarCatalog = createArtifactDirectory(
   computed(async (get) => {
-    return get(artifactLocalSyncEnabled$) &&
-      get(directoryFilter$) !== "favorites"
+    return get(directoryFilter$) !== "favorites"
       ? get(artifactKeyword$)
       : await get(remoteKeyword$);
   }),
@@ -210,17 +259,17 @@ export const searchDirectory$ = command(
   ({ get, set }, search: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const params = new URLSearchParams(get(sidebarSearchParams$));
+    if (get(sidebarSection$) === "agents") {
+      set(searchAgents$, search);
+      return;
+    }
     if (search) {
       params.set("sb_search", search);
     } else {
       params.delete("sb_search");
     }
     if (get(sidebarSection$) === "artifacts") {
-      if (
-        search.trim() &&
-        (!get(artifactLocalSyncEnabled$) ||
-          get(directoryFilter$) === "favorites")
-      ) {
+      if (search.trim() && get(directoryFilter$) === "favorites") {
         set(artifactSearch.scheduleKeyword$, search.trim(), signal);
       } else {
         set(artifactSearch.cancel$);
@@ -274,20 +323,44 @@ export const setupWorkspaceSidebar$ = command(
   },
 );
 
-// Read display identities in one request. Membership and permission checks
-// still use the account inventory, never the label displayed on a row.
-export const directoryAccounts$ = computed(async (get) => {
+const legacyDirectoryOverview$ = computed(async (get) => {
   get(builtinConnectorsReloadVersion$);
   get(customConnectorAccountProjectionVersion$);
   const { body } = await accept(
     get(apiClient$)(chatConnectorAccessContract).memberOverview({ query: {} }),
     [200],
   );
+  return body;
+});
+// Read display identities in one request. Membership and permission checks
+// still use the account inventory, never the label displayed on a row.
+export const directoryAccounts$ = computed(async (get) => {
+  const body = get(usingConnectorDirectory$)
+    ? await get(customOverview$)
+    : await get(legacyDirectoryOverview$);
   return new Map(
     body.map(({ target, accounts }) => {
       return [connectorAccountTargetKey(target), accounts];
     }),
   );
+});
+
+export const builtinDirectoryAccounts$ = computed(async (get) => {
+  const localAccounts = await get(localConnectorAccounts$);
+  if (!localAccounts) {
+    return await get(directoryAccounts$);
+  }
+  const groups = new Map<string, ConnectorDirectoryRow[]>();
+  const rows = [...localAccounts].sort((a, b) => {
+    return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+  });
+  for (const row of rows) {
+    const key = "builtin:" + row.connectorSlug;
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  return groups;
 });
 
 export const sidebarBuiltins$ = computed(async (get) => {
@@ -317,24 +390,35 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
   });
 });
 
-type Resource =
-  | { type: "device"; deviceId: string }
-  | { type: "dashboard"; connectionId: string }
+export type DirectoryResource =
+  | { type: "node"; deviceId: string; connectionId?: string }
   | {
       type: "artifact" | "sharedThread";
       artifactId: string;
       artifactSource?: "favorite";
+      previewKind?: "image";
     };
 
 export const openDirectoryResource$ = command(
-  ({ get, set }, resource: Resource) => {
+  ({ get, set }, resource: DirectoryResource, tab?: PanelTab) => {
     if (!get(workspaceModeEnabled$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    if (resource.type === "dashboard") {
-      set(openThreadRemote$, undefined, resource);
-      return;
+    if (resource.type === "node" && resource.connectionId) {
+      if (
+        get(desktopWorkspaceMode$) &&
+        get(panelSearchParams$).get("pnl_connectionId") ===
+          resource.connectionId
+      ) {
+        set(expandWorkspacePanel$);
+        return;
+      }
+      if (tab) {
+        set(prepareNarrowPanelScroll$);
+        set(activatePanelTab$, tab);
+        return;
+      }
     }
     set(prepareNarrowPanelScroll$);
     set(navigatePanel$, panelParams(resource));
@@ -355,5 +439,5 @@ export const directoryPanel$ = computed((get) => {
   }
   const params = get(panelSearchParams$);
   const type = params.get("pnl_type");
-  return type === "device" || type === "sharedThread" ? type : null;
+  return type === "sharedThread" || type === "skill" ? type : null;
 });

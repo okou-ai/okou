@@ -1,3 +1,4 @@
+import { mainTabWrite$ } from "../signals/chat-page/main-tabs.ts";
 import { panelTabWrite$ } from "../signals/chat-page/panel-tabs.ts";
 import { StrictMode } from "react";
 import type { Store } from "ccstate";
@@ -72,16 +73,19 @@ export const setupRouter = (
   const signal = store.get(rootSignal$);
   // History changes are synchronous. The app shell observes outstanding
   // IndexedDB work even after the originating panel or page has gone away.
+  const stopMainTabWrites = store.watch(mainTabWrite$, () => {
+    detach(store.get(mainTabWrite$), Reason.Daemon, "save main tabs");
+  });
+  signal.addEventListener("abort", stopMainTabWrites, { once: true });
   const stopTabWrites = store.watch(panelTabWrite$, () => {
     detach(store.get(panelTabWrite$), Reason.Daemon, "save panel tabs");
   });
   signal.addEventListener("abort", stopTabWrites, { once: true });
   // Bind the chat list once per app shell so its onRef commands stay stable
   // across page changes and retain the root that owns their follow-ups.
-  const navigate$ = createChatListNavigation(signal);
   store.set(installChatListBindings$, {
-    navigate$,
-    keyboardRoot$: createChatKeyboardScrollRoot(navigate$, signal),
+    navigate$: createChatListNavigation(signal),
+    keyboardRoot$: createChatKeyboardScrollRoot(signal),
     layoutRef$: createSidebarChatThreadLayoutRef(signal),
     items: createSidebarChatThreadItemSignalsRegistry(signal),
     recentItems: createSidebarChatThreadItemSignalsRegistry(signal),

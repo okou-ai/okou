@@ -70,6 +70,9 @@
     "total": "Token 总数"
   },
   "appShell": {
+    "closeMainTab": "关闭标签页",
+    "homeTab": "首页",
+    "mainTabs": "主内容区标签页",
     "panelStart": {
       "allArtifacts": "全部成果",
       "gitChanges": "Git 变更",
@@ -79,8 +82,8 @@
       "sidebarTitle": "从侧边栏打开",
       "title": "在右侧打开"
     },
+    "panelTabClosed": "已关闭「{{title}}」",
     "panelTabs": "面板标签页",
-    "pinPanel": "固定面板",
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",
@@ -89,6 +92,7 @@
       "me": "我",
       "navigation": "主导航"
     },
+    "reopenTab": "重新打开关闭的标签页",
     "shortcutHelp": {
       "close": "关闭快捷键面板",
       "description": "当前页面可用的快捷键",
@@ -104,8 +108,10 @@
         "collapseProject": "收起项目",
         "expandProject": "展开项目",
         "newChat": "新建聊天",
+        "nextSidebarItem": "选中侧栏下一项",
         "nextThread": "下一个对话",
         "openFirstThread": "打开第一个对话",
+        "previousSidebarItem": "选中侧栏上一项",
         "previousThread": "上一个对话",
         "renameChat": "重命名聊天",
         "scrollBottom": "滚动到底部",
@@ -113,8 +119,9 @@
         "sendMessage": "发送消息",
         "setIcon": "设置图标（Ctrl+Shift+1-9）",
         "showShortcuts": "显示快捷键",
+        "switchToNextPanel": "下一个面板",
+        "switchToPreviousPanel": "上一个面板",
         "togglePanel": "展开或折叠右侧面板",
-        "togglePanelPin": "固定 / 取消固定面板",
         "togglePin": "置顶 / 取消置顶聊天",
         "toggleSidebar": "显示 / 隐藏侧边栏"
       },
@@ -156,6 +163,7 @@
         "newProject": "新建项目",
         "open": "展开侧边栏",
         "openInNewTab": "在新标签页打开",
+        "searchAgents": "搜索 Agent",
         "searchChats": "搜索聊天",
         "searchConnectors": "搜索连接器",
         "skills": "技能",
@@ -171,8 +179,7 @@
         "organizationFallback": "组织",
         "switch": "切换工作区"
       }
-    },
-    "unpinPanel": "取消固定面板"
+    }
   },
   "artifacts": {
     "access": {
@@ -1642,7 +1649,7 @@
       },
       "capabilities": "Okou 能做什么",
       "create": {
-        "challengeTemplates": "比赛模板",
+        "campaign": "营销活动",
         "description": "把想法变成可分享的作品",
         "documentFormats": "文档 · PDF · 表格",
         "title": "创作"
@@ -5891,6 +5898,7 @@
     "deleteDevice": "删除设备",
     "deleteTitle": "删除「{{device}}」？",
     "devicePermissions": "设备权限",
+    "disk": "磁盘",
     "empty": "暂无远程设备。",
     "extendAccess": "延长授权",
     "find": "搜索设备",
@@ -5898,10 +5906,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "无法加载远程设备。",
+    "localAgents": "本地 Agent",
     "mac": "Mac",
+    "memory": "内存",
     "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
+    "newDesktop": "新建桌面",
+    "noAgents": "暂无本地 Agent",
     "noConnections": "暂无连接",
     "noConnectionsHelp": "添加一个连接即可访问此设备。",
     "noMatches": "没有匹配的设备",
@@ -5931,8 +5943,10 @@
     "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台设备上执行命令、访问文件和转发这台设备能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "sharingScope": "分享范围",
     "specificMembers": "指定成员",
+    "staleUsage": "数据未更新",
     "stopAndAsk": "停止访问，以后每次先问我",
     "stopNetworkAccess": "停止网络访问",
+    "systemUsage": "系统用量",
     "taskHint": "想在这台设备上做什么？",
     "title": "远程设备",
     "unavailable": "此设备不可用。",

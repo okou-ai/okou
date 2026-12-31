@@ -12,6 +12,7 @@ import ai.okou.android.updates.*
 import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -113,18 +114,17 @@ internal class OkouAppTest : ActivityComposeFixture() {
                         }
                         initializer {
                             val service =
-                                app.createWorkspaceSession(
+                                app.createMemberPreferences(
                                     WorkspaceIdentity(
                                         "https://api.okou.ai",
                                         "font-user",
                                         "font-session",
                                         "font-org",
                                     ),
-                                    WorkspaceTokenProvider { "test-token" },
                                 )
                             MemberPreferencesModel(
                                 testPreferences(),
-                                object : WorkspaceSession by service {
+                                object : MemberPreferencesService by service {
                                     override suspend fun updatePreferences(
                                         update: MemberPreferencesUpdate,
                                     ): MemberPreferences {
@@ -181,8 +181,8 @@ internal class OkouAppTest : ActivityComposeFixture() {
                         Box(Modifier.heightIn(max = contentHeight.value)) {
                             val appHost =
                                 OkouAppHost(
-                                    settingsContent = { destination, progress, scroll, _, _, _ ->
-                                        SettingsPage(scroll, progress) {
+                                    settingsContent = { destination, progress, _, _, _ ->
+                                        SettingsPage(rememberScrollState(), progress) {
                                             val catalogError =
                                                 defaultModel
                                                     ?.takeIf {
@@ -220,7 +220,12 @@ internal class OkouAppTest : ActivityComposeFixture() {
                                                     )
                                                 }
                                             }
-                                            MemberPreferencesSettings(models.preferences)
+                                            SettingsGroup {
+                                                AppearanceSetting(
+                                                    state.theme,
+                                                    models.preferences::selectTheme,
+                                                )
+                                            }
                                         }
                                     },
                                     onWorkspaceApplied = onWorkspaceApplied,

@@ -71,6 +71,9 @@
     "total": "Total des tokens"
   },
   "appShell": {
+    "closeMainTab": "Fermer l’onglet",
+    "homeTab": "Accueil",
+    "mainTabs": "Onglets principaux",
     "panelStart": {
       "allArtifacts": "Tous les artéfacts",
       "gitChanges": "Modifications Git",
@@ -80,8 +83,8 @@
       "sidebarTitle": "Ouvrir depuis la barre latérale",
       "title": "Ouvrir dans le panneau de droite"
     },
+    "panelTabClosed": "« {{title}} » a été fermé",
     "panelTabs": "Onglets du panneau",
-    "pinPanel": "Épingler le panneau",
     "pwaNavigation": {
       "back": "Retour",
       "backToChats": "Retour aux discussions",
@@ -90,6 +93,7 @@
       "me": "Moi",
       "navigation": "Navigation principale"
     },
+    "reopenTab": "Rouvrir l’onglet fermé",
     "shortcutHelp": {
       "close": "Fermer les raccourcis clavier",
       "description": "Raccourcis disponibles sur cette page",
@@ -105,8 +109,10 @@
         "collapseProject": "Replier le projet",
         "expandProject": "Déplier le projet",
         "newChat": "Nouvelle discussion",
+        "nextSidebarItem": "Sélectionner l’élément suivant de la barre latérale",
         "nextThread": "Fil suivant",
         "openFirstThread": "Ouvrir le premier fil",
+        "previousSidebarItem": "Sélectionner l’élément précédent de la barre latérale",
         "previousThread": "Fil précédent",
         "renameChat": "Renommer la discussion",
         "scrollBottom": "Faire défiler vers le bas",
@@ -114,8 +120,9 @@
         "sendMessage": "Envoyer un message",
         "setIcon": "Définir l'icône (Ctrl+Maj+1-9)",
         "showShortcuts": "Afficher les raccourcis",
+        "switchToNextPanel": "Panneau suivant",
+        "switchToPreviousPanel": "Panneau précédent",
         "togglePanel": "Afficher ou masquer le panneau de droite",
-        "togglePanelPin": "Épingler / détacher le panneau",
         "togglePin": "Épingler / détacher la discussion",
         "toggleSidebar": "Activer/désactiver la barre latérale"
       },
@@ -157,6 +164,7 @@
         "newProject": "Nouveau projet",
         "open": "Afficher la barre latérale",
         "openInNewTab": "Ouvrir dans un nouvel onglet",
+        "searchAgents": "Rechercher des agents",
         "searchChats": "Rechercher des discussions",
         "searchConnectors": "Rechercher des connecteurs",
         "skills": "Compétences",
@@ -172,8 +180,7 @@
         "organizationFallback": "Organisation",
         "switch": "Changer d'espace de travail"
       }
-    },
-    "unpinPanel": "Détacher le panneau"
+    }
   },
   "artifacts": {
     "access": {
@@ -1655,7 +1662,7 @@
       },
       "capabilities": "Que peut faire Okou ?",
       "create": {
-        "challengeTemplates": "Modèles de concours",
+        "campaign": "Campagne",
         "description": "Transformez vos idées en créations prêtes à partager.",
         "documentFormats": "Document · PDF · Feuille de calcul",
         "title": "Créer"
@@ -5958,6 +5965,7 @@
     "deleteDevice": "Supprimer l’appareil",
     "deleteTitle": "Supprimer {{device}} ?",
     "devicePermissions": "Autorisations de l’appareil",
+    "disk": "Disque",
     "empty": "Aucun appareil distant pour le moment.",
     "extendAccess": "Prolonger l’accès",
     "find": "Rechercher des appareils",
@@ -5965,10 +5973,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Impossible de charger les appareils distants.",
+    "localAgents": "Agents locaux",
     "mac": "Mac",
+    "memory": "Mémoire",
     "minutesLeft": "Encore {{minutes}} min",
     "moreOptions": "Plus d’options pour {{name}}",
     "name": "Nom de l’appareil",
+    "newDesktop": "Nouveau bureau",
+    "noAgents": "Aucun agent local",
     "noConnections": "Aucune connexion",
     "noConnectionsHelp": "Ajoutez une connexion pour accéder à cet appareil.",
     "noMatches": "Aucun appareil correspondant",
@@ -5998,8 +6010,10 @@
     "sharingHelp": "Les membres peuvent voir et contrôler le bureau. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet appareil. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions en cours peuvent rester ouvertes.",
     "sharingScope": "Partagé avec",
     "specificMembers": "Membres spécifiques",
+    "staleUsage": "Données obsolètes",
     "stopAndAsk": "Arrêter et demander la prochaine fois",
     "stopNetworkAccess": "Arrêter l’accès réseau",
+    "systemUsage": "Utilisation du système",
     "taskHint": "Que dois-je faire sur cet appareil ?",
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible.",

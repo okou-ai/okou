@@ -239,6 +239,11 @@ export const clientContractImportManifest = [
     contracts: ["chatActionsContract"],
     bindings: [
       {
+        name: "approvalPresentationSchema",
+        source: "validators/chat-actions",
+        imported: "approvalPresentationSchema",
+      },
+      {
         name: "chatActionDecisionSchema",
         source: "validators/chat-actions",
         imported: "chatActionDecisionSchema",
@@ -616,6 +621,11 @@ export const clientContractImportManifest = [
   {
     module: "connector-permissions",
     contracts: ["connectorPermissionsContract"],
+    bindings: [],
+  },
+  {
+    module: "connector-sync",
+    contracts: ["connectorSyncContract"],
     bindings: [],
   },
   {
@@ -1548,6 +1558,11 @@ export const clientContractImportManifest = [
   {
     module: "registry-resources",
     contracts: ["registryResourceDownloadContract"],
+    bindings: [],
+  },
+  {
+    module: "remote-device-sync",
+    contracts: ["remoteDeviceSyncContract"],
     bindings: [],
   },
   {

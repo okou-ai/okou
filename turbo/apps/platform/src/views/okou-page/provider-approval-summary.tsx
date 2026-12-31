@@ -158,7 +158,7 @@ export function useProviderSummary(
   const source = form?.payload.source;
   const gmail = source !== undefined && isGmail(source);
   const { tool, verifiedTool, prompt, account } = providerContext(form);
-  const remediation = useGoogleRemediation(source);
+  const remediation = useGoogleRemediation();
   const gmailTool = remediation && gmail ? verifiedTool : undefined;
   const operation = gmailOperation(gmailTool, t);
   return {

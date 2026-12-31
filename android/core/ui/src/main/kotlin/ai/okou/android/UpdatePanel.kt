@@ -9,6 +9,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouSurfaceCard
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.state.rememberSavedBoolean
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -90,6 +92,12 @@ fun updateDownloadLabel(percent: Int?): String =
     if (percent == null) stringResource(UiR.string.updates_preparing)
     else stringResource(UiR.string.updates_downloading, updatePercent(percent))
 
+/** The overview observes download results even when the device group is offscreen. */
+class UpdateSettings(
+    val row: @Composable () -> Unit,
+    val feedback: @Composable (SnackbarHostState) -> Unit,
+)
+
 @Composable
 fun UpdateSettingsRow(
     installedVersion: String,
@@ -102,9 +110,10 @@ fun UpdateSettingsRow(
     val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     var focused by remember { mutableStateOf(false) }
-    var restoreFocus by remember { mutableStateOf(false) }
-    LaunchedWhenInteractive(detailsOpen, restoreFocus) {
-        if (!detailsOpen && restoreFocus) {
+    var restoreFocus by rememberSavedBoolean()
+    if (restoreFocus) {
+        PinSettingsRow()
+        LaunchedWhenInteractive(enabled = !detailsOpen && LocalWindowInfo.current.isWindowFocused) {
             restoreFocus = false
             focus.restoreOrClearFocus(inputMode, focusManager, focused)
         }

@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.71.0](https://github.com/okou-ai/okou/compare/desktop-v1.70.8...desktop-v1.71.0) (2026-12-31)
+
+
+### Features
+
+* **app:** show live local agent sessions in the workspace sidebar ([#61698](https://github.com/okou-ai/okou/issues/61698)) ([add1344](https://github.com/okou-ai/okou/commit/add13443c75efa5810d1e5f532dbb950e46d99f2))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.70.8](https://github.com/okou-ai/okou/compare/desktop-v1.70.7...desktop-v1.70.8) (2026-12-31)
+
+
+### Bug Fixes
+
+* **desktop:** disable sentry app hang tracking ([#61656](https://github.com/okou-ai/okou/issues/61656)) ([470ef11](https://github.com/okou-ai/okou/commit/470ef11e3bc8e0e0d04b2111e5f4e51093cc6380))
+* **desktop:** keep chat open when a refresh fails ([#61667](https://github.com/okou-ai/okou/issues/61667)) ([ea4ef8a](https://github.com/okou-ai/okou/commit/ea4ef8a4dae8be0b9987c99501e9fcce829919fe))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.70.7](https://github.com/okou-ai/okou/compare/desktop-v1.70.6...desktop-v1.70.7) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.70.6](https://github.com/okou-ai/okou/compare/desktop-v1.70.5...desktop-v1.70.6) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.70.5](https://github.com/okou-ai/okou/compare/desktop-v1.70.4...desktop-v1.70.5) (2026-12-30)
 
 

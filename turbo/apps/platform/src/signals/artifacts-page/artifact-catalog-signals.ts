@@ -18,7 +18,9 @@ import type {
   ArtifactCatalogCategory,
   ArtifactCatalogDirection,
   ArtifactCatalogKind,
+  ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactPreviewKind } from "./artifact-location.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onRef } from "../utils.ts";
 import {
@@ -26,8 +28,7 @@ import {
   catalogCategories,
   type ArtifactLibraryCollection,
 } from "./create-artifact-catalog-signals.ts";
-import { artifactLocalSyncEnabled$ } from "../external/feature-switch.ts";
-import { reconcileDirectory$ } from "./owned-artifacts.ts";
+import { retryDirectory$ } from "./owned-artifacts.ts";
 import { artifactLibraryViewport } from "./artifact-library-viewport.ts";
 
 const internalPreviewTrigger$ = state<HTMLElement | null>(null);
@@ -195,14 +196,10 @@ export const reloadArtifactCatalog$ = pageCatalog.reload$;
 // Realtime invalidation already refreshes the directory. Only a user retry
 // should start another sync after the first checkpoint request failed.
 export const retryArtifactCatalog$ = command(({ get, set }) => {
-  if (
-    get(artifactLocalSyncEnabled$) &&
-    get(artifactLibraryCollection$) !== "favorites"
-  ) {
-    set(reconcileDirectory$);
-    return;
+  if (get(artifactLibraryCollection$) === "favorites") {
+    set(reloadArtifactCatalog$);
   }
-  set(reloadArtifactCatalog$);
+  set(retryDirectory$);
 });
 
 export const mountedArtifactDetails$ = pageCatalog.mountedDetails$;
@@ -276,13 +273,14 @@ export const closeArtifactCatalogPreview$ = command(
 );
 
 export const openArtifactFromTrigger$ = command(
-  ({ get, set }, artifactId: string, trigger: HTMLElement) => {
+  ({ get, set }, artifact: ArtifactSummary, trigger: HTMLElement) => {
     set(internalPreviewTrigger$, trigger);
     set(
       navigatePanel$,
       panelParams({
         type: "artifact",
-        artifactId,
+        artifactId: artifact.id,
+        previewKind: artifactPreviewKind(artifact),
         artifactSource:
           get(pageCatalog.collection$) === "favorites" ? "favorite" : undefined,
       }),

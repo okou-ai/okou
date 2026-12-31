@@ -1,3 +1,4 @@
+import { connectorPermissionMutation } from "./connector-mutation";
 import type { ActionWrite } from "./chat-action-continuation";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
@@ -184,7 +185,7 @@ export function connectorPermissionMutationSql(
     WHERE ${connectorPermissionGrantOwner(owner)}
       AND ${connectorPermissionGrants.permission} = excluded.permission
       AND EXISTS (SELECT 1 FROM owned_connector) AND (${changed})
-    RETURNING ${auditPermission(undefined)} AS audit_event_id
+    RETURNING ${connectorPermissionMutation()} AS stream_seq, ${auditPermission(undefined)} AS audit_event_id
   )`
     : sql``;
   const saved =
@@ -199,14 +200,14 @@ export function connectorPermissionMutationSql(
       ON CONFLICT ${conflict} DO UPDATE SET action = excluded.action,
         expires_at = ${savedExpiry}
       WHERE ${changed}
-      RETURNING id, ${auditPermission(undefined)} AS audit_event_id`;
+      RETURNING id, ${connectorPermissionMutation()} AS stream_seq, ${auditPermission(undefined)} AS audit_event_id`;
   return sql`WITH ${approval ? sql`claimed` : sql`owned_connector`} AS MATERIALIZED (
     ${permissionWriteGuard(owner, [...(apply.personal ?? [])], approval)}
   ), removed_connector_grants AS (
     DELETE FROM ${connectorPermissionGrants} WHERE ${connectorPermissionGrantOwner(owner)}
       AND ${apply.mode === "replace"}
       AND ${notInArray(connectorPermissionGrants.permission, requested)}
-      AND EXISTS (SELECT 1 FROM owned_connector) RETURNING id, ${auditPermission("default")} AS audit_event_id
+      AND EXISTS (SELECT 1 FROM owned_connector) RETURNING id, ${connectorPermissionMutation(true)} AS stream_seq, ${auditPermission("default")} AS audit_event_id
   )${edited}, saved_connector_grants AS (${saved})
     SELECT id FROM owned_connector WHERE (SELECT ${count()} FROM saved_connector_grants) >= 0`;
 }

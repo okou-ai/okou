@@ -105,7 +105,7 @@ test("a single-duration batch requires opening details on the standalone page", 
   await setupPage({ context, path, host: "app.okou.ai" });
   const card = within(await screen.findByTestId("chat-action-card"));
   expect(card.queryByLabelText(/more/i)).toBeNull();
-  await user.click(await card.findByText(/1 hour/i));
+  await user.click(await card.findByText("Review"));
   const modal = within(await screen.findByRole("dialog"));
   expect(modal.getByText("gmail · search")).toBeInTheDocument();
   expect(writes).toHaveLength(0);

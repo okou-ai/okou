@@ -180,7 +180,9 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         check(
             auth,
             configure = { resource ->
-                resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
+                resource.personalInstructions.read = {
+                    heldInstructions?.await() ?: savedInstructions
+                }
                 resource.update = { if (rejectPreferenceWrite) throw ApiFailure.Unauthenticated() }
             },
         ) { model, _ ->
@@ -215,7 +217,9 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         check(
             auth,
             configure = { resource ->
-                resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
+                resource.personalInstructions.read = {
+                    heldInstructions?.await() ?: savedInstructions
+                }
             },
         ) { model, _ ->
             primeInstructions(model, "Admin instructions")
@@ -641,7 +645,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertNotSame(ready.composer, selected.composer)
             assertNotSame(ready.entries, model.readyWorkspace().entries)
             assertNotSame(ready.entries.realtime, model.readyWorkspace().entries.realtime)
-            assertTrue(lease.retired)
+            assertTrue(lease.isRetired)
             val replacement = checkNotNull(model.workspaceCache)
             expectFailure<CancellationException> { lease.saveUnread(unread) }
             assertNotEquals(unread, replacement.loadUnread())
@@ -659,7 +663,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertNull(model.state.workspaceModels())
             assertTrue(resources.single().closed)
             assertNull(model.workspaceCache)
-            assertTrue(lease.retired)
+            assertTrue(lease.isRetired)
             expectFailure<CancellationException> { lease.loadUnread() }
         }
     }
@@ -1090,7 +1094,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 assertTrue(shares.pending.value.isEmpty())
                 assertEquals(1, invitationReads)
                 assertTrue(resources.single().closed)
-                assertTrue(lease.retired)
+                assertTrue(lease.isRetired)
                 val loading = model.assertRetired(Stage.LoadingWorkspace)
                 assertNull(loading.opening)
                 open(preferences)
@@ -1208,7 +1212,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                     )
                 assertNull(retired.opening)
                 assertTrue(resources.single().closed)
-                assertTrue(lease.retired)
+                assertTrue(lease.isRetired)
                 assertEquals(destination, taps.pending.value)
 
                 open(activation)
@@ -1335,7 +1339,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 assertEquals("org-b", replacement.identity.workspaceId)
                 assertNotSame(cached.chats, replacement.chats)
                 assertTrue(original.closed)
-                assertTrue(lease.retired)
+                assertTrue(lease.isRetired)
                 assertTrue(token.isCancelled)
 
                 open(delayed)
@@ -1467,7 +1471,7 @@ class SessionModelTest : SessionModelTestFixture() {
                 if (resource.identity.userId == "user-a")
                     resource.loadPreferences = {
                         withContext(NonCancellable) { old.await() }
-                        testPreferences()
+                        testPreferences().copy(timezone = "Asia/Tokyo")
                     }
             },
         ) {
@@ -1477,6 +1481,7 @@ class SessionModelTest : SessionModelTestFixture() {
             assertEquals("user-b", model.readyWorkspace().identity.userId)
             open(old)
             assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals("UTC", model.readyWorkspace().preferences.uiState.value.timezone)
         }
     }
 
@@ -1811,7 +1816,7 @@ class SessionUnauthorizedVerificationTest : SessionModelTestFixture() {
             auth,
             configure = { resource ->
                 resource.update = { throw httpError(401) }
-                resource.readInstructions = { throw httpError(401) }
+                resource.personalInstructions.read = { throw httpError(401) }
                 resource.verifyOrganization = {
                     orgCalls++
                     updatedOrg
@@ -1940,7 +1945,7 @@ class SessionUnauthorizedVerificationTest : SessionModelTestFixture() {
                 auth,
                 configure = { resource ->
                     resource.update = { throw failure }
-                    resource.readInstructions = { throw failure }
+                    resource.personalInstructions.read = { throw failure }
                 },
             ) { model, resources ->
                 runCurrent()

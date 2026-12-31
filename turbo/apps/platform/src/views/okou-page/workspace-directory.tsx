@@ -1,3 +1,11 @@
+import {
+  openCatalogSession$,
+  sidebarAgents$,
+  pendingAgentHosts$,
+  pairCatalog$,
+  retryCatalog$,
+} from "../../signals/agent-catalog.ts";
+import { AgentIcon, Status } from "./remote-agent.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -13,7 +21,13 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, cn, TooltipHint } from "@okouai/ui";
-import { Laptop, LockKeyholeOpen, Smartphone } from "lucide-react";
+import {
+  Laptop,
+  Link2,
+  LockKeyholeOpen,
+  RotateCw,
+  Smartphone,
+} from "lucide-react";
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import { controlPolicy } from "../../signals/remote-devices.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -37,8 +51,10 @@ import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { now } from "../../lib/time.ts";
+import { directoryDeviceTabs$ } from "../../signals/chat-page/panel-tabs.ts";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSearchParams$ } from "../../signals/route.ts";
+import { artifactPreviewKind } from "../../signals/artifacts-page/artifact-location.ts";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
 import {
   displayCalendarDayFormat$,
@@ -53,6 +69,7 @@ import {
   directoryCategory$,
   directoryFilter$,
   directorySearch$,
+  type DirectoryResource,
   openDirectoryResource$,
   sidebarCatalog,
   sidebarConnectorList$,
@@ -74,6 +91,7 @@ import {
   useDeviceRow,
   matchesRemoteDevice,
   useDeviceHost,
+  SavedComputers,
 } from "./remote-device-directory.tsx";
 
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
@@ -234,12 +252,30 @@ function useDeviceGrant(
   };
 }
 
-function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
+function useOpenDevice() {
+  const tabs = useLastResolved(directoryDeviceTabs$);
+  const open = useSet(openDirectoryResource$);
+  return (resource: DirectoryResource) => {
+    open(
+      resource,
+      resource.type === "node" && resource.connectionId
+        ? tabs?.get(resource.connectionId)
+        : undefined,
+    );
+  };
+}
+
+function DeviceRow({
+  device,
+  open,
+}: {
+  readonly device: RemoteDirectoryDevice;
+  readonly open: (resource: DirectoryResource) => void;
+}) {
   const { t } = useTranslation();
   const filter = useGet(directoryFilter$);
   const paired = device.connections[0];
   const host = useDeviceHost(paired);
-  const showDetails = useSet(openDirectoryResource$);
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const row = useDeviceRow(device, now());
@@ -277,32 +313,53 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
       actions={<DeviceOptions device={device} row={row} surface="sidebar" />}
       selected={
         !collapsed &&
-        (params.get("pnl_deviceId") === device.id ||
-          params.get("pnl_connectionId") === paired?.id)
+        params.get("pnl_type") === "node" &&
+        (params.has("pnl_deviceId")
+          ? params.get("pnl_deviceId") === device.id
+          : device.connections.some((connection) => {
+              return connection.id === params.get("pnl_connectionId");
+            }))
       }
       onClick={() => {
-        if (offline) {
-          showDetails({ type: "device", deviceId: device.id });
-        } else {
-          showDetails({ type: "dashboard", connectionId: paired.id });
-        }
+        open({
+          type: "node",
+          deviceId: device.id,
+          connectionId:
+            device.connections.length === 1 ? paired?.id : undefined,
+        });
       }}
     />
   );
 }
 
 function DeviceRows() {
+  const open = useOpenDevice();
   useGet(deviceAccessExpiry$);
   const filter = useGet(directoryFilter$);
   const { t } = useTranslation();
   const list = useLastLoadable(computerCatalog$);
   const updates = useLastResolved(computerUpdates$);
   const term = useGet(directorySearch$).trim().toLocaleLowerCase();
-  if (list.state === "hasError") {
-    return <DirectoryUnavailable />;
-  }
-  if (list.state === "loading") {
-    return <DirectorySkeleton variant="devices" />;
+  if (list.state !== "hasData") {
+    const fallback =
+      list.state === "hasError" ? (
+        <DirectoryUnavailable />
+      ) : (
+        <DirectorySkeleton variant="devices" />
+      );
+    if (filter !== "all" && filter !== "mine") {
+      return fallback;
+    }
+    return (
+      <DirectoryScroll>
+        <SavedComputers
+          term={term}
+          error={list.state === "hasError" ? list.error : undefined}
+        >
+          {fallback}
+        </SavedComputers>
+      </DirectoryScroll>
+    );
   }
   const devices = list.data.filter((item) => {
     if (
@@ -353,7 +410,9 @@ function DeviceRows() {
                 })}
               </DirectoryGroupHeader>
               {items.map((device) => {
-                return <DeviceRow key={device.id} device={device} />;
+                return (
+                  <DeviceRow key={device.id} device={device} open={open} />
+                );
               })}
             </SidebarList>
           )
@@ -364,6 +423,7 @@ function DeviceRows() {
 }
 
 function ArtifactRow({
+  open,
   artifact,
   entry,
   time,
@@ -373,8 +433,8 @@ function ArtifactRow({
   readonly entry: CatalogRow;
   readonly time: string;
   readonly selected: boolean;
+  readonly open: (resource: DirectoryResource) => void;
 }) {
-  const open = useSet(openDirectoryResource$);
   const covers = useLoadable(entry.batch.covers$);
   const cover =
     covers.state === "hasData" ? covers.data[artifact.id] : undefined;
@@ -421,6 +481,7 @@ function ArtifactRow({
           type: artifact.kind === "shared-thread" ? "sharedThread" : "artifact",
           artifactId: artifact.id,
           artifactSource: entry.favoritedAt ? "favorite" : undefined,
+          previewKind: artifactPreviewKind(artifact),
         });
       }}
     />
@@ -438,6 +499,7 @@ function artifactPeriod(day: number, today: number) {
 }
 
 function ArtifactRows() {
+  const open = useSet(openDirectoryResource$);
   const { t } = useTranslation();
   const list = useLoadable(sidebarCatalog.list$);
   const [paging, more] = useLoadableSet(sidebarCatalog.loadMore$);
@@ -500,6 +562,7 @@ function ArtifactRows() {
     const rows = groups.get(label) ?? [];
     rows.push(
       <ArtifactRow
+        open={open}
         key={artifact.id}
         entry={entry}
         artifact={artifact}
@@ -541,12 +604,119 @@ function ArtifactRows() {
   );
 }
 
+function AgentRows() {
+  const { t } = useTranslation();
+  const rows = useGet(sidebarAgents$);
+  const pending = useGet(pendingAgentHosts$);
+  const open = useSet(openCatalogSession$);
+  const pair = useSet(pairCatalog$);
+  const retry = useSet(retryCatalog$);
+  const signal = useViewSignal();
+  const params = useGet(panelSearchParams$);
+  const collapsed = useGet(panelCollapsed$);
+  const term = useGet(directorySearch$);
+  if (!rows.length && !pending.length && !term) {
+    return (
+      <p
+        role="status"
+        className="px-3 py-6 text-center text-sm text-muted-foreground"
+      >
+        {t(($) => {
+          return $.localAgent.empty;
+        })}
+      </p>
+    );
+  }
+  return (
+    <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
+      <DirectoryScroll>
+        {rows.map((row) => {
+          const details = [row.computer, row.folderLabel]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <DirectoryRow
+              key={row.key}
+              icon={<AgentIcon agent={row.agent} />}
+              title={row.name}
+              description={details}
+              subtitle={
+                <span className="flex items-center gap-1.5">
+                  {row.renewing ? (
+                    t(($) => {
+                      return $.localAgent.home.syncing;
+                    })
+                  ) : (
+                    <Status session={row} />
+                  )}
+                  <span className="truncate">{details}</span>
+                </span>
+              }
+              selected={
+                !collapsed &&
+                params.get("pnl_type") === "node" &&
+                params.get("pnl_tool") === "agent" &&
+                params.get("pnl_connectionId") === row.host &&
+                params.get("pnl_agentRef") === row.instanceId
+              }
+              disabled={row.renewing}
+              onClick={() => {
+                open(row);
+              }}
+            />
+          );
+        })}
+        {pending.map(({ id, name, reading }) => {
+          const unpaired = reading === "unpaired";
+          const verify = reading === "verify";
+          return (
+            <Button
+              key={id}
+              variant="quiet"
+              size="sm"
+              className="w-full justify-start font-normal"
+              disabled={reading === "subscribing"}
+              onClick={() => {
+                if (unpaired) {
+                  detach(pair(id, signal), Reason.DomCallback);
+                } else {
+                  detach(retry(id, verify, signal), Reason.DomCallback);
+                }
+              }}
+            >
+              {unpaired ? <Link2 /> : <RotateCw />}
+              <span className="truncate">{name}</span>{" "}
+              <span className="ml-auto text-xs text-muted-foreground">
+                {t(($) => {
+                  if (unpaired) {
+                    return $.localAgent.home.pair;
+                  }
+                  if (verify) {
+                    return $.localAgent.home.verify;
+                  }
+                  return reading === "subscribing"
+                    ? $.localAgent.home.syncing
+                    : $.localAgent.home.retry;
+                })}
+              </span>
+            </Button>
+          );
+        })}
+      </DirectoryScroll>
+      <AgentPairingDialog />
+    </div>
+  );
+}
+
 export function WorkspaceDirectory({
   section,
 }: {
   readonly section: Exclude<SidebarSection, "chats">;
 }) {
   const session = useGet(authenticatedSessionKey$);
+  if (section === "agents") {
+    return <AgentRows key={session} />;
+  }
   if (section === "connectors") {
     return <ConnectorRows />;
   }
@@ -564,7 +734,7 @@ export function WorkspaceDirectory({
   }
   return (
     <>
-      <ArtifactRows />
+      <ArtifactRows key={session} />
       <ArtifactDeleteDialog origin="workspace" />
     </>
   );

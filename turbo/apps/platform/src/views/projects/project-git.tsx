@@ -5,15 +5,11 @@ import { Collapsible } from "@base-ui/react/collapsible";
 import { ChatPanelEmptyState } from "../okou-page/chat-panel-empty-state.tsx";
 import {
   PanelBody,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuRadioItemIndicator,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  TabsTrigger,
   PanelClose,
   Button,
   cn,
@@ -31,7 +27,6 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
-  ChevronDown,
   Folder,
   FolderOpen,
   FileDiff,
@@ -289,7 +284,7 @@ function FileList({ status }: { status: GitStatus }) {
     ],
   ];
   return (
-    <PanelBody scrollable={false} className="flex flex-col">
+    <PanelBody data-git-review="" scrollable={false} className="flex flex-col">
       <div
         className="min-h-0 shrink-0 overflow-y-auto px-2 pb-2"
         style={{ height: choice ? split + "%" : "100%" }}
@@ -603,11 +598,7 @@ function ProjectName({ project }: { readonly project: Project }) {
   );
 }
 
-export function ProjectTab({
-  menuOnly = false,
-}: {
-  readonly menuOnly?: boolean;
-}) {
+export function ProjectMenu() {
   const { t } = useTranslation();
   const projects = useGet(nodePanel.localProjects$);
   const project = useGet(nodePanel.project$);
@@ -646,29 +637,7 @@ export function ProjectTab({
       )}
     </>
   );
-  if (menuOnly) {
-    return items;
-  }
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        disabled={!projects.length}
-        render={
-          <TabsTrigger value="project" className="min-w-0 max-w-64 shrink">
-            <FolderOpen aria-hidden />
-            <span className="truncate" dir="auto">
-              {project && <span className="sr-only">{label} · </span>}
-              {project?.name ?? label}
-            </span>
-            {projects.length > 0 && <ChevronDown aria-hidden />}
-          </TabsTrigger>
-        }
-      />
-      <DropdownMenuContent align="start" localPortal className="w-72">
-        {items}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+  return items;
 }
 
 export function ProjectWorkspace() {
@@ -769,7 +738,7 @@ function FileDetail({ choice }: { choice: FileChoice }) {
           onClick={(event) => {
             // The close button unmounts. Return to the row or its collapsed group.
             event.currentTarget
-              .closest('[role="tabpanel"]')
+              .closest("[data-git-review]")
               ?.querySelector<HTMLElement>(`[data-git-group="${choice.kind}"]`)
               ?.querySelector<HTMLElement>(
                 'button[aria-expanded="false"], button[aria-pressed="true"]',
