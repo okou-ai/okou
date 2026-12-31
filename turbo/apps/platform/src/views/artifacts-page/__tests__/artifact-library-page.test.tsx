@@ -770,6 +770,113 @@ test("Row deletion retries in its own confirmation and keeps another artifact's 
   expect(queryParams().get("direction")).toBe("asc");
 });
 
+test.each([false, true])(
+  "Realtime invalidation preserves a row confirmation (DELETE pending: %s)",
+  async (deletePending) => {
+    const keep = artifact({ title: "keep-this.txt" });
+    const renamed = { ...keep, title: "renamed.txt" };
+    const remove = artifact({ id: SECOND_ID, title: "remove-on-confirm.txt" });
+    const deleting = context.mocks.deferred<void>();
+    const releaseDelete = context.mocks.deferred<void>();
+    const refreshStarted = context.mocks.deferred<void>();
+    const releaseRefresh = context.mocks.deferred<void>();
+    let refreshing = false;
+    let files = [keep, remove];
+    context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
+      if (refreshing) {
+        if (!refreshStarted.settled()) {
+          refreshStarted.resolve();
+        }
+        await releaseRefresh.promise;
+      }
+      return respond(200, artifactSnapshot(files));
+    });
+    context.mocks.api(
+      artifactCatalogContract.delete,
+      async ({ params, respond }) => {
+        expect(params.artifactId).toBe(remove.id);
+        deleting.resolve();
+        await releaseDelete.promise;
+        files = [renamed];
+        return respond(200, { deleted: true });
+      },
+    );
+
+    await setupLibraryPage();
+    await expect(findArtifactAction(remove.title)).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        context.mocks.ably.hasSubscription("artifact:changed"),
+      ).toBeTruthy();
+    });
+    click(getButtonByName("More artifact actions", rowFor(remove.title)));
+    const menu = await screen.findByRole("menu");
+    const item = getDeleteMenuItem(menu);
+    expect(item).not.toHaveAttribute("aria-disabled", "true");
+    click(item);
+
+    const confirmation = { name: `Delete ${remove.title}?` };
+    const getAction = (label: string) => {
+      return getButtonByName(label, screen.getByRole("dialog", confirmation));
+    };
+    const submitDelete = async () => {
+      click(getAction("Delete"));
+      await deleting.promise;
+      await waitFor(() => {
+        expect(getAction("Deleting…")).toBeDisabled();
+      });
+    };
+    await screen.findByRole("dialog", confirmation);
+    expect(getAction("Delete")).toBeEnabled();
+    if (deletePending) {
+      await submitDelete();
+    }
+
+    refreshing = true;
+    await act(() => {
+      context.mocks.ably.trigger("artifact:changed", { artifactId: keep.id });
+    });
+    await refreshStarted.promise;
+    expect(getCatalogViewport()).not.toHaveAttribute("aria-busy", "true");
+    expect(
+      within(getCatalogViewport()).getByText(keep.title),
+    ).toBeInTheDocument();
+    const label = deletePending ? "Deleting…" : "Delete";
+    expect(getAction(label)).toHaveProperty("disabled", deletePending);
+    files = [renamed, remove];
+    releaseRefresh.resolve();
+
+    // The target title is already visible before the refresh is applied.
+    await waitFor(() => {
+      expect(
+        within(getCatalogViewport()).getByText(renamed.title),
+      ).toBeInTheDocument();
+    });
+    expect(
+      within(getCatalogViewport()).getByText(remove.title),
+    ).toBeInTheDocument();
+    expect(getAction(label)).toHaveProperty("disabled", deletePending);
+    if (!deletePending) {
+      await submitDelete();
+    }
+    refreshing = false;
+    releaseDelete.resolve();
+
+    await expect(
+      screen.findByText("Artifact deleted"),
+    ).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", confirmation),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(remove.title)).not.toBeInTheDocument();
+      expect(
+        getButtonByName(`Preview ${renamed.title}`, getCatalogViewport()),
+      ).toBeEnabled();
+    });
+  },
+);
+
 test("An empty unfiltered Library explains where artifacts will appear", async () => {
   await setupLibraryPage();
 

@@ -1,5 +1,8 @@
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
-import { syncRemoteDevices$ } from "../services/remote-device-sync";
+import {
+  syncRemoteDevices$,
+  syncAgentHosts$,
+} from "../services/remote-device-sync";
 import { HTTPException } from "hono/http-exception";
 import { registeredEndpointSql } from "../services/computer-use-endpoint";
 import {
@@ -50,8 +53,12 @@ import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/co
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { catalogAdmission } from "../../lib/agent-catalog-relay";
-import { NODE_AGENT_CATALOG } from "@okouai/api-contracts/contracts/node-tunnel";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import {
+  NODE_TERMINAL_CAPABILITY,
+  supportsTunnelV3,
+} from "@okouai/api-contracts/contracts/node-tunnel";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { parseRawRows } from "../../lib/db-raw-rows";
 import {
   computerUseHostAvailability$,
   hostAvailabilityFields,
@@ -68,7 +75,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
-import { db$, writeDb$ } from "../external/db";
+import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
 import {
   requestComputerUpdate$,
   publishChatThreadDetailChangedSafely$,
@@ -124,6 +131,37 @@ function directoryItem({ services, ...device }: RemoteDirectoryDevice) {
   };
 }
 
+// Home only needs to know if a personal computer is registered. Offline
+// computers count, while shared computers and Android devices do not.
+const hasPersonalComputer$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const owner = get(organizationAuthContext$);
+    const [body] = parseRawRows(
+      remoteDevicesContract.hasPersonalComputer.responses[200],
+      await get(rawSqlReadDb$).execute(sql`
+        select exists (
+          select 1 from ${computerUseHosts}
+          where ${ownedConnection(owner)} and ${computerUseHosts.hostKind} <> 'android'
+        ) as "hasComputer"`),
+    );
+    signal.throwIfAborted();
+    if (!body) {
+      throw new Error("Missing personal computer lookup result");
+    }
+    return { status: 200 as const, body };
+  },
+);
+
+const agentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const owner = get(organizationAuthContext$);
+  const { since } = get(queryOf(remoteDevicesContract.agentHosts));
+  const body = await set(syncAgentHosts$, owner, since, signal);
+  signal.throwIfAborted();
+  return { status: 200 as const, body };
+});
+
 const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const request = await get(bodyResultOf(remoteDevicesContract.agentCatalog));
@@ -148,6 +186,7 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
     .where(
       and(
         ownedConnection(owner),
+        eq(computerUseHosts.hasLocalAgentSession, true),
         inArray(computerUseHosts.id, request.data.connections),
       ),
     );
@@ -155,9 +194,8 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   const hosts = rows
     .filter((row) => {
       return (
-        row.capabilities.includes(NODE_AGENT_CATALOG) &&
-        row.capabilities.includes("node.agent.v1") &&
-        row.capabilities.includes("node.terminal.v1")
+        supportsTunnelV3(row.capabilities) &&
+        row.capabilities.includes(NODE_TERMINAL_CAPABILITY)
       );
     })
     .map(({ id }) => {
@@ -855,6 +893,14 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDeviceSyncContract.read,
     handler: authRoute(ownerAuth, sync$),
+  },
+  {
+    route: remoteDevicesContract.hasPersonalComputer,
+    handler: authRoute(ownerAuth, hasPersonalComputer$),
+  },
+  {
+    route: remoteDevicesContract.agentHosts,
+    handler: authRoute(ownerAuth, agentHosts$),
   },
   {
     route: remoteDevicesContract.agentCatalog,

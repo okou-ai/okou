@@ -398,7 +398,6 @@ const access$ = command(
         services: grantServices(scope),
         chrome,
         terminal,
-        localAgent,
         established,
         dialerTerminal: terminal,
         credentialActive: remoteCredentialActive(actor.exp),

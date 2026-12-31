@@ -35,6 +35,7 @@ type Registration = Pick<
   | "supportedCapabilities"
 > & {
   readonly installationId: string;
+  readonly hasLocalAgentSession?: boolean;
   readonly verifiedIrohTransport?: Host["irohTransport"];
 } & ({ readonly credentialHash: string } | { readonly sessionId: string });
 
@@ -56,6 +57,7 @@ export const registerInstallation$ = command(
     const status = node ? "offline" : "online";
     const candidateId = randomUUID();
     const registration = {
+      hasLocalAgentSession: params.hasLocalAgentSession ?? false,
       appVersion,
       osVersion,
       supportedCapabilities,
@@ -118,6 +120,7 @@ type DeviceChange = Pick<
   | "nameCustomized"
   | "sessionId"
   | "sessionValidatedAt"
+  | "hasLocalAgentSession"
   | "appVersion"
   | "osVersion"
   | "supportedCapabilities"

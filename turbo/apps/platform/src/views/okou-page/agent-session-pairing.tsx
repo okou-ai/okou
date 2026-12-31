@@ -1,4 +1,4 @@
-import { useGet, useLoadableState, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Bot, Link2, PanelRightOpen, RotateCw } from "lucide-react";
@@ -33,7 +33,6 @@ import {
   catalogPairDialog$,
   catalogComputers$,
   openCatalogSession$,
-  catalogLease$,
   pairCatalog$,
   closePairing$,
   saveCatalogPair$,
@@ -98,14 +97,10 @@ export function AgentSessionMenu({
 }
 
 function useComputerSessions(id: string) {
-  const lease = useLoadableState(catalogLease$);
   const computer = useGet(catalogComputers$)?.find((host) => {
     return host.id === id;
   });
-  const reading =
-    lease === "hasError" && computer?.reading !== "unpaired"
-      ? "disconnected"
-      : (computer?.reading ?? "subscribing");
+  const reading = computer?.reading ?? "subscribing";
   const sessions =
     computer && reading !== "disconnected" ? catalogRows(computer) : [];
   return { reading, sessions };
