@@ -1,0 +1,149 @@
+import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { screen, waitFor, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  findAction,
+  getAction,
+} from "./connector-integrations-test-helpers.ts";
+import { providerGroup } from "./personal-account-settings-fixtures.ts";
+
+const context = testContext();
+const account = Object.freeze({
+  id: "da000062-0000-4000-8000-000000000071",
+  label: "tester@example.com",
+  isActive: true,
+});
+const browserUrl = "https://accounts.x.ai/device";
+function openModels(enabled: boolean) {
+  return setupPage({
+    context,
+    path: "/?settings=model",
+    featureSwitches: { [FeatureSwitchKey.GrokSubscription]: enabled },
+  });
+}
+
+test("grok-sign-in-001 hides Grok without the switch or a connected account", async () => {
+  await openModels(false);
+  await providerGroup("Claude");
+  expect(screen.queryByRole("region", { name: "Grok" })).toBeNull();
+});
+
+test("grok-sign-in-002 shows device instructions until approval, then displays the connected account", async () => {
+  const release = context.mocks.deferred<void>();
+  const starts: unknown[] = [];
+  const completions: string[] = [];
+  let connected = false;
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      subscriptions: [],
+      grokAccounts: connected ? [account] : [],
+    });
+  });
+  context.mocks.api(grokDeviceAuthContract.start, ({ body, respond }) => {
+    starts.push(body);
+    return respond(200, {
+      sessionToken: "session",
+      browserUrl,
+      verificationCode: "TEST-CODE",
+      expiresIn: 120,
+      interval: 5,
+    });
+  });
+  context.mocks.api(
+    grokDeviceAuthContract.complete,
+    async ({ body, respond }) => {
+      completions.push(body.sessionToken);
+      if (completions.length === 1) {
+        return respond(200, { status: "pending", interval: 10 });
+      }
+      await release.promise;
+      connected = true;
+      return respond(200, { status: "complete" });
+    },
+  );
+  await openModels(true);
+  const group = await providerGroup("Grok");
+  click(group.button("Connect account"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await within(dialog).findByText("TEST-CODE");
+  const link = await findAction("link", "Open verification page", dialog);
+  expect(link).toHaveAttribute("href", browserUrl);
+  expect(starts).toStrictEqual([{ scope: "personal", mode: "add" }]);
+  release.resolve();
+  await (await providerGroup("Grok")).findByText(account.label);
+  expect(completions).toStrictEqual(["session", "session"]);
+  expect(dialog).not.toBeInTheDocument();
+});
+
+test("grok-sign-in-003 allows reconnect, cancel and removal of an existing identity with the switch off", async () => {
+  const starts: unknown[] = [];
+  const cancellations: string[] = [];
+  const release = context.mocks.deferred<void>();
+  let connected = true;
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      subscriptions: [],
+      grokAccounts: connected ? [account] : [],
+    });
+  });
+  context.mocks.api(grokDeviceAuthContract.start, ({ body, respond }) => {
+    starts.push(body);
+    return respond(200, {
+      sessionToken: "reconnect",
+      browserUrl,
+      verificationCode: "RECONNECT",
+      expiresIn: 120,
+      interval: 5,
+    });
+  });
+  context.mocks.api(grokDeviceAuthContract.complete, async ({ respond }) => {
+    await release.promise;
+    return respond(200, { status: "pending", interval: 5 });
+  });
+  context.mocks.api(grokDeviceAuthContract.cancel, ({ body, respond }) => {
+    cancellations.push(body.sessionToken);
+    return respond(200, { status: "cancelled" });
+  });
+  context.mocks.api(
+    grokDeviceAuthContract.disconnect,
+    ({ params, respond }) => {
+      if (params.id === account.id) {
+        connected = false;
+      }
+      return respond(204);
+    },
+  );
+  await openModels(false);
+  const group = await providerGroup("Grok");
+  expect(group.queryByText("Connect account")).toBeNull();
+  click(group.button("More options"));
+  click(await within(await screen.findByRole("menu")).findByText("Reconnect"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await within(dialog).findByText("RECONNECT");
+  expect(starts).toStrictEqual([
+    { scope: "personal", mode: "reconnect", modelProviderId: account.id },
+  ]);
+  click(getAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(cancellations).toStrictEqual(["reconnect"]);
+  });
+  release.resolve();
+  click((await providerGroup("Grok")).button("More options"));
+  click(
+    await within(await screen.findByRole("menu")).findByText(
+      "Disconnect account",
+    ),
+  );
+  const remove = await screen.findByRole("dialog", {
+    name: /Disconnect tester/u,
+  });
+  click(getAction("button", "Disconnect account", remove));
+  await waitFor(() => {
+    expect(screen.queryByRole("region", { name: "Grok" })).toBeNull();
+  });
+});

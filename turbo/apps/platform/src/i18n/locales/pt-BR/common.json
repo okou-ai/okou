@@ -6387,6 +6387,8 @@
         "disconnectTitle": "Desconectar {{account}}?",
         "estimatedUsage": "Estimativa até o Codex informar o uso.",
         "globalReset": "Redefinição global",
+        "grokPreview": "Apenas login. O Grok ainda não pode executar tarefas.",
+        "grokTitle": "Grok",
         "loadError": "Não foi possível carregar suas contas.",
         "loadingAccounts": "Carregando contas…",
         "noAccounts": "Nenhuma conta conectada.",

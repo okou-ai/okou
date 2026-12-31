@@ -6339,6 +6339,8 @@
         "disconnectTitle": "{{account}} को डिस्कनेक्ट करें?",
         "estimatedUsage": "Codex से इस्तेमाल की जानकारी मिलने तक यह एक अनुमान है।",
         "globalReset": "ग्लोबल रीसेट",
+        "grokPreview": "अभी केवल साइन इन कर सकते हैं। Grok फ़िलहाल काम नहीं कर सकता।",
+        "grokTitle": "Grok",
         "loadError": "आपके खाते लोड नहीं हो सके।",
         "loadingAccounts": "खाते लोड हो रहे हैं…",
         "noAccounts": "कोई खाता कनेक्ट नहीं है।",

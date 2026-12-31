@@ -6315,6 +6315,8 @@
         "disconnectTitle": "Putuskan koneksi ke {{account}}?",
         "estimatedUsage": "Perkiraan hingga Codex melaporkan penggunaan.",
         "globalReset": "Reset global",
+        "grokPreview": "Hanya untuk masuk. Grok belum bisa menjalankan tugas.",
+        "grokTitle": "Grok",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",
         "noAccounts": "Belum ada akun terhubung.",

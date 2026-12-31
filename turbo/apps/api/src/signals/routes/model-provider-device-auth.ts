@@ -1,6 +1,7 @@
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/contracts/claude-code-device-auth";
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
+import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
@@ -10,9 +11,20 @@ import { command } from "ccstate";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf } from "../context/request";
+import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import {
+  activateAccountRow$,
+  disconnectPersonalModelProviderAccounts$,
+} from "../services/model-provider-account.service";
+import {
+  startGrokDeviceAuth$,
+  completeGrokDeviceAuth$,
+} from "../services/grok-device-auth.service";
+import {
+  loadUserFeatureSwitchContext$,
+  userFeatureSwitchContext,
+} from "../services/feature-switches.service";
 import {
   type DeviceCompletion,
   startDeviceAuth$,
@@ -27,6 +39,7 @@ import {
 const contracts = {
   "claude-code": claudeCodeDeviceAuthContract,
   codex: codexDeviceAuthContract,
+  grok: grokDeviceAuthContract,
   antigravity: antigravityDeviceAuthContract,
 } as const;
 
@@ -35,8 +48,10 @@ const modelProviderWriteAuth = {
   missingOrganizationStatus: 401,
 } as const;
 
+const grokAuth = { ...modelProviderWriteAuth, accept: ["session"] } as const;
+
 function deviceAuthFailure(
-  provider: DeviceProvider,
+  provider: Exclude<DeviceProvider, "grok">,
   failure: DeviceAuthFailure,
 ) {
   const { message } = failure;
@@ -62,7 +77,10 @@ function startRoute(provider: DeviceProvider): RouteEntry {
       return body.response;
     }
     const { mode, modelProviderId } = body.data;
-    if (provider === "antigravity" && mode !== "reconnect") {
+    if (
+      (provider === "antigravity" || provider === "grok") &&
+      mode !== "reconnect"
+    ) {
       const featureSwitches = await set(
         loadUserFeatureSwitchContext$,
         orgId,
@@ -70,13 +88,26 @@ function startRoute(provider: DeviceProvider): RouteEntry {
         signal,
       );
       if (
-        !isFeatureEnabled(FeatureSwitchKey.GeminiAntigravity, featureSwitches)
+        !isFeatureEnabled(
+          provider === "grok"
+            ? FeatureSwitchKey.GrokSubscription
+            : FeatureSwitchKey.GeminiAntigravity,
+          featureSwitches,
+        )
       ) {
         return notFound("Resource not found");
       }
     }
     if (mode === "reconnect" && !modelProviderId) {
       return badRequestMessage("modelProviderId is required for reconnect");
+    }
+    if (provider === "grok") {
+      return await set(
+        startGrokDeviceAuth$,
+        { orgId, userId },
+        { mode, modelProviderId },
+        signal,
+      );
     }
     const result = await set(
       startDeviceAuth$,
@@ -90,12 +121,30 @@ function startRoute(provider: DeviceProvider): RouteEntry {
       : { status: 200 as const, body: result };
   });
 
-  return { route, handler: authRoute(modelProviderWriteAuth, start$) };
+  return {
+    route,
+    handler: authRoute(
+      provider === "grok" ? grokAuth : modelProviderWriteAuth,
+      start$,
+    ),
+  };
 }
 
 function completeRoute(provider: DeviceProvider): RouteEntry {
   const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
     const { orgId, userId } = get(organizationAuthContext$);
+    if (provider === "grok") {
+      const body = await get(bodyResultOf(grokDeviceAuthContract.complete));
+      signal.throwIfAborted();
+      return body.ok
+        ? await set(
+            completeGrokDeviceAuth$,
+            { orgId, userId },
+            body.data.sessionToken,
+            signal,
+          )
+        : body.response;
+    }
     let input: DeviceCompletion;
     if (provider === "codex") {
       const body = await get(bodyResultOf(codexDeviceAuthContract.complete));
@@ -156,7 +205,10 @@ function completeRoute(provider: DeviceProvider): RouteEntry {
 
   return {
     route: contracts[provider].complete,
-    handler: authRoute(modelProviderWriteAuth, complete$),
+    handler: authRoute(
+      provider === "grok" ? grokAuth : modelProviderWriteAuth,
+      complete$,
+    ),
   };
 }
 
@@ -190,7 +242,13 @@ function cancelRoute(provider: DeviceProvider): RouteEntry {
     }
   });
 
-  return { route, handler: authRoute(modelProviderWriteAuth, cancel$) };
+  return {
+    route,
+    handler: authRoute(
+      provider === "grok" ? grokAuth : modelProviderWriteAuth,
+      cancel$,
+    ),
+  };
 }
 
 function deviceAuthRoutes(provider: DeviceProvider): readonly RouteEntry[] {
@@ -200,3 +258,49 @@ function deviceAuthRoutes(provider: DeviceProvider): readonly RouteEntry[] {
 export const antigravityDeviceAuthRoutes = deviceAuthRoutes("antigravity");
 export const claudeCodeDeviceAuthRoutes = deviceAuthRoutes("claude-code");
 export const codexDeviceAuthRoutes = deviceAuthRoutes("codex");
+
+const activateGrok$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { orgId, userId } = get(organizationAuthContext$);
+  const { id } = get(pathParamsOf(grokDeviceAuthContract.activate));
+  const result = await set(
+    activateAccountRow$,
+    { orgId, userId, id },
+    "grok",
+    signal,
+  );
+  return "status" in result
+    ? result
+    : { status: 204 as const, body: undefined };
+});
+
+const disconnectGrok$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { orgId, userId } = get(organizationAuthContext$);
+  const { id } = get(pathParamsOf(grokDeviceAuthContract.disconnect));
+  const featureSwitchContext = await get(
+    userFeatureSwitchContext(orgId, userId),
+  );
+  signal.throwIfAborted();
+  const error = await set(
+    disconnectPersonalModelProviderAccounts$,
+    {
+      orgId,
+      userId,
+      selection: { kind: "grok", id },
+      featureSwitchContext,
+    },
+    signal,
+  );
+  return error ?? { status: 204 as const, body: undefined };
+});
+
+export const grokDeviceAuthRoutes: readonly RouteEntry[] = [
+  ...deviceAuthRoutes("grok"),
+  {
+    route: grokDeviceAuthContract.activate,
+    handler: authRoute(grokAuth, activateGrok$),
+  },
+  {
+    route: grokDeviceAuthContract.disconnect,
+    handler: authRoute(grokAuth, disconnectGrok$),
+  },
+];

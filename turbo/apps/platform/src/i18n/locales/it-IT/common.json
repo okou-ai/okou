@@ -6387,6 +6387,8 @@
         "disconnectTitle": "Disconnettere {{account}}?",
         "estimatedUsage": "Stima in attesa dei dati di utilizzo di Codex.",
         "globalReset": "Ripristino globale",
+        "grokPreview": "Solo accesso. Grok non può ancora eseguire attività.",
+        "grokTitle": "Grok",
         "loadError": "Impossibile caricare i tuoi account.",
         "loadingAccounts": "Caricamento degli account…",
         "noAccounts": "Nessun account collegato.",

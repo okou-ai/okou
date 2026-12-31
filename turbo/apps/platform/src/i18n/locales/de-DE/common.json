@@ -6339,6 +6339,8 @@
         "disconnectTitle": "{{account}} trennen?",
         "estimatedUsage": "Schätzung, bis Codex die Nutzung meldet.",
         "globalReset": "Globale Zurücksetzung",
+        "grokPreview": "Nur Anmeldung. Grok kann noch keine Aufgaben ausführen.",
+        "grokTitle": "Grok",
         "loadError": "Deine Konten konnten nicht geladen werden.",
         "loadingAccounts": "Konten werden geladen…",
         "noAccounts": "Keine Konten verbunden.",

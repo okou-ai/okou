@@ -398,6 +398,10 @@ export const clientDescriptorManifest = [
     contracts: ["googleDrivePickerContract"],
   },
   {
+    module: "grok-device-auth",
+    contracts: ["grokDeviceAuthContract"],
+  },
+  {
     module: "health",
     contracts: ["healthContract"],
   },

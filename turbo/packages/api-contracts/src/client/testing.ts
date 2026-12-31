@@ -366,6 +366,8 @@ import { githubOauthContract as OriginalGithubOauthContract } from "../contracts
 import { githubOauthContract } from "./github-oauth";
 import { googleDrivePickerContract as OriginalGoogleDrivePickerContract } from "../contracts/google-drive-picker";
 import { googleDrivePickerContract } from "./google-drive-picker";
+import { grokDeviceAuthContract as OriginalGrokDeviceAuthContract } from "../contracts/grok-device-auth";
+import { grokDeviceAuthContract } from "./grok-device-auth";
 import { healthContract as OriginalHealthContract } from "../contracts/health";
 import { healthContract } from "./health";
 import { hostContract as OriginalHostContract } from "../contracts/host";
@@ -1044,6 +1046,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [githubAppSetupCallbackContract, OriginalGithubAppSetupCallbackContract],
   [githubOauthContract, OriginalGithubOauthContract],
   [googleDrivePickerContract, OriginalGoogleDrivePickerContract],
+  [grokDeviceAuthContract, OriginalGrokDeviceAuthContract],
   [healthContract, OriginalHealthContract],
   [hostContract, OriginalHostContract],
   [imageIoGenerateContract, OriginalImageIoGenerateContract],

@@ -46,6 +46,7 @@ import {
   antigravityDeviceAuthRoutes,
   claudeCodeDeviceAuthRoutes,
   codexDeviceAuthRoutes,
+  grokDeviceAuthRoutes,
 } from "./routes/model-provider-device-auth";
 import { cliAuthRoutes } from "./routes/cli-auth";
 import { computerUseRoutes } from "./routes/computer-use";
@@ -368,6 +369,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...computerUseRoutes,
   ...nodeTunnelRoutes,
   ...codexDeviceAuthRoutes,
+  ...grokDeviceAuthRoutes,
   ...connectorCatalogRoutes,
   ...connectedConnectorsRoutes,
   ...remotesRoutes,

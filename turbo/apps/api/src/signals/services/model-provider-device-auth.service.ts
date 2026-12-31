@@ -159,7 +159,7 @@ const initializeApproval$ = command(
 export const startDeviceAuth$ = command(
   async (
     { set },
-    owner: DeviceOwner,
+    owner: DeviceOwner & { readonly provider: DeviceCompletion["provider"] },
     selection: AccountSelection,
     signal: AbortSignal,
   ) => {
@@ -464,7 +464,7 @@ export const completeDeviceAuth$ = command(
     }
     const imported = await set(
       importDeviceAccount$,
-      deviceAccount(session, grant.selection),
+      deviceAccount({ ...session, provider }, grant.selection),
       grant,
       signal,
     );

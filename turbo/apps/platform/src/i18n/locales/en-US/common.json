@@ -6339,6 +6339,8 @@
         "disconnectTitle": "Disconnect {{account}}?",
         "estimatedUsage": "Estimated until Codex reports usage.",
         "globalReset": "Global reset",
+        "grokPreview": "Sign-in only. Grok can’t run tasks yet.",
+        "grokTitle": "Grok",
         "loadError": "Couldn’t load your accounts.",
         "loadingAccounts": "Loading accounts…",
         "noAccounts": "No accounts connected.",

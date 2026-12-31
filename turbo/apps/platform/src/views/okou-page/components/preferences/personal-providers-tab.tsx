@@ -45,6 +45,11 @@ import {
   openAntigravitySignIn$,
 } from "../../../../signals/okou-page/settings/antigravity-device-auth.ts";
 import { openClaudeCodeDeviceAuthDialogPersonal$ } from "../../../../signals/okou-page/settings/claude-code-device-auth.ts";
+import {
+  changeGrokAccount$,
+  grokAccounts$,
+  openGrokSignIn$,
+} from "../../../../signals/okou-page/settings/grok-device-auth.ts";
 import { openCodexDeviceAuthDialogPersonal$ } from "../../../../signals/okou-page/settings/codex-device-auth.ts";
 import {
   activatePersonalOAuthCredentialAccount$,
@@ -209,6 +214,7 @@ function OAuthAccountGroupsSection() {
             });
           }}
         />
+        <GrokAccounts />
       </TooltipProvider>
       <PersonalAccountDisconnectDialogController />
       <CodexResetDialogController />
@@ -265,13 +271,13 @@ function AutoPersonalAccountsReadState({
 }
 
 function ConnectPersonalAccountAction({
-  group,
+  count,
   isLoading,
   onAdd,
 }: {
-  readonly group: PersonalProviderAccountGroup;
+  readonly count: number;
   readonly isLoading: boolean;
-  readonly onAdd: (type: PersonalSubscriptionProviderType) => void;
+  readonly onAdd: () => void;
 }) {
   const { t } = useTranslation();
 
@@ -283,10 +289,8 @@ function ConnectPersonalAccountAction({
       variant="neutral"
       size="sm"
       className="w-8 gap-1.5 px-0 @[25rem]:w-auto @[25rem]:px-3"
-      disabled={isLoading || group.accounts.length >= 10}
-      onClick={() => {
-        onAdd(group.type);
-      }}
+      disabled={isLoading || count >= 10}
+      onClick={onAdd}
     >
       <Plus />
       <span className="sr-only @[25rem]:not-sr-only">
@@ -335,6 +339,99 @@ function PersonalProviderAccountsTable({
         );
       })}
     </div>
+  );
+}
+
+function GrokAccounts() {
+  const { t } = useTranslation();
+  const result = useLastLoadable(grokAccounts$);
+  const open = useSet(openGrokSignIn$);
+  const setDisconnect = useSet(setPersonalAccountDisconnectDialog$);
+  const [activation, change] = useLoadableSet(changeGrokAccount$);
+  const pageSignal = useGet(pageSignal$);
+  if (result.state !== "hasData") {
+    return null;
+  }
+  const { accounts, canAdd } = result.data;
+  if (!canAdd && accounts.length === 0) {
+    return null;
+  }
+  const pending = activation.state === "loading";
+  return (
+    <section
+      aria-labelledby="personal-provider-accounts-grok"
+      className="@container overflow-hidden rounded-xl border border-surface-border bg-card"
+    >
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <h4
+            id="personal-provider-accounts-grok"
+            className="text-sm font-medium"
+          >
+            {t(($) => {
+              return $.settings.models.personal.grokTitle;
+            })}
+          </h4>
+          <p className="text-xs text-muted-foreground">
+            {t(($) => {
+              return $.settings.models.personal.grokPreview;
+            })}
+          </p>
+        </div>
+        {canAdd && (
+          <ConnectPersonalAccountAction
+            count={accounts.length}
+            isLoading={pending}
+            onAdd={() => {
+              detach(open({ mode: "connect" }, pageSignal), Reason.DomCallback);
+            }}
+          />
+        )}
+      </div>
+      {accounts.map((account, index) => {
+        return (
+          <div
+            key={account.id}
+            className="flex items-center gap-2.5 border-t border-border/50 px-4 py-2"
+          >
+            <OAuthAccountActivateButton
+              actionPending={pending}
+              detail={null}
+              accessibleIdentity={account.label}
+              visibleIdentity={account.label}
+              isActive={account.isActive}
+              onActivate={() => {
+                detach(
+                  change("activate", account.id, pageSignal),
+                  Reason.DomCallback,
+                );
+              }}
+            />
+            <span className="min-w-0 flex-1 text-sm wrap-anywhere">
+              {account.label}
+            </span>
+            <OAuthAccountMenu
+              actionPending={pending}
+              onReconnect={() => {
+                detach(
+                  open(
+                    { mode: "reconnect", modelProviderId: account.id },
+                    pageSignal,
+                  ),
+                  Reason.DomCallback,
+                );
+              }}
+              onDisconnect={() => {
+                setDisconnect({
+                  account: { ...account, type: "grok" },
+                  fallbackIndex: index + 1,
+                });
+              }}
+            />
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -421,9 +518,11 @@ function PersonalProviderAccountTable({
           </div>
           {group.canAdd && (
             <ConnectPersonalAccountAction
-              group={group}
+              count={group.accounts.length}
               isLoading={isLoading}
-              onAdd={onConnect}
+              onAdd={() => {
+                onConnect(group.type);
+              }}
             />
           )}
         </div>
@@ -1040,9 +1139,11 @@ function PersonalAccountDisconnectDialogController() {
   }
 
   const identity =
-    nonBlank(dialog.account.accountEmail) ??
-    nonBlank(dialog.account.workspaceName) ??
-    personalProviderTitle(dialog.account.type, t);
+    dialog.account.type === "grok"
+      ? dialog.account.label
+      : (nonBlank(dialog.account.accountEmail) ??
+        nonBlank(dialog.account.workspaceName) ??
+        personalProviderTitle(dialog.account.type, t));
 
   const confirmDisconnect = () => {
     detach(disconnectAccount(pageSignal), Reason.DomCallback);

@@ -1,3 +1,5 @@
+import type { GrokAccount } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { changeGrokAccount$ } from "./grok-device-auth.ts";
 import { command, computed, state } from "ccstate";
 import { delay } from "signal-timers";
 import { iso, object } from "zod";
@@ -30,7 +32,8 @@ const internalAccountMenuCodexResetDialog$ = state({
   resetCredits: null as number | null,
 });
 interface PersonalAccountDisconnectDialogState {
-  readonly account: ModelProviderResponse;
+  readonly account:
+    ModelProviderResponse | (GrokAccount & { readonly type: "grok" });
   readonly fallbackIndex: number;
 }
 
@@ -302,7 +305,11 @@ export const confirmPersonalAccountDisconnect$ = command(
     if (!dialog) {
       return;
     }
-    await set(deletePersonalModelProviderAccount$, dialog.account.id, signal);
+    if (dialog.account.type === "grok") {
+      await set(changeGrokAccount$, "disconnect", dialog.account.id, signal);
+    } else {
+      await set(deletePersonalModelProviderAccount$, dialog.account.id, signal);
+    }
     signal.throwIfAborted();
     if (get(internalPersonalAccountDisconnectDialog$) === dialog) {
       set(setPersonalAccountDisconnectDialog$, null);
