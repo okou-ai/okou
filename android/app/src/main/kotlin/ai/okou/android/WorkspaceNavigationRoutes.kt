@@ -419,19 +419,15 @@ internal fun FindSnapshotHydrator(
     history: ConversationHistoryModel,
     read: State<ConversationUiState>,
     artifacts: ArtifactCatalogModel?,
-    actionOrgId: String?,
-    actionUserId: String?,
 ) {
     val transcript = read.value.takeIf { it.thread?.id == visit.threadId }?.transcript
-    LaunchedEffect(visit, transcript, history, artifacts, actionOrgId, actionUserId) {
+    LaunchedEffect(visit, transcript, history, artifacts) {
         if (visit.needsSnapshot && transcript != null) {
             visit.hydrateSnapshot(
                 transcript,
                 history.checkpoint(visit.threadId)?.rows.orEmpty(),
                 artifacts != null,
                 artifacts?.inlineImages?.names(visit.threadId),
-                actionOrgId = actionOrgId,
-                actionUserId = actionUserId,
             )
         }
     }

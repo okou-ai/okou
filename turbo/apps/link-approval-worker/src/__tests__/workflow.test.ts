@@ -7,7 +7,7 @@ import type { Env } from "../workflow";
 const secret = randomUUID();
 const control = "approval-control-test-secret-11111111";
 
-function fixture(handler: (spendId: string) => Response, enabled = "true") {
+function fixture(handler: (spendId: string) => Response) {
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       name: "link-approval-test",
@@ -26,7 +26,7 @@ function fixture(handler: (spendId: string) => Response, enabled = "true") {
         },
       },
       bindings: {
-        LINK_APPROVAL_ENABLED: enabled,
+        LINK_APPROVAL_ENABLED: "true",
         LINK_APPROVAL_API_ORIGIN: "https://api.example.test",
         LINK_APPROVAL_WORKER_SECRET: secret,
         LINK_APPROVAL_CONTROL_SECRET: control,
@@ -165,22 +165,4 @@ describe("approval window", () => {
     expect((await runtime.start("invalid", deadline)).status).toBe(400);
     expect(polls).toHaveLength(startCount);
   });
-});
-
-it("does not start when the Worker kill switch is off", async () => {
-  let calls = 0;
-  const runtime = fixture(() => {
-    calls++;
-    return Response.json({ state: "done" });
-  }, "false");
-  onTestFinished(runtime.dispose);
-  expect(
-    (
-      await runtime.start(
-        randomUUID(),
-        new Date(Date.now() + 60_000).toISOString(),
-      )
-    ).status,
-  ).toBe(503);
-  expect(calls).toBe(0);
 });

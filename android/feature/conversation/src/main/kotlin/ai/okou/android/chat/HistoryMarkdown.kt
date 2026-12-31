@@ -800,10 +800,7 @@ private fun ConversationMarkdownActionCard(
 ) {
     when (val action = insert.payload as ConversationActionBlock) {
         is ConversationActionBlock.Unavailable ->
-            ConversationUnavailableActionCard(
-                Modifier.conversationFrame(),
-                retiredRemoteAccess = action.retiredRemoteAccess,
-            )
+            ConversationUnavailableActionCard(Modifier.conversationFrame())
         is ConversationActionBlock.External ->
             if (externalActions != null) {
                 externalActions.Card(

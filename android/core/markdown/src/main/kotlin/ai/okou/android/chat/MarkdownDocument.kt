@@ -560,7 +560,6 @@ fun parseConversationMarkdownWithLinks(
         relativePrefixes =
             if (scanRootQueries) TrustedPlatformUrls.relativePrefixes + "/?"
             else TrustedPlatformUrls.relativePrefixes,
-        completeRelativePaths = listOf(BankingAccessPath),
         allowUrlAfterIdeograph = allowUrlAfterIdeograph,
     )
 

@@ -5,7 +5,6 @@
     <string name="chat_followup_revoked">Pesan tindak lanjut ditarik</string>
     <string name="conversation_action_unavailable_title">Tindakan tidak tersedia</string>
     <string name="conversation_action_unavailable_description">Tindakan ini bukan milik chat ini atau sudah tidak valid.</string>
-    <string name="chat_remote_authorization_unavailable">Tautan akses jarak jauh ini sudah tidak berlaku. Minta Okou untuk mengajukan permintaan akses ke perangkat jarak jauh.</string>
     <string name="conversation_action_checking">Memeriksa permintaan…</string>
     <string name="conversation_action_cancelled">Permintaan dibatalkan</string>
     <string name="conversation_action_check_failed">Permintaan ini tidak dapat diperiksa.</string>

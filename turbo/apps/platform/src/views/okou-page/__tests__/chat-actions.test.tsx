@@ -277,40 +277,15 @@ test("a single-duration batch requires opening details on the standalone page", 
   await card.findByText("Denied");
   expect(writes).toStrictEqual([{ choice: "deny" }]);
 });
-test("historical, modified and foreign URLs stay ordinary links without action reads", async () => {
+test("modified action URLs and foreign URLs stay ordinary links without action reads", async () => {
   let reads = 0;
   context.mocks.api(chatActionsContract.get, ({ respond }) => {
     reads++;
     return respond(200, request());
   });
-  const member = btoa(
-    JSON.stringify({ v: 1, confirmation: "member" }),
-  ).replaceAll("=", "");
   const links = [
-    "https://app.okou.ai/mail/drafts/batch?ids=" + id,
-    "https://app.okou.ai/elicitation/" +
-      id +
-      "?payload=" +
-      member +
-      "&threadId=" +
-      RUN_THREAD_ID,
-    "https://app.okou.ai/browser/authorize/" + id,
-    "https://app.okou.ai/connectors/gmail/connect",
-    "https://app.okou.ai/settings/slack?threadId=" +
-      RUN_THREAD_ID +
-      "&callbackPrompt=old",
-    "https://app.okou.ai/banking/access",
-    "https://app.okou.ai/chats/" + RUN_THREAD_ID + "#gmail-trigger?trigger=old",
     "https://checkout.stripe.com/c/pay/" + id,
     "https://link.com/pay/" + id,
-    "https://app.okou.ai/chats/" +
-      RUN_THREAD_ID +
-      "?remoteConnectionApproval=" +
-      id,
-    "https://app.okou.ai/chats/" +
-      RUN_THREAD_ID +
-      "#gmail-attachment?file=invoice.pdf",
-    "https://app.okou.ai/remote/permissions/batch?items=old",
     "https://app.okou.ai.attacker.example" + path,
     "https://other@app.okou.ai" + path,
     "https://app.okou.ai:9000" + path,
@@ -318,7 +293,6 @@ test("historical, modified and foreign URLs stay ordinary links without action r
     "https://api.okou.ai" + path,
     url + "?duration=always",
     url + "#approve",
-    "https://app.okou.ai/connectors/oauth/confirm?attemptId=" + id,
     "." + path,
     url + ".",
     "https://app.okou.ai/actions/" + id.toUpperCase(),

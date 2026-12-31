@@ -4,10 +4,7 @@ import ai.okou.android.api.generated.ApiHeaders
 
 data class ConversationActionContext(
     val threadId: String,
-    val orgId: String? = null,
-    val userId: String? = null,
     val chatFormsEnabled: Boolean = false,
-    val confirmedThread: Boolean = true,
 )
 
 sealed interface ConversationActionBlock {
@@ -19,10 +16,7 @@ sealed interface ConversationActionBlock {
             get() = false
     }
 
-    data class Unavailable(
-        override val originalUrl: String,
-        val retiredRemoteAccess: Boolean = false,
-    ) : ConversationActionBlock
+    data class Unavailable(override val originalUrl: String) : ConversationActionBlock
 
     data class Elicitation(
         override val originalUrl: String,

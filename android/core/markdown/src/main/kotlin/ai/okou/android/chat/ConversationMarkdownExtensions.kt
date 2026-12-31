@@ -161,7 +161,6 @@ fun parseOptionsPreviewMarkdownDocument(source: String): Node =
 fun parseConversationMarkdownDocumentWithLinks(
     source: String,
     relativePrefixes: List<String> = emptyList(),
-    completeRelativePaths: List<String> = emptyList(),
     normalizeInlineHtml: Boolean = true,
     allowUrlAfterIdeograph: Boolean = false,
 ): Node {
@@ -171,7 +170,6 @@ fun parseConversationMarkdownDocumentWithLinks(
         ConversationMarkdownLinks(
             source,
             relativePrefixes,
-            completeRelativePaths,
             allowUrlAfterIdeograph,
         ) {
             parsers.parse(source)

@@ -265,7 +265,7 @@ async function openLinkedChats({
       continuityEventRow(916, 1, source.id, "output.message", {
         runId: crypto.randomUUID(),
         payload: {
-          content: `[Plan](/chats/${planning.id}) [History](/chats/${older.id}?view=notes#decision) [Archive](/chats/${archived.id})`,
+          content: `[Plan](/chats/${planning.id}) [History](/chats/${older.id}?view=compact#notes?tab=files) [Archive](/chats/${archived.id})`,
         },
       }),
     ],
@@ -323,7 +323,9 @@ test("A chat link reveals a distant chat while its draft loads and keeps the lin
         viewport().scrollTop + viewport().clientHeight,
       ).toBeGreaterThanOrEqual(27 * 36);
     });
-    expect(location.search + location.hash).toBe("?view=notes#decision");
+    expect(location.search + location.hash).toBe(
+      "?view=compact#notes?tab=files",
+    );
   } finally {
     draft.resolve();
   }

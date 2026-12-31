@@ -35,9 +35,9 @@ final class RemoteConsentTests: XCTestCase {
     }
   }
 
-  func testRetiredRequestsRemainOrdinaryLinks() async throws {
+  func testMessageLinksResolveRelativePathsAndPreserveExternalAddresses() async throws {
     let origin = try XCTUnwrap(URL(string: "https://app.okou.ai"))
-    let path = "/computer-use/shell/authorize/\(requestID)"
+    let path = "/chats/\(requestID)"
     let address = origin.absoluteString + path
     let external = "https://example.org\(path)"
     let markdown = "[Review](\(path)) \(address) [More](\(external))"

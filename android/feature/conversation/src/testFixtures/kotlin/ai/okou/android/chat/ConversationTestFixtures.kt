@@ -99,7 +99,6 @@ fun elicitationFixtureLink(
 fun ordinaryFormPayload(fields: String, required: String) =
     """{"v":1,"source":"Example tool","title":"Review  request","message":"確認してください 🔎","requestedSchema":{"type":"object","properties":{$fields},"required":[$required]}}"""
 
-/** Build the model input without promoting a historical approval URL in a transcript. */
 fun elicitationModelRequest(payload: String, thread: String = CHAT_PERSONAL) =
     ElicitationActionRequest(
         ElicitationTestId,

@@ -5,7 +5,6 @@
     <string name="chat_followup_revoked">Folgenachricht zurückgezogen</string>
     <string name="conversation_action_unavailable_title">Aktion nicht verfügbar</string>
     <string name="conversation_action_unavailable_description">Diese Aktion gehört nicht zu diesem Chat oder ist nicht mehr gültig.</string>
-    <string name="chat_remote_authorization_unavailable">Dieser Fernzugriffslink ist nicht mehr gültig. Bitte Okou, den Fernzugriff auf das Gerät anzufordern.</string>
     <string name="conversation_action_checking">Anfrage wird geprüft…</string>
     <string name="conversation_action_cancelled">Anfrage abgebrochen</string>
     <string name="conversation_action_check_failed">Diese Anfrage konnte nicht geprüft werden.</string>

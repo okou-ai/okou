@@ -269,13 +269,13 @@ class ConversationFindTest {
     }
 
     @Test
-    fun historicalLinksStaySearchableWhileLabelsAndBlockIndicesArePreserved() = runTest {
+    fun linksStaySearchableWhileLabelsAndBlockIndicesArePreserved() = runTest {
         val row = testHistoryEvent(seq = 1)
-        val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
+        val link = "https://example.org/weekly/report"
         val reply =
-            "Check [Approve GitHub]($retired) now.\n\n$retired\n\n(https://a.okou.io/j0cekeay38.png)\n\nFinal visible paragraph."
+            "Check [Weekly summary]($link) now.\n\n$link\n\n(https://a.okou.io/j0cekeay38.png)\n\nFinal visible paragraph."
         val messages = listOf(textMessage(row, reply))
-        val context = ConversationActionContext(row.threadId, orgId = "org_1", userId = "user_1")
+        val context = ConversationActionContext(row.threadId)
         suspend fun find(keyword: String, msgs: List<HistoryMessage> = messages) =
             ConversationFindRows(msgs, listOf(row))
                 .results(
@@ -287,13 +287,13 @@ class ConversationFindTest {
                     externalActions = WorkspaceExternalActions(),
                 )
 
-        assertEquals(1, find("connectors/accounts").single().passage?.index)
-        assertEquals(0, find("Approve GitHub").single().passage?.index)
+        assertEquals(1, find("weekly/report").single().passage?.index)
+        assertEquals(0, find("Weekly summary").single().passage?.index)
         assertTrue(find("(j0cekeay38.png)").isEmpty())
         assertEquals(2, find("j0cekeay38.png").single().passage?.index)
         assertEquals(3, find("Final visible").single().passage?.index)
 
-        val streamingTail = listOf(textMessage(row, "Pending $retired", streaming = true))
-        assertEquals(1, find("connectors/accounts", streamingTail).size)
+        val streamingTail = listOf(textMessage(row, "Pending $link", streaming = true))
+        assertEquals(1, find("weekly/report", streamingTail).size)
     }
 }

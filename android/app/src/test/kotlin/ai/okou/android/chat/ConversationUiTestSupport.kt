@@ -42,10 +42,8 @@ internal fun ComposeRuleFixture.checkTimestampRefresh(context: Context, mount: (
 internal abstract class ConversationLinkFixture {
     protected val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     protected val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
-    protected val deviceId = "11111111-1111-4111-8111-111111111111"
     protected val actionId = "22222222-2222-4222-8222-222222222222"
-    protected val actionContext =
-        ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
+    protected val actionContext = ConversationActionContext(threadId)
 
     protected fun markdownNodes(source: String): List<Node> {
         fun descend(parent: Node): Sequence<Node> =
