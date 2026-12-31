@@ -535,72 +535,6 @@ fn complete_execution_creates_recovery_finalization_after_cli_failure() {
 }
 
 #[test]
-fn cancelled_run_uses_the_cancellation_receipt_when_recovery_is_rejected() {
-    let _test_state_guard = lock_test_state();
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(async {
-            for (status, acknowledged) in [(500, false), (200, true)] {
-                let server = &*COMPLETE_EXECUTION_MOCK_SERVER;
-                server.reset_async().await;
-                let _runtime_root_guard = TestRuntimeRootGuard::new();
-                let runtime = test_guest_runtime(
-                    test_guest_config(server, Some("/cancel")),
-                    test_http_client(server),
-                );
-                let recovery = server.mock(|when, then| {
-                    when.method(POST)
-                        .path("/api/webhooks/run/complete")
-                        .json_body_includes(r#"{"exitCode":1,"completion":{}}"#);
-                    then.status(400);
-                });
-                let cancellation = server.mock(|when, then| {
-                    when.method(POST)
-                        .path("/api/webhooks/run/complete")
-                        .json_body(json!({
-                            "runId": runtime.config.run_id,
-                            "exitCode": 1,
-                            "lastEventSequence": 7
-                        }));
-                    then.status(status);
-                });
-                let telemetry = Telemetry::spawn_for_paths(&runtime.paths, false);
-                let diagnostic = FailureDiagnostic::new(
-                    FailureClass::CliNonzero,
-                    AgentFramework::ClaudeCode,
-                    PromptMetadata::from_prompt("/cancel"),
-                )
-                .with_cli_termination(CliTerminationDiagnostic::new(
-                    CliTerminationReason::UserCancellation,
-                ));
-                let (exit_code, hints) = complete_execution(
-                    1,
-                    1,
-                    Duration::ZERO,
-                    CompletionState {
-                        last_event_sequence: Some(7),
-                        failure_message: None,
-                        disk_evidence: failure_diagnostics::DiskEvidence::None,
-                        failure_diagnostic: Some(diagnostic),
-                        session_metadata: None,
-                    },
-                    &telemetry,
-                    &runtime,
-                )
-                .await;
-                telemetry.shutdown().await;
-                recovery.assert_calls_async(1).await;
-                cancellation.assert_calls_async(1).await;
-                assert_eq!(exit_code, 1);
-                assert!(!hints.memory_published);
-                assert_eq!(hints.completion_acknowledged, acknowledged);
-            }
-        });
-}
-
-#[test]
 fn complete_execution_keeps_cli_failure_when_recovery_report_fails() {
     let _test_state_guard = lock_test_state();
     tokio::runtime::Builder::new_current_thread()
@@ -1212,7 +1146,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     let runtime = test_guest_runtime(config, http);
     let session_metadata =
         session_metadata::CapturedSessionMetadata::for_test("combined-failure-session");
-    let (exit_code, hints) = complete_execution(
+    let (exit_code, _) = complete_execution(
         0,
         0,
         Duration::ZERO,
@@ -1230,7 +1164,6 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     telemetry.shutdown().await;
 
     assert_eq!(exit_code, 1);
-    assert!(!hints.completion_acknowledged);
     complete_mock.assert_calls_async(3).await;
     let report = guest_contracts::failure_report::GuestFailureReport::decode(
         &std::fs::read(guest_paths.failure_report_file()).unwrap(),
@@ -1297,7 +1230,6 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
 
     assert_eq!(exit_code, 0);
     assert!(!hints.memory_published);
-    assert!(hints.completion_acknowledged);
     assert_eq!(complete_mock.calls_async().await, 1);
 
     for path in cleanup_paths {

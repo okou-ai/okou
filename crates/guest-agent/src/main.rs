@@ -268,15 +268,18 @@ async fn run(runtime: GuestRuntime) -> i32 {
     )
     .await;
 
-    stop_background_and_flush_final_telemetry(
-        shutdown,
-        control_handle,
-        metrics_handle,
-        heartbeat_handle,
-        telemetry,
-    )
-    .await;
-    node_shutdown.reap(hints.completion_acknowledged).await;
+    // Reap the Run's node alongside the final flush. A slow peer must
+    // never keep the sandbox out of the reuse pool.
+    tokio::join!(
+        node_shutdown.reap(),
+        stop_background_and_flush_final_telemetry(
+            shutdown,
+            control_handle,
+            metrics_handle,
+            heartbeat_handle,
+            telemetry,
+        ),
+    );
 
     if exit_code == 0 {
         log_info!(LOG_TAG, "✓ Sandbox finished successfully");
@@ -300,7 +303,6 @@ async fn run(runtime: GuestRuntime) -> i32 {
 struct TerminalHints {
     memory_published: bool,
     owner: Option<CompletionOwner>,
-    completion_acknowledged: bool,
 }
 
 struct ExecutionControls {
@@ -760,7 +762,7 @@ async fn complete_execution(
         state.failure_diagnostic.as_ref(),
         failure_message,
     );
-    let outcome = complete::finish_run(
+    let (owner, result) = complete::finish_run(
         runtime,
         complete::RunCompletion {
             exit_code,
@@ -776,12 +778,11 @@ async fn complete_execution(
     )
     .await;
     let hints = TerminalHints {
-        owner: outcome.owner,
-        memory_published: published && outcome.finalization.is_ok(),
-        completion_acknowledged: outcome.acknowledged,
+        owner,
+        memory_published: published && result.is_ok(),
     };
 
-    match outcome.finalization {
+    match result {
         Ok(()) => {
             if success {
                 log_info!(

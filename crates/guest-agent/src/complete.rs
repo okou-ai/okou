@@ -21,8 +21,8 @@
 //! [runner timing contract]: https://github.com/okou-ai/okou/blob/main/crates/runner-provider/src/provider/mod.rs
 //!
 //! Completion with output metadata uses the finalization retry budget and returns
-//! failures to the caller. A cancellation-only report can confirm the terminal
-//! state even when recovery fails. The Runner retries unconfirmed completion.
+//! failures to the caller. Metadata-free cancellation fallback remains
+//! fire-and-forget because the runner is its correctness guarantee.
 //!
 //! Trust model: the sandbox identifier is relayed from runner-set env vars
 //! and included in the payload for diagnostics only. The
@@ -112,14 +112,6 @@ pub struct RunCompletion {
     pub defer_for_host_classification: bool,
 }
 
-/// Staging can succeed before the API sees the result. Conversely, a cancellation
-/// can be acknowledged even when recovery finalization fails.
-pub struct CompletionOutcome {
-    pub owner: Option<CompletionOwner>,
-    pub finalization: Result<(), AgentError>,
-    pub acknowledged: bool,
-}
-
 /// Choose once for the whole report, including a failed writeback or cancellation.
 /// A failed read of Home capacity cannot authorize an early release.
 /// Eligible Antigravity and Codex failures also defer so the Runner can use
@@ -128,7 +120,7 @@ pub async fn finish_run(
     runtime: &GuestRuntime,
     completion: RunCompletion,
     prepared: Result<PreparedFinalization, AgentError>,
-) -> CompletionOutcome {
+) -> (Option<CompletionOwner>, Result<(), AgentError>) {
     finish_run_in_dir(runtime, completion, prepared, &completion_dir()).await
 }
 
@@ -137,7 +129,7 @@ async fn finish_run_in_dir(
     completion: RunCompletion,
     prepared: Result<PreparedFinalization, AgentError>,
     dir: &std::path::Path,
-) -> CompletionOutcome {
+) -> (Option<CompletionOwner>, Result<(), AgentError>) {
     let reusable = runtime.config.defer_on_home_pressure;
     let defer_to_runner = completion.defer_for_host_classification
         || (reusable
@@ -145,11 +137,7 @@ async fn finish_run_in_dir(
                 .is_ok_and(|home| home.home_rejection_reason().is_none()));
     if defer_to_runner {
         let staged = stage_completion(runtime, &completion, prepared.as_ref().ok(), dir).await;
-        return CompletionOutcome {
-            owner: Some(CompletionOwner::Runner),
-            finalization: prepared.and(staged),
-            acknowledged: false,
-        };
+        return (Some(CompletionOwner::Runner), prepared.and(staged));
     }
 
     let result = match prepared {
@@ -166,16 +154,10 @@ async fn finish_run_in_dir(
         }
         Err(error) => Err(error),
     };
-    let acknowledged = if completion.cancelled && result.is_err() {
-        report_user_cancellation_for_run(runtime, completion.last_event_sequence).await
-    } else {
-        result.is_ok()
-    };
-    CompletionOutcome {
-        owner: reusable.then_some(CompletionOwner::Guest),
-        finalization: result,
-        acknowledged,
+    if completion.cancelled && result.is_err() {
+        report_user_cancellation_for_run(runtime, completion.last_event_sequence).await;
     }
+    (reusable.then_some(CompletionOwner::Guest), result)
 }
 
 /// Store the prepared result away from both full volumes. Never race the
@@ -260,13 +242,14 @@ pub async fn report_finalization_for_run(
 
 /// Report an explicit user cancellation after its recovery-finalization attempt.
 ///
-/// Return whether the API acknowledged cancellation. Leave any retry to the Runner.
+/// Fire-and-forget. A failed request is logged and swallowed so runner
+/// completion remains the fallback.
 pub async fn report_user_cancellation_for_run(
     runtime: &GuestRuntime,
     last_event_sequence: Option<u32>,
-) -> bool {
+) {
     if !runtime.http.has_api() {
-        return false;
+        return;
     }
 
     let payload = payload_for_runtime(runtime, 1, None, true, last_event_sequence, None);
@@ -275,9 +258,7 @@ pub async fn report_user_cancellation_for_run(
             LOG_TAG,
             "Complete webhook failed (runner will retry): {error}"
         );
-        return false;
     }
-    true
 }
 
 fn payload_for_runtime<'a>(

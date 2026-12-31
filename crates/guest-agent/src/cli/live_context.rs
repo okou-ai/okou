@@ -303,13 +303,11 @@ pub(crate) async fn stop_node(
 }
 
 impl SandboxNodeShutdown {
-    /// Preserve the remaining handshake window only after the API has acknowledged
-    /// completion. Otherwise the Runner needs Guest exit to report the result.
-    pub async fn reap(self, completion_acknowledged: bool) {
+    /// End any remaining network drain as soon as the Run result is ready.
+    /// The Runner needs Guest exit for both completion handoff and sandbox reuse.
+    pub async fn reap(self) {
         if let Some((finish, task)) = self.pending {
-            if !completion_acknowledged {
-                let _ = finish.send(());
-            }
+            let _ = finish.send(());
             let _ = task.await;
         }
     }

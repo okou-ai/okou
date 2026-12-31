@@ -67,7 +67,7 @@ async fn no_api_mode_drains_background_webhook_users_without_network_client()
         .await?;
     let complete_log_path = tmp.path().join("complete-system.log");
     let complete_log_guard = SystemLogOverrideGuard::set(&complete_log_path);
-    assert!(!guest_agent::complete::report_user_cancellation_for_run(&runtime, Some(1)).await);
+    guest_agent::complete::report_user_cancellation_for_run(&runtime, Some(1)).await;
     drop(complete_log_guard);
     let complete_log = std::fs::read_to_string(&complete_log_path).unwrap_or_default();
     assert!(
