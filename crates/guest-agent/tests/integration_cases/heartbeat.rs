@@ -431,21 +431,27 @@ async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive()
         false,
         json!({"runId": TEST_RUN_ID, "checkSubscriptionUsage": true}),
     )
-    .await;
+    .await
+    .expect("real Codex should keep its subscription checks");
 }
 
 #[tokio::test]
 async fn mock_codex_keeps_control_and_typing_heartbeats_without_subscription_checks() {
-    assert_codex_heartbeats(true, json!({"runId": TEST_RUN_ID})).await;
+    assert_codex_heartbeats(true, json!({"runId": TEST_RUN_ID}))
+        .await
+        .expect("mock Codex should send only control and typing heartbeats");
 }
 
-async fn assert_codex_heartbeats(use_mock_codex: bool, expected_control_body: serde_json::Value) {
+async fn assert_codex_heartbeats(
+    use_mock_codex: bool,
+    expected_control_body: serde_json::Value,
+) -> Result<(), Box<dyn std::error::Error>> {
     const CONTROL_INTERVAL: Duration = Duration::from_secs(60);
     const INTEGRATION_INTERVAL_SECS: u64 = 3;
 
     let api = SharedApiMock::new().await;
     let server = api.server();
-    let logs = tempfile::tempdir().expect("create heartbeat log directory");
+    let logs = tempfile::tempdir()?;
     let system_log = logs.path().join("system.log");
     let _system_log_guard = SystemLogOverrideGuard::set(&system_log);
     let main_observer = MockCallObserver::default();
@@ -492,19 +498,19 @@ async fn assert_codex_heartbeats(use_mock_codex: bool, expected_control_body: se
     tokio::pin!(heartbeat);
 
     tokio::select! {
-        result = &mut heartbeat => panic!("heartbeat exited early: {result:?}"),
+        result = &mut heartbeat => return Err(format!("heartbeat exited early: {result:?}").into()),
         ready = crate::common::wait_for_file_contains(
             &system_log,
             "[sandbox:guest-agent] Heartbeat sent (initial)\n",
             MOCK_CALL_TIMEOUT,
-        ) => ready.expect("initial control heartbeat should succeed"),
+        ) => ready?,
     }
 
     for expected in 1..=3 {
         advance_timer_phase(Duration::from_secs(INTEGRATION_INTERVAL_SECS)).await;
 
         tokio::select! {
-            result = &mut heartbeat => panic!("heartbeat exited during integration tick {expected}: {result:?}"),
+            result = &mut heartbeat => return Err(format!("heartbeat exited during integration tick {expected}: {result:?}").into()),
             () = integration_observer.wait_for(expected, MOCK_CALL_TIMEOUT, "integration typing tick") => {},
         }
     }
@@ -512,16 +518,16 @@ async fn assert_codex_heartbeats(use_mock_codex: bool, expected_control_body: se
     // Synchronize on consumption of active=false before advancing to the next
     // control tick, which must still reach the API with typing stopped.
     tokio::select! {
-        result = &mut heartbeat => panic!("heartbeat exited after active=false: {result:?}"),
+        result = &mut heartbeat => return Err(format!("heartbeat exited after active=false: {result:?}").into()),
         ready = crate::common::wait_for_file_contains(
             &system_log,
             "Integration typing heartbeat stopped (active=false)",
             MOCK_CALL_TIMEOUT,
-        ) => ready.expect("inactive typing response should be accepted"),
+        ) => ready?,
     }
     advance_timer_phase(CONTROL_INTERVAL).await;
     tokio::select! {
-        result = &mut heartbeat => panic!("heartbeat exited before the next control tick: {result:?}"),
+        result = &mut heartbeat => return Err(format!("heartbeat exited before the next control tick: {result:?}").into()),
         () = main_observer.wait_for(2, MOCK_CALL_TIMEOUT, "control tick after typing stopped") => {},
     }
 
@@ -529,10 +535,9 @@ async fn assert_codex_heartbeats(use_mock_codex: bool, expected_control_body: se
     assert_eq!(main_observer.calls(), 2);
 
     shutdown.cancel();
-    let result = tokio::time::timeout(Duration::from_secs(5), &mut heartbeat)
-        .await
-        .expect("heartbeat should stop cleanly on cancel");
+    let result = tokio::time::timeout(Duration::from_secs(5), &mut heartbeat).await?;
     main_mock.delete_async().await;
     integration_mock.delete_async().await;
     assert!(result.is_ok());
+    Ok(())
 }
