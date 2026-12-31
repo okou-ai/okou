@@ -1,4 +1,5 @@
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { syncUserArtifacts$ } from "../services/user-artifact-sync";
 import { syncArtifacts$ } from "../services/artifact-sync.service";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import { resolveArtifactLibraryPreviews$ } from "../services/artifact-library-previews.service";
@@ -160,9 +161,18 @@ const catalogAuth = {
 
 const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { userId, orgId } = get(organizationAuthContext$);
-  const { since } = get(queryOf(artifactSyncContract.read));
+  const { since, favoritesSince } = get(queryOf(artifactSyncContract.read));
   set(setResHeader$, "Cache-Control", "private, no-store");
-  const body = await set(syncArtifacts$, { userId, orgId }, since, signal);
+  const member = { userId, orgId };
+  const body = await set(syncArtifacts$, member, since, signal);
+  if (favoritesSince !== undefined) {
+    body.favorites = await set(
+      syncUserArtifacts$,
+      member,
+      favoritesSince,
+      signal,
+    );
+  }
   signal.throwIfAborted();
   return { status: 200 as const, body };
 });

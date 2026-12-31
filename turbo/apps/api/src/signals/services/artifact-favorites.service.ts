@@ -1,3 +1,5 @@
+import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { createHash } from "node:crypto";
 import { command, computed, type Computed } from "ccstate";
 import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
@@ -106,46 +108,66 @@ export function artifactFavoriteStatus(
   });
 }
 
-export const createArtifactFavorite$ = command(
-  async (
-    { set },
-    args: CollectionOwner & { readonly artifactId: string },
-    signal: AbortSignal,
-  ) => {
-    await set(writeDb$)
-      .insert(artifactFavorites)
-      .values({ ...args, createdAt: nowDate() })
-      .onConflictDoNothing({
-        target: [
-          artifactFavorites.orgId,
-          artifactFavorites.userId,
-          artifactFavorites.artifactId,
-        ],
-      });
-    signal.throwIfAborted();
-    return { artifactId: args.artifactId, favorited: true as const };
-  },
-);
+// A duplicate add or missing remove returns no row and consumes no sequence.
+// The member's sequence row serializes publication in commit order.
+function changeFavorite(favorited: boolean) {
+  return command(
+    async (
+      { set },
+      args: CollectionOwner & { readonly artifactId: string },
+      signal: AbortSignal,
+    ) => {
+      const db = set(writeDb$);
+      const now = nowDate();
+      const change = favorited
+        ? db
+            .insert(artifactFavorites)
+            .values({ ...args, createdAt: now })
+            .onConflictDoNothing({
+              target: [
+                artifactFavorites.orgId,
+                artifactFavorites.userId,
+                artifactFavorites.artifactId,
+              ],
+            })
+            .returning()
+        : db
+            .delete(artifactFavorites)
+            .where(
+              and(
+                eq(artifactFavorites.orgId, args.orgId),
+                eq(artifactFavorites.userId, args.userId),
+                eq(artifactFavorites.artifactId, args.artifactId),
+              ),
+            )
+            .returning();
+      const result = await db.execute(sql`
+      with changed as (${change.getSQL()}),
+      position as (
+        insert into user_artifact_event_sequences (user_id, org_id, last_seq_id)
+        select user_id, org_id, 1 from changed
+        on conflict (user_id, org_id) do update
+          set last_seq_id = user_artifact_event_sequences.last_seq_id + 1
+        returning last_seq_id
+      )
+      insert into user_artifact_events
+        (user_id, org_id, seq_id, artifact_id, favorited_at, created_at)
+      select user_id, org_id, last_seq_id, artifact_id,
+        case when ${favorited} then created_at end, ${now.toISOString()}::timestamp
+      from changed cross join position`);
+      signal.throwIfAborted();
+      if (result.rowCount) {
+        await set(publishMemberSignal$, args, artifactChangedTopic, {
+          artifactId: args.artifactId,
+        });
+      }
+      return { artifactId: args.artifactId, favorited };
+    },
+  );
+}
 
-export const removeArtifactFavorite$ = command(
-  async (
-    { set },
-    args: CollectionOwner & { readonly artifactId: string },
-    signal: AbortSignal,
-  ) => {
-    await set(writeDb$)
-      .delete(artifactFavorites)
-      .where(
-        and(
-          eq(artifactFavorites.orgId, args.orgId),
-          eq(artifactFavorites.userId, args.userId),
-          eq(artifactFavorites.artifactId, args.artifactId),
-        ),
-      );
-    signal.throwIfAborted();
-    return { artifactId: args.artifactId, favorited: false as const };
-  },
-);
+export const createArtifactFavorite$ = changeFavorite(true);
+export const removeArtifactFavorite$ = changeFavorite(false);
 
 function favoriteListQueryHash(
   args: CollectionOwner & ArtifactFavoritesListQuery,
