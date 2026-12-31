@@ -153,8 +153,11 @@ class McpElicitationCodecTest {
             ),
         )
 
-    private fun requestFromPayload(payload: String): ElicitationActionRequest =
-        (classifyConversationActionUrl(elicitationLink(payload), ActionContext(CHAT_PERSONAL))
-                as ConversationActionBlock.Elicitation)
-            .request
+    private fun requestFromPayload(payload: String): ElicitationActionRequest {
+        val request = elicitationModelRequest(payload)
+        if (!request.payload.isChatQuestion) {
+            assertNull(classifyConversationActionUrl(elicitationLink(payload), context))
+        }
+        return request
+    }
 }

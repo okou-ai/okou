@@ -41,6 +41,10 @@ export function requiresWorkspaceService(
       return access.docsMcpOnly;
     case "google-workspace-sheets-mcp":
       return access.sheetsMcpOnly;
+    case "google-workspace-calendar-mcp":
+      return access.calendarMcpOnly;
+    case "google-workspace-people-mcp":
+      return access.contactsMcpOnly;
   }
 }
 

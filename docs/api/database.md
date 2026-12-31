@@ -331,6 +331,39 @@ The rule is lexical. Dynamically assembled names, standalone SQL, and files
 outside lint scope remain subject to the same policy in review. A lint pass is
 not proof that the final database has no executable advisory acquisition.
 
+## Connector Writes
+
+Use `connectorMutation()` for `connectors` and `connectorPermissionMutation()`
+for `connector_permission_grants` in each write's `RETURNING`. Pass `true` on
+deletion. Shared writers can return either kind of row. The SQL publishers
+exclude custom rows before reserving a sequence. Keep the checkpoint and event
+on the same single-table field allowlist. Never serialize credential material.
+`api/no-direct-connector-write` checks the builders and static SQL.
+
+## Remote Device Writes
+
+Use the commands in `remote-device-mutation.ts` for registration, directory
+updates, revocation and deletion of `computer_use_hosts`. Include
+`remoteDeviceMutation()` in `RETURNING`, or `remoteDeviceMutation(true)` for
+a hard delete. Capture and publication share one explicit field list. Keep
+credentials, network addresses, authorization and presence out of this list.
+Only runtime updates that cannot change the directory may omit publication.
+`api/no-direct-remote-device-write` checks Drizzle and SQL writes.
+
+## Artifact Writes
+
+Include `artifactMutation()` in the `RETURNING` projection of every insert,
+update and soft deletion of `artifacts`. Use `artifactMutation(true)` on hard
+deletion. The function receives the affected row, serializes the owner's
+sequence within the workspace and records the same projection as the
+snapshot. A skipped conditional write emits no event. The owner can differ
+from the editor. A realtime notification wakes the owner to pull changes.
+
+Keep `packages/db/src/functions/artifact-mutation.sql` and its migration
+aligned. Detach artifacts during thread deletion before the foreign key can
+clear the association without returning the changed rows.
+`api/no-direct-artifact-write` guards Drizzle and SQL write sites.
+
 ## Chat Thread Writes
 
 Use `chatThreadMutation()` from `@okouai/db/operations/chat-thread-mutation`

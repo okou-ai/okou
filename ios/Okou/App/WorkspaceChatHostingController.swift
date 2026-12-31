@@ -1,28 +1,42 @@
 import SwiftUI
 import UIKit
 
-/// Let the page, which persists through interactive navigation, own keyboard avoidance.
-/// On a cancelled pop the keyboard can stay up without another keyboard-show notification.
+/// Keep the same editor and keyboard owner across interactive navigation.
 final class WorkspaceChatHostingController: UIViewController {
   let content = UIHostingController(rootView: AnyView(EmptyView()))
   private let presentation: WorkspaceChatPresentation
+  private var bottomConstraint: NSLayoutConstraint?
+  var hasHorizontalFold = false {
+    didSet {
+      if hasHorizontalFold != oldValue && isViewLoaded { updateKeyboardAvoidance() }
+    }
+  }
 
   init(presentation: WorkspaceChatPresentation) {
     self.presentation = presentation
     super.init(nibName: nil, bundle: nil)
-    content.safeAreaRegions = .container
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  private var editorBottom: NSLayoutYAxisAnchor {
+  private var keyboardLayout: (bottom: NSLayoutYAxisAnchor, regions: SafeAreaRegions) {
     #if DEBUG || STAGING
-      // The preview scales the entire canvas into the space above the keyboard.
-      // The device keyboard guide uses unscaled coordinates inside that canvas.
-      if WorkspaceDisplay.isSizePreview { return view.bottomAnchor }
+      // The preview already scales the entire canvas above the keyboard.
+      if WorkspaceDisplay.isSizePreview { return (view.bottomAnchor, .container) }
     #endif
-    return view.keyboardLayoutGuide.topAnchor
+    // A horizontal fold needs the physical height left below the hinge. Otherwise let
+    // SwiftUI animate the composer with the keyboard inside a full-height host.
+    if hasHorizontalFold { return (view.keyboardLayoutGuide.topAnchor, .container) }
+    return (view.bottomAnchor, .all)
+  }
+
+  private func updateKeyboardAvoidance() {
+    let layout = keyboardLayout
+    bottomConstraint?.isActive = false
+    content.safeAreaRegions = layout.regions
+    bottomConstraint = content.view.bottomAnchor.constraint(equalTo: layout.bottom)
+    bottomConstraint?.isActive = true
   }
 
   override func viewDidLoad() {
@@ -36,9 +50,9 @@ final class WorkspaceChatHostingController: UIViewController {
     NSLayoutConstraint.activate([
       content.view.topAnchor.constraint(equalTo: view.topAnchor),
       content.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      content.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      content.view.bottomAnchor.constraint(equalTo: editorBottom)
+      content.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
     ])
+    updateKeyboardAvoidance()
     content.didMove(toParent: self)
   }
 

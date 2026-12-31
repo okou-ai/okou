@@ -39,9 +39,25 @@ pub struct ReadyExecutionResource {
     pub idle_snapshot: Option<IdlePoolSnapshot>,
 }
 
+/// The selected disk generation remains required after the wait expires.
+#[derive(Clone, Copy)]
+pub struct HomeCheckout {
+    pub source: RunId,
+    pub wait_until: Option<tokio::time::Instant>,
+}
+
+impl HomeCheckout {
+    pub(crate) fn from_source(source: RunId) -> Self {
+        Self {
+            source,
+            wait_until: None,
+        }
+    }
+}
+
 /// All owned inputs held across active-status publication and executor request construction.
 pub struct JobActivationSetup {
-    pub required_home_source_run_id: Option<RunId>,
+    pub home_checkout: Option<HomeCheckout>,
     pub job: ExecutionJob,
     pub rootfs_hash: String,
     pub cancellation: RunRegistration,
@@ -287,7 +303,7 @@ async fn recover_activation_failure(
     ctx: &JobActivationResources,
 ) -> JobActivationRecovery {
     let JobActivationSetup {
-        required_home_source_run_id: _,
+        home_checkout: _,
         job,
         cancellation,
         profile_name: _,

@@ -210,8 +210,8 @@ final class ConversationCollectionController<Content: View>: UIViewController,
       top: source.contentInsets.top, left: source.contentInsets.leading,
       bottom: source.contentInsets.bottom, right: source.contentInsets.trailing)
     guard collection.contentInset != insets else { return }
-    collection.contentInset = insets
-    collection.verticalScrollIndicatorInsets = insets
+    source.anchor.setContentInsets(
+      insets, in: collection, animated: !isScrolling && source.sendTransition?.isActive != true)
     source.sendTransition?.layoutDidChange()
     scrolling.publishViewportChange()
     publishMetrics()

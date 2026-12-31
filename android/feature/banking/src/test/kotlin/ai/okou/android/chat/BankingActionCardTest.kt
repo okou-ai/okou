@@ -69,6 +69,60 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
         }
 
     @Test
+    fun revocationDuringChangeRequiresAFreshSelectionBeforeSaving() =
+        withHeldSession(granted = true) { api, store, gate ->
+            render(api, store)
+            openManage()
+            clickText("Change")
+            val account = text("Business checking")
+            val allow = text("Allow selected accounts")
+            account.assertIsOn()
+            allow.assertIsEnabled()
+
+            api.beforeRead = gate::hold
+            pushStatus(api) {
+                it.copy(grant = it.grant!!.copy(status = BankingGrantStatus.REVOKED))
+            }
+            compose.waitUntil(5_000) { gate.isEntered() }
+            allow.assertIsNotEnabled()
+            gate.open()
+            waitForCard("Select accounts to allow")
+            account.assertIsOff()
+            allow.assertIsNotEnabled()
+
+            account.performClick()
+            allow.assertIsEnabled().performClick()
+            waitForSheetText("Continue")
+            assertEquals(listOf(BANK_ACCOUNT), api.savedGrant().accountIds)
+            assertEquals(0, api.continuation.attempts.get())
+        }
+
+    @Test
+    fun refreshPreservesDeselectionAndExpiryKeepsADeliberateRecheck() =
+        withBankingSession(granted = true) { api, store ->
+            render(api, store)
+            openManage()
+            clickText("Change")
+            val account = text("Business checking")
+            account.assertIsOn().performClick()
+            api.addSecondAccount("Savings")
+            emitChange()
+            waitForSheetText("Savings")
+            account.assertIsOff()
+            text("Savings").assertIsOff()
+            text("Allow selected accounts").assertIsNotEnabled()
+
+            account.performClick()
+            expireGrant(api)
+            waitForSheetText("Access expired")
+            account.assertIsOn()
+            text("Allow selected accounts").assertIsEnabled().performClick()
+            waitForSheetText("Continue")
+            assertEquals(listOf(BANK_ACCOUNT), api.savedGrant().accountIds)
+            assertEquals(0, api.continuation.attempts.get())
+        }
+
+    @Test
     fun replacingAccessDisablesTheOpenConfirmationAndRequiresAFreshDecision() =
         withHeldSession(granted = true) { api, store, gate ->
             api.addSecondAccount("Savings")

@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionRoot
 import ai.okou.android.auth.SessionStage
+import ai.okou.android.auth.SettingsNotificationRow
 import ai.okou.android.auth.WorkspaceSessionFactory
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
@@ -32,6 +33,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -193,24 +195,7 @@ class MainActivity : AppCompatActivity() {
                             },
                             account = account,
                             appUpdates = controls.settings,
-                            notifications = {
-                                val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
-                                val pushAvailable by
-                                    pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
-                                val notificationsEnabled =
-                                    remember(notificationsRevision) {
-                                        pushRegistrar.notificationsEnabledNow()
-                                    }
-                                NotificationsSettings(
-                                    status =
-                                        resolveNotificationSettingStatus(
-                                            pushAvailable = pushAvailable,
-                                            registrationState = pushState,
-                                            notificationsEnabled = notificationsEnabled,
-                                        ),
-                                    onClick = ::openNotificationSettingsOrRequestPermission,
-                                )
-                            },
+                            notificationRow = { rememberNotificationRow() },
                             pushDiagnostics = {
                                 PushDiagnosticsSettings(
                                     (application as OkouApplication).pushDiagnostics,
@@ -328,6 +313,21 @@ class MainActivity : AppCompatActivity() {
             return false
         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         return true
+    }
+
+    @Composable
+    private fun rememberNotificationRow(): SettingsNotificationRow {
+        // Read system permission and channel state on first use, once per visit or refresh.
+        val enabled =
+            remember(notificationsRevision) { lazy { pushRegistrar.notificationsEnabledNow() } }
+        return {
+            val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
+            val pushAvailable by pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
+            NotificationsSettings(
+                status = resolveNotificationSettingStatus(pushAvailable, pushState, enabled.value),
+                onClick = ::openNotificationSettingsOrRequestPermission,
+            )
+        }
     }
 
     private fun openNotificationSettingsOrRequestPermission() {

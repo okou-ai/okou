@@ -14,6 +14,7 @@ describe("resolveImageModel", () => {
     ["gpt-image-2.5-flare", "gpt-image-2.5-flare"],
     ["fal-ai/flux-pro/v1.1", "fal-ai/flux-pro/v1.1"],
     ["flux-pro-1.1", "fal-ai/flux-pro/v1.1"],
+    ["qwen-image-3.5", "alibaba/qwen-image-3.5"],
     ["qwen-image-3", "alibaba/qwen-image-3/text-to-image"],
     ["nano-banana-2", "fal-ai/nano-banana-2"],
     ["nano-banana2", "fal-ai/nano-banana-2"],

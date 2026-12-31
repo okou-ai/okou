@@ -1,4 +1,4 @@
-import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
+import { panelSearchParams$, updatePanelSearchParams$ } from "../route.ts";
 
 import { fetchNodeJson, type NodeFsTunnel } from "../node-tunnel-transport.ts";
 import type { GitStatus } from "./project-git.ts";
@@ -21,31 +21,35 @@ export function hasChange(status: GitStatus, choice: FileChoice) {
 const textSchema = object({ text: string() });
 export const gitSelection$ = computed((get): FileChoice | null => {
   const params = get(panelSearchParams$);
-  const file = params.get("pnl_gitFile");
-  const kind = params.get("pnl_gitKind");
+  const file = params.get("pnl_file");
+  const kind = params.get("pnl_change");
   if (
     !file ||
     (kind !== "unstaged" && kind !== "staged" && kind !== "untracked")
   ) {
     return null;
   }
-  return { file, kind, raw: params.get("pnl_gitView") === "file" };
+  return { file, kind, raw: params.get("pnl_view") === "file" };
 });
+
+export function clearFileSelection(params: URLSearchParams) {
+  params.delete("pnl_file");
+  params.delete("pnl_change");
+  params.delete("pnl_view");
+}
 
 export const selectGitFile$ = command(
   ({ get, set }, choice: FileChoice | null) => {
     const params = new URLSearchParams(get(panelSearchParams$));
     if (!choice) {
-      params.delete("pnl_gitFile");
-      params.delete("pnl_gitKind");
-      params.delete("pnl_gitView");
-      set(replacePanelParams$, params);
+      clearFileSelection(params);
+      set(updatePanelSearchParams$, params);
       return;
     }
-    params.set("pnl_gitFile", choice.file);
-    params.set("pnl_gitKind", choice.kind);
-    params.set("pnl_gitView", choice.raw ? "file" : "diff");
-    set(replacePanelParams$, params);
+    params.set("pnl_file", choice.file);
+    params.set("pnl_change", choice.kind);
+    params.set("pnl_view", choice.raw ? "file" : "diff");
+    set(updatePanelSearchParams$, params);
   },
 );
 

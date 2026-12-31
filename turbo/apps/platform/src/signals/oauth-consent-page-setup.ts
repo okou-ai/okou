@@ -6,13 +6,12 @@ import { command, computed } from "ccstate";
 import { createElement } from "react";
 import { enableViewportZoom } from "../lib/viewport-pinch.ts";
 import { OAuthConsentPage } from "../views/oauth-consent-page/oauth-consent-page.tsx";
-import { AuthV1LoadError } from "../views/auth-v1/auth-v1-load-error.tsx";
+import { AuthV1Pending } from "../views/auth-v1/auth-v1-load-error.tsx";
 import { clerk$, clerkUser$, ensureClerkUiLoaded$ } from "./auth.ts";
-import { logger } from "./log.ts";
+import { MCP_SIGNUP_FRAGMENT, mcpConsentRequest } from "./mcp-request.ts";
+import { hash$, searchParams$ } from "./route.ts";
 import { updatePage$ } from "./react-router.ts";
-import { createDeferredPromise, settle } from "./utils.ts";
-
-const L = logger("OAuthConsent");
+import { createDeferredPromise } from "./utils.ts";
 
 // Clerk owns the final consent exchange. Audit only the identity check.
 const verifyConsent$ = command(
@@ -24,9 +23,16 @@ const verifyConsent$ = command(
     if (!verified) {
       return false;
     }
+    const clientId =
+      get(hash$) === MCP_SIGNUP_FRAGMENT
+        ? mcpConsentRequest(get(searchParams$))?.oauthClientId
+        : undefined;
     await accept(
       get(apiClient$)(orgContract).verifyConsent({
-        body: {},
+        body:
+          clientId && clientId.length <= 2048
+            ? { mcpSignupClientId: clientId }
+            : {},
         fetchOptions: { signal },
       }),
       [200],
@@ -52,13 +58,17 @@ export const setupOAuthConsentPage$ = command(
       return;
     }
 
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const uiLoad = await settle(set(ensureClerkUiLoaded$, signal), signal);
-    if (!uiLoad.ok) {
-      L.error("Clerk OAuth consent UI failed to load", uiLoad.error);
-      set(updatePage$, createElement(AuthV1LoadError));
-      return;
-    }
+    const ui = set(ensureClerkUiLoaded$, signal);
+    set(
+      updatePage$,
+      createElement(AuthV1Pending, {
+        request$: computed(() => {
+          return ui;
+        }),
+      }),
+    );
+    await ui;
+    signal.throwIfAborted();
 
     // On a direct visit the router can run before React commits the Clerk
     // provider. Mount the loading shell first, without exposing consent.

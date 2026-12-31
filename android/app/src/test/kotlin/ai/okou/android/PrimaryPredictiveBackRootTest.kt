@@ -15,7 +15,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     fun recreatedSettingsDetailPopsToLicensesThenSettingsAndWorkspace() {
         startOnList()
         compose.openChatListSettings()
-        text("Open source licenses").scrollAndClick()
+        compose.settingsRow("Open source licenses").performClick()
         val searchLabel = str(SettingsR.string.settings_licenses_search)
         val search = desc(searchLabel)
         waitMainNode(hasContentDescription(searchLabel) and isEnabled())
@@ -29,9 +29,12 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         back.dragCommit()
         search.assertTextContains("com.google.accompanist:accompanist-drawablepainter")
         back.dragCommit()
-        text("Open source licenses").scrollAndAssertDisplayed()
+        val licenses = text("Open source licenses").assertIsDisplayed()
+        val top = licenses.bounds().top
         back.dragCommit()
         tag("chat_list").assertIsDisplayed()
+        compose.openChatListSettings()
+        assertEquals(top, licenses.assertIsDisplayed().bounds().top)
     }
 
     @Test

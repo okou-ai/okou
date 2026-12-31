@@ -8,6 +8,7 @@ import ai.okou.android.politeLiveRegion
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
@@ -210,7 +211,7 @@ internal class WorkspaceApprovalCardTest : ConversationActionCardTestFixture() {
                 toolContext = "google-workspace-drive-mcp · share_file · drive · user@example.com",
             )
         backend.onRead = { _, _ -> pendingMemberForm(payload) }
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleDriveOAuthRemediation"))
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
         render { ElicitationActionCard(request) }
         awaitCardText("Allow once").clickAndExpect { await("Response submitted") }
         onIdle {
@@ -221,11 +222,11 @@ internal class WorkspaceApprovalCardTest : ConversationActionCardTestFixture() {
 
     @Test
     fun workspaceSwitchEnablesDirectActionsForTheScopesOfferedByThisForm() {
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
+        switches.value = FeatureSwitchSnapshot(full = emptySet())
         render { ElicitationActionCard(request) }
         await("Share file?")
         text("Submit").assertIsNotEnabled()
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleDriveOAuthRemediation"))
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
         waitGone(hasText("Submit"), 5_000)
         text("Always").performClick()
         awaitCardText("Always allow this file").clickAndExpect { await("Response submitted") }
@@ -263,6 +264,52 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
                 parseChatOptionsSelectionMessage(sent.prompt.orEmpty(), options.requestId),
             )
         }
+    }
+
+    @Test
+    fun rejectedChoiceReturnsToTheDefaultPreviewOnTheCardClipboardAndSharePreview() {
+        val reply = testReply("Choose\n\n$PlanOptionsFence")
+        val request =
+            checkNotNull(parseOptionsFence(PlanOptionsJson, CHAT_PERSONAL, "${reply.id}/0", 0))
+        val history = MutableStateFlow(ConversationUiState())
+        api.send = {
+            history.value =
+                historyWithInput(request.threadId, request.requestId, FollowupDelivery.Rejected)
+        }
+        val clipboard = RecordingClipboard()
+        var sharing by mutableStateOf(false)
+        render(history = history) {
+            val options = checkNotNull(LocalConversationBuiltInCards.current?.optionsActions)
+            if (sharing) {
+                ConversationShareMessage(
+                    reply,
+                    optionsText = options.textSnapshot(request.threadId),
+                )
+            } else {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    Column {
+                        OptionsActionCard(request)
+                        ConversationReplyActions(
+                            ResolvedTurnActions(copyReply = listOf(reply)),
+                            optionsText = { options.textSnapshot(request.threadId) },
+                        )
+                    }
+                }
+            }
+        }
+        awaitConfirmEnabled()
+        tag("options-action-selector").performClick()
+        awaitCardText("Long").clickAndExpect { await("Hidden detail") }
+        tag("options-action-confirm").clickAndExpect { await("Follow-up rejected") }
+        tag("options-action-selector").assertIsNotEnabled()
+        text("First preview").assertIsDisplayed()
+        assertMissing(text("Hidden detail"), tag("options-action-confirmed"))
+
+        desc("Copy reply").clickAndExpect { waitIdle { clipboard.attempts == 1 } }
+        assertEquals("Choose\n\nPlan\nBrief\nFirst preview", clipboard.clipText())
+        onIdle { sharing = true }
+        awaitCardText("Plan\nBrief\nFirst preview").assertIsDisplayed().assertHasNoClickAction()
+        assertDisplayed("Choose")
     }
 
     @Test

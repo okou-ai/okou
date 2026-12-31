@@ -1,3 +1,8 @@
+import {
+  localAccountPolicies,
+  localConnectorAccounts$,
+} from "../connector-directory.ts";
+import { inspectBuiltinAccounts } from "../builtin-account-setup.ts";
 import { command, computed, state, type State } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
@@ -12,22 +17,32 @@ import {
 } from "../external/connectors.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
-function createTargetSignals(
+function targetDefaultAccount(
   target: ConnectorAccountTarget,
-  accessReload$: State<number>,
+  reloadVersion$: State<number>,
 ) {
-  const reloadVersion$ = state(0);
-  const invalidate$ = command(({ set }) => {
-    set(reloadVersion$, (version) => {
-      return version + 1;
-    });
-  });
-  const definition$ =
-    target.kind === "builtin"
-      ? connectorCatalogItemBySlug(target.connectorSlug, reloadVersion$)
-      : undefined;
-  const defaultAccount$ = computed(async (get) => {
+  return computed(async (get) => {
     get(reloadVersion$);
+    if (target.kind === "builtin") {
+      const local = await get(localConnectorAccounts$);
+      if (local) {
+        const rows = local.filter((row) => {
+          return row.connectorSlug === target.connectorSlug;
+        });
+        const current = rows.find((row) => {
+          return row.isDefault;
+        });
+        if (!current) {
+          return rows.length ? undefined : null;
+        }
+        const checked = await inspectBuiltinAccounts(get(apiClient$), [
+          current,
+        ]);
+        if (checked) {
+          return checked.get(current.id);
+        }
+      }
+    }
     const result = await accept(
       get(apiClient$)(connectorAccountsContract).connections({
         query: {
@@ -49,6 +64,23 @@ function createTargetSignals(
     }
     return result.body.defaultConnection;
   });
+}
+
+function createTargetSignals(
+  target: ConnectorAccountTarget,
+  accessReload$: State<number>,
+) {
+  const reloadVersion$ = state(0);
+  const invalidate$ = command(({ set }) => {
+    set(reloadVersion$, (version) => {
+      return version + 1;
+    });
+  });
+  const definition$ =
+    target.kind === "builtin"
+      ? connectorCatalogItemBySlug(target.connectorSlug, reloadVersion$)
+      : undefined;
+  const defaultAccount$ = targetDefaultAccount(target, reloadVersion$);
   const catalogItem$ = computed(async (get) => {
     const definition = definition$ && (await get(definition$));
     if (!definition) {
@@ -62,6 +94,18 @@ function createTargetSignals(
   const policies$ = computed(async (get) => {
     get(reloadVersion$);
     get(accessReload$);
+    if (target.kind === "builtin") {
+      const localAccounts = await get(localConnectorAccounts$);
+      if (localAccounts) {
+        return new Map(
+          localAccountPolicies(localAccounts, target.connectorSlug).map(
+            (policy) => {
+              return [policy.connectionId, policy.enabled] as const;
+            },
+          ),
+        );
+      }
+    }
     const result = await accept(
       get(apiClient$)(chatConnectorAccessContract).accountPolicies({
         query: target,

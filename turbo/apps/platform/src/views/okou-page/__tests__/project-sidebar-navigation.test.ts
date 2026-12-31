@@ -10,6 +10,7 @@ import {
   cleanup,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import projectStyles from "./project-row-fixture.css?inline";
 import { expect, test, vi } from "vitest";
 import { mockNow } from "../../../lib/time.ts";
 import {
@@ -144,6 +145,16 @@ test("projects-014 The title folds Launch in place and its separate home link pr
 });
 test("projects-015 The title handles Enter and Space without navigating and Tab reaches the project home", async () => {
   const p = await projectWorkspace("member");
+  const sheet = document.createElement("style");
+  sheet.textContent = projectStyles;
+  document.head.append(sheet);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      sheet.remove();
+    },
+    { once: true },
+  );
   await fold(p.toggle, true);
   const user = userEvent.setup({ delay: null });
   p.toggle.focus();
@@ -157,8 +168,12 @@ test("projects-015 The title handles Enter and Space without navigating and Tab 
     expect(member()).toBeVisible();
   });
   expect(location.pathname).toBe(p.member);
+  expect(p.toggle).toHaveFocus();
+  // happy-dom preserves Tailwind opacity percentages, which toBeVisible misses.
+  expect(getComputedStyle(p.home).opacity).toBe("0%");
   await user.keyboard("{Tab}");
   expect(p.home).toHaveFocus();
+  expect(getComputedStyle(p.home).opacity).toBe("100%");
   await user.keyboard("{Enter}");
   await at("/projects/" + launch);
   expect(p.toggle).toHaveAttribute("aria-expanded", "true");

@@ -9,6 +9,12 @@ import {
   refreshAuditHistory$,
 } from "../../audit-page/audit-page-signals.ts";
 import { reloadQueueData$ } from "../../queue-page/queue-signals.ts";
+import { reloadWorkflowData$ } from "../../workflows-page/workflow-reload.ts";
+import {
+  refreshChannels$,
+  watchChannels$,
+} from "../../works-page/channel-connections.ts";
+import { resetSettingsSkillsQuery$ } from "./settings-skills-query.ts";
 import {
   clearBillingEntry$,
   recordBillingEntry$,
@@ -32,7 +38,9 @@ import {
   replaceSearchParams$,
   searchParams$,
   updateSearchParams$,
+  pageRouter,
 } from "../../route.ts";
+import { resetShortcutEditor$ } from "./shortcut-editor.ts";
 import { reloadIndexedDbDiagnostics$ } from "../../chat-database/signals.ts";
 import { resetSignal } from "../../utils.ts";
 import { usagePackManagementAsync$ } from "../billing.ts";
@@ -68,6 +76,7 @@ export const SETTINGS_SECTIONS = [
   "preference",
   "my-okou",
   "chat",
+  "shortcuts",
   "this-mac",
   "app-general",
   "computer-use",
@@ -84,6 +93,8 @@ export const SETTINGS_SECTIONS = [
   "invoices",
   "wallet",
   "access-history",
+  "skills",
+  "channels",
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
@@ -154,11 +165,18 @@ const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const sectionSignal = set(resetSection$, signal);
   const section = get(internalActiveSection$);
-  if (section === "access-history") {
+  if (section === "shortcuts") {
+    set(resetShortcutEditor$);
+  } else if (section === "access-history") {
     set(refreshAuditHistory$);
   } else if (section === "model") {
     set(observeSubscriptionUsage$, scheduleUsageResets$, sectionSignal);
     set(watchCodexResets$, sectionSignal);
+  } else if (section === "skills") {
+    set(reloadWorkflowData$);
+  } else if (section === "channels") {
+    set(refreshChannels$);
+    return set(watchChannels$, sectionSignal);
   } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
     return set(setupMyInstructions$, sectionSignal);
   }
@@ -285,6 +303,8 @@ export const openSettingsUsagePackUpgrade$ = command(
 );
 
 const releaseSettingsDialogSession$ = command(({ set }) => {
+  set(resetShortcutEditor$);
+  set(resetSettingsSkillsQuery$);
   set(resetSection$);
   set(finishBillingUpgrade$, false);
   set(internalSettingsDialogSignal$, null);
@@ -346,12 +366,15 @@ export const dismissBillingPlans$ = command(({ get, set }) => {
 });
 
 export const setSettingsDialogOpen$ = command(
-  async ({ get, set }, open: boolean, pageSignal: AbortSignal) => {
+  async ({ get, set }, open: boolean, source: AbortSignal) => {
     if (!open) {
       set(closeSettingsModal$);
       return;
     }
 
+    // Settings navigates the page even when opened from a persistent sidebar.
+    source.throwIfAborted();
+    const pageSignal = set(pageRouter.readSignal$) ?? source;
     set(invalidateEmailSubscription$);
     set(refreshWalletConnection$);
     if (!get(internalSettingsDialogOpen$)) {

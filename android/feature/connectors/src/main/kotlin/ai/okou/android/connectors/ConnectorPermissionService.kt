@@ -26,6 +26,7 @@ internal class ConnectorPermissionService(
     private val transport: ApiTransport,
     private val service: ApiTransport.Service<ConnectorsApi>,
     private val reverify: suspend () -> Unit,
+    val directory: ConnectorDirectory,
 ) {
     suspend fun catalog(slug: String): ConnectorPermissionCatalog {
         val result = transport.read(service) { connectorPermissions(it, slug) }.permissions
@@ -68,6 +69,9 @@ internal class ConnectorPermissionService(
     }
 
     suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> =
+        directory.grants(slug) ?: liveGrants(slug)
+
+    suspend fun liveGrants(slug: String): Map<String, ConnectorPermissionGrant> =
         transport
             .read(service) {
                 connectorPermissionGrants(
@@ -118,6 +122,7 @@ internal class ConnectorPermissionService(
                     ),
                 )
             }
+            .also { directory.invalidate() }
             .activeGrants(slug)
     }
 

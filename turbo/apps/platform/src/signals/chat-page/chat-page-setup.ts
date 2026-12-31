@@ -1,3 +1,5 @@
+import { NotFoundPage } from "../../views/not-found-page.tsx";
+import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { setupAmbientClips$ } from "../okou-page/website-motion-preview.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
@@ -11,8 +13,6 @@ import {
 } from "./chat-thread-panes.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
 import { recordBootstrapThreadMetadataTiming$ } from "../../lib/posthog.ts";
-import { threadRecentsEnabled$ } from "../external/feature-switch.ts";
-import { recordThreadVisit$ } from "./thread-recents.ts";
 import { restoreNarrowPanelScroll$ } from "./chat-layout.ts";
 
 const resolveLeftThreadMeta$ = createThreadMetaLookup();
@@ -37,7 +37,7 @@ function chatEventIdFromHash(hash: string): string | null {
 
 const setupResolvedLeftThread$ = command(
   async (
-    { get, set },
+    { set },
     threadId: string,
     initialEventId: string | null,
     signal: AbortSignal,
@@ -51,12 +51,7 @@ const setupResolvedLeftThread$ = command(
     });
     const { meta } = resolution;
     if (meta) {
-      await Promise.all([
-        set(setupLeftThread$, meta, initialEventId, signal),
-        get(threadRecentsEnabled$)
-          ? set(recordThreadVisit$, threadId, signal)
-          : undefined,
-      ]);
+      await set(setupLeftThread$, meta, initialEventId, signal);
       signal.throwIfAborted();
       return;
     }
@@ -71,10 +66,18 @@ const internalSetupChatPage$ = command(
       throw new Error("threadId is required to load chat page");
     }
 
+    const hash = get(hash$);
+    const initialEventId = chatEventIdFromHash(hash);
+    // Leave ordinary document anchors alone. Unsupported fragment routes with
+    // parameters must never open a chat or start an approval.
+    if (hash.includes("?") && !initialEventId) {
+      set(updatePage$, createElement(NotFoundPage), "standalone");
+      await set(hideAppSkeleton$, signal);
+      return;
+    }
     set(setupAmbientClips$, signal);
     set(updatePage$, createElement(ChatThreadPage), "chat");
 
-    const initialEventId = chatEventIdFromHash(get(hash$));
     await set(setupResolvedLeftThread$, threadId, initialEventId, signal);
     signal.throwIfAborted();
     // Same-thread navigation retains the viewport but ends the old page's

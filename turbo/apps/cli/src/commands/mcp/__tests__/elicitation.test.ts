@@ -1,6 +1,10 @@
+import {
+  stubChatActions,
+  issuedActions,
+  actionPath,
+} from "../../../test/fixtures/chat-actions";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-
 import {
   isJSONRPCNotification,
   isJSONRPCRequest,
@@ -27,7 +31,6 @@ import {
   it,
   vi,
 } from "vitest";
-
 import { server } from "../../../mocks/server";
 import { deferred } from "../../../test-fixtures/ably-realtime";
 import {
@@ -35,6 +38,7 @@ import {
   stubRunMcpConnectors,
 } from "../../__tests__/helpers/custom-connectors";
 import { mcpCommand } from "../index";
+stubChatActions();
 
 const MCP_ENDPOINT = "https://mcp.example.test/server";
 const SESSION_ID = "mcp-elicit-session";
@@ -283,14 +287,14 @@ describe("okou mcp form elicitation", () => {
     );
     expect(firstOutput.nextStep).toContain("actionUrl");
 
-    const parsedUrl = parseElicitationActionUrlParts(
-      new URL(firstOutput.actionUrl),
-      firstOutput.actionUrl,
-    );
-    expect(parsedUrl).not.toBeNull();
-    expect(parsedUrl?.requestId).toBe(firstOutput.elicitationId);
-    expect(parsedUrl?.threadId).toBe(THREAD_ID);
-    expect(parsedUrl?.payload).toMatchObject({ title: "Use this data?" });
+    expect(new URL(firstOutput.actionUrl).pathname).toBe(actionPath);
+    expect(issuedActions[0]?.request).toMatchObject({
+      actionType: "mcp.elicitation",
+      arguments: {
+        elicitationId: firstOutput.elicitationId,
+        payload: { title: "Use this data?" },
+      },
+    });
 
     expect(outputText(consoleLog)).not.toContain("opaque-binding-token");
     vi.stubEnv("XDG_CACHE_HOME", join(tempDir, "fresh-run"));

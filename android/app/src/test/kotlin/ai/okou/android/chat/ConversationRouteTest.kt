@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
@@ -25,6 +27,90 @@ import org.junit.Test
 import org.robolectric.annotation.*
 
 internal class ConversationRouteTest : ConversationRouteTestFixture() {
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun completingATurnWithANewFinalMessageKeepsTheReadingOffset() {
+        fun body(label: String) = replyPayload((1..40).joinToString("\n\n") { "$label $it" })
+        val rows =
+            listOf(
+                seqEvent(1, type = "input.prompt", payload = textPromptPayload("Prompt")),
+                seqEvent(2, payload = body("Draft")),
+                seqEvent(3, payload = body("Final")),
+                seqEvent(4, type = "run.completed", payload = "null"),
+            )
+        val received = AtomicInteger(2)
+        fixture.historyRows = { request ->
+            val current = rows.take(received.get())
+            rowsJson(current.drop(sinceSeq(request).toInt()).joinToString(","), current.size)
+        }
+        val model = createChatModels()
+        val touch = testInputModeManager({ InputMode.Touch })
+        val anchor = ConversationAnchor(scrollEventId(2), 16f + 480f)
+        val returning = ConversationLinkPosition(source = ConversationLinkSource("draft", anchor))
+        setRouteContent(model) { list ->
+            CompositionLocalProvider(LocalInputModeManager provides touch) {
+                ConversationRoute(
+                    model.history,
+                    CHAT_PERSONAL,
+                    rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
+                    linkPosition = returning,
+                )
+            }
+        }
+        openThread(model, CHAT_PERSONAL, waitReady = true)
+        waitExists(hasText("Draft 24"))
+        val top = text("Draft 24").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        text("Draft 1").assertDoesNotExist()
+
+        // The first result moves into the folded work, but its ID still keys the turn.
+        received.set(rows.size)
+        onIdle { model.history.refresh() }
+        waitExists(hasText("Final 40"))
+        assertEquals(top, text("Final 24").assertIsDisplayed().getUnclippedBoundsInRoot().top)
+        text("Final 1").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun returningToAnOlderPromptAfterTheLongReplyIsAlreadyVisible() {
+        val reply = (1..36).joinToString("\n\n") { "Paragraph $it" }
+        val rows =
+            listOf(
+                seqEvent(1, type = "input.prompt", payload = textPromptPayload("Original prompt")),
+                seqEvent(2, payload = replyPayload(reply)),
+                seqEvent(3, type = "run.completed", payload = "null"),
+            )
+        fixture.historyRows = { req ->
+            rowsJson(rows.drop(sinceSeq(req).toInt()).joinToString(","), rows.size)
+        }
+        val model = createChatModels()
+        val touch = testInputModeManager({ InputMode.Touch })
+        var returning by mutableStateOf<ConversationLinkPosition?>(null)
+        setRouteContent(model) { list ->
+            CompositionLocalProvider(LocalInputModeManager provides touch) {
+                ConversationRoute(
+                    model.history,
+                    CHAT_PERSONAL,
+                    rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
+                    linkPosition = returning,
+                )
+            }
+        }
+        openThread(model, CHAT_PERSONAL, waitReady = true)
+        waitExists(hasText("Paragraph 36"))
+        text("Paragraph 1").assertDoesNotExist()
+
+        // The saved prompt was 120 dp above the bottom, relative to the 16 dp reference.
+        val anchor = ConversationAnchor(scrollEventId(1), 16f - 120f)
+        onIdle {
+            returning = ConversationLinkPosition(source = ConversationLinkSource("prompt", anchor))
+        }
+        waitExists(hasText("Original prompt"))
+        assertDisplayed("Original prompt", "Paragraph 1")
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun canonicalHistoryShowsAuthoredJsonAndReferenceTitlesWithoutInternalPayloads() {
@@ -412,7 +498,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         block: (ConversationHistoryModel) -> Unit,
     ) {
         val storage =
-            ChatCacheStore(compose.activity.application, temporary.newFile(), ioDispatcher).also {
+            testChatCacheStore(temporary.newFile(), ioDispatcher).also {
                 cache = it
             }
         val lease = storage.open(fixture.identity) { true }

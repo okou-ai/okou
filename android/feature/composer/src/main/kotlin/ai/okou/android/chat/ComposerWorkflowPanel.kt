@@ -21,6 +21,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.settingsRowRipple
+import ai.okou.android.workflowLabel
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -445,8 +446,9 @@ fun ComposerWorkflowPickerContent(
     ComposerSuggestionPickerLayout(
         pickerState,
         stringResource(
-            if (candidates.skills == null) R.string.composer_workflow_search
-            else R.string.composer_slash_search,
+            if (candidates.skills == null)
+                workflowLabel(R.string.composer_workflow_search, R.string.composer_skill_search)
+            else workflowLabel(R.string.composer_slash_search, R.string.composer_skill_search),
         ),
         "composer-workflow-search",
         minimum,
@@ -520,13 +522,21 @@ fun ComposerWorkflowRows(
             candidates.skills == ComposerSkills.Failed ||
                 (focusableRows && candidates.skillRefreshFailed) -> R.string.composer_skills_failed
             candidates.skills == ComposerSkills.Loading -> R.string.composer_skills_loading
-            snapshot == null && state.failed -> R.string.composer_workflow_read_failed
-            snapshot == null -> R.string.composer_workflow_loading
+            snapshot == null && state.failed ->
+                workflowLabel(
+                    R.string.composer_workflow_read_failed,
+                    R.string.composer_skill_read_failed,
+                )
+            snapshot == null ->
+                workflowLabel(R.string.composer_workflow_loading, R.string.composer_skill_loading)
             candidates.rows.isNotEmpty() -> null
             candidates.skills == ComposerSkills.Checking -> null
-            hasSkills -> R.string.composer_slash_no_match
-            snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
-            else -> R.string.composer_workflow_no_match
+            hasSkills ->
+                workflowLabel(R.string.composer_slash_no_match, R.string.composer_skill_no_match)
+            snapshot.workflows.isEmpty() ->
+                workflowLabel(R.string.composer_workflow_empty, R.string.composer_skill_empty)
+            else ->
+                workflowLabel(R.string.composer_workflow_no_match, R.string.composer_skill_no_match)
         }
     // The popup grows upwards. Even a fully cached list can lose rows during a refresh.
     val reserveHeight = !focusableRows && candidates.mixedLayout && candidates.rows.isNotEmpty()
@@ -549,8 +559,16 @@ fun ComposerWorkflowRows(
             if (candidates.all.isNotEmpty())
                 item("all-heading") {
                     WorkflowHeading(
-                        if (hasSkills) R.string.composer_slash_title
-                        else R.string.composer_workflow_all,
+                        if (hasSkills)
+                            workflowLabel(
+                                R.string.composer_slash_title,
+                                R.string.composer_skill_title,
+                            )
+                        else
+                            workflowLabel(
+                                R.string.composer_workflow_all,
+                                R.string.composer_skill_all,
+                            ),
                     )
                 }
         }
@@ -614,7 +632,15 @@ private fun WorkflowCandidate(
             is WorkflowMatch -> {
                 val description = match.workflow.description?.takeIf(String::isNotBlank)
                 if (showType)
-                    listOfNotNull(stringResource(R.string.composer_slash_workflow), description)
+                    listOfNotNull(
+                            stringResource(
+                                workflowLabel(
+                                    R.string.composer_slash_workflow,
+                                    R.string.composer_okou_skill,
+                                ),
+                            ),
+                            description,
+                        )
                         .joinToString(" · ")
                 else description
             }
@@ -669,7 +695,11 @@ private fun WorkflowCandidate(
             Text(
                 stringResource(
                     if (match.target.scope == "personal") R.string.composer_personal_skill
-                    else R.string.composer_workspace_skill,
+                    else
+                        workflowLabel(
+                            R.string.composer_workspace_skill,
+                            R.string.composer_project_skill,
+                        ),
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,

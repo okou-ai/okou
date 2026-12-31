@@ -56,7 +56,10 @@ import {
   setSettingsCodexResetDialog$,
   settingsCodexResetDialog$,
 } from "../../../../signals/okou-page/settings/personal-model-providers.ts";
-import { SUBSCRIPTION_PROVIDERS } from "../../../../signals/okou-page/subscription-linking.ts";
+import {
+  PERSONAL_SUBSCRIPTION_PROVIDERS,
+  SUBSCRIPTION_PROVIDERS,
+} from "../../../../signals/okou-page/subscription-linking.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { ConnectorEntryStatus } from "../settings/connector-entry-card.tsx";
@@ -131,7 +134,7 @@ function OAuthAccountGroupsSection() {
     providers.some((provider) => {
       return provider.type === "antigravity";
     })
-      ? [...SUBSCRIPTION_PROVIDERS, "antigravity"]
+      ? PERSONAL_SUBSCRIPTION_PROVIDERS
       : SUBSCRIPTION_PROVIDERS;
   const groupTitles: Readonly<
     Record<PersonalSubscriptionProviderType, string>

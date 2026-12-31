@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.CatalogStart.*
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.*
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.*
@@ -17,6 +18,7 @@ import java.io.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlin.math.*
+import kotlinx.coroutines.job
 import okhttp3.mockwebserver.*
 import org.junit.*
 import org.junit.Assert.*
@@ -33,19 +35,28 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun signedFile401LeavesTheWorkspaceOpenAndCanonicalCatalog401RetiresIt() {
+    fun signedFile401SkipsVerificationAndCanonicalCatalog401RetiresOnlyAfterConfirmedRevocation() {
         val rejectCatalog = AtomicBoolean()
+        val refreshChecks = AtomicInteger()
+        val revokeAuth = AtomicBoolean()
         val fixture = installAndOpen()
+        val auth = app.authentication as TestAuthentication
+        auth.refreshAction = {
+            refreshChecks.incrementAndGet()
+            if (revokeAuth.get()) throw ApiFailure.Unauthenticated()
+        }
         interceptCommands { request, respond ->
             when (request.requestUrl?.encodedPath) {
                 "/artifact-bytes/summary" -> httpStatusResponse(401)
-                "/api/artifacts/catalog" ->
+                "/api/artifacts/sync" ->
                     if (rejectCatalog.get()) httpStatusResponse(401) else respond(request)
                 else -> respond(request)
             }
         }
         val session = compose.activity.sessionModel()
         val original = ready
+        // AccessRemoved clears ready before teardown can discover this cache writer.
+        retiringCatalogJob = original.chatArtifacts.scope.coroutineContext.job
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         waitMainIdle {
@@ -53,10 +64,16 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 ArtifactProblem.Unavailable
         }
         assertSame(original, session.uiState.value.ready)
+        assertEquals(0, refreshChecks.get())
         backToArtifacts()
         rejectCatalog.set(true)
-        selectArtifactFilter("Files")
-        waitMainIdle { session.uiState.value.stage == SessionStage.Unavailable }
+        realtime.invalidate()
+        waitMainIdle { refreshChecks.get() == 1 }
+        assertSame(original, session.uiState.value.ready)
+        assertEquals(SessionStage.Ready, session.uiState.value.stage)
+        revokeAuth.set(true)
+        realtime.invalidate()
+        waitMainIdle { session.uiState.value.stage == SessionStage.AccessRemoved }
         assertNull(session.uiState.value.ready)
     }
 

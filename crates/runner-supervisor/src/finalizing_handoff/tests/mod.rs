@@ -408,8 +408,8 @@ async fn fallback_budget_wakeup_reuses_exact_published_while_waiting() {
 }
 
 #[tokio::test]
-async fn fallback_budget_wakeup_reuses_generic_published_while_waiting() {
-    assert_fallback_budget_wakeup_reuses_published(FallbackPublication::Generic).await;
+async fn fallback_budget_wakeup_rejects_different_producer_published_while_waiting() {
+    assert_fallback_budget_wakeup_reuses_published(FallbackPublication::DifferentProducer).await;
 }
 
 #[tokio::test]
@@ -419,7 +419,7 @@ async fn fallback_budget_wakeup_reuses_blank_published_while_waiting() {
 
 enum FallbackPublication {
     Exact,
-    Generic,
+    DifferentProducer,
     Blank,
 }
 
@@ -439,7 +439,7 @@ async fn assert_fallback_budget_wakeup_reuses_published(publication: FallbackPub
             "test-rootfs".into(),
             None,
         ),
-        FallbackPublication::Exact | FallbackPublication::Generic => {
+        FallbackPublication::Exact | FallbackPublication::DifferentProducer => {
             let builder =
                 ParkedIdleCandidateBuilder::new(&handoff_context.reuse_key, published_lease)
                     .with_sandbox_id(published_id);
@@ -500,6 +500,7 @@ async fn assert_fallback_budget_wakeup_reuses_published(publication: FallbackPub
         .unwrap();
         assert!(reserved_exact.is_none());
         cancellation.unregister().await;
+        destroy_tracker.close_and_wait().await;
         (selected, timing.blank_pool_selection())
     });
     tokio::time::timeout(Duration::from_secs(5), entered.notified())
@@ -518,25 +519,29 @@ async fn assert_fallback_budget_wakeup_reuses_published(publication: FallbackPub
     }
     let (selected, blank_selection) = tokio::time::timeout(Duration::from_secs(5), task)
         .await
-        .expect("selector should accept the published sandbox")
+        .expect("selector should settle after capacity wakeup")
         .unwrap();
-    let reservation = match (&publication, selected) {
+    match (&publication, selected) {
         (FallbackPublication::Exact, FinalizingResource::Exact(reservation))
-        | (
-            FallbackPublication::Generic | FallbackPublication::Blank,
-            FinalizingResource::Reusable(reservation),
-        ) => reservation,
-        _ => panic!("published reuse should win over the newly available fresh capacity"),
-    };
-    assert_eq!(reservation.sandbox_id(), published_id);
-    if matches!(publication, FallbackPublication::Blank) {
-        assert_eq!(blank_selection, Some(BlankPoolSelection::Hit));
+        | (FallbackPublication::Blank, FinalizingResource::Blank(reservation)) => {
+            assert_eq!(reservation.sandbox_id(), published_id);
+            if matches!(publication, FallbackPublication::Blank) {
+                assert_eq!(blank_selection, Some(BlankPoolSelection::Hit));
+            }
+            assert_eq!(idle_pool.lock().await.len(), 0);
+            assert_eq!(budget.allocated(), (2, 2048, 1));
+            let (reservation, _) = reservation.into_parts();
+            reservation.into_destroy_job().run().await;
+            assert_eq!(budget.allocated(), (0, 0, 0));
+        }
+        (FallbackPublication::DifferentProducer, FinalizingResource::Fresh(lease)) => {
+            assert_eq!(idle_pool.lock().await.len(), 0);
+            assert_eq!(budget.allocated(), (2, 2048, 1));
+            drop(lease);
+            assert_eq!(budget.allocated(), (0, 0, 0));
+        }
+        _ => panic!("unexpected fallback selection for publication kind"),
     }
-    assert_eq!(idle_pool.lock().await.len(), 0);
-    assert_eq!(budget.allocated(), (2, 2048, 1));
-    let (reservation, _) = reservation.into_parts();
-    reservation.into_destroy_job().run().await;
-    assert_eq!(budget.allocated(), (0, 0, 0));
 }
 
 fn delivered_handoff_request() -> (

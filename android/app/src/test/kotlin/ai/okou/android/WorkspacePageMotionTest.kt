@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
@@ -38,7 +39,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         compose.setOkouContent {
             TestChatListScreen(
                 state = uiState.value,
-                startupRecovery = { SideEffect { headerCompositions++ } },
+                barLeading = { SideEffect { headerCompositions++ } },
             )
         }
         val rowTagA = "chat_$TITLE_CHAT_A"
@@ -86,6 +87,48 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 hasAny(hasTestTag(rowTagA) and hasText("Renamed chat"))
             }
             node(hasTestTag(rowTagA) and hasText("First chat")).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun titleRetargetsDuringRenameAndSnapsOnChatChangeOrReducedMotion() {
+        var chat by mutableStateOf(TITLE_CHAT_A)
+        var title by mutableStateOf("First chat")
+        compose.setOkouContent {
+            Box(Modifier.size(200.dp, 48.dp).testTag("title")) { AnimatedTitleText(title, chat) }
+        }
+        fun pixels() = tag("title").pixels().buffer.copyOf()
+
+        compose.runWithManualClock {
+            val first = pixels()
+            updateAndSettle { title = "Second title" }
+            advanceAndSettle(80)
+            text("First chat").assertDoesNotExist()
+            text("Second title").assertIsDisplayed()
+            val inFlight = pixels()
+            assertFalse(first.contentEquals(inFlight))
+
+            updateAndSettle { title = "Final title" }
+            advanceAndSettle(64)
+            text("Second title").assertDoesNotExist()
+            text("Final title").assertIsDisplayed()
+            val retargeted = pixels()
+            advanceAndSettle(300)
+            val settled = pixels()
+            assertFalse(retargeted.contentEquals(settled))
+
+            updateAndSettle {
+                chat = TITLE_CHAT_B
+                title = "First chat"
+            }
+            nextFrameAndSettle()
+            assertTrue(first.contentEquals(pixels()))
+            updateAndSettle {
+                motion.scaleFactor = 0f
+                title = "Final title"
+            }
+            nextFrameAndSettle()
+            assertTrue(settled.contentEquals(pixels()))
         }
     }
 

@@ -746,11 +746,11 @@ describe("run-lifecycle-chat-events.bdd", () => {
         if (!actor.orgId) {
           throw new Error("Expected an organization member");
         }
-        if (!enabled) {
+        if (enabled) {
           await updateFeatureSwitchesForUser(
             context,
             { ...actor, orgId: actor.orgId },
-            { [FeatureSwitchKey.ChatForms]: false },
+            { [FeatureSwitchKey.ChatForms]: true },
           );
         }
         const owner = publicRunOwner(context, actor);

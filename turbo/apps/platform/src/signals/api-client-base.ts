@@ -84,7 +84,7 @@ interface AuthedClientOptions {
   readonly baseUrl: string;
   readonly clientVersion: string;
   readonly recoverableQueries: readonly ClientRoute[];
-  readonly recoverableReads: readonly ClientRoute[];
+  readonly recoverableRequests: readonly ClientRoute[];
   readonly getAuth: (
     canRecover: boolean,
     signal?: AbortSignal,
@@ -167,12 +167,12 @@ function takeBootstrapResponse(
 }
 
 // Lazy queries may recover without a caller signal. All other eligible
-// reads must still belong to a live request.
+// operations must still belong to a live request.
 function canRecover(options: AuthedClientOptions, args: ApiFetcherArgs) {
   return (
     options.recoverableQueries.includes(args.route) ||
     (!!args.fetchOptions?.signal &&
-      options.recoverableReads.includes(args.route))
+      options.recoverableRequests.includes(args.route))
   );
 }
 

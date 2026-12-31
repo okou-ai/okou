@@ -1,13 +1,17 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
-import { screen, within } from "@testing-library/react";
+import { expect } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   artifact,
   findArtifactAction,
+  getButtonByName,
 } from "./artifact-catalog-test-helpers.ts";
 import { hostedSiteArtifactDetail } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
 import { findFastControl } from "../../okou-page/__tests__/chat-message-experience-test-helpers.ts";
@@ -19,6 +23,14 @@ import {
 
 export const stable = "https://studio-notes.okou.app/";
 export const temporary = "https://studio-notes-preview.example.org/";
+export function readySiteShareButton() {
+  return waitFor(() => {
+    const button = getButtonByName("Share artifact");
+    expect(button).toBeEnabled();
+    return button;
+  });
+}
+
 export async function openSharing(
   context: ReturnType<typeof testContext>,
   options: {
@@ -46,8 +58,8 @@ export async function openSharing(
     showBanner = true;
   const clipboard = context.mocks.browser.clipboardWriteText();
   const analytics = context.mocks.posthog();
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [entry], nextCursor: null });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(200, artifactSnapshot([entry]));
   });
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(200, detail);
@@ -155,7 +167,7 @@ export async function openSharing(
   });
   click(await findArtifactAction("Studio notes"));
   const shareLabel = "Share artifact";
-  const trigger = await findFastControl("button", shareLabel);
+  const trigger = await readySiteShareButton();
   click(trigger);
   const dialog = await screen.findByRole("dialog", { name: shareLabel });
   return {

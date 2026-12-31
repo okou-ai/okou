@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.ActivityFileFixture
 import ai.okou.android.OkouTheme
-import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.feature.conversation.R
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -25,12 +24,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import java.util.Base64
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -38,37 +37,6 @@ import org.robolectric.annotation.Config
 internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
     private val threadId = "10000000-0000-4000-8000-000000000101"
     private val requestId = "30000000-0000-4000-8000-000000000303"
-
-    private class FakeDocumentContinuation : ConversationDocumentContinuation {
-        val documentIds = mutableListOf<String>()
-
-        override fun recorded(threadId: String, actionId: String): FollowupDelivery? = null
-
-        override suspend fun send(
-            threadId: String,
-            actionId: String,
-            prompt: String,
-            sortEventId: String,
-        ): FollowupDelivery {
-            return FollowupDelivery.Sent
-        }
-
-        override suspend fun sendDocument(
-            threadId: String,
-            actionId: String,
-            prompt: String,
-            userMessage: SendRequestVariant1UserMessage,
-            sortEventId: String,
-        ): FollowupDelivery {
-            documentIds += actionId
-            return FollowupDelivery.Sent
-        }
-
-        override suspend fun observeInput(
-            threadId: String,
-            eventId: String,
-        ): ConversationInputObservation = ConversationInputObservation(threadId, eventId, null)
-    }
 
     private class FakeConfirmationClient(
         private val pendingPayload: McpElicitationPayload,
@@ -109,7 +77,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
     private fun encodePayload(json: String): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray(Charsets.UTF_8))
 
-    private val continuation = FakeDocumentContinuation()
+    private val continuation = RecordingDocumentContinuation()
     private lateinit var builtInRef: ConversationBuiltInCards
 
     private fun setCards(
@@ -121,7 +89,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         val scope = rememberCoroutineScope()
         val cards =
             remember(scope) {
-                val history = MutableStateFlow(ConversationUiState())
+                val history = continuation.history
                 val overlays = ConversationOverlayCoordinator(scope)
                 val options =
                     if (withOptions) {
@@ -166,12 +134,15 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
                 """{"v":1,"confirmation":"member","grant":{"slug":"calendar","toolName":"create_event"}}""",
             )
         val grantUrl = "$ElicitationPath$requestId?payload=$grantPayload&threadId=$threadId"
-        val grantAction =
-            classifyBuiltInConversationActionUrl(
-                PlatformUrlCandidate(grantUrl),
-                ConversationActionContext(threadId),
+        val candidate = PlatformUrlCandidate(grantUrl)
+        assertNull(
+            classifyBuiltInConversationActionUrl(candidate, ConversationActionContext(threadId)),
+        )
+        // The component still accepts a verified request, independently of transcript discovery.
+        val grantRequest =
+            checkNotNull(
+                parseElicitationRequest(grantUrl, checkNotNull(candidate.trustedUrl), threadId),
             )
-                as ConversationActionBlock.Elicitation
         val confirmations = FakeConfirmationClient(authoritativePayload)
         val approvalPresentation =
             object : ConversationApprovalPresentation {
@@ -199,7 +170,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         setCards(confirmations, approvalPresentation, withOptions = true) {
             Column(Modifier.width(360.dp)) {
                 OptionsActionCard(optionsRequest)
-                ElicitationActionCard(grantAction.request)
+                ElicitationActionCard(grantRequest)
             }
         }
 
@@ -208,8 +179,11 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         compose.onNode(selector).performClick()
         compose.onNode(hasText("Weekly")).assertIsDisplayed().performClick()
         compose.onNodeWithTag("options-action-confirm").performClick()
-        compose.waitUntil(5_000) { continuation.documentIds.isNotEmpty() }
-        assertEquals(optionsRequest.requestId, continuation.documentIds.first())
+        compose.waitUntil(5_000) { continuation.writes.isNotEmpty() }
+        assertEquals(
+            optionsRequest.requestId,
+            continuation.writes.single { it.userMessage != null }.actionId,
+        )
 
         val allowLabel = compose.activity.getString(R.string.elicitation_allow)
         compose.waitUntil(5_000) {

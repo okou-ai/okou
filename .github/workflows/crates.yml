@@ -43,6 +43,7 @@ jobs:
       workspace-checks-needed: ${{ steps.detect.outputs.workspace-checks-needed }}
       ci-changed: ${{ steps.detect.outputs.ci-changed }}
       coverage-needed: ${{ steps.detect.outputs.coverage-needed }}
+      claude-archive-needed: ${{ steps.detect.outputs.claude-archive-needed }}
       guest-home-cleanup-needed: ${{ steps.detect.outputs.guest-home-cleanup-needed }}
       mitm-addon-test-inputs-changed: ${{ steps.detect.outputs.mitm-addon-test-inputs-changed }}
       mitm-addon-pricing-seed-changed: ${{ steps.detect.outputs.mitm-addon-pricing-seed-changed }}
@@ -150,7 +151,19 @@ jobs:
           # Keep these outside the generic Rust/CI aggregation above.
           check_crate guest-agent
           guest_home_cleanup_needed=$crate_changed
+          claude_archive_needed=false
           while IFS= read -r changed_file; do
+            case "$changed_file" in
+              .github/workflows/crates.yml | \
+              .github/scripts/download-verified.sh | \
+              crates/runner-storage/src/session_archive* | \
+              crates/guest-contracts/src/session_files* | \
+              crates/guest-contracts/src/session_source.rs | \
+              crates/runner/scripts/build-template.sh | \
+              crates/runner/tests/behavior/exec/claude-compact.py)
+                claude_archive_needed=true
+                ;;
+            esac
             case "$changed_file" in
               .github/workflows/crates.yml | \
               .github/scripts/checks/changed-base-ref.sh | \
@@ -160,6 +173,7 @@ jobs:
                 ;;
             esac
           done < "$changed_files"
+          echo "claude-archive-needed=$claude_archive_needed" >> "$GITHUB_OUTPUT"
           printf '%s\n' \
             "guest-home-cleanup-needed=$guest_home_cleanup_needed" >> "$GITHUB_OUTPUT"
           # Shared contract fixtures are stored under turbo but are read by
@@ -341,6 +355,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
+
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
@@ -404,6 +421,9 @@ jobs:
     if: needs.detect.outputs.workspace-checks-needed == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -477,8 +497,8 @@ jobs:
           apt-get install -y --no-install-recommends clang
           rm -rf /var/lib/apt/lists/*
           rustup target add wasm32-unknown-unknown
-          WASM_BINDGEN_VERSION=0.2.131
-          WASM_BINDGEN_SHA256=98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862
+          WASM_BINDGEN_VERSION=0.2.132
+          WASM_BINDGEN_SHA256=b541dbefbab6f8aa68dd86bc0f52a3877bd5ef042bc851639616536ead9bc630
           BINARYEN_VERSION=123
           BINARYEN_SHA256=e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe
           tmp_dir="$(mktemp -d)"
@@ -535,6 +555,9 @@ jobs:
       (needs.detect.outputs.guest-control-tests-changed == 'true' || needs.detect.outputs.ci-changed == 'true')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -636,6 +659,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
+
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
@@ -686,6 +712,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
+
       - name: Setup R2 sccache
         id: sccache
         if: >-
@@ -723,6 +752,23 @@ jobs:
         run: |
           cd crates
           cargo nextest run --workspace --all-targets --all-features --test-threads 8
+
+      - name: Resume Claude through two Session archive restores
+        if: needs.detect.outputs.claude-archive-needed == 'true'
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          version=$(sed -n 's/^CLAUDE_CODE_VERSION="\([^"]*\)"$/\1/p' crates/runner/scripts/build-template.sh)
+          url="https://downloads.claude.ai/claude-code-releases/${version:?}"
+          checksum=$(curl -fsSL --retry 3 --max-time 15 "$url/manifest.json" | jq -er '.platforms["linux-x64"].checksum')
+          bash .github/scripts/download-verified.sh "$url/linux-x64/claude" "$checksum" "$work/claude"
+          chmod 0700 "$work/claude"
+          cd crates
+          CLAUDE_TEST_BIN="$work/claude" cargo nextest run --workspace --all-targets --all-features \
+            --run-ignored only -E 'package(=runner-storage) & test(=session_archive::tests::prune::claude_continues_after_two_archive_restores)'
 
       - name: Report sccache statistics
         if: always() && steps.sccache.outputs.started == 'true'
@@ -771,6 +817,9 @@ jobs:
       needs.detect.outputs.runner-firewall-contract-inputs-changed == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Setup R2 sccache
         id: sccache
@@ -912,6 +961,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
       - name: Setup R2 sccache
         id: sccache
         if: >-
@@ -968,6 +1019,9 @@ jobs:
       TARGET_TRIPLE: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Setup R2 sccache
         id: sccache
@@ -1062,6 +1116,9 @@ jobs:
       TARGET_TRIPLE: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Setup R2 sccache
         id: sccache
@@ -1374,6 +1431,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
+
       - name: Resolve compiler cache architecture
         id: cache-target
         run: |
@@ -1503,6 +1563,9 @@ jobs:
       PRODUCER_ATTEMPT: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set stable Rust CI versions
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
 
       - name: Setup R2 sccache
         id: sccache

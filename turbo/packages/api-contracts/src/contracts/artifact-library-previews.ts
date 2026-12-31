@@ -16,7 +16,12 @@ export const artifactLibraryPreviewsContract = initContract().router({
     method: "POST",
     path: "/api/artifacts/catalog/previews",
     headers: authHeadersSchema,
-    body: object({ artifactIds: array(uuid()).min(1).max(60) }),
+    body: object({
+      artifactIds: array(uuid()).min(1).max(60),
+      expected: array(object({ id: uuid(), url: string() }))
+        .max(60)
+        .optional(),
+    }),
     responses: {
       200: object({ previews: array(previewSchema) }),
       400: apiErrorSchema,

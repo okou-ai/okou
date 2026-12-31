@@ -65,7 +65,7 @@ internal class MainActivityConfigChangesTest {
             compose.waitUntil(5_000) { hasBars(initialActivity.window, light = true) }
 
             compose.openChatListSettings()
-            compose.onNodeWithText("Color theme").performScrollTo().performClick()
+            compose.settingsRow("Color theme").performClick()
             compose.onNode(isSelectable() and hasText("Default")).assertExists()
             compose.waitUntil(5_000) {
                 val modal = ShadowDialog.getLatestDialog()?.window ?: return@waitUntil false
@@ -129,7 +129,7 @@ internal class MainActivityConfigChangesTest {
                 compose.onAllNodesWithContentDescription("Chats").fetchSemanticsNodes().isNotEmpty()
             }
             compose.openChatListSettings()
-            compose.onNodeWithText("Language").performScrollTo().performClick()
+            compose.settingsRow("Language").performClick()
             compose
                 .onNodeWithText("日本語")
                 .performScrollTo()

@@ -5,7 +5,7 @@
 #   curl -fsSL https://node.okou.ai | sh
 #
 # Environment overrides:
-#   OKOU_NODE_VERSION            Pin a specific release version
+#   OKOU_NODE_VERSION            Select a version for this installation
 #   OKOU_NODE_INSTALL_DIR        Destination directory (default: $HOME/.local/bin)
 #   OKOU_NODE_BASE_URL           Override single-release asset base URL
 #   OKOU_NODE_MANIFEST_URL       Override release manifest.json URL
@@ -60,12 +60,15 @@ Usage:
   curl -fsSL https://node.okou.ai | sh -s -- --install-only
 
 Environment overrides:
-  OKOU_NODE_VERSION            Pin a specific release version
+  OKOU_NODE_VERSION            Select a version for this installation
   OKOU_NODE_INSTALL_DIR        Destination directory (default: $HOME/.local/bin)
   OKOU_NODE_BASE_URL           Override single-release asset base URL
   OKOU_NODE_MANIFEST_URL       Override release manifest.json URL
   OKOU_NODE_RELEASE_URL_PREFIX Override release download URL prefix
   OKOU_NODE_VERIFY_ATTESTATION Set to 1 to require `gh attestation verify`
+
+Version and URL overrides apply only to this installation.
+Later updates use the official release feed.
 EOF
       exit 0
       ;;
@@ -233,7 +236,7 @@ STAGED_BIN=$(mktemp "${INSTALL_DIR}/.okou-node.tmp.XXXXXX")
 cp "${TMP_DIR}/${ASSET}" "$STAGED_BIN"
 chmod 755 "$STAGED_BIN"
 # Check the verified executable before replacing a working installation.
-# A pinned release advertises the commands it supports through top-level help.
+# The selected release advertises the commands it supports through top-level help.
 commands=$("$STAGED_BIN" --help </dev/null) || {
   say "Okou Node could not start. Check system compatibility and try again." "Okou Node 无法启动，请检查系统兼容性后重试。" >&2
   exit 1

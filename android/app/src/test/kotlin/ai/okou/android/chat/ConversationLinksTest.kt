@@ -30,6 +30,20 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
     }
 
     @Test
+    fun onlyTrustedCurrentThreadBrowserPathsBecomeCards() {
+        val path = "/browsers/$threadId"
+        for (value in listOf(path, "https://app.okou.ai$path?mode=view#screen")) {
+            assertEquals(
+                ExternalConversationActionBlock.BrowserSession(value, threadId),
+                action(value),
+            )
+        }
+        assertNull(action("/browsers/$otherThreadId"))
+        assertNull(action("https://example.org$path"))
+        assertNull(action("https://app.okou.ai.evil.test$path"))
+    }
+
+    @Test
     fun streamingPartialBankingLinksWaitForATerminatingBoundary() {
         val url = bankingBlock.originalUrl
         assertFalse(bareLinks("Approve at $url").single().terminated)
@@ -38,7 +52,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
     }
 
     @Test
-    fun ambiguousAndCrossThreadClaimsAreUnavailable() {
+    fun oldBankingClaimsCannotCreateCards() {
         val url = bankingBlock.originalUrl
         val context = ConversationActionContext(bankingRequest.threadId)
         for (invalid in
@@ -49,14 +63,14 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                 "$url#fragment",
                 "$url&reason=%ZZ",
                 url.replace(bankingRequest.threadId, BANK_ACCOUNT),
-            )) assertTrue(
+            )) assertNull(
             invalid,
-            classifyConversationActionUrl(invalid, context) is ConversationActionBlock.Unavailable,
+            classifyConversationActionUrl(invalid, context),
         )
     }
 
     @Test
-    fun bareRelativeRemoteBatchUrlsAreHintedScannedAndPromoted() {
+    fun bareRemoteBatchLinksRemainOrdinaryLinks() {
         val item =
             """{"deviceId":"$deviceId","service":"control","reason":"Build","operations":["exec"]}"""
         val absolute =
@@ -73,9 +87,8 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         assertTrue(mayContainUrlCandidate("Approve $relative"))
 
         assertEquals(listOf(relative), bareLinks("Approve $relative ").map { it.destination })
-        val card = action(relative) as ExternalConversationActionBlock.RemoteDevice
-        assertEquals(listOf("Build"), card.request.batch?.items?.map { it.reason })
-        assertNull(action("https://example.org$relative"))
-        assertUnavailable("/remote/permissions/batch")
+        assertNull(action(relative))
+        assertNull(action(absolute.toString()))
+        assertNull(action("/remote/permissions/batch"))
     }
 }

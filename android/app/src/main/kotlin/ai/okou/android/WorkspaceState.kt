@@ -81,14 +81,11 @@ import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.web.AuthenticatedWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
-import ai.okou.android.workflows.WorkflowDraftHandoff
 import android.content.Context
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -147,6 +144,7 @@ internal data class WorkspaceInputs(
     val isWorkspaceAdmin: Boolean = false,
     val renderContext: Context,
     val mermaidRenderer: ConversationMermaidRenderer,
+    val retryStartup: () -> Unit = {},
 )
 
 @Stable
@@ -193,8 +191,6 @@ internal class WorkspaceChromeState(
     val conversations: ConversationUiState,
     val forYouPages: ForYouPageState,
     val listPositions: List<LazyListState>,
-    val settingsPosition: ScrollState,
-    val developerOptionsPosition: ScrollState,
     val workflowPageState: WorkspacePageState,
     val workflowDirectoryPosition: LazyListState,
     val connectorPosition: LazyListState,
@@ -407,6 +403,9 @@ internal class WorkspaceState(
     var sessionStage by mutableStateOf(SessionStage.LoadingWorkspace)
     val workspaceReady: Boolean
         get() = sessionStage == SessionStage.Ready
+
+    val cachedStartupFailed: Boolean
+        get() = sessionStage == SessionStage.Unavailable && models.chats == null
 
     var hasPendingNotification by mutableStateOf(false)
     var draftHandoff by mutableStateOf<WorkflowDraftHandoff?>(null)
@@ -760,8 +759,6 @@ internal fun rememberWorkspaceState(
     val savedCodeVisit = rememberConversationCodeVisit()
     val listPositions =
         ChatListFilter.entries.map { filter -> key(filter) { rememberLazyListState() } }
-    val settingsPosition = rememberScrollState()
-    val developerOptionsPosition = rememberScrollState()
     val conversations = rememberConversationUiState()
 
     val chatScoped = remember(models.chats) { WorkspaceChatScopedState() }
@@ -793,7 +790,7 @@ internal fun rememberWorkspaceState(
     // Window configuration changes on resize. IME insets only change the space inside the panes.
     val window = currentWindowSizeDp()
     val listWidth = workspaceListPaneWidth(window.width, window.height)
-    val draftHandoff = models.workflows?.draftHandoff?.collectAsStateWithLifecycle()?.value
+    val draftHandoff = models.workflowDrafts?.handoff?.collectAsStateWithLifecycle()?.value
     val customConnectorHubFlow =
         remember(models.connectors) {
             models.connectors
@@ -825,7 +822,13 @@ internal fun rememberWorkspaceState(
             missingChat = stringResource(UiR.string.history_missing),
             historyFailed = stringResource(ConversationR.string.history_failed),
             missingMessage = stringResource(R.string.chat_search_message_unavailable),
-            workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt),
+            workflowCreationPrompt =
+                stringResource(
+                    workflowLabel(
+                        R.string.workflow_creation_prompt,
+                        R.string.skill_creation_prompt,
+                    ),
+                ),
             cloudComputersTitle = stringResource(RemoteDevicesR.string.computers_cloud_title),
         )
 
@@ -835,8 +838,6 @@ internal fun rememberWorkspaceState(
                 conversations = conversations,
                 forYouPages = forYouPages,
                 listPositions = listPositions,
-                settingsPosition = settingsPosition,
-                developerOptionsPosition = developerOptionsPosition,
                 workflowPageState = workflowPageState,
                 workflowDirectoryPosition = workflowDirectoryPosition,
                 connectorPosition = connectorPosition,

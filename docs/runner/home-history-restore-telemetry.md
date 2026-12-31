@@ -27,6 +27,22 @@ On a local miss with `sessionRestore` enabled, an eligible Runner first tries a
 The CLI still decides whether to continue. Keep session IDs, paths, signed
 URLs, hashes and contents out of labels.
 
+## Home handoff across Runner processes
+
+For a follow-up with a known terminal predecessor, disk checkout must verify
+the image generation under the entry lock. An older image can still be valid
+on disk when the intervening Run could not publish. Treat a different generation
+as a miss and apply the same source requirement to an eligible Session restore.
+This check is independent of routing preference and survives its expiry.
+
+The replacement accepts the dispatch before checking out Home. This lets the
+predecessor's completion request return so the Guest can exit and the old
+Runner can stop the sandbox and publish the image. Only a contended checkout
+uses the remaining time in the original one-second window. Cancellation ends
+that wait. An expired deadline still allows an immediate generation check.
+HTTP 429 `busy` describes dispatch admission and does not measure Home lock
+contention.
+
 ## Measuring startup reuse
 
 For each Run with a reuse key, keep the last `runner_sandbox_startup` by
@@ -237,13 +253,13 @@ Sandbox preparation rollback does not emit these cleanup timings.
 | `runner_host_cleanup_guest_logs`         | Parallel best-effort copies and appending stream diagnostics     |
 | `runner_proxy_unregister`                | Registry lock acquisition through removal and locked publication |
 | `runner_host_cleanup_connector_runtime`  | Connector unregistration, even after a registry error            |
-| `runner_host_cleanup_addon_observation`  | Waiting for a receipt after publication and connector cleanup    |
 
 Cleanup success requires RPC shutdown and registry publication to succeed.
-The logs operation measures completion of the attempt. An addon observation
-succeeds when a coherent receipt arrives, including a superseded or rejected
-result. A missing reply does not undo publication or fail cleanup. Optional
-services without a target emit no timing. Treat missing observations as unknown.
+The logs operation measures completion of the attempt. After registry
+publication and connector cleanup, the proxy observes the addon receipt in
+the background. The receipt logs include `observation_ms` for the exchange.
+A missing receipt leaves application unconfirmed and does not fail cleanup.
+Older Runners include the receipt wait in host cleanup.
 
 The `runner_proxy_unregister_*` timings are children of the registry interval.
 `publish` itself contains `publish_queue` and `publish_write`. Avoid adding

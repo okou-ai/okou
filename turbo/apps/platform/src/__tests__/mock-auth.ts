@@ -251,10 +251,6 @@ function clearMockedAuth() {
   mockedClerk.load = mockedClerkLoad;
   mockedClerkLoad.mockReset();
   mockedClerkLoad.mockImplementation(defaultLoadImpl);
-  mockedClerk.clientSignInCreate.mockReset();
-  mockedClerk.clientSignInCreate.mockImplementation(
-    defaultClientSignInCreateImpl,
-  );
   mockedClerk.buildUrlWithAuth.mockReset();
   mockedClerk.buildUrlWithAuth.mockImplementation(defaultBuildUrlWithAuthImpl);
   mockedClerk.buildSignInUrl.mockReset();
@@ -318,20 +314,6 @@ const defaultSessionTouchImpl: SessionTouchImpl = () => {
   return Promise.resolve();
 };
 const sessionTouch = vi.fn<SessionTouchImpl>(defaultSessionTouchImpl);
-
-function defaultClientSignInCreateImpl(_params: {
-  strategy: "ticket";
-  ticket: string;
-}) {
-  return Promise.resolve({
-    status: "complete",
-    createdSessionId: "test-created-session-id",
-  });
-}
-
-const clientSignInCreate = vi.fn<typeof defaultClientSignInCreateImpl>(
-  defaultClientSignInCreateImpl,
-);
 
 const defaultBuildUrlWithAuthImpl = (to: string) => {
   return to;
@@ -530,7 +512,6 @@ export const mockedClerk = {
   },
   sessionGetToken,
   sessionTouch,
-  clientSignInCreate,
   client: {
     reload: vi.fn<
       () => Promise<{
@@ -545,9 +526,6 @@ export const mockedClerk = {
     >(),
     get sessions() {
       return internalMockedClientSessions;
-    },
-    signIn: {
-      create: clientSignInCreate,
     },
   },
   openUserProfile: vi.fn<BrowserClerk["openUserProfile"]>(),

@@ -13,7 +13,16 @@
     <string name="composer_slash_workflow">वर्कफ़्लो</string>
     <string name="composer_personal_skill">निजी स्किल</string>
     <string name="composer_workspace_skill">वर्कस्पेस की स्किल</string>
+    <string name="composer_project_skill">प्रोजेक्ट स्किल</string>
     <string name="composer_skills_loading">स्किल लोड हो रही हैं</string>
     <string name="composer_skills_failed">स्किल लोड नहीं हो सकीं</string>
     <string name="composer_slash_no_match">कोई मेल खाता वर्कफ़्लो या स्किल नहीं मिला</string>
+    <string name="composer_okou_skill">Okou स्किल</string>
+    <string name="composer_skill_all">सभी स्किल</string>
+    <string name="composer_skill_empty">कोई स्किल उपलब्ध नहीं है</string>
+    <string name="composer_skill_loading">स्किल लोड हो रही हैं</string>
+    <string name="composer_skill_no_match">कोई मेल खाती स्किल नहीं मिली</string>
+    <string name="composer_skill_read_failed">स्किल कुछ समय के लिए उपलब्ध नहीं हैं</string>
+    <string name="composer_skill_search">स्किल खोजें</string>
+    <string name="composer_skill_title">स्किल्स</string>
 </resources>

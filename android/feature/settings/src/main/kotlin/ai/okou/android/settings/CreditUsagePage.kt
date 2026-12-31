@@ -2,20 +2,25 @@ package ai.okou.android.settings
 
 import ai.okou.android.EqualWidthTabs
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LazySettingsPage
 import ai.okou.android.LocalActivityDates
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonGroup
 import ai.okou.android.OkouSkeletonLine
+import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsPageColumn
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
@@ -30,13 +35,12 @@ import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowClickable
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -46,6 +50,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -56,7 +64,6 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -65,16 +72,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
@@ -96,22 +100,22 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 import kotlin.time.Instant
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 
 private val CreditUsageTailThreshold = 240.dp
+private val CreditUsageRowMinHeight = 72.dp
 
-@Immutable
-private sealed interface CreditUsageSelectionKey {
-    data class Thread(val threadId: String) : CreditUsageSelectionKey
+// The controls and the summary precede the first data row in either tab.
+private const val FirstUsageRow = 2
 
-    data object UnavailableThread : CreditUsageSelectionKey
+private val CreditUsageRecordRow.rowKey: String
+    get() = threadId?.let { "thread:$it" } ?: "unavailable"
 
-    data class Member(val userId: String) : CreditUsageSelectionKey
-}
+private val TeamMemberUsageItem.rowKey: String
+    get() = "member:$userId"
 
 private data class CreditUsageRowDetail(
-    val key: CreditUsageSelectionKey,
+    val key: String,
     val title: String,
     val subtitle: String?,
     val totalCredits: Double,
@@ -120,13 +124,13 @@ private data class CreditUsageRowDetail(
 )
 
 @Composable
-fun ColumnScope.CreditUsagePage(
+fun CreditUsagePage(
     workspaceName: String,
     model: CreditUsageSettings?,
     timezone: String,
     showTeamTab: Boolean,
     orgMembers: List<WorkspaceMemberProfile>,
-    scroll: ScrollState,
+    progress: @Composable () -> Unit = {},
     onOpenChat: (String) -> Unit,
     startupReadFailed: Boolean = false,
 ) {
@@ -147,47 +151,13 @@ fun ColumnScope.CreditUsagePage(
         LaunchedEffect(model, timezone) { model.setTimezone(timezone) }
         LaunchedEffect(model, showTeamTab) { model.setAdmin(showTeamTab) }
     }
-    val tailThresholdPx = with(LocalDensity.current) { CreditUsageTailThreshold.roundToPx() }
-    if (activated && active && model != null) {
-        LaunchedEffect(
-            model,
-            scroll,
-            state.selectedTab,
-            state.myRange,
-            state.timezone,
-            state.mySyncPending,
-            state.myData.value?.rows?.size,
-            state.myData.value?.hasMore,
-            state.loadingMore,
-            state.loadMoreFailed,
-        ) {
-            if (
-                state.selectedTab != CreditUsageTab.Mine ||
-                    state.mySyncPending ||
-                    state.loadingMore ||
-                    state.loadMoreFailed ||
-                    state.myData.value?.hasMore != true
-            ) {
-                return@LaunchedEffect
-            }
-            // The previous page's scroll limit can still be at the tail until the new rows lay out.
-            withFrameNanos {}
-            snapshotFlow {
-                val max = scroll.maxValue
-                scroll.viewportSize > 0 &&
-                    (max == 0 || scroll.value >= (max - tailThresholdPx).coerceAtLeast(0))
-            }
-                .distinctUntilChanged()
-                .filter { it }
-                .collect { model.loadMore() }
-        }
-    }
     CreditUsageContent(
         workspaceName = workspaceName,
         state = state,
         showTeamTab = showTeamTab,
         orgMembers = orgMembers,
-        myRowPositions = rememberUsageRowPositions(model, scroll, state),
+        progress = progress,
+        onLoadMore = if (activated && active && model != null) model::loadMore else null,
         waitingForWorkspace = model == null,
         startupReadFailed = startupReadFailed,
         onSelectTab = { model?.selectTab(it) },
@@ -197,12 +167,13 @@ fun ColumnScope.CreditUsagePage(
 }
 
 @Composable
-internal fun ColumnScope.CreditUsageContent(
+internal fun CreditUsageContent(
     workspaceName: String,
     state: CreditUsageState,
     showTeamTab: Boolean,
     orgMembers: List<WorkspaceMemberProfile>,
-    myRowPositions: UsageRowPositions? = null,
+    progress: @Composable () -> Unit = {},
+    onLoadMore: (() -> Unit)? = null,
     waitingForWorkspace: Boolean = false,
     startupReadFailed: Boolean = false,
     onSelectTab: (CreditUsageTab) -> Unit,
@@ -215,9 +186,10 @@ internal fun ColumnScope.CreditUsageContent(
             CreditUsageTab.Mine -> state.myRange
             CreditUsageTab.Team -> state.teamRange
         }
+    val list = key(activeTab, activeRange, state.timezone) { rememberLazyListState() }
     var selectedKey by
         remember(activeTab, activeRange, state.timezone) {
-            mutableStateOf<CreditUsageSelectionKey?>(null)
+            mutableStateOf<String?>(null)
         }
     val personalRows =
         if (activeTab == CreditUsageTab.Mine) state.myData.value?.rows.orEmpty() else emptyList()
@@ -237,64 +209,125 @@ internal fun ColumnScope.CreditUsageContent(
         } else {
             emptyMap()
         }
-    val selectedPersonalRow = selectedKey?.let { key ->
-        personalRows.firstOrNull { key.matches(it) }
-    }
-    val selectedTeamMember =
-        (selectedKey as? CreditUsageSelectionKey.Member)?.let { key ->
-            teamMembers.firstOrNull { it.userId == key.userId }
-        }
+    val personalIndex =
+        selectedKey?.let { key -> personalRows.indexOfFirst { it.rowKey == key } } ?: -1
+    val memberIndex =
+        selectedKey?.let { key -> teamMembers.indexOfFirst { it.rowKey == key } } ?: -1
+    val selectedPersonalRow = personalRows.getOrNull(personalIndex)
+    val selectedTeamMember = teamMembers.getOrNull(memberIndex)
     val hasSelection = selectedPersonalRow != null || selectedTeamMember != null
     if (selectedKey != null && !hasSelection) {
         SideEffect { selectedKey = null }
     }
     var returning by remember(selectedKey) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    val rowModifier: (CreditUsageSelectionKey) -> Modifier = { key ->
-        if (returning && key == selectedKey) Modifier.focusRequester(focus) else Modifier
+    val rowModifier: (String) -> Modifier = { key ->
+        if (key == selectedKey) Modifier.focusRequester(focus).then(PreserveReturnRowPosition)
+        else Modifier
     }
-    SettingsDetailStatus(stringResource(R.string.settings_credit_usage_scope, workspaceName))
-    if (showTeamTab) {
-        CreditUsageTabBar(current = activeTab, onSelect = onSelectTab)
+    val page = state.myData.value
+    if (state.selectedTab == CreditUsageTab.Mine && page != null) {
+        KeepUsageAnchor(list, personalRows)
+        if (
+            onLoadMore != null &&
+                page.hasMore &&
+                !state.mySyncPending &&
+                !state.loadingMore &&
+                !state.loadMoreFailed
+        ) {
+            LoadMoreUsage(list, page, onLoadMore)
+        }
     }
-    WorkspaceFilterRow(
-        options = ModelUsageRange.entries,
-        selected = activeRange,
-        role = Role.RadioButton,
-        label = { stringResource(it.labelRes) },
-        modifier = Modifier.fillMaxWidth(),
-        ground = LocalOkouColors.current.groupedBackground,
-        onSelect = onSelectRange,
-    )
-    when (activeTab) {
-        CreditUsageTab.Mine ->
-            MyCreditUsageBody(
-                range = state.myRange,
-                read = state.myData,
-                dates = dates,
-                positions = myRowPositions,
-                loadingMore = state.loadingMore,
-                loadMoreFailed = state.loadMoreFailed,
-                waitingForWorkspace = waitingForWorkspace,
-                startupReadFailed = startupReadFailed,
-                rowModifier = rowModifier,
-                onSelectDetail = { selectedKey = it },
-            )
-        CreditUsageTab.Team ->
-            TeamCreditUsageBody(
-                range = state.teamRange,
-                read = state.teamData,
-                members = teamMembers,
-                profilesById = profilesById,
-                waitingForWorkspace = waitingForWorkspace,
-                startupReadFailed = startupReadFailed,
-                rowModifier = rowModifier,
-                onSelectDetail = { selectedKey = it },
-            )
+    val maxCredits =
+        remember(personalRows, teamMembers) {
+            (personalRows.maxOfOrNull { it.credits }
+                    ?: teamMembers.maxOfOrNull { it.creditsCharged }
+                    ?: 1.0)
+                .coerceAtLeast(1.0)
+        }
+    val teamTotal = remember(teamMembers) { teamMembers.sumOf { it.creditsCharged } }
+    LazySettingsPage(list, progress = progress) {
+        item(key = "controls") {
+            SettingsPageColumn(Modifier.padding(bottom = 24.dp)) {
+                SettingsDetailStatus(
+                    stringResource(R.string.settings_credit_usage_scope, workspaceName),
+                )
+                if (showTeamTab) {
+                    CreditUsageTabBar(current = activeTab, onSelect = onSelectTab)
+                }
+                WorkspaceFilterRow(
+                    options = ModelUsageRange.entries,
+                    selected = activeRange,
+                    role = Role.RadioButton,
+                    label = { stringResource(it.labelRes) },
+                    modifier = Modifier.fillMaxWidth(),
+                    ground = LocalOkouColors.current.groupedBackground,
+                    onSelect = onSelectRange,
+                )
+            }
+        }
+        when {
+            personalRows.isNotEmpty() && page != null -> {
+                val footer = state.loadingMore || state.loadMoreFailed
+                usageGroup(
+                    rows = personalRows,
+                    key = { it.rowKey },
+                    totalCredits = page.totalCredits,
+                    count = page.pagination.total.coerceAtLeast(personalRows.size),
+                    countRes = R.plurals.settings_credit_usage_thread_count,
+                    footer =
+                        if (footer) {
+                            { UsagePagingFooter(state.loadingMore) }
+                        } else null,
+                ) { row ->
+                    PersonalUsageRow(row, dates, maxCredits, rowModifier(row.rowKey)) {
+                        selectedKey = row.rowKey
+                    }
+                }
+            }
+            teamMembers.isNotEmpty() -> {
+                usageGroup(
+                    rows = teamMembers,
+                    key = { it.rowKey },
+                    totalCredits = teamTotal,
+                    count = teamMembers.size,
+                    countRes = R.plurals.settings_credit_usage_member_count,
+                ) { member ->
+                    TeamUsageRow(
+                        member,
+                        profilesById[member.userId],
+                        maxCredits,
+                        rowModifier(member.rowKey),
+                    ) {
+                        selectedKey = member.rowKey
+                    }
+                }
+            }
+            else ->
+                item {
+                    CreditUsageStatus(
+                        state,
+                        activeTab,
+                        activeRange,
+                        waitingForWorkspace,
+                        startupReadFailed,
+                    )
+                }
+        }
     }
     if (hasSelection && returning) {
         val input = LocalInputModeManager.current
-        LaunchedWhenInteractive(selectedKey, enabled = LocalWindowInfo.current.isWindowFocused) {
+        val index = FirstUsageRow + maxOf(personalIndex, memberIndex)
+        LaunchedWhenInteractive(
+            selectedKey,
+            index,
+            enabled = LocalWindowInfo.current.isWindowFocused,
+        ) {
+            if (
+                list.layoutInfo.visibleItemsInfo.none { it.key == selectedKey && it.index == index }
+            ) {
+                list.scrollToItem(index)
+            }
             focus.restoreFocusIfKeyboard(input)
             selectedKey = null
         }
@@ -367,17 +400,6 @@ private fun CreditUsageTabBar(current: CreditUsageTab, onSelect: (CreditUsageTab
     }
 }
 
-private fun CreditUsageRecordRow.selectionKey(): CreditUsageSelectionKey =
-    if (threadId == null) CreditUsageSelectionKey.UnavailableThread
-    else CreditUsageSelectionKey.Thread(threadId)
-
-private fun CreditUsageSelectionKey.matches(row: CreditUsageRecordRow): Boolean =
-    when (this) {
-        is CreditUsageSelectionKey.Thread -> row.threadId == threadId
-        CreditUsageSelectionKey.UnavailableThread -> row.threadId == null
-        is CreditUsageSelectionKey.Member -> false
-    }
-
 private fun personalRowTitle(
     row: CreditUsageRecordRow,
     unavailableTitle: String,
@@ -425,7 +447,7 @@ private fun rememberSelectedPersonalCreditUsageDetail(
         }
     return remember(row.threadId, title, subtitle, row.credits, segments) {
         CreditUsageRowDetail(
-            key = row.selectionKey(),
+            key = row.rowKey,
             title = title,
             subtitle = subtitle,
             totalCredits = row.credits,
@@ -445,7 +467,7 @@ private fun rememberSelectedTeamCreditUsageDetail(
         remember(member.userId, member.email, profile) { formatTeamMemberHeader(member, profile) }
     return remember(member.userId, header, member.creditsCharged, segments) {
         CreditUsageRowDetail(
-            key = CreditUsageSelectionKey.Member(member.userId),
+            key = member.rowKey,
             title = header.first,
             subtitle = header.second,
             totalCredits = member.creditsCharged,
@@ -455,220 +477,222 @@ private fun rememberSelectedTeamCreditUsageDetail(
 }
 
 @Composable
-private fun MyCreditUsageBody(
-    range: ModelUsageRange,
-    read: SettingsRead<CreditUsageRecordPage>,
-    dates: LocalActivityDates?,
-    positions: UsageRowPositions?,
-    loadingMore: Boolean,
-    loadMoreFailed: Boolean,
-    waitingForWorkspace: Boolean,
-    startupReadFailed: Boolean,
-    rowModifier: (CreditUsageSelectionKey) -> Modifier,
-    onSelectDetail: (CreditUsageSelectionKey) -> Unit,
-) {
-    val page = read.value
-    when {
-        page == null && (startupReadFailed || read.unavailable) -> SettingsReadError()
-        page == null -> {
-            val showSkeleton =
-                rememberContentPresentationSkeleton(
-                    read.initialReadStartedAt,
-                    preparing = waitingForWorkspace,
-                )
-            CreditUsageSkeleton(visible = showSkeleton)
-        }
-        page.rows.isEmpty() -> {
-            CreditUsageEmptyState(
-                title =
-                    stringResource(
-                        if (range == ModelUsageRange.BillingPeriod) {
-                            R.string.settings_credit_usage_empty_billing_period_title
-                        } else {
-                            R.string.settings_credit_usage_empty_range_title
-                        },
-                    ),
-                body = stringResource(R.string.settings_credit_usage_empty_mine_body),
-            )
-        }
-        else -> {
-            DisposableEffect(positions, page.rows) {
-                positions?.capture()
-                onDispose { positions?.release() }
-            }
-            val locale = LocalLocale.current.platformLocale
-            val unavailableTitle = stringResource(R.string.settings_credit_usage_unavailable_thread)
-            val untitledTitle = stringResource(R.string.settings_credit_usage_untitled)
-            val maxCredits =
-                remember(page.rows) {
-                    page.rows.maxOfOrNull { it.credits }?.coerceAtLeast(1.0) ?: 1.0
-                }
-            val count = page.pagination.total.coerceAtLeast(page.rows.size)
-            val countText =
-                pluralStringResource(
-                    R.plurals.settings_credit_usage_thread_count,
-                    count,
-                    remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(count),
-                )
-            SettingsGroup {
-                CreditUsageSummaryHeader(totalCredits = page.totalCredits, countLabel = countText)
-                SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                page.rows.forEachIndexed { index, row ->
-                    val rowKey = row.selectionKey()
-                    key(rowKey) {
-                        if (index > 0)
-                            SettingsDivider(startInset = OkouListDefaults.DividerInsetWithAccount)
-                        val title =
-                            remember(row.threadId, row.title, unavailableTitle, untitledTitle) {
-                                personalRowTitle(
-                                    row,
-                                    unavailableTitle = unavailableTitle,
-                                    untitledTitle = untitledTitle,
-                                )
-                            }
-                        val timestamp =
-                            remember(row.lastActivityAt, dates) {
-                                dates?.let { formatCreditUsageTimestamp(row.lastActivityAt, it) }
-                            }
-                        val barSegments =
-                            remember(row.breakdown) { buildCreditUsageBarSegments(row.breakdown) }
-                        val onRowClick =
-                            remember(onSelectDetail, rowKey) { { onSelectDetail(rowKey) } }
-                        CreditUsageRow(
-                            modifier = rowModifier(rowKey),
-                            positions = positions,
-                            title = title,
-                            subtitle = timestamp,
-                            unavailable = row.threadId == null,
-                            credits = row.credits,
-                            maxCredits = maxCredits,
-                            segments = barSegments,
-                            onClick = onRowClick,
-                        )
-                    }
-                }
-                if (loadingMore) {
-                    SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                    val loadingLabel = stringResource(R.string.settings_credit_usage_loading_more)
-                    Box(
-                        Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        OkouCircularProgressIndicator(
-                            Modifier.size(OkouIconSize.standard).semantics {
-                                contentDescription = loadingLabel
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            strokeWidth = 2.dp,
-                        )
-                    }
-                } else if (loadMoreFailed) {
-                    SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                    Text(
-                        stringResource(UiR.string.okou_load_more_failed),
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+private fun KeepUsageAnchor(list: LazyListState, rows: List<CreditUsageRecordRow>) {
+    SideEffect {
+        if (list.isScrollInProgress || !list.canScrollBackward) return@SideEffect
+        // An insertion can move a thread beyond the lazy list's nearby key map. Use the
+        // previous layout before the next measure and retain the first surviving row.
+        for (item in list.layoutInfo.visibleItemsInfo) {
+            if (item.index < FirstUsageRow) continue
+            val oldIndex = item.index - FirstUsageRow
+            if (rows.getOrNull(oldIndex)?.rowKey == item.key) break
+            val index = rows.indexOfFirst { it.rowKey == item.key }
+            if (index >= 0) {
+                list.requestScrollToItem(FirstUsageRow + index, -item.offset)
+                break
             }
         }
     }
 }
 
 @Composable
-private fun TeamCreditUsageBody(
+private fun LoadMoreUsage(
+    list: LazyListState,
+    page: CreditUsageRecordPage,
+    onLoadMore: () -> Unit,
+) {
+    val threshold = with(LocalDensity.current) { CreditUsageTailThreshold.roundToPx() }
+    val minHeight = with(LocalDensity.current) { CreditUsageRowMinHeight.roundToPx() }
+    val count = FirstUsageRow + page.rows.size
+    LaunchedEffect(list, page.pagination.page, count, threshold, minHeight, onLoadMore) {
+        snapshotFlow {
+            val layout = list.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull() ?: return@snapshotFlow false
+            // The previous page can still occupy the viewport while the new items are pending.
+            if (
+                layout.totalItemsCount != count ||
+                    last.index < FirstUsageRow ||
+                    last.key == "paging"
+            )
+                return@snapshotFlow false
+            val hidden =
+                last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset
+            hidden + (count - last.index - 1) * minHeight <= threshold
+        }
+            .first { it }
+        onLoadMore()
+    }
+}
+
+@Composable
+private fun CreditUsageStatus(
+    state: CreditUsageState,
+    tab: CreditUsageTab,
     range: ModelUsageRange,
-    read: SettingsRead<TeamUsageSnapshot>,
-    members: List<TeamMemberUsageItem>,
-    profilesById: Map<String, WorkspaceMemberProfile>,
     waitingForWorkspace: Boolean,
     startupReadFailed: Boolean,
-    rowModifier: (CreditUsageSelectionKey) -> Modifier,
-    onSelectDetail: (CreditUsageSelectionKey) -> Unit,
 ) {
-    val snapshot = read.value
+    val mine = tab == CreditUsageTab.Mine
+    val read = if (mine) state.myData else state.teamData
     when {
-        snapshot == null && (startupReadFailed || read.unavailable) -> SettingsReadError()
-        snapshot == null -> {
-            val showSkeleton =
-                rememberContentPresentationSkeleton(
-                    read.initialReadStartedAt,
-                    preparing = waitingForWorkspace,
-                )
-            CreditUsageSkeleton(visible = showSkeleton)
-        }
-        range == ModelUsageRange.BillingPeriod && snapshot.period == null -> {
+        read.value == null && (startupReadFailed || read.unavailable) -> SettingsReadError()
+        read.value == null ->
+            OkouSkeletonGroup(
+                visible =
+                    rememberContentPresentationSkeleton(
+                        read.initialReadStartedAt,
+                        preparing = waitingForWorkspace,
+                    ),
+                loadingLabel = stringResource(R.string.settings_refreshing_credit_usage),
+            ) { modifier ->
+                CreditUsageSkeleton(modifier)
+            }
+        !mine && range == ModelUsageRange.BillingPeriod && state.teamData.value?.period == null ->
             CreditUsageEmptyState(
                 title = stringResource(R.string.settings_credit_usage_no_billing_period_title),
                 body = stringResource(R.string.settings_credit_usage_no_billing_period_body),
             )
-        }
-        members.isEmpty() -> {
+        else ->
             CreditUsageEmptyState(
                 title =
                     stringResource(
-                        if (range == ModelUsageRange.BillingPeriod) {
+                        if (range == ModelUsageRange.BillingPeriod)
                             R.string.settings_credit_usage_empty_billing_period_title
-                        } else {
-                            R.string.settings_credit_usage_empty_range_title
-                        },
+                        else R.string.settings_credit_usage_empty_range_title,
                     ),
-                body = stringResource(R.string.settings_credit_usage_empty_team_body),
+                body =
+                    stringResource(
+                        if (mine) R.string.settings_credit_usage_empty_mine_body
+                        else R.string.settings_credit_usage_empty_team_body,
+                    ),
+            )
+    }
+}
+
+private fun <T> LazyListScope.usageGroup(
+    rows: List<T>,
+    key: (T) -> String,
+    totalCredits: Double,
+    count: Int,
+    @PluralsRes countRes: Int,
+    footer: (@Composable () -> Unit)? = null,
+    rowContent: @Composable (T) -> Unit,
+) {
+    val groupSize = 1 + rows.size + if (footer == null) 0 else 1
+    item(key = "summary", contentType = "summary") {
+        val locale = LocalLocale.current.platformLocale
+        val countText =
+            pluralStringResource(
+                countRes,
+                count,
+                remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(count),
+            )
+        OkouGroupedItem(0, groupSize) {
+            CreditUsageSummaryHeader(totalCredits, countText)
+        }
+    }
+    itemsIndexed(
+        rows,
+        key = { _, row -> key(row) },
+        contentType = { _, _ -> "usage" },
+    ) { index, row ->
+        OkouGroupedItem(
+            index + 1,
+            groupSize,
+            dividerInset =
+                if (index == rows.lastIndex) OkouListDefaults.DividerInset
+                else OkouListDefaults.DividerInsetWithAccount,
+        ) {
+            rowContent(row)
+        }
+    }
+    if (footer != null) {
+        item(key = "paging") { OkouGroupedItem(groupSize - 1, groupSize, content = footer) }
+    }
+}
+
+@Composable
+private fun PersonalUsageRow(
+    row: CreditUsageRecordRow,
+    dates: LocalActivityDates?,
+    maxCredits: Double,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val title =
+        personalRowTitle(
+            row,
+            unavailableTitle = stringResource(R.string.settings_credit_usage_unavailable_thread),
+            untitledTitle = stringResource(R.string.settings_credit_usage_untitled),
+        )
+    val timestamp =
+        remember(row.lastActivityAt, dates) {
+            dates?.let { formatCreditUsageTimestamp(row.lastActivityAt, it) }
+        }
+    CreditUsageRow(
+        modifier = modifier,
+        title = title,
+        subtitle = timestamp,
+        unavailable = row.threadId == null,
+        credits = row.credits,
+        maxCredits = maxCredits,
+        segments = remember(row.breakdown) { buildCreditUsageBarSegments(row.breakdown) },
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun TeamUsageRow(
+    member: TeamMemberUsageItem,
+    profile: WorkspaceMemberProfile?,
+    maxCredits: Double,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val (displayName, secondaryEmail) =
+        remember(member.userId, member.email, profile) {
+            formatTeamMemberHeader(member, profile)
+        }
+    CreditUsageRow(
+        modifier = modifier,
+        title = displayName,
+        subtitle = secondaryEmail,
+        memberId = member.userId,
+        credits = member.creditsCharged,
+        maxCredits = maxCredits,
+        segments = remember(member.breakdown) { buildCreditUsageBarSegments(member.breakdown) },
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun UsagePagingFooter(loading: Boolean) {
+    if (loading) {
+        val loadingLabel = stringResource(R.string.settings_credit_usage_loading_more)
+        Box(
+            Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            OkouCircularProgressIndicator(
+                Modifier.size(OkouIconSize.standard).semantics {
+                    contentDescription = loadingLabel
+                    liveRegion = LiveRegionMode.Polite
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                strokeWidth = 2.dp,
             )
         }
-        else -> {
-            val locale = LocalLocale.current.platformLocale
-            val totalCredits = remember(members) { members.sumOf { it.creditsCharged } }
-            val maxCredits =
-                remember(members) {
-                    members.maxOfOrNull { it.creditsCharged }?.coerceAtLeast(1.0) ?: 1.0
-                }
-            val count = members.size
-            val countText =
-                pluralStringResource(
-                    R.plurals.settings_credit_usage_member_count,
-                    count,
-                    remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(count),
-                )
-            SettingsGroup {
-                CreditUsageSummaryHeader(totalCredits = totalCredits, countLabel = countText)
-                SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                members.forEachIndexed { index, member ->
-                    val memberKey = CreditUsageSelectionKey.Member(member.userId)
-                    key(memberKey) {
-                        if (index > 0)
-                            SettingsDivider(startInset = OkouListDefaults.DividerInsetWithAccount)
-                        val profile = profilesById[member.userId]
-                        val (displayName, secondaryEmail) =
-                            remember(member.userId, member.email, profile) {
-                                formatTeamMemberHeader(member, profile)
-                            }
-                        val barSegments =
-                            remember(member.breakdown) {
-                                buildCreditUsageBarSegments(member.breakdown)
-                            }
-                        val onRowClick =
-                            remember(onSelectDetail, memberKey) { { onSelectDetail(memberKey) } }
-                        CreditUsageRow(
-                            modifier = rowModifier(memberKey),
-                            title = displayName,
-                            subtitle = secondaryEmail,
-                            memberId = member.userId,
-                            credits = member.creditsCharged,
-                            maxCredits = maxCredits,
-                            segments = barSegments,
-                            onClick = onRowClick,
-                        )
-                    }
-                }
-            }
-        }
+    } else {
+        Text(
+            stringResource(UiR.string.okou_load_more_failed),
+            modifier =
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -736,7 +760,6 @@ private fun CreditUsageRow(
     maxCredits: Double,
     segments: List<CreditUsageBarSegment>,
     onClick: () -> Unit,
-    positions: UsageRowPositions? = null,
     memberId: String? = null,
     unavailable: Boolean = false,
 ) {
@@ -748,13 +771,10 @@ private fun CreditUsageRow(
         modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = 72.dp)
+                .heightIn(min = CreditUsageRowMinHeight)
                 .settingsRowClickable(enabled = true, onClick = onClick)
                 .semantics(mergeDescendants = true) {}
-                .padding(
-                    16.dp,
-                ) // A moved row can skip placing its layout modifiers when its size is unchanged.
-                .then(positions?.modifier ?: Modifier),
+                .padding(16.dp),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -947,13 +967,10 @@ private fun CreditUsageBreakdownSheet(
 }
 
 @Composable
-private fun CreditUsageSkeleton(visible: Boolean) {
-    val loadingLabel = stringResource(R.string.settings_refreshing_credit_usage)
+private fun CreditUsageSkeleton(modifier: Modifier) {
     val typography = MaterialTheme.typography
-    val semantics =
-        if (visible) Modifier.semantics { contentDescription = loadingLabel } else Modifier
     SettingsGroup {
-        Column(Modifier.fillMaxWidth().alpha(if (visible) 1f else 0f).then(semantics)) {
+        Column(modifier.fillMaxWidth()) {
             // The summary's three lines and its legend, then the rows' own graphic, lines and bar.
             Column(
                 Modifier.fillMaxWidth().padding(16.dp),

@@ -381,6 +381,9 @@ export type McpElicitationField = zInfer<typeof mcpElicitationFieldSchema>;
 export type McpElicitationRequestedSchema = zInfer<
   typeof mcpElicitationRequestedSchema
 >;
+export const WORKSPACE_SOURCE =
+  /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets|calendar|people)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
+
 export type McpElicitationPayload = zInfer<typeof mcpElicitationPayloadSchema>;
 export type McpElicitationAction = zInfer<typeof mcpElicitationActionSchema>;
 export type McpElicitationContentValue = string | number | boolean | string[];
@@ -561,7 +564,7 @@ export function readToolCallback(message: string, requestId: string) {
   return { ...target.data, refused };
 }
 
-const elicitationActionPayloadSchema = union([
+export const elicitationActionPayloadSchema = union([
   mcpElicitationPayloadSchema,
   strictObject({
     v: literal(1),

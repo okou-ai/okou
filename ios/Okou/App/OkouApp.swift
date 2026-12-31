@@ -249,8 +249,11 @@ private struct WorkspaceRootView: View {
 
   var body: some View {
     // Every workspace view reads the session's graph from this one provider.
-    StoreProvider(store.graph) { workspace }
-      .environment(\.aiDataSharingGate, AIDataSharingGate(consent: store.aiDataSharingConsent))
+    StoreProvider(store.graph) {
+      workspace.modifier(WorkflowLabels(store: store))
+    }
+    .environment(\.aiDataSharingGate, AIDataSharingGate(consent: store.aiDataSharingConsent))
+    .environment(\.composerTemplates, store.composerTemplates)
   }
 
   private var workspace: some View {
@@ -454,6 +457,22 @@ private struct RestoredSidebarGate<Content: View>: View {
 
   var body: some View {
     if (shell ?? store.shell).hasRestoredSidebar { content }
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var workflowAsSkills = false
+}
+
+private struct WorkflowLabels: ViewModifier {
+  @ResolvedValue private var confirmed: WorkspaceFeatureSwitches.Confirmed?
+
+  init(store: WorkspaceStore) {
+    _confirmed = ResolvedValue(store.modelStore.featureSwitches)
+  }
+
+  func body(content: Content) -> some View {
+    content.environment(\.workflowAsSkills, confirmed?.switches?.workflowAsSkills == true)
   }
 }
 
@@ -680,6 +699,7 @@ private struct WorkspaceNewChatComposer: View {
           projectID: shell.newChatProjectID),
         workflowSource: store.composerWorkflows,
         placeholder: String(localized: "What can I help with?"),
+        offersTasks: true,
         project: shell.newChatProjectID.flatMap { id in
           (projects ?? store.projects.projects).first { $0.id == id }
         },

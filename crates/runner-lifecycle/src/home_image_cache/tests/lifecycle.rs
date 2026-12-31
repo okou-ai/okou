@@ -973,5 +973,221 @@ async fn incompatible_memory_layout_starts_with_a_fresh_home_on_upgrade_or_rollb
         let lease = f.lease("thread").await;
         assert_eq!(lease.result(), HomeCacheCheckoutResult::Miss);
         assert!(!old_image.exists());
+        assert!(
+            f.cache.entry_lock_path(&f.key("thread")).exists(),
+            "active lease returned after invalid-metadata cleanup must keep its lock file"
+        );
     }
+}
+
+#[tokio::test]
+async fn inventory_and_revalidation_do_not_create_locks_and_skip_foreign_scopes() {
+    use runner_host::paths::HomePaths;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let f = Fixture::new().await;
+    let foreign_cache = HomeImageCache::shared(
+        f.paths.clone(),
+        &HomePaths::with_root(f.dir.path().join("host")),
+        "foreign-runner-scope",
+    );
+    f.commit("mine", b"mine", "2026-10-19T10:00:00Z").await;
+    f.commit("mine-with-lock", b"locked", "2026-10-19T10:00:30Z")
+        .await;
+
+    // Commit an entry under a different cache scope in the same shared cache dir.
+    let foreign_run = RunId::new_v4();
+    let foreign_sandbox = sandbox::SandboxId::new_v4();
+    let foreign_lease = foreign_cache
+        .lease_active(HomeImageLeaseRequest {
+            identity: HomeImageLeaseIdentity {
+                run_id: foreign_run,
+                sandbox_id: foreign_sandbox,
+                profile_name: PROFILE,
+                rootfs_hash: ROOTFS,
+                reuse_key: Some("theirs"),
+                working_dir: CWD,
+                image_size_bytes: SIZE,
+            },
+            home_drive_available: true,
+        })
+        .await;
+    write_image(
+        &f.paths.active_home_image(&foreign_sandbox),
+        b"theirs",
+        SIZE,
+    );
+    assert!(
+        foreign_lease
+            .promote(
+                foreign_run,
+                HomeCacheTerminalStatus::Success,
+                "2026-10-19T10:01:00Z".to_owned(),
+                &StorageFingerprints::default(),
+            )
+            .await
+            .unwrap()
+    );
+
+    let mine_key = f.key("mine");
+    let mine_with_lock_key = f.key("mine-with-lock");
+    let foreign_key = foreign_cache.scoped_cache_key(PROFILE, "theirs", SIZE);
+    let deleted_key = f.key("deleted");
+    for key in [&mine_key, &foreign_key, &deleted_key] {
+        let _ = std::fs::remove_file(f.cache.entry_lock_path(key));
+    }
+    assert!(
+        f.cache.entry_lock_path(&mine_with_lock_key).exists(),
+        "test setup keeps one existing lock to exercise ExistingTryLock::Acquired"
+    );
+
+    let profiles = BTreeMap::from([(PROFILE, SIZE)]);
+    f.cache.reset_inventory_key_probe_count();
+    let inventory = f.cache.home_cache_inventory_for_profiles(&profiles).await;
+    let discovered: BTreeSet<String> = inventory
+        .states()
+        .into_iter()
+        .map(|state| state.reuse_key)
+        .collect();
+    assert_eq!(
+        discovered,
+        BTreeSet::from(["mine".to_owned(), "mine-with-lock".to_owned()])
+    );
+    assert_eq!(
+        f.cache.inventory_key_probe_count(),
+        2,
+        "foreign-scope entry must be skipped without probing its lock"
+    );
+    for key in [&mine_key, &foreign_key, &deleted_key] {
+        assert!(
+            !f.cache.entry_lock_path(key).exists(),
+            "inventory scan must not create missing lock for {key}"
+        );
+    }
+
+    let keys = BTreeSet::from([mine_key.clone(), deleted_key.clone()]);
+    let updates = f.cache.revalidate_home_cache_keys(&profiles, &keys).await;
+    assert_eq!(
+        updates.entries[&mine_key].as_ref().unwrap().reuse_key,
+        "mine"
+    );
+    assert!(updates.entries[&deleted_key].is_none());
+    assert!(
+        !f.cache.entry_lock_path(&mine_key).exists(),
+        "revalidation must not create missing lock for valid entry"
+    );
+    assert!(
+        !f.cache.entry_lock_path(&deleted_key).exists(),
+        "revalidation must not create lock for deleted entry"
+    );
+}
+
+#[tokio::test]
+async fn whole_entry_removal_retires_lock_while_active_lease_invalidation_preserves_it() {
+    let f = Fixture::new().await;
+
+    // 1. Whole-entry GC dry-run neither creates nor deletes locks; live GC retires the lock.
+    f.commit("stale", b"stale", "2026-10-19T10:00:00Z").await;
+    f.commit("stale-nolock", b"stale", "2026-10-19T10:00:10Z")
+        .await;
+    let stale_key = f.key("stale");
+    let stale_nolock_key = f.key("stale-nolock");
+    tokio::fs::remove_file(f.cache.entry_paths(&stale_key).metadata())
+        .await
+        .unwrap();
+    tokio::fs::remove_file(f.cache.entry_paths(&stale_nolock_key).metadata())
+        .await
+        .unwrap();
+    tokio::fs::remove_file(f.cache.entry_lock_path(&stale_nolock_key))
+        .await
+        .unwrap();
+    assert!(f.cache.entry_lock_path(&stale_key).exists());
+    assert!(!f.cache.entry_lock_path(&stale_nolock_key).exists());
+    assert!(f.cache.gc(true).await.unwrap() > 0);
+    assert!(
+        f.cache.entry_lock_path(&stale_key).exists(),
+        "dry-run GC must not remove an existing entry lock"
+    );
+    assert!(
+        !f.cache.entry_lock_path(&stale_nolock_key).exists(),
+        "dry-run GC must not create a missing entry lock"
+    );
+    assert!(f.cache.gc(false).await.unwrap() > 0);
+    assert!(!f.cache.entry_paths(&stale_key).entry_dir().exists());
+    assert!(!f.cache.entry_paths(&stale_nolock_key).entry_dir().exists());
+    assert!(
+        !f.cache.entry_lock_path(&stale_key).exists(),
+        "gc_whole_cache_entry must retire the entry lock"
+    );
+    assert!(
+        !f.cache.entry_lock_path(&stale_nolock_key).exists(),
+        "gc_whole_cache_entry must retire any lock acquired during removal"
+    );
+
+    // 2. Consuming promotion abandon retires the lock file.
+    f.commit("abandoned", b"abandoned", "2026-10-19T10:01:00Z")
+        .await;
+    let abandoned_key = f.key("abandoned");
+    let mut lease = f.lease("abandoned").await;
+    let _ = lease.home_drive_config().await.unwrap();
+    let promotion = lease
+        .into_promotion_context(HomeImagePromotionRequest {
+            run_id: RunId::new_v4(),
+            sandbox_id: sandbox::SandboxId::new_v4(),
+            terminal_status: HomeCacheTerminalStatus::NonzeroExit,
+            completed_at: "2026-10-19T10:02:00Z".to_owned(),
+            storage_fingerprints: StorageFingerprints::default(),
+        })
+        .unwrap();
+    assert!(promotion.abandon_unpublished("test_abandon").await.unwrap());
+    assert!(!f.cache.entry_paths(&abandoned_key).entry_dir().exists());
+    assert!(
+        !f.cache.entry_lock_path(&abandoned_key).exists(),
+        "abandon_unpublished must retire the entry lock after invalidating the entry"
+    );
+
+    // 3. Consuming invalidate_current retires the lock file.
+    f.commit("invalidated", b"invalidated", "2026-10-19T10:03:00Z")
+        .await;
+    let invalidated_key = f.key("invalidated");
+    let mut lease = f.lease("invalidated").await;
+    let _ = lease.home_drive_config().await.unwrap();
+    let promotion = lease
+        .into_promotion_context(HomeImagePromotionRequest {
+            run_id: RunId::new_v4(),
+            sandbox_id: sandbox::SandboxId::new_v4(),
+            terminal_status: HomeCacheTerminalStatus::NonzeroExit,
+            completed_at: "2026-10-19T10:04:00Z".to_owned(),
+            storage_fingerprints: StorageFingerprints::default(),
+        })
+        .unwrap();
+    assert!(
+        promotion
+            .invalidate_current("test_invalidate_current")
+            .await
+            .unwrap()
+    );
+    assert!(!f.cache.entry_paths(&invalidated_key).entry_dir().exists());
+    assert!(
+        !f.cache.entry_lock_path(&invalidated_key).exists(),
+        "invalidate_current must retire the entry lock after invalidating the entry"
+    );
+
+    // 4. Active lease invalidate(&self) keeps the entry lock file while lease is live.
+    f.commit("active", b"active", "2026-10-19T10:05:00Z").await;
+    let active_key = f.key("active");
+    let mut lease = f.lease("active").await;
+    let _ = lease.home_drive_config().await.unwrap();
+    assert!(
+        lease
+            .invalidate(RunId::new_v4(), "test_active_invalidate")
+            .await
+            .unwrap()
+    );
+    assert!(!f.cache.entry_paths(&active_key).entry_dir().exists());
+    assert!(
+        f.cache.entry_lock_path(&active_key).exists(),
+        "active HomeImageLease::invalidate(&self) must keep its entry lock file"
+    );
+    drop(lease);
 }

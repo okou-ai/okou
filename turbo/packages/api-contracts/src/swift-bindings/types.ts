@@ -1,4 +1,4 @@
-import { boolean, object, type ZodType } from "zod";
+import type { ZodType } from "zod";
 import { authContract } from "../contracts/auth";
 import {
   computerUseHostsContract,
@@ -14,7 +14,6 @@ import {
   enabledFeatureSwitchesResponseSchema,
   featureSwitchesResponseSchema,
 } from "../contracts/feature-switches";
-import { modelProviderResponseSchema } from "../contracts/model-providers";
 import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { orgContract } from "../contracts/org-routes";
 import { orgResponseSchema } from "../contracts/orgs";
@@ -57,7 +56,7 @@ export const swiftTypeBindings = [
 
   {
     schema: deviceNodeContract.register.responses[200].pick({
-      connectionGeneration: true,
+      endpointId: true,
       hostId: true,
       v3Channel: true,
       irohRelays: true,
@@ -132,19 +131,6 @@ export const swiftTypeBindings = [
     schema: remoteDevicesContract.list.responses[200],
     swiftTypeName: "RemoteDeviceDirectory",
     doc: ["`GET /api/remote-devices/directory` success body."],
-  },
-  {
-    schema: object({
-      provider: modelProviderResponseSchema.pick({
-        id: true,
-        type: true,
-        accountEmail: true,
-        planType: true,
-      }),
-      created: boolean(),
-    }),
-    swiftTypeName: "PersonalModelProviderUpsertResult",
-    doc: ["`POST /api/me/model-providers` success body."],
   },
   {
     schema: apiErrorSchema,

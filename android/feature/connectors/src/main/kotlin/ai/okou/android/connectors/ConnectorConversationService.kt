@@ -41,6 +41,7 @@ data class MemberApprovalReview(
 class ConnectorPermissionReview(
     private val catalog: ConnectorPermissionCatalog,
     val grants: Map<String, ConnectorPermissionGrant>,
+    internal val fromDirectory: Boolean,
 ) {
     val label: String
         get() = catalog.label
@@ -172,14 +173,17 @@ internal constructor(
         if (result.connectionId != action.connectionId || !result.enabled) {
             throw ApiFailure.IncompatibleResponse()
         }
+        if (!action.custom) firewall.directory.invalidate()
         return memberPolicy(result.allowed, result.enabled, result.expiresAt)
     }
 
     suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> = firewall.grants(slug)
 
-    suspend fun permissionReview(slug: String): ConnectorPermissionReview? =
+    suspend fun permissionReview(slug: String, live: Boolean): ConnectorPermissionReview? =
         try {
-            ConnectorPermissionReview(firewall.catalog(slug), grants(slug))
+            val catalog = firewall.catalog(slug)
+            val local = if (live) null else firewall.directory.grants(slug)
+            ConnectorPermissionReview(catalog, local ?: firewall.liveGrants(slug), local != null)
         } catch (error: ApiFailure.Http) {
             // An empty grant list can still use catalog defaults. A missing target cannot.
             if (error.status != 404) throw error

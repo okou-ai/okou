@@ -10,14 +10,14 @@ Connect
    A network grant only permits TCP forwarding. Request it separately with
    --service network. On devices without services check accessAllowed and
    accessExpiresAt. Stop on deny. Never substitute one permission for another.
+   In chat, see okou remote request-access --help for --approval. Explain
+   the task once in the user's language. Keep --callback-prompt separate.
    For multiple permissions, use okou remote request-access --batch-file <path>
    --callback-prompt "<next step>" with one JSON array of {connectionId, service, reason}
    entries (control or network). Return the single URL as below.
    For one permission, run
    okou remote request-access "$CONN_ID" --reason "<purpose>" --callback-prompt "<next step>", return the exact
    approval URL verbatim without rewriting, shortening, reconstructing, or omitting any query parameters, and end the turn. Recheck access before operating.
-   Outside Chat, omit --callback-prompt and use --json. Give the user the exact
-   authorizationUrl and check okou remote access-status <actionId> for the decision.
    A denial ends the request. Check the current grant before connecting.
 2. Start an isolated session for this task:
    okou remote exec --connection-id "$CONN_ID" --reason "Start isolated GUI session" 'agent-desktop session start --name okou-run --no-trace'

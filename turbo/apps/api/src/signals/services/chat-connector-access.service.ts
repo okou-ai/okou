@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { command, computed, type Computed } from "ccstate";
@@ -104,6 +105,7 @@ const applyConnectorAccountPolicy$ = command(
         ),
       )
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         ...policyColumns(),
         auditEventId: connectorAccountAuditSql("account.access_changed").as(
           "audit_event_id",

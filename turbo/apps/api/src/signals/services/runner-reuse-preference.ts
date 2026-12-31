@@ -54,15 +54,12 @@ export function runnerReuseStateFreshAfter(currentDate: Date): Date {
 function advertisedSandboxCondition(args: {
   readonly reuseKey: SQLWrapper;
   readonly profile: SQLWrapper;
-  readonly sourceRunId?: SQLWrapper;
+  readonly sourceRunId: SQLWrapper;
 }): SQL {
-  const reusableSandbox =
-    args.sourceRunId !== undefined
-      ? sql`jsonb_build_object(
-        'profile', cast(${args.profile} as text),
-        'sourceRunId', cast(${args.sourceRunId} as text)
-      )`
-      : sql`jsonb_build_object('profile', cast(${args.profile} as text))`;
+  const reusableSandbox = sql`jsonb_build_object(
+    'profile', cast(${args.profile} as text),
+    'sourceRunId', cast(${args.sourceRunId} as text)
+  )`;
   const heldSandboxStates = sql`jsonb_build_array(
     jsonb_build_object(
       'reuseKey', cast(${args.reuseKey} as text),
@@ -93,13 +90,13 @@ function activeProducerCondition(args: {
 function advertisedHomeCondition(args: {
   readonly reuseKey: SQLWrapper;
   readonly profile: SQLWrapper;
-  readonly sourceRunId?: SQLWrapper;
+  readonly sourceRunId: SQLWrapper;
 }): SQL {
-  const homeCache =
-    args.sourceRunId === undefined
-      ? sql`jsonb_build_object('profile', cast(${args.profile} as text), 'homeAffinityVersion', 1)`
-      : sql`jsonb_build_object('profile', cast(${args.profile} as text), 'homeAffinityVersion', 1,
-        'sourceRunId', cast(${args.sourceRunId} as text))`;
+  const homeCache = sql`jsonb_build_object(
+    'profile', cast(${args.profile} as text),
+    'homeAffinityVersion', 1,
+    'sourceRunId', cast(${args.sourceRunId} as text)
+  )`;
   const heldHomeStates = sql`jsonb_build_array(jsonb_build_object(
     'reuseKey', cast(${args.reuseKey} as text),
     'homeCaches', jsonb_build_array(${homeCache})
@@ -129,22 +126,14 @@ function advertisedReuseConditions(
   const identity = {
     reuseKey: sql.param(args.reuseKey),
     profile: sql.param(args.profile),
+    sourceRunId: predecessorRunId,
   };
   return {
-    reusableCondition: args.shouldLookUpGenericReuse
+    exactSandboxCondition: args.shouldLookUpExactSandbox
       ? advertisedSandboxCondition(identity)
       : sql`false`,
-    homeCondition: args.shouldLookUpGenericReuse
-      ? advertisedHomeCondition(identity)
-      : sql`false`,
-    exactSandboxCondition: args.shouldLookUpExactSandbox
-      ? advertisedSandboxCondition({
-          ...identity,
-          sourceRunId: predecessorRunId,
-        })
-      : sql`false`,
     advertisedPredecessorHomeCondition: args.shouldLookUpGenericReuse
-      ? advertisedHomeCondition({ ...identity, sourceRunId: predecessorRunId })
+      ? advertisedHomeCondition(identity)
       : sql`false`,
   };
 }
@@ -176,12 +165,8 @@ function runnerReuseCandidatePlan(args: {
   readonly predecessorRunId: SQLWrapper;
 }) {
   const predecessorRunId = sql`${args.predecessorRunId}::uuid`;
-  const {
-    reusableCondition,
-    homeCondition,
-    exactSandboxCondition,
-    advertisedPredecessorHomeCondition,
-  } = advertisedReuseConditions(args, predecessorRunId);
+  const { exactSandboxCondition, advertisedPredecessorHomeCondition } =
+    advertisedReuseConditions(args, predecessorRunId);
   const producerCondition = args.shouldLookUpFinalizingProducer
     ? activeProducerCondition({
         inventory: runnerState.activeReuseProducers,
@@ -243,8 +228,6 @@ function runnerReuseCandidatePlan(args: {
       predecessorRunnerHasActiveProducer: sql`coalesce(${hostProducer}, false)`,
       predecessorRunnerDraining: sql`coalesce(${draining}, false)`,
       candidateRunnerHasActiveProducer: producerCondition,
-      hasReusableSandbox: reusableCondition,
-      hasHomeCache: homeCondition,
     },
     joinCondition: and(
       eq(predecessorMeta.chatThreadId, sql`${args.chatThreadId}::uuid`),
@@ -310,8 +293,6 @@ const directRunCandidateRowSchema = contextProjectionSchema(
     predecessorRunnerHasActiveProducer: boolean(),
     predecessorRunnerDraining: boolean(),
     candidateRunnerHasActiveProducer: boolean(),
-    hasReusableSandbox: boolean(),
-    hasHomeCache: boolean(),
     hasPredecessorHostLocation: boolean(),
   }),
 );
@@ -415,18 +396,16 @@ export const readDirectRunCandidateSnapshot$ = command(
 export type DirectRunCandidate = PositiveRunnerPreference["runnerIdentity"] & {
   readonly hostname: string;
   readonly reuse: RunnerPreference;
-  readonly completedPredecessorRunId: string | undefined;
+  readonly isPredecessorProcess: boolean;
 };
 
 // Rank the evidence still valid at selection time. A finalizing process can
 // become a location-only hint while another process is considering an offer.
 const reusePriority = {
-  exactSandbox: 7,
-  finalizingPredecessor: 6,
-  advertised: 5,
-  expected: 4,
-  reusableSandbox: 3,
-  homeCache: 2,
+  exactSandbox: 5,
+  finalizingPredecessor: 4,
+  advertised: 3,
+  expected: 2,
   location: 1,
 } as const;
 
@@ -461,15 +440,11 @@ export function selectDirectRunCandidate(
       input.predecessorRunId,
       windows,
     );
-    // Only the original process can hand off a live VM. A replacement on
-    // the same host needs the wire budget for its source-bound disk hint.
     const candidate: DirectRunCandidate = {
       ...runnerIdentity,
       hostname: row.hostname,
       reuse,
-      completedPredecessorRunId: row.isPredecessorProcess
-        ? (input.predecessorRunId ?? undefined)
-        : undefined,
+      isPredecessorProcess: row.isPredecessorProcess,
     };
     // SQL orders equal preferences by runner ID. Only cold candidates use
     // capacity and the snapshot's random tie-break.
@@ -583,15 +558,7 @@ function runnerReusePreferenceResult(
       home,
     };
   }
-  if (!candidate.hasReusableSandbox && !candidate.hasHomeCache) {
-    return { kind: "noPreference", reason: "noViableHolder" };
-  }
-  return {
-    kind: "preference",
-    runnerIdentity,
-    tier: candidate.hasReusableSandbox ? "reusableSandbox" : "homeCache",
-    expiresAt: new Date(windows.generic).toISOString(),
-  };
+  return { kind: "noPreference", reason: "noViableHolder" };
 }
 
 function predecessorHomePreference(
@@ -610,10 +577,6 @@ function predecessorHomePreference(
       evidence: "expected",
       homeWaitUntil: new Date(publicationUntil).toISOString(),
     };
-  }
-  // Location alone ranks below an advertised generic Sandbox or Home.
-  if (candidate.hasReusableSandbox || candidate.hasHomeCache) {
-    return undefined;
   }
   // Draining also reclaims parked Sandboxes after their producers leave ActiveRuns.
   return candidate.predecessorRunnerDraining

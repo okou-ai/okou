@@ -54,9 +54,6 @@ function auditActor(
       ? "agent"
       : sql`CASE WHEN ${valueSql(runId)} IS NULL THEN 'system' ELSE 'agent' END`;
   }
-  if (tokenType === "remote-agent") {
-    return "agent";
-  }
   return tokenType ? "user" : "system";
 }
 

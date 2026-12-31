@@ -402,7 +402,7 @@ abstract class SettingsTestApplication : TestOkouApplication() {
         // MainActivity can warm history and read settings before the test method runs.
         transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
         chatService = transport.service
-        recoveryService = transport.service
+        recoveryService = transport.service.settings
         super.onCreate()
     }
 }
@@ -581,6 +581,11 @@ internal fun ComposeTestRule.waitForRetryError(message: String): Unit = waitThro
 
 internal fun ComposeTestRule.openChatListSettings(settings: String = "Settings") {
     onNodeWithContentDescription(settings).performClick()
+}
+
+internal fun ComposeTestRule.settingsRow(label: String): SemanticsNodeInteraction {
+    onNode(hasScrollToIndexAction()).performScrollToNode(hasText(label))
+    return onNodeWithText(label).performScrollTo().assertIsDisplayed()
 }
 
 internal fun testPopupWindows() =
@@ -794,6 +799,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                         state.ready?.let { ready ->
                             add(ready.preferences)
                             add(ready.chats)
+                            add(ready.history)
                             add(ready.projectExpansion)
                             add(ready.composer)
                             add(ready.controls)
@@ -806,6 +812,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                             is OpeningWorkspace.CheckingAccess -> opening.draftComposer?.let(::add)
                             is OpeningWorkspace.Cached -> {
                                 add(opening.chats)
+                                add(opening.history)
                                 add(opening.projectExpansion)
                                 add(opening.draftComposer)
                                 addEntries(opening.entries)
@@ -813,6 +820,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                             }
                             is OpeningWorkspace.Authorized -> {
                                 add(opening.chats)
+                                add(opening.history)
                                 add(opening.projectExpansion)
                                 add(opening.composer)
                                 add(opening.controls)
@@ -937,7 +945,7 @@ internal fun TestChatListScreen(
     expandProjects: Set<String> = emptySet(),
     composerState: State<ComposerState>? = null,
     manageChat: ((WorkspaceRenameTarget.Chat, Boolean) -> Unit)? = null,
-    startupRecovery: (@Composable () -> Unit)? = null,
+    barLeading: (@Composable () -> Unit)? = null,
 ) {
     val names = remember(chatActionsEnabled) { WorkspaceNamePresentation() }
     (names.editor as? ChatManagement)?.let { active ->
@@ -979,10 +987,10 @@ internal fun TestChatListScreen(
         chatActionsEnabled = chatActionsEnabled,
         cachedRowsOpen = false,
         startupPending = false,
-        startupRecovery = startupRecovery,
         ground = { Color.White },
         forYou = forYou,
         expandProjects = expandProjects,
+        barLeading = barLeading,
         feedback = {},
     )
 }

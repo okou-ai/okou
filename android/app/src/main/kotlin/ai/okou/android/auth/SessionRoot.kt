@@ -1,16 +1,11 @@
 package ai.okou.android.auth
 
-import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.LaunchedWhileInteractive
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalWorkflowAsSkills
 import ai.okou.android.LocalWorkspaceFeedbackRequest
-import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouAppConfig
 import ai.okou.android.OkouAppHost
-import ai.okou.android.OkouAppModels
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouSkeletonBlock
@@ -18,14 +13,12 @@ import ai.okou.android.OkouThemeMode
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsDivider
-import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsMenuTrigger
-import ai.okou.android.SettingsPageColumn
 import ai.okou.android.SettingsRow
-import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.UpdateSettings
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackRequest
 import ai.okou.android.WorkspaceMenu
@@ -40,6 +33,7 @@ import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.okouFloatingContainer
+import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
@@ -49,33 +43,17 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.WorkspaceAppEntry
-import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.instructions.PersonalInstructionsSettings
-import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.preferences.toUiColorPalette
 import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
-import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.restoreOrClearFocus
-import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.ConversationDebugVisibility
-import ai.okou.android.settings.CreditUsagePage
-import ai.okou.android.settings.DefaultModelSetting
-import ai.okou.android.settings.DeveloperOptionsPage
-import ai.okou.android.settings.DeveloperOptionsPlaceholder
-import ai.okou.android.settings.EmailSubscriptionSetting
-import ai.okou.android.settings.ModelUsagePage
-import ai.okou.android.settings.ProactiveSettingsPage
-import ai.okou.android.settings.SettingsDetailStatus
-import ai.okou.android.settings.SettingsFocusAction
-import ai.okou.android.settings.SettingsPageAvailability
-import ai.okou.android.settings.SettingsReadError
+import ai.okou.android.settings.SettingsOverviewSlots
+import ai.okou.android.settings.SettingsPageActions
 import ai.okou.android.settings.SettingsReturnFocus
-import ai.okou.android.settings.WorkspaceSettingsDataPage
-import ai.okou.android.settings.WorkspaceSettingsFeedback
+import ai.okou.android.settings.WorkspaceSettingsContent
 import ai.okou.android.settings.WorkspaceSettingsProgress
 import ai.okou.android.settings.WorkspaceSettingsVisibility
 import ai.okou.android.share.IncomingShare
@@ -90,23 +68,22 @@ import ai.okou.android.web.LocalAuthenticatedWebOpener
 import ai.okou.android.web.rememberAuthenticatedWebOpener
 import ai.okou.android.workspaceSearchControlHeight
 import androidx.annotation.StringRes
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -132,10 +109,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -151,8 +126,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+internal typealias SettingsNotificationRow = @Composable () -> Unit
 
 @Composable
 internal fun SessionRoot(
@@ -164,8 +140,8 @@ internal fun SessionRoot(
     createWorkspace: () -> Unit = {},
     refreshWorkspaceChooser: () -> Unit = {},
     account: NativeAccount? = null,
-    appUpdates: @Composable ((SnackbarHostState) -> Unit)? = null,
-    notifications: @Composable (() -> Unit)? = null,
+    appUpdates: UpdateSettings? = null,
+    notificationRow: (@Composable () -> SettingsNotificationRow)? = null,
     pushDiagnostics: (@Composable ColumnScope.() -> Unit)? = null,
     updateAvailable: Boolean = false,
     incomingShare: IncomingShare? = null,
@@ -247,6 +223,9 @@ internal fun SessionRoot(
                 val workspaceContent: @Composable () -> Unit = {
                     models.updates?.let { WorkspaceRealtimeLifecycle(it) }
                     val snackbar = remember { SnackbarHostState() }
+                    val overviewPosition = rememberLazyListState()
+                    val developerOptionsPosition = rememberScrollState()
+                    val signOutReturn = rememberSavedBoolean()
                     val settingsReturn =
                         SettingsReturnFocus(
                             rememberSavedNullableEnum<SettingsDestination>(),
@@ -262,16 +241,7 @@ internal fun SessionRoot(
                             avatarDismissToken = 0
                         }
                     }
-                    val startupRecovery: (@Composable () -> Unit)? =
-                        if (state.stage == SessionStage.Unavailable && !state.working) {
-                            {
-                                WorkspaceStartupRecovery(
-                                    signOut,
-                                    signOutFailed =
-                                        state.entryFailure == SessionEntryFailure.SignOut,
-                                )
-                            }
-                        } else null
+                    val startupFailed = state.stage == SessionStage.Unavailable && !state.working
                     val settingsModel = entries?.settings
                     val preferences =
                         models.memberPreferences?.uiState?.collectAsStateWithLifecycle()?.value
@@ -288,7 +258,7 @@ internal fun SessionRoot(
                             inbox.pending.collectAsStateWithLifecycle().value?.takeIf {
                                 it.userId == identity.userId &&
                                     it.workspaceId == identity.workspaceId &&
-                                    startupRecovery == null &&
+                                    !startupFailed &&
                                     workspaceSwitch?.failed != false
                             }
                         remember(inbox, destination) {
@@ -298,7 +268,7 @@ internal fun SessionRoot(
                     val pendingAppEntry = appEntries?.let { inbox ->
                         val request =
                             inbox.pending.collectAsStateWithLifecycle().value?.takeIf { entry ->
-                                startupRecovery == null &&
+                                !startupFailed &&
                                     workspaceSwitch?.failed != false &&
                                     when (val action = entry.action) {
                                         is AppEntryAction.OpenChat ->
@@ -310,6 +280,7 @@ internal fun SessionRoot(
                         remember(inbox, request) { request?.let { WorkspaceAppEntry(it, inbox) } }
                     }
                     CompositionLocalProvider(
+                        LocalWorkflowAsSkills provides (switches?.workflowAsSkills == true),
                         LocalWorkspaceAccount provides
                             account?.takeIf { it.userId == identity.userId },
                     ) {
@@ -317,36 +288,104 @@ internal fun SessionRoot(
                             models = models,
                             host =
                                 OkouAppHost(
-                                    settingsContent = {
-                                        destination,
-                                        viewport,
-                                        scroll,
-                                        open,
-                                        close,
-                                        openChat ->
+                                    settingsContent = { destination, progress, open, close, openChat
+                                        ->
+                                        val unavailable =
+                                            state.stage == SessionStage.Unavailable &&
+                                                !state.working
+                                        val signOutFailure =
+                                            if (state.entryFailure == SessionEntryFailure.SignOut)
+                                                remember { BringIntoViewRequester() }
+                                            else null
+                                        // Only the initiating visit moves. Consume the request even
+                                        // if the user interrupts the scroll to the inline error.
+                                        val revealSignOutFailure: (suspend () -> Unit)? =
+                                            if (signOutFailure != null && signOutReturn.value) {
+                                                {
+                                                    try {
+                                                        signOutFailure.bringIntoView()
+                                                    } finally {
+                                                        signOutReturn.value = false
+                                                    }
+                                                }
+                                            } else null
+                                        // A link failure should outlive its row while scrolling.
+                                        val scope = rememberCoroutineScope()
+                                        val linkFailure: (String) -> Unit = { message ->
+                                            scope.launch { snackbar.showFeedbackFailure(message) }
+                                        }
                                         WorkspaceSettingsContent(
-                                            destination,
-                                            viewport,
-                                            scroll,
-                                            state,
-                                            models,
-                                            workspace,
-                                            confirmedTimezone,
-                                            open,
-                                            close,
-                                            openChat,
-                                            switchWorkspace,
-                                            joinWorkspace,
-                                            createNewWorkspace,
-                                            refreshWorkspaceChooser,
-                                            account?.takeIf { it.userId == identity.userId },
-                                            signOut,
-                                            appUpdates,
-                                            notifications,
-                                            pushDiagnostics,
-                                            snackbar,
-                                            { feedbackInOverlay = it },
-                                            settingsReturn,
+                                            destination = destination,
+                                            progress = progress,
+                                            developerOptionsPosition = developerOptionsPosition,
+                                            settings = settingsModel,
+                                            defaultModel = models.defaultModel,
+                                            preferences = models.memberPreferences,
+                                            cachedPreferences = state.cachedPreferences,
+                                            instructions = entries?.instructions,
+                                            workspaceName =
+                                                ready?.organization?.name
+                                                    ?: workspace?.name
+                                                    ?: stringResource(R.string.auth_workspace),
+                                            confirmedTimezone = confirmedTimezone,
+                                            workspaceLoading = state.working,
+                                            actionsEnabled = ready != null,
+                                            startupReadFailed =
+                                                unavailable &&
+                                                    state.opening !is OpeningWorkspace.Authorized,
+                                            overview =
+                                                SettingsOverviewSlots(
+                                                    position = overviewPosition,
+                                                    preferenceState = preferences,
+                                                    profile = {
+                                                        SettingsProfileCard(
+                                                            LocalWorkspaceAccount.current,
+                                                        )
+                                                    },
+                                                    workspace = { creditRows ->
+                                                        WorkspaceSettings(
+                                                            identity.workspaceId,
+                                                            workspace,
+                                                            state,
+                                                            switchWorkspace,
+                                                            joinWorkspace,
+                                                            createNewWorkspace,
+                                                            refreshWorkspaceChooser,
+                                                        ) {
+                                                            creditRows()
+                                                            OpenOnWebRow(linkFailure)
+                                                        }
+                                                    },
+                                                    workspaceStatus =
+                                                        if (unavailable)
+                                                            stringResource(
+                                                                R.string.auth_unavailable,
+                                                            )
+                                                        else null,
+                                                    notifications = notificationRow?.invoke(),
+                                                    appUpdates = appUpdates,
+                                                    support = { SettingsSupportRows(linkFailure) },
+                                                    accountEmail =
+                                                        LocalWorkspaceAccount.current?.email,
+                                                    revealAccountFailure = revealSignOutFailure,
+                                                    account = { rows ->
+                                                        SettingsAccountSection(
+                                                            {
+                                                                signOutReturn.value = true
+                                                                signOut()
+                                                            },
+                                                            signOutFailure,
+                                                            rows,
+                                                        )
+                                                    },
+                                                ),
+                                            pushDiagnostics = pushDiagnostics,
+                                            snackbar = snackbar,
+                                            onFeedbackInOverlay = { feedbackInOverlay = it },
+                                            returnFocus = settingsReturn,
+                                            open = open,
+                                            close = close,
+                                            openChat = openChat,
                                         )
                                     },
                                     workspaceAvatar = {
@@ -368,24 +407,18 @@ internal fun SessionRoot(
                                             dismissToken = avatarDismissToken,
                                         )
                                     },
-                                    startupRecovery = startupRecovery,
                                     settingsProgress = { destination ->
                                         settingsModel?.let {
                                             WorkspaceSettingsProgress(destination, it)
                                         }
                                     },
                                     settingsActions = { destination ->
-                                        if (
-                                            destination == SettingsDestination.FeatureSwitches &&
-                                                settingsModel != null
-                                        ) {
-                                            ai.okou.android.settings.FeatureSwitchToolbar(
-                                                settingsModel.featureSwitches,
-                                                ready?.organization?.name
-                                                    ?: workspace?.name.orEmpty(),
-                                                enabled = ready != null,
-                                            )
-                                        }
+                                        SettingsPageActions(
+                                            destination,
+                                            settingsModel,
+                                            ready?.organization?.name ?: workspace?.name.orEmpty(),
+                                            actionsEnabled = ready != null,
+                                        )
                                     },
                                     settingsVisibility = {
                                         destination,
@@ -405,6 +438,7 @@ internal fun SessionRoot(
                                         ConversationDebugVisibility(settingsModel, visible)
                                     },
                                     consumeIncomingShare = consumeIncomingShare,
+                                    retryStartup = retry,
                                 ),
                             config =
                                 OkouAppConfig(
@@ -417,7 +451,6 @@ internal fun SessionRoot(
                                     feedbackInOverlay = feedbackInOverlay,
                                     debugRunLinksEnabled = switches?.debug == true,
                                     chatFormsEnabled = switches?.chatForms == true,
-                                    composerVoiceOnly = switches?.composerVoiceOnly == true,
                                     showReplyAvatars = switches?.hideChatReplyAvatar == false,
                                     actionOrgId = identity.workspaceId,
                                     actionUserId = identity.userId,
@@ -429,8 +462,7 @@ internal fun SessionRoot(
                                     updateAvailable = updateAvailable,
                                     incomingShare =
                                         incomingShare.takeUnless {
-                                            startupRecovery != null ||
-                                                workspaceSwitch?.failed == false
+                                            startupFailed || workspaceSwitch?.failed == false
                                         },
                                     pendingNotification = pendingNotification,
                                     pendingAppEntry = pendingAppEntry,
@@ -516,421 +548,9 @@ internal fun SessionRoot(
     }
 }
 
-@Composable
-private fun ColumnScope.WorkspaceSettingsContent(
-    destination: SettingsDestination,
-    viewportHeight: Dp,
-    scroll: ScrollState,
-    state: SessionUiState,
-    models: OkouAppModels,
-    workspace: WorkspaceMembership?,
-    confirmedTimezone: String,
-    open: (SettingsDestination) -> Unit,
-    close: () -> Unit,
-    openChat: suspend (String) -> String?,
-    switchWorkspace: (String) -> Unit,
-    joinWorkspace: (WorkspaceInvitation) -> Unit,
-    createWorkspace: () -> Unit,
-    refreshWorkspaceChooser: () -> Unit,
-    account: NativeAccount?,
-    signOut: () -> Unit,
-    appUpdates: @Composable ((SnackbarHostState) -> Unit)?,
-    notifications: @Composable (() -> Unit)?,
-    pushDiagnostics: (@Composable ColumnScope.() -> Unit)?,
-    snackbar: SnackbarHostState,
-    onFeedbackInOverlay: (Boolean) -> Unit,
-    returnFocus: SettingsReturnFocus,
-) {
-    val ready = state.ready
-    val entries = models.entries
-    val settings = entries?.settings
-    val settingsState = settings?.uiState?.collectAsStateWithLifecycle()?.value
-    val creditState = settings?.creditBalance?.state?.collectAsStateWithLifecycle()?.value
-    val tools = settings?.builtInTools
-    val proactive = settings?.proactive
-    val workspaceName =
-        ready?.organization?.name ?: workspace?.name ?: stringResource(R.string.auth_workspace)
-    val actionsEnabled = ready != null
-    val interactive = LocalDestinationInteractive.current
-    val startupReadFailed =
-        state.stage == SessionStage.Unavailable &&
-            !state.working &&
-            state.opening !is OpeningWorkspace.Authorized
-    val pages =
-        SettingsPageAvailability(
-            settings = settingsState,
-            credits = creditState,
-            hasBuiltInTools = tools != null,
-            hasProactiveServices = proactive != null,
-            workspaceLoading = state.working,
-            startupReadFailed = startupReadFailed,
-        )
-    if (interactive && settings != null) {
-        WorkspaceSettingsFeedback(settings, models.memberPreferences, snackbar, destination)
-    }
-    val focusManager = LocalFocusManager.current
-    val rowFocus = remember { SettingsDestination.entries.associateWith { FocusRequester() } }
-    val emailFocus = remember { FocusRequester() }
-    var focused by remember { mutableStateOf<SettingsDestination?>(null) }
-    var emailFocused by remember { mutableStateOf(false) }
-    var pageHasFocus by remember { mutableStateOf(false) }
-    fun focusFor(page: SettingsDestination) =
-        Modifier.focusRequester(rowFocus.getValue(page)).onFocusChanged {
-            if (it.isFocused) focused = page else if (focused == page) focused = null
-        }
-    fun openPage(page: SettingsDestination) {
-        if (focused == page) focusManager.clearFocus()
-        returnFocus.opened(page)
-        open(page)
-    }
-    val redirect = pages.redirectFrom(destination)
-    LaunchedWhenInteractive(destination, redirect) {
-        if (redirect != null) {
-            returnFocus.redirected(redirect)
-            open(redirect.destination)
-        }
-    }
-    val inputMode = LocalInputModeManager.current
-    val focusAction =
-        returnFocus.actionFor(destination, pages) {
-            pageHasFocus || focused != null || emailFocused
-        }
-    // Back can reactivate the same settings page before its exit finishes.
-    LaunchedWhileInteractive(destination, focusAction) {
-        if (focusAction == null) return@LaunchedWhileInteractive
-        returnFocus.consume(destination)
-        when (focusAction) {
-            SettingsFocusAction.Discard -> Unit
-            SettingsFocusAction.Email ->
-                emailFocus.restoreOrClearFocus(inputMode, focusManager, emailFocused)
-            is SettingsFocusAction.Row ->
-                rowFocus
-                    .getValue(focusAction.page)
-                    .restoreOrClearFocus(inputMode, focusManager, focused == focusAction.page)
-        }
-    }
-    if (pages.showReadFailure(destination)) {
-        ContentReadFailure(
-            UiR.string.chat_list_first_load_failed,
-            Modifier.fillMaxWidth().heightIn(min = viewportHeight),
-        )
-        return
-    }
-    when (destination) {
-        SettingsDestination.Account,
-        SettingsDestination.OpenSourceLicenses,
-        SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns these pages.
-        SettingsDestination.ModelAccounts,
-        SettingsDestination.CreditBalance,
-        SettingsDestination.MemberCreditBalances ->
-            SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
-                WorkspaceSettingsDataPage(
-                    destination = destination,
-                    workspace = workspaceName,
-                    model = settings,
-                    viewportHeight = viewportHeight,
-                    actionsEnabled = actionsEnabled,
-                    startupReadFailed = startupReadFailed,
-                    onOpenMemberBalances = { openPage(SettingsDestination.MemberCreditBalances) },
-                    rowFocusModifier = ::focusFor,
-                )
-            }
-        SettingsDestination.CreditUsage -> {
-            val openUsageChatScope = rememberCoroutineScope()
-            val openUsageChatJob = remember { arrayOfNulls<Job>(1) }
-            CreditUsagePage(
-                workspaceName = workspaceName,
-                model = settings?.creditUsage,
-                timezone = confirmedTimezone,
-                showTeamTab = creditState?.showWorkspaceCredits == true,
-                orgMembers = creditState?.orgMembers?.value.orEmpty(),
-                scroll = scroll,
-                onOpenChat = { threadId ->
-                    openUsageChatJob[0]?.cancel()
-                    openUsageChatJob[0] = openUsageChatScope.launch {
-                        openChat(threadId)?.let { snackbar.showFeedbackFailure(it) }
-                    }
-                },
-                startupReadFailed = startupReadFailed,
-            )
-        }
-        SettingsDestination.ModelUsage -> {
-            if (redirect == null) {
-                ModelUsagePage(
-                    workspaceName = workspaceName,
-                    model = settings?.modelUsage?.takeIf { pages.showModelUsage },
-                    timezone = confirmedTimezone,
-                    startupReadFailed = startupReadFailed,
-                )
-            }
-        }
-        SettingsDestination.DeveloperOptions -> {
-            if (pages.showDeveloperOptions) {
-                DeveloperOptionsPage(
-                    snackbar,
-                    preferences = models.memberPreferences,
-                    pushDiagnostics = pushDiagnostics,
-                    featureSwitches = {
-                        SettingsGroup {
-                            SettingsRow(
-                                stringResource(SettingsR.string.settings_feature_switches),
-                                leading = null,
-                                modifier = focusFor(SettingsDestination.FeatureSwitches),
-                                onClick = { openPage(SettingsDestination.FeatureSwitches) },
-                            )
-                        }
-                    },
-                )
-            } else if (redirect == null) {
-                if (startupReadFailed) SettingsReadError()
-                else {
-                    DeveloperOptionsPlaceholder(
-                        visible =
-                            rememberContentPresentationSkeleton(
-                                settingsState?.conversationOptions?.initialReadStartedAt,
-                                preparing = true,
-                            ),
-                    )
-                }
-            }
-        }
-        SettingsDestination.FeatureSwitches -> {
-            if (redirect == null) {
-                ai.okou.android.settings.FeatureSwitchPage(
-                    settings?.featureSwitches?.takeIf { pages.showDeveloperOptions },
-                    actionsEnabled,
-                    viewportHeight,
-                    startupReadFailed = startupReadFailed,
-                )
-            }
-        }
-        SettingsDestination.BuiltInTools ->
-            BuiltInToolsPage(
-                workspaceName,
-                tools,
-                snackbar,
-                actionsEnabled = actionsEnabled,
-                startupReadFailed = startupReadFailed,
-                onFeedbackInOverlay = onFeedbackInOverlay,
-            )
-        SettingsDestination.ProactiveServices ->
-            ProactiveSettingsPage(
-                workspaceName,
-                proactive,
-                models.memberPreferences,
-                actionsEnabled,
-                startupReadFailed,
-            )
-        SettingsDestination.Overview,
-        SettingsDestination.Instructions -> {
-            val instructionsOpen = destination == SettingsDestination.Instructions
-            val preferenceModel = models.memberPreferences
-            SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
-                SettingsScreen(
-                    profile = { SettingsProfileCard(account) },
-                    appUpdates =
-                        if (appUpdates == null) null
-                        else {
-                            { appUpdates(snackbar) }
-                        },
-                    notifications = notifications,
-                    workspacePreferences = {
-                        MemberPreferencesSettings(preferenceModel, state.cachedPreferences)
-                        if (state.stage == SessionStage.Unavailable && !state.working) {
-                            SettingsDetailStatus(stringResource(R.string.auth_unavailable))
-                        }
-                    },
-                    workspace = {
-                        WorkspaceSettings(
-                            models.identity.workspaceId,
-                            workspace,
-                            state,
-                            switchWorkspace,
-                            joinWorkspace,
-                            createWorkspace,
-                            refreshWorkspaceChooser,
-                        ) {
-                            WorkspaceCardDivider()
-                            SettingsRow(
-                                stringResource(SettingsR.string.settings_credit_balance),
-                                leading = { WorkspaceCardIcon(R.drawable.ic_paid) },
-                                modifier = focusFor(SettingsDestination.CreditBalance),
-                                onClick = { openPage(SettingsDestination.CreditBalance) },
-                            )
-                            WorkspaceCardDivider()
-                            SettingsRow(
-                                stringResource(UiR.string.okou_credit_usage),
-                                leading = { WorkspaceCardIcon(UiR.drawable.okou_ic_history) },
-                                modifier = focusFor(SettingsDestination.CreditUsage),
-                                onClick = { openPage(SettingsDestination.CreditUsage) },
-                            )
-                            WorkspaceCardDivider()
-                            OpenOnWebRow(snackbar)
-                        }
-                    },
-                    models = {
-                        DefaultModelSetting(
-                            models.defaultModel,
-                            snackbar,
-                            onFeedbackInOverlay,
-                            fallbackFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
-                        )
-                        SettingsRow(
-                            stringResource(SettingsR.string.settings_model_accounts),
-                            leading = { SettingsIcon(UiR.drawable.okou_ic_cpu) },
-                            modifier = focusFor(SettingsDestination.ModelAccounts),
-                            onClick = { openPage(SettingsDestination.ModelAccounts) },
-                        )
-                        if (pages.showModelUsage) {
-                            SettingsDivider()
-                            SettingsRow(
-                                stringResource(SettingsR.string.settings_model_usage),
-                                leading = { SettingsIcon(UiR.drawable.okou_ic_monitoring) },
-                                modifier = focusFor(SettingsDestination.ModelUsage),
-                                onClick = { openPage(SettingsDestination.ModelUsage) },
-                            )
-                        }
-                    },
-                    tools =
-                        if (pages.showBuiltInTools) {
-                            {
-                                SettingsRow(
-                                    stringResource(SettingsR.string.settings_built_in_tools),
-                                    leading = { SettingsIcon(R.drawable.ic_home_repair_service) },
-                                    modifier = focusFor(SettingsDestination.BuiltInTools),
-                                    onClick = { openPage(SettingsDestination.BuiltInTools) },
-                                )
-                            }
-                        } else null,
-                    myOkou = {
-                        SettingsRow(
-                            stringResource(SettingsR.string.instructions_title),
-                            leading = { SettingsIcon(R.drawable.ic_edit) },
-                            modifier = focusFor(SettingsDestination.Instructions),
-                            onClick = { openPage(SettingsDestination.Instructions) },
-                        )
-                        if (pages.showProactiveServices) {
-                            SettingsDivider()
-                            SettingsRow(
-                                stringResource(SettingsR.string.settings_proactive_services),
-                                leading = { SettingsIcon(UiR.drawable.okou_ic_auto_awesome) },
-                                modifier = focusFor(SettingsDestination.ProactiveServices),
-                                onClick = { openPage(SettingsDestination.ProactiveServices) },
-                            )
-                        }
-                    },
-                    account = {
-                        SettingsSection(stringResource(UiR.string.settings_account)) {
-                            SettingsGroup {
-                                SettingsRow(
-                                    stringResource(SettingsR.string.settings_account_security),
-                                    leading = { SettingsIcon(UiR.drawable.okou_ic_account_circle) },
-                                    modifier = focusFor(SettingsDestination.Account),
-                                    supportingText = account?.email,
-                                    onClick = { openPage(SettingsDestination.Account) },
-                                )
-                                SettingsDivider()
-                                EmailSubscriptionSetting(
-                                    settings?.emailSubscription,
-                                    modifier =
-                                        Modifier.focusRequester(emailFocus).onFocusChanged {
-                                            emailFocused = it.isFocused
-                                        },
-                                    actionsEnabled = actionsEnabled,
-                                    startupReadFailed = startupReadFailed,
-                                ) {
-                                    if (emailFocused) focusManager.clearFocus()
-                                    returnFocus.openedAccountFromEmail()
-                                    open(SettingsDestination.Account)
-                                }
-                                SettingsDivider()
-                                SignOutRow(signOut)
-                            }
-                            if (state.entryFailure == SessionEntryFailure.SignOut) {
-                                // The tapped row ends the page, so its answer lands under the fold.
-                                // Settings opened later, from its top, keeps its place.
-                                val reveal = remember { BringIntoViewRequester() }
-                                LaunchedEffect(reveal) {
-                                    withFrameNanos {}
-                                    if (scroll.value > 0) reveal.bringIntoView()
-                                }
-                                SignOutFailure(
-                                    Modifier.bringIntoViewRequester(reveal)
-                                        .padding(horizontal = OkouListDefaults.RowEdge),
-                                )
-                            }
-                        }
-                    },
-                    developerOptions =
-                        if (pages.showDeveloperOptions) {
-                            {
-                                SettingsRow(
-                                    stringResource(SettingsR.string.settings_developer_options),
-                                    leading = { SettingsIcon(UiR.drawable.okou_ic_code) },
-                                    modifier = focusFor(SettingsDestination.DeveloperOptions),
-                                    onClick = { openPage(SettingsDestination.DeveloperOptions) },
-                                )
-                            }
-                        } else null,
-                    support = { SettingsSupportRows(snackbar) },
-                    about = {
-                        SettingsRow(
-                            stringResource(SettingsR.string.settings_open_source_licenses),
-                            leading = { SettingsIcon(UiR.drawable.okou_ic_description) },
-                            modifier = focusFor(SettingsDestination.OpenSourceLicenses),
-                            onClick = { openPage(SettingsDestination.OpenSourceLicenses) },
-                        )
-                    },
-                )
-            }
-            if (instructionsOpen) {
-                PersonalInstructionsSettings(
-                    entries?.instructions,
-                    close,
-                    actionsEnabled = actionsEnabled,
-                    startupReadFailed = startupReadFailed,
-                )
-            }
-        }
-    }
-}
-
 @StringRes
 private fun workspacePreparationMessage(state: SessionUiState): Int? =
-    when {
-        !state.working -> null
-        state.stage == SessionStage.Unavailable -> UiR.string.chat_list_first_load_failed
-        else -> R.string.auth_preparing_workspace
-    }
-
-@Composable
-private fun WorkspaceStartupRecovery(signOut: () -> Unit, signOutFailed: Boolean) {
-    Column {
-        Text(
-            stringResource(R.string.auth_unavailable),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        SettingsTrigger(
-            content = { dismiss ->
-                SignOutConfirmation(
-                    dismiss = dismiss,
-                    signOut = {
-                        dismiss.withoutFocusReturn()
-                        signOut()
-                    },
-                )
-            },
-        ) { modifier, open ->
-            OkouActionButton(
-                label = stringResource(R.string.auth_sign_out),
-                onClick = open,
-                modifier = modifier,
-                treatment = OkouActionTreatment.Text,
-            )
-        }
-        if (signOutFailed) SignOutFailure(Modifier.padding(top = 8.dp))
-    }
-}
+    if (state.working) R.string.auth_preparing_workspace else null
 
 @Composable
 private fun WorkspaceSettings(
@@ -947,7 +567,7 @@ private fun WorkspaceSettings(
     val message = workspacePreparationMessage(state)
     val rowHeight = workspaceRowHeight()
     SettingsSection(stringResource(R.string.settings_workspace)) {
-        SettingsGroup {
+        OkouInsetGroup {
             // The switcher menu opens from this row, not from the whole card.
             Box {
                 SettingsMenuTrigger(
@@ -1021,10 +641,25 @@ private fun workspaceRowHeight(): Dp {
     return lines + OkouSpace.one + padding.calculateTopPadding() + padding.calculateBottomPadding()
 }
 
-/** The workspace card's separator: its rows share the 40 dp slot of the workspace's logo. */
 @Composable
-private fun WorkspaceCardDivider() {
-    SettingsDivider(startInset = OkouListDefaults.DividerInsetWithAccount)
+private fun SettingsAccountSection(
+    signOut: () -> Unit,
+    failure: BringIntoViewRequester?,
+    accountRows: @Composable () -> Unit,
+) {
+    SettingsSection(stringResource(UiR.string.settings_account)) {
+        OkouInsetGroup {
+            accountRows()
+            SettingsDivider()
+            SignOutRow(signOut)
+        }
+        if (failure != null) {
+            SignOutFailure(
+                Modifier.bringIntoViewRequester(failure)
+                    .padding(horizontal = OkouListDefaults.RowEdge),
+            )
+        }
+    }
 }
 
 /** iOS draws the last row of Settings, icon and title, in the destructive colour. */

@@ -168,6 +168,14 @@ test("markdown-content-003 three contact formats preserve their mail recipients"
     );
   }
 });
+test("a reply cannot opt a link into launching a Mac app", async () => {
+  await read(
+    'Contact <a data-mac-app-link="" href="mailto:ops@example.org">Support</a>.',
+  );
+  const link = await findAction("link", "Support");
+  expect(link).toHaveAttribute("href", "mailto:ops@example.org");
+  expect(link).not.toHaveAttribute("data-mac-app-link");
+});
 test("markdown-content-004 a six-digit color retains the written value next to its swatch", async () => {
   await read("Apply #12ABef to the shipping label.");
   await screen.findByText(/shipping label/);

@@ -6,6 +6,7 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { Separator as SeparatorPrimitive } from "@base-ui/react/separator";
 
 import { MENU_ROW_HEIGHT_CLASS } from "./menu-row";
+import { popupDragBackdropProps } from "./popup-drag-backdrop";
 import { anchoredPopupTransitionClassName } from "./popup-motion";
 import { cn } from "../../lib/utils";
 import { SafeAreaCollisionPadding } from "../../lib/safe-area";
@@ -78,6 +79,7 @@ const PopoverContent = React.forwardRef<HTMLDivElement, PopoverContentProps>(
         container={portalContainer}
         keepMounted={keepMounted}
       >
+        <PopoverPrimitive.Backdrop {...popupDragBackdropProps} />
         <SafeAreaCollisionPadding requested={collisionPadding}>
           {(padding) => {
             return (

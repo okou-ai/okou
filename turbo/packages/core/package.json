@@ -1,6 +1,6 @@
 {
   "name": "@okouai/core",
-  "version": "8.1058.0",
+  "version": "8.1076.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -37,7 +37,7 @@
     "oxlint-tsgolint": "7.0.2001",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^5.1.2",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   },
   "dependencies": {
     "@okouai/api-contracts": "workspace:*",
@@ -48,7 +48,7 @@
     "htmlparser2": "^10.1.0",
     "it-reader": "7.0.0",
     "llhttp-wasm": "1.0.3",
-    "tar": "^8.0.5",
+    "tar": "^8.2.2",
     "uint8arraylist": "3.0.2",
     "yaml": "^2.9.0",
     "yjs": "13.6.33",

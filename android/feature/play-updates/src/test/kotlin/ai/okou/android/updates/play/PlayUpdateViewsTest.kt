@@ -78,7 +78,8 @@ class PlayUpdateViewsTest {
                 status.value,
                 { requests += it },
             ) { settings, _, _ ->
-                settings(snackbar)
+                settings.feedback(snackbar)
+                settings.row()
             }
         }
     }
@@ -120,16 +121,18 @@ class PlayUpdateViewsTest {
 
     private fun startDownload(manager: AppUpdateManager = play) {
         play.setUpdateAvailable(42)
+        val flow = PlayUpdateFlow(manager)
         compose.setContent {
             val window = retainManagedRetainedValuesStore()
             if (attached.value)
                 LocalRetainedValuesStoreProvider(window) {
-                    PlayUpdateSession(false, { manager }) { current, request ->
+                    PlayUpdateSession(false, flow) { current, request ->
                         PlayUpdateContent("ai.okou.android", "1.0.0", false, current, request) {
                             settings,
                             _,
                             _ ->
-                            settings(snackbar)
+                            settings.feedback(snackbar)
+                            settings.row()
                         }
                     }
                 }
@@ -336,5 +339,51 @@ class PlayUpdateViewsTest {
         assertEquals(listing, intent.dataString)
         compose.onNodeWithText("Update Okou to continue").assertIsDisplayed()
         update.assertIsDisplayed()
+    }
+
+    @Test
+    fun twoWindowsSharePlayUpdateFailuresAndClosingSecondKeepsFirstObserving() {
+        play.setUpdateAvailable(42)
+        val flow = PlayUpdateFlow(play)
+        val secondOpen = mutableStateOf(true)
+        var secondStatus: PlayUpdateStatus? = null
+        compose.setContent {
+            val firstWindow = retainManagedRetainedValuesStore()
+            LocalRetainedValuesStoreProvider(firstWindow) {
+                PlayUpdateSession(false, flow) { current, request ->
+                    PlayUpdateContent("ai.okou.android", "1.0.0", false, current, request) {
+                        settings,
+                        _,
+                        _ ->
+                        settings.feedback(snackbar)
+                        settings.row()
+                    }
+                }
+            }
+            if (secondOpen.value) {
+                val secondWindow = retainManagedRetainedValuesStore()
+                LocalRetainedValuesStoreProvider(secondWindow) {
+                    PlayUpdateSession(false, flow) { current, _ -> secondStatus = current }
+                }
+            }
+        }
+        compose.onNodeWithText("App updates").performClick()
+        compose.onNodeWithText("Update").performClick()
+        compose.runOnIdle {
+            play.userAcceptsUpdate()
+            play.downloadStarts()
+        }
+        compose.runOnIdle { assertEquals(PlayDelivery.Downloading, secondStatus?.step) }
+
+        compose.runOnIdle { play.downloadFails() }
+        compose.runOnIdle { assertEquals(PlayDelivery.DownloadFailed, secondStatus?.step) }
+        compose.onNodeWithText("Retry download").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            play.userAcceptsUpdate()
+            play.downloadStarts()
+        }
+        compose.runOnIdle { secondOpen.value = false }
+        compose.runOnIdle { play.downloadFails() }
+        compose.onNodeWithText("Retry download").assertIsEnabled()
     }
 }

@@ -1,5 +1,7 @@
 //! One kantutani writer per local session. Each authorized stream gets its
 //! own subscription and input id, even when joining an existing writer.
+pub(crate) mod catalog;
+pub(crate) mod pairing;
 use super::{Event, Session, View, output, read_json, write_json};
 use crate::node::{
     agent_tools,
@@ -8,7 +10,7 @@ use crate::node::{
     process_group::{DropPolicy, ManagedProcessGroup, SessionSetup},
     shell::ShellEnv,
 };
-use futures_util::StreamExt;
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -48,14 +50,28 @@ impl Agent {
     }
 }
 
+pub(in crate::node) enum Client {
+    Web,
+    Cli,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Request {
     List,
+    Install {
+        agent: Agent,
+    },
     Start {
         agent: Agent,
         name: String,
         cwd: String,
+    },
+    AttachExact {
+        name: String,
+        #[serde(rename = "instanceId")]
+        instance_id: Uuid,
+        permit: Uuid,
     },
     Attach {
         name: String,
@@ -93,11 +109,68 @@ impl Tools {
 
     fn helper(&self, name: &str) -> Command {
         let mut cmd = Command::new(self.dir.join(name));
+        self.environment(&mut cmd);
+        cmd.env("KANTUTANI_HC", self.dir.join("herdr-core"));
+        cmd
+    }
+
+    fn environment(&self, cmd: &mut Command) {
+        if let Some(vars) = &self.shell.vars {
+            cmd.envs(vars);
+            // The node caches its login environment. Find freshly installed CLIs
+            // without restarting it or overriding an existing PATH preference.
+            if let (Some(home), Some(path)) = (vars.get("HOME"), vars.get("PATH"))
+                && home.starts_with('/')
+                && !home.contains(':')
+            {
+                let bin = format!("{home}/.local/bin");
+                if !path.split(':').any(|dir| dir == bin) {
+                    cmd.env("PATH", format!("{path}:{bin}"));
+                }
+            }
+        }
+    }
+
+    async fn install(&self, agent: Agent, agents: &Agents) -> io::Result<bool> {
+        let _guard = agents
+            .install
+            .try_lock()
+            .map_err(|_| io::ErrorKind::WouldBlock)?;
+        let installed = self.installed().await?;
+        if installed.iter().any(|id| id == agent.program()) {
+            return Ok(true);
+        }
+        let url = match agent {
+            Agent::Codex => "https://chatgpt.com/codex/install.sh",
+            Agent::Claude => "https://claude.ai/install.sh",
+            Agent::Antigravity => "https://antigravity.google/cli/install.sh",
+        };
+        // Finish the HTTPS transfer before executing any installer code.
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args([
+            "-c",
+            r#"script=$(curl -qfsSL --proto '=https' "$1") && exec /bin/bash -c "$script""#,
+            "install",
+            url,
+        ]);
+        // Let the installer see the original PATH so it can configure
+        // the user's shell for future sessions.
         if let Some(vars) = &self.shell.vars {
             cmd.envs(vars);
         }
-        cmd.env("KANTUTANI_HC", self.dir.join("herdr-core"));
-        cmd
+        if matches!(agent, Agent::Codex) {
+            cmd.env("CODEX_NON_INTERACTIVE", "1");
+        }
+        if let Some(home) = self.shell.vars.as_ref().and_then(|vars| vars.get("HOME")) {
+            cmd.current_dir(home);
+        }
+        // Keep installer output on the host. The CLI handles authentication in its session.
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut group =
+            ManagedProcessGroup::spawn(cmd, SessionSetup::NewSession, DropPolicy::KillGroup)?;
+        Ok(group.wait().await?.success())
     }
 
     async fn installed(&self) -> io::Result<Vec<Value>> {
@@ -128,8 +201,9 @@ impl Tools {
                     agent: s["agent"].clone(),
                     cwd: s["cwd"].clone(),
                     state: state.to_owned(),
-                    // Interactive Codex can open its history picker without an ID.
-                    resumable: s["native_id"].is_string() || s["agent"] == "codex",
+                    // Interactive Codex and Antigravity can open native history without an ID.
+                    resumable: s["native_id"].is_string()
+                        || matches!(s["agent"].as_str(), Some("codex" | "antigravity")),
                 }
             })
             .collect())
@@ -149,6 +223,7 @@ struct Entry {
 
 #[derive(Default)]
 struct Catalog {
+    can_install: bool,
     agents: Vec<Value>,
     sessions: Vec<Entry>,
 }
@@ -160,6 +235,8 @@ enum CatalogFrame<'a> {
         sessions: &'a [Entry],
     },
     Agents {
+        #[serde(rename = "canInstall")]
+        can_install: bool,
         agents: &'a [Value],
         sessions: &'a [Entry],
     },
@@ -170,6 +247,7 @@ impl Catalog {
         // Reserve the larger, final envelope on every frame. Measure encoded
         // bytes so escaped paths and multi-byte characters count correctly.
         let last = |sessions| CatalogFrame::Agents {
+            can_install: self.can_install,
             agents: &self.agents,
             sessions,
         };
@@ -330,12 +408,15 @@ impl Monitor {
 const SHARED_WRITER: Uuid = Uuid::nil();
 
 struct Writer {
+    instance: Uuid,
     session: Weak<Session>,
     task: JoinHandle<()>,
 }
 
 #[derive(Default)]
 pub(super) struct Agents {
+    readers: Mutex<BTreeMap<Uuid, Weak<pairing::Browser>>>,
+    install: Mutex<()>,
     writers: Mutex<BTreeMap<String, Writer>>,
     monitor: std::sync::Mutex<Weak<Monitor>>,
 }
@@ -353,26 +434,50 @@ impl Agents {
         Ok(monitor)
     }
 
-    async fn attach(&self, tools: &Tools, name: &str) -> io::Result<Arc<Session>> {
+    async fn attach(
+        &self,
+        tools: &Tools,
+        name: &str,
+        expected: Option<Uuid>,
+    ) -> io::Result<Arc<Session>> {
         let mut writers = self.writers.lock().await;
         writers.retain(|_, w| !w.task.is_finished());
         if let Some(writer) = writers.get_mut(name) {
             if let Some(session) = writer.session.upgrade()
                 && !session.stop.is_cancelled()
             {
+                if expected.is_some_and(|id| id != writer.instance) {
+                    return Err(io::ErrorKind::NotFound.into());
+                }
                 return Ok(session);
             }
             // A concurrent last detach may still be releasing input.lock.
             (&mut writer.task).await?;
         }
-        let mut cmd = tools.command("attach");
-        cmd.arg("--").arg(name);
+        // Both entry points resolve the same immutable instance while holding
+        // kantutani's input lease. Never resolve the name again at spawn.
+        use std::os::unix::fs::OpenOptionsExt;
+        let lease = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(tools.store(name)?.join("input.lock"))?;
+        lease.try_lock().map_err(io::Error::other)?;
+        let (instance, address) = tools.target(name).await?;
+        if expected.is_some_and(|id| id != instance) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        let mut cmd = tools.helper("herdr-core");
+        cmd.args(["attach", &address, "--history", "0"]);
         let (session, task) =
-            Session::spawn(cmd, SHARED_WRITER, watch::channel(()).0, None, || {})?;
+            Session::spawn(cmd, SHARED_WRITER, watch::channel(()).0, None, move || {
+                drop(lease)
+            })?;
         let session = Arc::new(session);
         writers.insert(
             name.to_owned(),
             Writer {
+                instance,
                 session: Arc::downgrade(&session),
                 task,
             },
@@ -434,6 +539,7 @@ async fn change_session(
     directories: &crate::directories::DirectoryBrowser,
     agents: &Agents,
     request: Request,
+    authorized: &mut Option<Arc<pairing::Browser>>,
 ) -> io::Result<Option<(String, Arc<Session>)>> {
     let (name, action) = match request {
         Request::Start { name, agent, cwd } => {
@@ -453,6 +559,25 @@ async fn change_session(
             cmd.args(["--interactive", "--"]);
             (name, Some(cmd))
         }
+        Request::AttachExact {
+            name,
+            instance_id,
+            permit,
+        } => {
+            let peer = agents
+                .readers
+                .lock()
+                .await
+                .get(&permit)
+                .and_then(Weak::upgrade)
+                .ok_or(io::ErrorKind::PermissionDenied)?;
+            if !peer.active(peer.host) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            let session = agents.attach(tools, &name, Some(instance_id)).await?;
+            *authorized = Some(peer);
+            return Ok(Some((name, session)));
+        }
         Request::Attach { name } => (name, None),
         Request::Stop { name } => {
             agents.stop(tools, &name).await?;
@@ -464,13 +589,14 @@ async fn change_session(
         cmd.arg(&name);
         run(cmd).await?;
     }
-    let session = agents.attach(tools, &name).await?;
+    let session = agents.attach(tools, &name, None).await?;
     Ok(Some((name, session)))
 }
 
 pub(in crate::node) async fn serve(
     io: impl AsyncRead + AsyncWrite + Unpin,
     ctx: &NodeContext,
+    client: Client,
 ) -> io::Result<()> {
     let _activity = ctx
         .updates
@@ -480,7 +606,7 @@ pub(in crate::node) async fn serve(
         dir: agent_tools::tools().ok_or(io::ErrorKind::Unsupported)?,
         shell: ctx.shell_env().await,
     };
-    serve_tools(io, tools, &ctx.directories, &ctx.terminals.agents).await
+    serve_tools(io, tools, &ctx.directories, &ctx.terminals.agents, client).await
 }
 
 async fn serve_tools(
@@ -488,16 +614,25 @@ async fn serve_tools(
     tools: Tools,
     directories: &crate::directories::DirectoryBrowser,
     agents: &Agents,
+    client: Client,
 ) -> io::Result<()> {
     let (mut reader, mut out) = tokio::io::split(io);
     let mut viewer: Option<Viewer> = None;
+    let mut authorized: Option<Arc<pairing::Browser>> = None;
+    let mut review = tokio::time::interval(Duration::from_secs(5));
+    review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let monitor = agents.subscribe(&tools)?;
     let mut changes = monitor
         .changes
         .upgrade()
         .ok_or(io::ErrorKind::BrokenPipe)?
         .subscribe();
-    let mut catalog = Catalog::default();
+    let mut catalog = Catalog {
+        can_install: matches!(client, Client::Web),
+        ..Catalog::default()
+    };
+    // Poll the command with the stream so a disconnect drops its process group.
+    let mut install = FuturesUnordered::new();
     let mut watching = false;
     loop {
         // Keep a partially received frame alive while forwarding native output.
@@ -506,6 +641,18 @@ async fn serve_tools(
         let action = loop {
             tokio::select! {
                 request = &mut request => break request?,
+                _ = review.tick(), if authorized.is_some() => {
+                    if authorized.as_ref().is_some_and(|peer|!peer.active(peer.host)){
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                }
+                Some(result) = install.next() => {
+                    catalog.agents = tools.installed().await?;
+                    write_json(&mut out, &json!({
+                        "type": "installResult", "success": matches!(result, Ok(true)),
+                        "agents": catalog.agents,
+                    })).await?;
+                }
                 changed = changes.recv(), if watching => {
                     match changed {
                         Ok(change) => catalog.apply(&change, &tools, &mut out).await?,
@@ -563,6 +710,15 @@ async fn serve_tools(
                     current.session.resize(SHARED_WRITER, cols, rows);
                 }
             }
+            Request::Install { agent } => {
+                if !catalog.can_install {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                if !install.is_empty() {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                install.push(tools.install(agent, agents));
+            }
             Request::List => {
                 watching = true;
                 changes = changes.resubscribe();
@@ -571,9 +727,9 @@ async fn serve_tools(
                 catalog.send(&mut out).await?;
             }
             other => {
-                let attach = matches!(other, Request::Attach { .. });
+                let attach = matches!(other, Request::Attach { .. } | Request::AttachExact { .. });
                 viewer = None;
-                match change_session(&tools, directories, agents, other).await {
+                match change_session(&tools, directories, agents, other, &mut authorized).await {
                     Ok(Some((name, session))) => {
                         viewer = Some(snapshot(&mut out, session, name).await?);
                     }
@@ -598,7 +754,7 @@ mod tests {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
     use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::Path};
-    use tokio::io::DuplexStream;
+    use tokio::io::{AsyncWriteExt, DuplexStream};
 
     fn executable(path: &Path, script: &str) {
         fs::write(path, script).unwrap();
@@ -626,6 +782,203 @@ mod tests {
                 return text.into_owned();
             }
         }
+    }
+
+    fn install_tools(home: &Path) -> Tools {
+        executable(
+            &home.join("herdr-core"),
+            "#!/bin/sh\nexec /bin/cat \"$HOME/events\"\n",
+        );
+        nix::unistd::mkfifo(&home.join("events"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        executable(
+            &home.join("kantutani"),
+            r#"#!/bin/sh
+if [ "$1" = agents ] && command -v claude >/dev/null; then
+  echo '[{"agent":"claude","executable":"claude"}]'
+else
+  echo '[]'
+fi
+"#,
+        );
+        // Isolate PATH so the fixture cannot download a real installer.
+        let path = home.to_str().unwrap();
+        Tools {
+            dir: home.to_owned(),
+            shell: Arc::new(ShellEnv {
+                program: "/bin/sh".into(),
+                vars: Some(std::collections::HashMap::from([
+                    ("HOME".into(), path.into()),
+                    ("PATH".into(), path.into()),
+                ])),
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_tracks_only_nonempty_transitions_without_a_viewer() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let tools = install_tools(dir);
+        executable(
+            &dir.join("kantutani"),
+            "#!/bin/sh\n/bin/cat \"$HOME/rows\"\n",
+        );
+        let rows = dir.join("rows");
+        fs::write(&rows, r#"[{"state":"finished"}]"#).unwrap();
+        let agents = Agents::default();
+        let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+        let observe = catalog::observe_tools(&agents, &tools, |value| send.send(value).unwrap());
+        let verify = async {
+            assert_eq!(receive.recv().await, Some(false));
+            let mut events = tokio::fs::OpenOptions::new()
+                .write(true)
+                .open(dir.join("events"))
+                .await
+                .unwrap();
+            fs::write(&rows, r#"[{"state":"live","status":{"state":"idle"}}]"#).unwrap();
+            events
+                .write_all(b"{\"params\":{\"type\":\"created\"}}\n")
+                .await
+                .unwrap();
+            assert_eq!(receive.recv().await, Some(true));
+            events.write_all(b"{\"params\":{\"type\":\"status\",\"terminal\":\"t1\",\"data\":{\"status\":{\"state\":\"working\"}}}}\n").await.unwrap();
+            fs::write(rows, "[]").unwrap();
+            events
+                .write_all(b"{\"params\":{\"type\":\"finished\"}}\n")
+                .await
+                .unwrap();
+            assert_eq!(receive.recv().await, Some(false));
+        };
+        tokio::select! {
+            result = observe => panic!("monitor stopped: {result:?}"),
+            result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn install_runs_without_a_terminal_and_rediscovers_the_local_binary() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let tools = install_tools(home);
+        executable(
+            &home.join("curl"),
+            r#"#!/bin/sh
+for url do :; done
+case "$url" in
+  https://claude.ai/install.sh) /bin/cat "$HOME/installer" ;;
+  *) echo ': > "$HOME/partial"'; exit 22 ;;
+esac
+"#,
+        );
+        fs::write(
+            home.join("installer"),
+            r#"set -e
+[ "$PATH" = "$HOME" ] && [ ! -f "$HOME/.local/bin/claude" ] || exit 1
+[ ! -t 0 ] && [ ! -t 1 ] && [ ! -t 2 ] || exit 1
+/bin/mkdir -p "$HOME/.local/bin"
+if read -r input; then exit 1; fi
+/bin/cat > "$HOME/.local/bin/claude" <<'CLI'
+#!/bin/sh
+: > "$HOME/cli-invoked"
+CLI
+/bin/chmod +x "$HOME/.local/bin/claude"
+"#,
+        )
+        .unwrap();
+        let directories = crate::directories::DirectoryBrowser::new(home.to_owned());
+        let agents = Agents::default();
+        let (mut client, server) = tokio::io::duplex(65536);
+        let verify = async {
+            write_json(&mut client, &json!({"type":"list"}))
+                .await
+                .unwrap();
+            let initial = receive(&mut client, "agents").await;
+            assert_eq!(initial["canInstall"], true);
+            assert_eq!(initial["agents"], json!([]));
+            write_json(&mut client, &json!({"type":"install","agent":"codex"}))
+                .await
+                .unwrap();
+            assert_eq!(
+                receive(&mut client, "installResult").await["success"],
+                false
+            );
+            assert!(!home.join("partial").exists());
+            for _ in 0..2 {
+                write_json(&mut client, &json!({"type":"install","agent":"claude"}))
+                    .await
+                    .unwrap();
+                let result: Value = read_json(&mut client).await.unwrap();
+                assert_eq!(
+                    result,
+                    json!({"type":"installResult","success":true,"agents":["claude"]})
+                );
+                assert!(!home.join("cli-invoked").exists());
+            }
+        };
+        tokio::select! {
+            result = serve_tools(server, tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
+            result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn cli_session_access_does_not_grant_agent_install() {
+        let temp = tempfile::tempdir().unwrap();
+        let tools = install_tools(temp.path());
+        let directories = crate::directories::DirectoryBrowser::new(temp.path().to_owned());
+        let agents = Agents::default();
+        let (mut client, server) = tokio::io::duplex(65536);
+        write_json(&mut client, &json!({"type":"install","agent":"codex"}))
+            .await
+            .unwrap();
+        let err = serve_tools(server, tools, &directories, &agents, Client::Cli)
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[tokio::test]
+    async fn exact_attach_does_not_follow_a_reused_name() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let root = dir.join("sessions");
+        fs::create_dir_all(root.join("fix-login")).unwrap();
+        let tools = Tools {
+            dir: dir.to_owned(),
+            shell: Arc::new(ShellEnv {
+                program: "/bin/sh".into(),
+                vars: Some([("KANTUTANI_HOME".to_owned(), root.display().to_string())].into()),
+            }),
+        };
+        executable(
+            &dir.join("kantutani"),
+            r#"#!/bin/sh
+test "$1" = list || exit 1
+echo '[{"name":"fix-login","agent":"codex","cwd":"/code/site","state":"live","address":"t7"}]'
+"#,
+        );
+        let old = Uuid::new_v4();
+        let current = Uuid::new_v4();
+        let record = root.join("fix-login/session.json");
+        fs::write(
+            &record,
+            json!({"instance":current,"address":"t7"}).to_string(),
+        )
+        .unwrap();
+        let agents = Agents::default();
+        assert!(matches!(agents.attach(&tools,"fix-login",Some(old)).await,
+            Err(error) if error.kind()==io::ErrorKind::NotFound));
+        assert_eq!(
+            tools.target("fix-login").await.unwrap(),
+            (current, "t7".to_string())
+        );
+        // A replacement between the list and the record read must fail closed.
+        fs::write(
+            &record,
+            json!({"instance":current,"address":"t8"}).to_string(),
+        )
+        .unwrap();
+        assert!(tools.target("fix-login").await.is_err());
     }
 
     #[tokio::test]
@@ -693,11 +1046,11 @@ esac"#,
             }
             assert_eq!(sessions[0]["resumable"], true);
             assert_eq!(sessions[500]["resumable"], true);
-            assert_eq!(sessions[501]["resumable"], false);
+            assert_eq!(sessions[501]["resumable"], true);
             assert_eq!(sessions[502]["state"], "idle");
         };
         tokio::select! {
-            result = serve_tools(server, tools, &directories, &agents) => panic!("stream exited: {result:?}"),
+            result = serve_tools(server, tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
@@ -712,10 +1065,15 @@ esac"#,
 case "$1" in
     agents) echo '[{"agent":"claude","executable":"/bin/claude"}]' ;;
     list) echo '[{"address":"t1","name":"one","agent":"claude","cwd":"/","state":"live","status":{"state":"blocked"}}]' ;;
-    attach) stty -echo; echo "attached $3"; read -r line; echo "received $line"; read -r more ;;
     *) exit 1 ;;
 esac"#,
         );
+        fs::create_dir(dir.join("one")).unwrap();
+        fs::write(
+            dir.join("one/session.json"),
+            json!({"instance":Uuid::new_v4(),"address":"t1"}).to_string(),
+        )
+        .unwrap();
         let fifo = dir.join("herdr-core.events");
         nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).unwrap();
         let mut events = fs::OpenOptions::new()
@@ -726,6 +1084,10 @@ esac"#,
         executable(
             &dir.join("herdr-core"),
             r#"#!/bin/sh
+if [ "$1" = attach ]; then
+    stty -echo; echo "attached $2"; read -r line; echo "received $line"; read -r more
+    exit
+fi
 exec cat "$KANTUTANI_HC.events"
 "#,
         );
@@ -734,7 +1096,7 @@ exec cat "$KANTUTANI_HC.events"
             dir: dir.to_owned(),
             shell: Arc::new(ShellEnv {
                 program: "/bin/sh".into(),
-                vars: None,
+                vars: Some([("KANTUTANI_HOME".to_owned(), dir.display().to_string())].into()),
             }),
         };
         let directories = crate::directories::DirectoryBrowser::new(dir.to_owned());
@@ -749,10 +1111,10 @@ exec cat "$KANTUTANI_HC.events"
             let attach = json!({"type":"attach","name":"one"});
             write_json(&mut client, &attach).await.unwrap();
             let first = receive(&mut client, "snapshot").await;
-            displayed(&mut client, "attached one").await;
+            displayed(&mut client, "attached t1").await;
             write_json(&mut client, &attach).await.unwrap();
             let next = receive(&mut client, "snapshot").await;
-            displayed(&mut client, "attached one").await;
+            displayed(&mut client, "attached t1").await;
             for (view, data) in [(first, "stale\n"), (next, "fresh\n")] {
                 write_json(
                     &mut client,
@@ -779,7 +1141,7 @@ exec cat "$KANTUTANI_HC.events"
             );
         };
         tokio::select! {
-            result = serve_tools(server, tools, &directories, &agents) => panic!("stream exited: {result:?}"),
+            result = serve_tools(server, tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
@@ -845,6 +1207,7 @@ done
                 },
                 &directories,
                 &agents,
+                Client::Web,
             )
         };
         let (mut a, server_a) = tokio::io::duplex(65536);
@@ -861,6 +1224,18 @@ done
             .unwrap();
             let first = receive(&mut a, "snapshot").await;
             displayed(&mut a, "shared-ready").await;
+            // Devices opened by name. Home must join this same live instance.
+            let tools = Tools {
+                dir: dir.clone(),
+                shell: shell.clone(),
+            };
+            let (instance, _) = tools.target("pair").await.unwrap();
+            let exact = agents.attach(&tools, "pair", Some(instance)).await.unwrap();
+            assert!(
+                matches!(agents.attach(&tools,"pair",Some(Uuid::new_v4())).await,
+                Err(error) if error.kind()==io::ErrorKind::NotFound)
+            );
+            drop(exact);
             send(&mut a, &first, "early\r").await;
             displayed(&mut a, "seen-early").await;
             write_json(&mut b, &json!({"type":"list"})).await.unwrap();
@@ -913,22 +1288,23 @@ done
     #[cfg(bundled_agent_tools)]
     #[tokio::test]
     async fn packaged_agents_survive_a_stream_disconnect() {
-        exercise_packaged_agent("claude").await;
-        exercise_packaged_agent("codex").await;
+        exercise_packaged_agent("claude", "claude", "conversation-resumed").await;
+        exercise_packaged_agent("codex", "codex", "history-picker").await;
+        exercise_packaged_agent("antigravity", "agy", "history-picker").await;
     }
 
     #[cfg(bundled_agent_tools)]
-    async fn exercise_packaged_agent(agent: &str) {
+    async fn exercise_packaged_agent(agent: &str, binary: &str, expected: &str) {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
         let dir = PathBuf::from(env!("OKOU_AGENT_TOOLS"));
         executable(
-            &home.join(agent),
+            &home.join(binary),
             r#"#!/bin/sh
 stty -echo
 case "${0##*/} $*" in
-    "codex --no-daemon"|"claude --session-id "*) echo "agent-started" ;;
-    "codex --no-daemon resume") echo "history-picker" ;;
+    "codex --no-daemon"|"claude --session-id "*|"agy --no-server") echo "agent-started" ;;
+    "codex --no-daemon resume"|"agy --no-server --prompt-interactive /resume") echo "history-picker" ;;
     "claude --resume "*) echo "conversation-resumed" ;;
     *) exit 1 ;;
 esac
@@ -998,22 +1374,18 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
                             .unwrap();
                         receive(&mut client, "stopped").await;
                         let list = receive(&mut client, "agents").await;
+                        assert!(list["agents"].as_array().unwrap().contains(&json!(agent)));
                         assert_eq!(list["sessions"][0]["state"], "ended");
                         assert_eq!(list["sessions"][0]["resumable"], true);
                         write_json(&mut client, &json!({"type":"resume","name":"demo"}))
                             .await
                             .unwrap();
                         receive(&mut client, "snapshot").await;
-                        let expected = if agent == "codex" {
-                            "history-picker"
-                        } else {
-                            "conversation-resumed"
-                        };
                         displayed(&mut client, expected).await;
                     }
                 };
                 tokio::select! {
-                    result = serve_tools(server, tools, &directories, &agents)=>panic!("stream exited: {result:?}"),
+                    result = serve_tools(server, tools, &directories, &agents, Client::Web)=>panic!("stream exited: {result:?}"),
                     ()=verify=>{},
                 }
             }

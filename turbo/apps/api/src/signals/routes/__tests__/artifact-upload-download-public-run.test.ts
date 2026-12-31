@@ -278,7 +278,7 @@ test(
       [200],
     );
     expect(replay.body).toStrictEqual(completed.body);
-    const catalog = await chat.listArtifactCatalog(actor, { kind: "file" });
+    const catalog = await chat.listPersonalArtifacts(actor, { kind: "file" });
     expect(
       catalog.artifacts
         .map((entry) => {
@@ -585,11 +585,11 @@ test(
       }),
       [400],
     );
-    const library = await chat.listArtifactCatalog(recipient.actor, {
+    const library = await chat.listPersonalArtifacts(recipient.actor, {
       chatThreadId: sent.threadId,
       kind: "shared-thread",
     });
-    expect(library).toStrictEqual({ artifacts: [], nextCursor: null });
+    expect(library.artifacts).toStrictEqual([]);
   },
 );
 
@@ -630,7 +630,7 @@ test(
 
     const [sourceChat, library] = await Promise.all([
       chat.listThreadEvents(actor, threadId),
-      chat.listArtifactCatalog(actor, { chatThreadId: threadId }),
+      chat.listPersonalArtifacts(actor, { chatThreadId: threadId }),
     ]);
     const message = sourceChat.events.find((event) => {
       return (

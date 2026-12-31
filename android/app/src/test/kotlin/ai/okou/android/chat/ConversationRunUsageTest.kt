@@ -146,6 +146,7 @@ class ConversationRunUsageTest {
             authorized = { true },
             onFailure = onFailure,
             onDenied = onDenied,
+            clock = testScheduler.timeSource,
         )
 
     private fun usage(amount: Long) =

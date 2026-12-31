@@ -83,6 +83,10 @@ final class ApprovalCardRegistry {
     }
   }
 
+  func chatAction(id: UUID) -> ChatActionClient {
+    ChatActionClient(client: client, id: id, threadID: thread.id)
+  }
+
   private let client: APIClient
   private let graph: CCState.Store
   private let didContinue: @MainActor () async -> Void

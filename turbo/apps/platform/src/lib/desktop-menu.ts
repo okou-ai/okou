@@ -1,11 +1,18 @@
 export type DesktopMenuCommand =
-  "newChat" | "toggleChatList" | "searchWorkspace" | "showShortcuts";
+  | "closeTab"
+  | "newChat"
+  | "newProject"
+  | "toggleChatList"
+  | "searchWorkspace"
+  | "showShortcuts";
 
 export interface DesktopApplicationMenu {
   readonly subscribe: (
     run: (command: DesktopMenuCommand) => void,
+    capabilities: { readonly newProject: boolean },
   ) => () => void;
   readonly setChatList: (state: "shown" | "hidden" | null) => void;
+  readonly setCanCloseTab?: (enabled: boolean) => void;
 }
 
 export interface DesktopMenuChoice {

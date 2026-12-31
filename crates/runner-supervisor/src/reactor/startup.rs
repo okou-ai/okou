@@ -23,7 +23,7 @@ use crate::SharedFactory;
 use crate::executor::ExecutorConfig;
 use crate::heartbeat::{HeartbeatContext, HeartbeatController, HeartbeatProfile};
 use crate::idle_prune_control::PruneIdleListener;
-use crate::ingress::dispatch::{self, DispatchIntake, DispatchWork, PreferredHomeProbe};
+use crate::ingress::dispatch::{self, DispatchIntake, DispatchWork};
 use crate::ingress::{IngressConfig, IngressRuntime};
 use crate::lifecycle::RunnerMode;
 use runner_lifecycle::home_image_cache::snapshot::HomeCacheStateSnapshot;
@@ -47,7 +47,6 @@ pub(super) struct StartupContext<'a> {
     pub shared: &'a RunnerSharedState,
     pub provider: &'a ProviderState,
     pub exec_config: &'a ExecutorConfig,
-    pub device_rate_limits: &'a Option<sandbox::DeviceRateLimits>,
 }
 
 pub(super) struct StartupInventory<'a> {
@@ -182,24 +181,7 @@ pub(super) async fn start(
         SignalSource::Override(controller) => controller,
     };
     let acceptance_slots = Arc::new(Semaphore::new(MAX_IN_FLIGHT_ACCEPTANCES));
-    let dispatch_home_cache = ingress.as_ref().and(ctx.exec_config.home_cache.as_ref());
-    let preferred_home_probe = dispatch_home_cache.map(|cache| {
-        PreferredHomeProbe::new(
-            cache.clone(),
-            inventory.snapshot.clone(),
-            ctx.runner
-                .profiles
-                .iter()
-                .map(|(name, profile)| (name.clone(), profile.home_disk_mb))
-                .collect(),
-            ctx.shared.active_runs.clone(),
-            Arc::clone(&ctx.shared.idle_pool),
-            ctx.device_rate_limits.clone(),
-            signal.mode_rx.clone(),
-        )
-    });
-    let (dispatch_intake, dispatch_rx) =
-        DispatchIntake::new(Arc::clone(&acceptance_slots), preferred_home_probe);
+    let (dispatch_intake, dispatch_rx) = DispatchIntake::new(Arc::clone(&acceptance_slots));
     let mut startup = StartupOwner {
         resources,
         signal,

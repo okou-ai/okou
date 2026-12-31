@@ -24,6 +24,7 @@ struct ChatDetailView: View {
   @Environment(\.chatFold) private var fold
   @Environment(\.chatReadingHeight) private var readingHeight
   @Environment(\.workspaceDisplay) private var display
+  @Environment(\.composerTemplates) private var templates
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   @State private var scrolling: ConversationScrollCoordinator
   @State private var composerHeight: CGFloat = 0
@@ -139,6 +140,7 @@ struct ChatDetailView: View {
           .environment(\.openURL, openURL)
           .environment(\.permissionWorkspaceName, workspaceName)
           .environment(\.aiDataSharingGate, requireAIDataSharing)
+          .environment(\.composerTemplates, templates)
       }
     )
     .ignoresSafeArea(.container, edges: separateHeader ? .bottom : .vertical)

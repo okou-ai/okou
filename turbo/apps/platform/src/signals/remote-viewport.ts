@@ -3,15 +3,25 @@ import { animationFrame } from "signal-timers";
 import { nodePanel } from "./remote-node.ts";
 import { standaloneAgent } from "./remote-agent.ts";
 import { standaloneTerminal } from "./remote-terminal.ts";
+import { panelRouteParams$, toggleNodeFullscreen$ } from "./route.ts";
 import { onRef } from "./utils.ts";
 
 function createRemoteViewport(sidebar: boolean) {
   const agent = sidebar ? nodePanel.agent : standaloneAgent;
   const terminal = sidebar ? nodePanel.terminal : standaloneTerminal;
   const expanded$ = state(false);
+  const active$ = computed((get) => {
+    return sidebar
+      ? get(panelRouteParams$).get("pnl_fullscreen") === "1"
+      : get(expanded$);
+  });
   const toggle$ = command(({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    set(expanded$, !get(expanded$));
+    if (sidebar) {
+      set(toggleNodeFullscreen$);
+    } else {
+      set(expanded$, !get(expanded$));
+    }
     // Refit only after the shell's new layout has committed. Hidden streams
     // ignore resize, and the stream lifetime is independent of this layout.
     animationFrame(
@@ -23,9 +33,7 @@ function createRemoteViewport(sidebar: boolean) {
     );
   });
   return {
-    active$: computed((get) => {
-      return get(expanded$);
-    }),
+    active$,
     toggle$,
     mount$: onRef(
       command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
@@ -47,7 +55,8 @@ function createRemoteViewport(sidebar: boolean) {
               event.keyCode === 229 ||
               event.defaultPrevented ||
               element.ownerDocument.fullscreenElement ||
-              !get(expanded$) ||
+              (!get(active$) &&
+                !(sidebar && get(nodePanel.terminal.inputEnabled$))) ||
               get(agent.dialog$) ||
               !(event.target instanceof Element) ||
               (!element.contains(event.target) &&
@@ -60,7 +69,11 @@ function createRemoteViewport(sidebar: boolean) {
             }
             event.preventDefault();
             event.stopPropagation();
-            set(toggle$, signal);
+            if (sidebar && get(nodePanel.terminal.inputEnabled$)) {
+              set(nodePanel.terminal.stopInput$);
+            } else {
+              set(toggle$, signal);
+            }
           },
           { capture: true, signal },
         );

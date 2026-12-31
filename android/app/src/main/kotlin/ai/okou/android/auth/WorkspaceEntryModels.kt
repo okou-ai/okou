@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.WorkspaceWorkflowDrafts
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.ChatArtifactCache
 import ai.okou.android.chat.ChatCacheStore
@@ -38,6 +39,7 @@ internal constructor(
     val chatArtifacts: ArtifactCatalogModel,
     val search: WorkspaceSearchModel,
     val workflows: WorkflowModel?,
+    internal val workflowDrafts: WorkspaceWorkflowDrafts?,
     val connectors: ConnectorModel?,
     internal val connectorPermissions: WorkspaceConnectorPermissions,
     val computers: RemoteDeviceDirectoryModel?,
@@ -123,7 +125,7 @@ internal fun ViewModelStore.workspaceEntries(
         }
     val search = workspaceModel {
         WorkspaceSearchModel(
-            owner,
+            owner.search,
             identity,
             searchRecents,
             authorized,
@@ -136,7 +138,7 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val instructions = workspaceModel {
         PersonalInstructionsModel(
-            owner,
+            owner.personalInstructions,
             instructionsDrafts,
             identity,
             authorized,
@@ -150,13 +152,28 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val featureSwitches = workspaceModel {
         WorkspaceFeatureSwitches(
-            readEnabled = { owner.featureSwitches().enabled.toSet() },
+            readEnabled = { owner.settings.featureSwitches().enabled.toSet() },
             authorized = authorized,
         )
     }
+    artifacts.viewModelScope.launch {
+        observeArtifactDirectory(
+            owner.artifacts,
+            identity,
+            cache,
+            artifactChanges().forDirectory(realtime.changes),
+            foreground,
+            authorized,
+            onFailure,
+        ) {
+            artifacts.directoryChanged()
+            chatArtifacts.directoryChanged()
+            search.directoryChanged()
+        }
+    }
     val settings = workspaceModel {
         WorkspaceSettingsModel(
-                owner,
+                owner.settings,
                 identity,
                 defaultModelStore,
                 role == "org:admin",
@@ -213,12 +230,41 @@ internal fun ViewModelStore.workspaceEntries(
                 )
             }
         }
+    if (connectors != null) {
+        val directory = checkNotNull(owner.connectors).directory
+        if (featureSwitches.snapshot.value["connectorLocalSync"] != false) directory.beginRead()
+        connectors.viewModelScope.launch {
+            observeConnectorDirectory(
+                directory,
+                identity,
+                cache,
+                featureSwitches,
+                realtime.changes,
+                foreground,
+                authorized,
+                onFailure,
+            ) {
+                connectors.directoryChanged()
+                connectorPermissions.directoryChanged()
+            }
+        }
+    }
     val computers =
         owner.remoteDeviceDirectory?.let { service ->
             workspaceModel {
                 RemoteDeviceDirectoryModel(
                     service = service,
                     phone = owner.thisPhone,
+                    readDirectory = { publish ->
+                        readComputerDirectory(
+                            service,
+                            identity,
+                            cache,
+                            featureSwitches,
+                            authorized,
+                            publish,
+                        )
+                    },
                     authorized = authorized,
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { it.directoryInvalidation() },
@@ -235,6 +281,7 @@ internal fun ViewModelStore.workspaceEntries(
         chatArtifacts,
         search,
         workflows,
+        workflows?.let { workspaceModel { WorkspaceWorkflowDrafts(authorized) } },
         connectors,
         connectorPermissions,
         computers,

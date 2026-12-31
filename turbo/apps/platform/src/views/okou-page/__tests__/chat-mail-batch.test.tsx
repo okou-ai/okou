@@ -190,7 +190,7 @@ test("Folding a batch preserves the expanded draft and the reviewer's selection"
     ...fixture,
     featureSwitches: {
       ...fixture.featureSwitches,
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+      [FeatureSwitchKey.WorkspaceMode]: true,
     },
   });
   await readyChat();
@@ -201,7 +201,7 @@ test("Folding a batch preserves the expanded draft and the reviewer's selection"
   click(selected);
   click(await findMailButton("Expand all", panel));
   const body = await within(panel).findByText("Message contents 1");
-  click(await findMailButton("Toggle right panel", panel));
+  click(await findMailButton("Toggle right panel"));
   await waitFor(() => {
     expect(body).not.toBeVisible();
   });
@@ -475,7 +475,7 @@ test("The review shows stored counts and resolved rows in batch order while the 
     ).not.toBeInTheDocument();
     // The card's statuses come with the batch; no member draft is read.
     expect(mailbox.batchReads).toStrictEqual([
-      new URL(url).searchParams.get("batch"),
+      new URL(url).pathname.slice("/actions/".length),
     ]);
     expect(reads).toStrictEqual([]);
     const panel = await openBatch(card);
@@ -1137,7 +1137,7 @@ test("A credential notice updates the single email card after a send in the inde
   ]);
   installCapabilityChat({
     events: completedConversation(
-      `${singleMailUrl(id)}\n\n${batchMailUrl(context, [id, batchMailId(2)], "Shared review")}`,
+      `${singleMailUrl(context, id)}\n\n${batchMailUrl(context, [id, batchMailId(2)], "Shared review")}`,
     ),
   });
   await setupPage({
@@ -1203,7 +1203,7 @@ test.each(["directly", "after viewing mail in another chat"])(
     });
     installCapabilityChat({
       events: completedConversation(
-        `${singleMailUrl(id)}\n\n${batchMailUrl(context, [id], "Shared uncertainty")}`,
+        `${singleMailUrl(context, id)}\n\n${batchMailUrl(context, [id], "Shared uncertainty")}`,
       ),
     });
     await setupPage({
@@ -1541,7 +1541,7 @@ test("Reopening a batch with updated members preserves existing row snapshots", 
     mailbox.drafts,
   );
   installCapabilityChat({
-    events: completedConversation(batchMailRefUrl(batchId)),
+    events: completedConversation(batchMailRefUrl(context, batchId)),
   });
   await setupPage({
     context,

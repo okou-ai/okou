@@ -1,3 +1,5 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { randomUUID } from "node:crypto";
 import {
   walletCallbackContract,
@@ -33,6 +35,30 @@ import {
 } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
+async function openWalletAction(
+  headers: { authorization: string },
+  url: string,
+) {
+  const path = new URL(url);
+  expect(path.pathname + path.search).toMatch(/^\/actions\/[0-9a-f-]{36}$/u);
+  const params = { actionId: path.pathname.slice("/actions/".length) };
+  const actions = setupApp({ context, routes: chatActionsRoutes })(
+    chatActionsContract,
+  );
+  const preview = await accept(actions.get({ headers, params }), [200]);
+  expect(preview.body.status).toBe("pending");
+  const result = await accept(
+    actions.decide({ headers, params, body: { choice: "open" } }),
+    [202],
+  );
+  if (preview.body.request.actionType === "wallet.connect") {
+    await accept(
+      actions.decide({ headers, params, body: { choice: "open" } }),
+      [409],
+    );
+  }
+  return result.body.url;
+}
 
 const context = testContext();
 const accounts = createBddApi(context);
@@ -362,14 +388,15 @@ describe("public Link wallet access and purchase history", () => {
       const { actor, headers } = await walletChat();
       const { agent, member } = clients();
       const consent = await accept(agent.connect({ headers, body: {} }), [200]);
-      const authorization = new URL(consent.body.url).searchParams;
+      const target = await openWalletAction(session(actor), consent.body.url);
+      const authorization = new URL(target).searchParams;
       expect(authorization.get("scope")).toBe(
         "payment_methods.agentic userinfo:read",
       );
       expect(authorization.get("authorization_details")).toContain(
         "read_link_transactions",
       );
-      await approveConsent(actor, consent.body.url);
+      await approveConsent(actor, target);
 
       const status = await accept(agent.status({ headers }), [200]);
       expect(status.body).toMatchObject({
@@ -499,7 +526,10 @@ describe("public Link wallet access and purchase history", () => {
       const { actor, headers } = await walletChat();
       const { agent, member, oauth } = clients();
       const first = await accept(agent.connect({ headers, body: {} }), [200]);
-      await approveConsent(actor, first.body.url);
+      await approveConsent(
+        actor,
+        await openWalletAction(session(actor), first.body.url),
+      );
 
       await accept(agent.transactions({ headers, query: {} }), [403]);
       await accept(
@@ -519,7 +549,8 @@ describe("public Link wallet access and purchase history", () => {
       );
 
       const upgrade = await accept(agent.connect({ headers, body: {} }), [200]);
-      expect(new URL(upgrade.body.url).searchParams.get("scope")).toContain(
+      const target = await openWalletAction(session(actor), upgrade.body.url);
+      expect(new URL(target).searchParams.get("scope")).toContain(
         "payment_methods.agentic",
       );
       await accept(agent.transactions({ headers, query: {} }), [403]);
@@ -529,7 +560,7 @@ describe("public Link wallet access and purchase history", () => {
         oauth.callback({
           headers: session(actor),
           query: {
-            state: oauthState(upgrade.body.url),
+            state: oauthState(target),
             error: "access_denied",
           },
         }),
@@ -552,7 +583,10 @@ describe("public Link wallet access and purchase history", () => {
       const { actor, headers } = await walletChat();
       const { agent, member } = clients();
       const consent = await accept(agent.connect({ headers, body: {} }), [200]);
-      await approveConsent(actor, consent.body.url);
+      await approveConsent(
+        actor,
+        await openWalletAction(session(actor), consent.body.url),
+      );
 
       const card = {
         id: "pm_fixture",
@@ -682,7 +716,10 @@ describe("public Link wallet access and purchase history", () => {
     const { actor, headers } = await walletChat();
     const { agent } = clients();
     const consent = await accept(agent.connect({ headers, body: {} }), [200]);
-    await approveConsent(actor, consent.body.url);
+    await approveConsent(
+      actor,
+      await openWalletAction(session(actor), consent.body.url),
+    );
     mockNow(clock + 2000);
     const providerTokens: (string | null)[] = [];
     server.use(
@@ -740,7 +777,10 @@ describe("public Link wallet access and purchase history", () => {
       const { actor, headers } = await walletChat();
       const { agent } = clients();
       const consent = await accept(agent.connect({ headers, body: {} }), [200]);
-      await approveConsent(actor, consent.body.url);
+      await approveConsent(
+        actor,
+        await openWalletAction(session(actor), consent.body.url),
+      );
       const input = purchase();
       const providerId = `sr_${randomUUID()}`;
       const receipt = providerPurchase(providerId, input, "created");
@@ -794,7 +834,9 @@ describe("public Link wallet access and purchase history", () => {
       );
       expect(retry.body).toMatchObject({
         id: params.id,
-        approvalUrl: pending.approval_url,
+        approvalUrl: expect.stringMatching(
+          new RegExp("/actions/" + params.id + "$", "u"),
+        ),
       });
       expect(approvalRequests).toBe(requestsAfterCreate + 1);
     },
@@ -808,7 +850,10 @@ describe("public Link wallet access and purchase history", () => {
       const { actor, headers, launch } = await walletChat();
       const { agent, member } = clients();
       const consent = await accept(agent.connect({ headers, body: {} }), [200]);
-      await approveConsent(actor, consent.body.url);
+      await approveConsent(
+        actor,
+        await openWalletAction(session(actor), consent.body.url),
+      );
 
       const inputs = [purchase(false), purchase(false), purchase()];
       const providerIds = inputs.map(() => {
@@ -968,7 +1013,10 @@ describe("public Link wallet access and purchase history", () => {
       const { actor, headers } = await walletChat();
       const { agent } = clients();
       const consent = await accept(agent.connect({ headers, body: {} }), [200]);
-      await approveConsent(actor, consent.body.url);
+      await approveConsent(
+        actor,
+        await openWalletAction(session(actor), consent.body.url),
+      );
       const testOrder = purchase();
       const liveOrder = purchase(false);
       const testProviderId = `sr_${randomUUID()}`;
@@ -1091,7 +1139,10 @@ describe("public Link wallet access and purchase history", () => {
         agent.connect({ headers, body: {} }),
         [200],
       );
-      await approveConsent(actor, replacement.body.url);
+      await approveConsent(
+        actor,
+        await openWalletAction(session(actor), replacement.body.url),
+      );
       const history = await accept(
         agent.listSpends({ headers, query: {} }),
         [200],
@@ -1115,7 +1166,10 @@ describe("public Link wallet access and purchase history", () => {
     const { actor, headers, launch, execution } = await walletChat();
     const { agent, member } = clients();
     const consent = await accept(agent.connect({ headers, body: {} }), [200]);
-    await approveConsent(actor, consent.body.url);
+    await approveConsent(
+      actor,
+      await openWalletAction(session(actor), consent.body.url),
+    );
     const purchaseIntent = purchase(false);
     const id = `sr_${randomUUID()}`;
     const receipt = providerPurchase(id, purchaseIntent);
@@ -1148,7 +1202,7 @@ describe("public Link wallet access and purchase history", () => {
     );
     const approvalUrl = spend.body.approvalUrl;
     const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
-    if (!approvalUrl || !threadId) {
+    if (!approvalUrl || !threadId || !receipt.approval_url) {
       throw new Error(
         "Expected the purchase to have a hosted approval card in the original chat",
       );
@@ -1161,7 +1215,8 @@ describe("public Link wallet access and purchase history", () => {
       agent,
       member,
       params: { id: spend.body.id },
-      card: { threadId, approvalUrl },
+      // The installed-client status route still checks provider receipts.
+      card: { threadId, approvalUrl: receipt.approval_url },
       expiresAt: spend.body.expiresAt,
       simulateApproval() {
         remoteSpend = providerPurchase(id, purchaseIntent, "approved");

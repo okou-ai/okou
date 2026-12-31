@@ -18,7 +18,6 @@ import { command } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { reverify$ } from "../reverification.ts";
-import { clearConfirmation$ } from "./connector-oauth-continuation.ts";
 
 export interface ConnectorConfirmation {
   readonly attemptId: string;
@@ -100,7 +99,6 @@ export const confirmConnectorAuthorization$ = command(
       ) {
         throw new Error("Unexpected connector confirmation");
       }
-      set(clearConfirmation$);
       if (window.okouDesktop?.connector) {
         const connectionId = await authorizeDesktopConnector(
           get(apiClient$),

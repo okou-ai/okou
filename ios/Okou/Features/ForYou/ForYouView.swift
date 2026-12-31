@@ -100,8 +100,6 @@ struct ForYouView: View {
       // A card settling, a confirmation arriving or the dock coming and going moves the page as one
       // spring instead of jumping it.
       .animation(dockMotion, value: layoutKey)
-      .modifier(
-        ComposerVoiceAnimation(voice: visit.direction?.composer.voice, animation: dockMotion))
     }
     .composerSuggestionOverlay()
   }
@@ -388,11 +386,12 @@ struct ForYouView: View {
         })
     case .automation(let event):
       ForYouAutomationView(
-        event: event, height: height,
+        event: event, enableConfirmed: visit.isEnableConfirmed, pendingAction: visit.pendingAction,
+        height: height,
         enable: {
-          requireAIDataSharing { run { await store.resolve(card, event: event, enable: true) } }
+          requireAIDataSharing { run { await store.enableAutomation(card) } }
         },
-        dismiss: { run { await store.resolve(card, event: event, enable: false) } })
+        dismiss: { run { await store.dismissEvent(card) } })
     case .creditExpiry(let event):
       ForYouCardLayout(height: height, spacing: OkouSpace.lg) {
         VStack(alignment: .leading, spacing: OkouSpace.md) {
@@ -430,9 +429,7 @@ struct ForYouView: View {
           ForYouDirectionComposer(
             direction: direction, card: card, suggestion: suggestion, workspace: workspace
           ) {
-            guard store.direction === direction, !direction.composer.hasContent,
-              (direction.composer.voice?.phase ?? .idle) == .idle
-            else { return }
+            guard store.direction === direction, !direction.composer.hasContent else { return }
             closeDirection()
           }
           .transition(reduceMotion ? .opacity : .forYouInputGrowth)
@@ -508,7 +505,7 @@ struct ForYouView: View {
 
   private func collapseDirection() {
     guard let direction = store.direction else { return }
-    if direction.composer.hasContent || (direction.composer.voice?.phase ?? .idle) != .idle {
+    if direction.composer.hasContent {
       direction.composer.editor.dismissKeyboard()
     } else {
       closeDirection()
@@ -528,18 +525,18 @@ struct ForYouView: View {
   }
 
   private func run(_ operation: @escaping @MainActor () async -> Void) {
-    guard !store.busy else { return }
-    action = Task { await operation() }
+    if let task = store.startAction(operation) { action = task }
   }
 }
 
-/// A haptic marks what was committed: a card handled, or a failure.
+/// A confirmed activation can precede settlement of its reminder.
 private struct ForYouHaptics: ViewModifier {
   let deck: ForYouStore.Deck
 
   func body(content: Content) -> some View {
     content
       .sensoryFeedback(.success, trigger: deck.handled.count, condition: Self.grew)
+      .sensoryFeedback(.success, trigger: deck.confirmedEnableEventIDs.count, condition: Self.grew)
       .sensoryFeedback(.error, trigger: deck.error, condition: Self.appeared)
   }
 

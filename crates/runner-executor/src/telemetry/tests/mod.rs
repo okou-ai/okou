@@ -139,10 +139,8 @@ async fn final_traffic_is_independent_of_raw_files_batches_and_receipts() {
             provider_type: None,
             account_id: None,
         });
-        let direct = Sink::for_test(&server.url())
-            .unwrap()
-            .for_job(&context, "v1")
-            .unwrap();
+        let (sink, _guard) = Sink::for_test(&server.url()).unwrap();
+        let direct = sink.for_job(&context, "v1").unwrap();
         let mut telemetry = JobTelemetry::new(run_id, None);
         telemetry.direct = Some(direct.clone());
         // A Blank registration followed by another attempt, with no Agent ready event.

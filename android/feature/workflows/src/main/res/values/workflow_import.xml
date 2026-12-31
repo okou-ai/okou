@@ -9,4 +9,5 @@
     <string name="workflow_imported">Imported as private workflows</string>
     <string name="workflow_copy_failed">Couldn’t copy instructions. Try again.</string>
     <string name="workflow_import_results_failed">Couldn’t refresh imported skills.</string>
+    <string name="skill_imported">Imported as private skills</string>
 </resources>

@@ -165,6 +165,25 @@ class ConnectorPermissionBatchRetryTest {
         override fun dispatch(request: RecordedRequest): MockResponse {
             val url = checkNotNull(request.requestUrl)
             val parts = url.pathSegments
+            if (request.method == "GET" && url.encodedPath == "/api/connector-sync") {
+                return """
+                {"userId":"user","orgId":"org",
+                 "accounts":{"throughSeq":1,"reset":true,"deletes":[],"upserts":[
+                   {"id":"work","connectorSlug":"github","displayName":"Work","externalEmail":null,
+                    "externalId":null,"externalUsername":null,"authMethod":"oauth","isDefault":true,
+                    "chatAccessAllowed":true,"chatAccessExpiresAt":null,"needsReconnect":false,
+                    "reconnectReason":null,"createdAt":"2026-01-01","updatedAt":"2026-01-01"},
+                   {"id":"chat","connectorSlug":"slack","displayName":"Chat","externalEmail":null,
+                    "externalId":null,"externalUsername":null,"authMethod":"oauth","isDefault":true,
+                    "chatAccessAllowed":true,"chatAccessExpiresAt":null,"needsReconnect":false,
+                    "reconnectReason":null,"createdAt":"2026-01-01","updatedAt":"2026-01-01"}]},
+                 "permissions":{"throughSeq":2,"reset":true,"deletes":[],"upserts":[
+                   {"id":"rule","connectorSlug":"github","permission":"repo:read","action":"allow",
+                    "expiresAt":null}]}}
+                """
+                    .trimIndent()
+                    .toJsonResponse()
+            }
             if (
                 request.method == "GET" &&
                     parts.size == 4 &&
@@ -267,6 +286,7 @@ class ConnectorPermissionBatchRetryTest {
 
     private class BatchEnv(
         val api: BatchPermissionServer,
+        val service: ConnectorService,
         val transportDispatcher: TrackingTransportDispatcher,
         val continuation: ConnectorTestContinuation,
         val invalidations: MutableSharedFlow<ConnectorPermissionInvalidation>,
@@ -311,6 +331,7 @@ class ConnectorPermissionBatchRetryTest {
                         block(
                             BatchEnv(
                                 api,
+                                service,
                                 transportDispatcher,
                                 continuation,
                                 invalidations,
@@ -379,6 +400,51 @@ class ConnectorPermissionBatchRetryTest {
     }
 
     @Test
+    fun continuingFromASavedGrantRechecksRevocationWithoutRegranting() = withBatchEnv { env ->
+        val id = cardId(21)
+        env.service.directory.refresh("user", "org")
+        env.policy.activate(id, batchReq(listOf(github)))
+        val reviewed = env.policy.awaitPhase(id, Phase.Ready)
+        assertEquals(emptySet<Permission>(), reviewed.permissionsNeedingChange)
+        assertEquals(0, env.api.grantReads("github"))
+
+        env.api.setGrant("github", "repo:read", "deny")
+        env.policy.confirmPolicy(id, reviewed)
+        val changed =
+            env.policy.entries
+                .first {
+                    it[id]?.phase == Phase.Ready && it[id]?.needsPolicyChange == true
+                }
+                .getValue(id)
+        assertEquals(setOf(github), changed.permissionsNeedingChange)
+        assertEquals(1, env.api.grantReads("github"))
+        assertEquals(emptyList<String>(), env.api.writes)
+        assertEquals(emptyList<String>(), env.continuation.accepted)
+    }
+
+    @Test
+    fun batchDoesNotGrantNewlyRevokedOrPartiallySaveReviewedRules() = withBatchEnv { env ->
+        val id = cardId(22)
+        env.service.directory.refresh("user", "org")
+        env.policy.activate(id, batchReq())
+        val reviewed = env.policy.awaitPhase(id, Phase.Ready)
+        assertEquals(setOf(slack), reviewed.permissionsNeedingChange)
+
+        env.api.setGrant("github", "repo:read", "deny")
+        env.policy.confirmPolicy(id, reviewed)
+        val changed =
+            env.policy.entries
+                .first {
+                    it[id]?.phase == Phase.Ready &&
+                        it[id]?.permissionsNeedingChange == setOf(github, slack)
+                }
+                .getValue(id)
+        assertEquals(setOf(github, slack), changed.permissionsNeedingChange)
+        assertEquals(emptyList<String>(), env.api.writes)
+        assertEquals(emptyList<String>(), env.continuation.accepted)
+    }
+
+    @Test
     fun grantRevocationDuringBackoffRevalidatesAffectedGroups() = withBatchEnv { env ->
         // Slug-scoped invalidation revalidates github while preserving unaffected linear.
         val scopedId = cardId(6)
@@ -394,8 +460,10 @@ class ConnectorPermissionBatchRetryTest {
             env.policy.activate(scopedId, threeGroupRequest)
         }
 
+        env.policy.deactivate(scopedId)
         env.api.setGrant("github", "repo:read", "deny")
         env.policy.onChatChanges(ChatChanges(connectorSlugs = setOf("github")))
+        env.policy.activate(scopedId, threeGroupRequest)
         runCurrent()
 
         advanceAndRun(4_999)

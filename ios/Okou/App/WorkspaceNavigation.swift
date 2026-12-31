@@ -47,6 +47,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
     let edges: Edge.Set = sidebar.isSplit ? .horizontal : []
     coordinator.forYou.rootView = AnyView(
       forYou().ignoresSafeArea(.container, edges: edges).environment(\.self, environment))
+    coordinator.chat.hasHorizontalFold = environment.workspaceDisplay.readingHeight != nil
     coordinator.chat.content.rootView = AnyView(
       chat()
         .ignoresSafeArea(.container, edges: edges)

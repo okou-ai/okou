@@ -47,6 +47,13 @@ struct MessageImagePager<Content: View>: View {
     _position = State(initialValue: navigation.index)
   }
 
+  // The pager can first appear after the original loads, before the lazy stack
+  // has a scroll target for the selected image. Each page fills one viewport.
+  private var initialAnchor: UnitPoint {
+    guard navigation.count > 1 else { return .leading }
+    return UnitPoint(x: CGFloat(navigation.index) / CGFloat(navigation.count - 1), y: 0.5)
+  }
+
   var body: some View {
     ScrollView(.horizontal) {
       LazyHStack(spacing: 0) {
@@ -69,6 +76,7 @@ struct MessageImagePager<Content: View>: View {
       .scrollTargetLayout()
     }
     .scrollIndicators(.hidden)
+    .defaultScrollAnchor(initialAnchor, for: .initialOffset)
     .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
     .scrollPosition(id: $position, anchor: .center)
     .scrollDisabled(zoomedPage == navigation.index)

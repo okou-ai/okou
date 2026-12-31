@@ -215,6 +215,75 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 
 internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     @Test
+    fun sameQueryShowsAllChatMatchesOnlyInTheChatsTab() {
+        val chats = (1..3).map { confirmedChat("chat-$it", "Launch chat $it") }
+        var list by mutableStateOf(chatState())
+        setSearchContent(ChatSearchState("Launch"), state = { list })
+        val rows = compose.onAllNodesWithText("Launch chat", substring = true)
+        val viewAll = desc("View all Chats")
+
+        for (count in 0..chats.size) {
+            compose.runOnIdle { list = chatState(chats.take(count)) }
+            rows.assertCountEquals(minOf(count, 2))
+            if (count > 0) assertSearchCount("Chats", count)
+            if (count > 2) {
+                viewAll.performClick()
+            } else {
+                viewAll.assertDoesNotExist()
+                typeTab("Chats").performClick()
+            }
+            typeTab("Chats").assertIsSelected()
+            rows.assertCountEquals(count)
+            viewAll.assertDoesNotExist()
+            typeTab("All").performClick()
+            rows.assertCountEquals(minOf(count, 2))
+        }
+        typeTab("Messages").performClick()
+        rows.assertCountEquals(0)
+        tag("chat_search_query").assertIsNotFocused().assertTextContains("Launch")
+        typeTab("All").performClick()
+        rows.assertCountEquals(2)
+        assertSearchCount("Chats", 3)
+    }
+
+    @Test
+    fun returningFromBlankMessagesUsesTheCurrentRecentOrderAndVisibility() {
+        val first = confirmedChat("one", "First chat")
+        val second = confirmedChat("two", "Second chat")
+        var list by mutableStateOf(chatState(first, second))
+        var recents by mutableStateOf(listOf(second.id, first.id))
+        setSearchContent(ChatSearchState(), state = { list }, recentlyOpened = { recents })
+        val query = tag("chat_search_query")
+        val firstRow = text("First chat")
+        val secondRow = text("Second chat")
+        assertTrue(secondRow.displayedBounds().top < firstRow.displayedBounds().top)
+
+        compose.runWithManualClock {
+            typeTab("Chats").performClick()
+            advanceFrame()
+            typeTab("Messages").performClick()
+            advanceFrame()
+            assertDisplayedWithout("Search messages", "Recent chats", "First chat", "Second chat")
+            query.assertIsFocused()
+            typeTab("All").performClick()
+            advanceFrame()
+            typeTab("All").assertIsSelected()
+            query.assertIsNotFocused()
+            assertDisplayedWithout("Recent chats", "Search messages")
+            assertTrue(secondRow.displayedBounds().top < firstRow.displayedBounds().top)
+        }
+
+        typeTab("Messages").performClick()
+        compose.runOnIdle { recents = listOf(first.id, second.id) }
+        typeTab("All").performClick()
+        assertTrue(firstRow.displayedBounds().top < secondRow.displayedBounds().top)
+        typeTab("Messages").performClick()
+        compose.runOnIdle { list = chatState(first.copy(hidden = true), second) }
+        typeTab("All").performClick()
+        assertDisplayedWithout("Second chat", "First chat")
+    }
+
+    @Test
     fun blankMessagesFocusesSearchWhileOtherChipsAndUserScrollDismissFocus() {
         val search = ChatSearchState()
         val chats = List(12) { index -> confirmedChat("chat-$index", "Thread $index") }

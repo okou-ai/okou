@@ -85,15 +85,20 @@ private struct ChatSearchListReadStatusContent: View {
 }
 
 private struct ChatSearchContent: View {
+  @Environment(\.workflowAsSkills) private var confirmedAsSkills
+  @LoadableValue private var switches: Loadable<SidebarFeatureSwitches>
+  private var asSkills: Bool { switches.data?.workflowAsSkills ?? confirmedAsSkills }
+
   enum Scope: CaseIterable, Hashable {
     case all, chats, messages, workflows, artifacts
 
-    var title: LocalizedStringKey {
+    func title(asSkills: Bool) -> LocalizedStringKey {
       switch self {
       case .all: "All"
       case .chats: "Chats"
       case .messages: "Messages"
-      case .workflows: "Workflows"
+      case .workflows:
+        asSkills ? "\(String(localized: "Skills", table: "ComposerSkills"))" : "Workflows"
       case .artifacts: "Artifacts"
       }
     }
@@ -119,6 +124,7 @@ private struct ChatSearchContent: View {
     self.showsArchived = showsArchived
     self.didOpen = didOpen
     self.openWorkflow = openWorkflow
+    _switches = LoadableValue(task: workspace.search.featureSwitches)
     _messageResults = LoadableValue(task: workspace.search.messagesValue)
     _workflowResults = LoadableValue(task: workspace.search.workflowsValue)
     _artifactResults = LoadableValue(task: workspace.search.artifactsValue)
@@ -163,7 +169,9 @@ private struct ChatSearchContent: View {
           // On the search field's and the rows' leading edge.
           OkouChipRail(inset: OkouSpace.lg) {
             ForEach(Scope.allCases, id: \.self) { item in
-              OkouChip(title: Text(item.title), isSelected: scope == item) { scope = item }
+              OkouChip(title: Text(item.title(asSkills: asSkills)), isSelected: scope == item) {
+                scope = item
+              }
             }
           }
         },
@@ -250,7 +258,7 @@ private struct ChatSearchContent: View {
     let showsAll = scope == .workflows
     if (showsAll || !field.keyword.isEmpty) && !workflows.isEmpty {
       Section {
-        sectionTitle { Text("Workflows").okouSectionHeader() }
+        sectionTitle { Text(Scope.workflows.title(asSkills: asSkills)).okouSectionHeader() }
         ForEach(workflows) { workflow in
           Button {
             openWorkflow(workflow)
@@ -276,13 +284,16 @@ private struct ChatSearchContent: View {
         }
       }
     } else if showsAll, isLoadingWorkflows {
-      OkouLoadingRow("Loading workflows…")
+      OkouLoadingRow(
+        asSkills
+          ? "\(String(localized: "Loading skills…", table: "ComposerSkills"))"
+          : "Loading workflows…")
     } else if showsAll, let error = workflowsError {
       OkouLoadErrorRow(message: error) { search.retryWorkflows() }
     }
   }
 
-  /// Artifacts are searched on the server, so they appear only for a query.
+  /// The local directory supplies titles and stars. Opening a result still checks live access.
   @ViewBuilder
   private var artifactsSection: some View {
     if !field.keyword.isEmpty {
@@ -299,10 +310,15 @@ private struct ChatSearchContent: View {
                 Text(item.title).lineLimit(1)
                   .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 Spacer(minLength: 0)
+                if item.favoritedAt != nil {
+                  OkouLineIcon("star", font: .okou(.body))
+                    .foregroundStyle(OkouColor.mutedForeground)
+                }
               }
               .contentShape(Rectangle())
             }
             .okouPlainButtonStyle()
+            .accessibilityValue(item.favoritedAt == nil ? Text("") : Text("Favorited"))
             .accessibilityIdentifier("search-artifact-\(item.id)")
           }
         }

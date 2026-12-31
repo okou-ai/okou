@@ -153,7 +153,13 @@ export function ConnectSuccessState({
       <ConnectActionGroup
         primary={
           openHref ? (
-            <a href={openHref} className={cn(buttonVariants(), "w-full gap-2")}>
+            <a
+              href={openHref}
+              data-mac-app-link={
+                /^(?:mailto|slack|sms):/u.test(openHref) ? "" : undefined
+              }
+              className={cn(buttonVariants(), "w-full gap-2")}
+            >
               {openIcon}
               {openLabel}
             </a>

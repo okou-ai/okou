@@ -4,6 +4,7 @@ import ai.okou.android.auth.*
 import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import kotlinx.coroutines.CompletableDeferred
@@ -27,7 +28,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         val auth = app.authentication as TestAuthentication
         onIdle { auth.account.value = NativeAccount("other-user", "other@okou.test") }
         compose.openChatListSettings()
-        text("Account and security").performScrollTo()
+        compose.settingsRow("Account and security")
         assertMissing("other@okou.test")
         val email = "account@example.com"
         compose.runOnIdle { auth.account.value = NativeAccount("user-a", email) }
@@ -39,9 +40,9 @@ internal class MainActivityTest : MainActivityComposeFixture {
                 .lineCount
         assertEquals(1, actual)
         // Sign out is on the Settings home page, in the destructive colour, as on iOS.
-        text("Appearance").assertExists()
-        val signOut = text("Sign out")
-        signOut.performScrollTo().focus(assertSuccess = false)
+        compose.settingsRow("Appearance")
+        val signOut = compose.settingsRow("Sign out")
+        signOut.focus(assertSuccess = false)
         signOut.assertIsFocused()
         val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
         val actualColor = unmergedText("Sign out").textLayoutResult().layoutInput.style.color
@@ -49,6 +50,41 @@ internal class MainActivityTest : MainActivityComposeFixture {
         signOut.clickAndExpect { text("Sign out of Okou?").assertIsDisplayed() }
         text("Cancel").clickAndExpect { signOut.assertIsFocused() }
         onIdle { assertTrue(auth.state.value.session?.active == true) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
+    fun signOutConfirmationSurvivesRecreationWithItsRowBelowTheViewport() {
+        compose.openChatListSettings()
+        val row = compose.settingsRow("Sign out")
+        row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        text("Sign out of Okou?").assertIsDisplayed()
+
+        // Restore the dialog before touching the list, even if the Account group is offscreen.
+        withQualifiers("en-rUS-w411dp-h280dp-land-notnight", recreate = ::recreate) {
+            text("Sign out of Okou?").assertIsDisplayed()
+            text("Cancel").performClick()
+            row.assertDisplayedAndFocused()
+            recreate()
+            text("Sign out of Okou?").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
+    fun colorThemeRestoresItsOwnRowAfterRecreatingWithTheSheetOpen() {
+        compose.openChatListSettings()
+        val row = compose.settingsRow("Color theme")
+        row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        val selected = node(isSelectable() and hasText("Default"))
+        selected.assertIsSelected()
+
+        withQualifiers("en-rUS-w411dp-h280dp-land-notnight", recreate = ::recreate) {
+            selected.assertIsSelected().performClick()
+            row.assertDisplayedAndFocused()
+            recreate()
+            selected.assertDoesNotExist()
+        }
     }
 
     @Test
@@ -64,7 +100,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
             }
         }
         compose.openChatListSettings()
-        text("Sign out").scrollAndClick()
+        compose.settingsRow("Sign out").performClick()
         text(app.getString(R.string.settings_sign_out_body)).assertIsDisplayed()
         node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
         waitExists(hasText("Choose a workspace"), 5_000)
@@ -82,7 +118,22 @@ internal class MainActivityTest : MainActivityComposeFixture {
         onIdle { auth.initializeAction = { auth.state.value = testAuthenticationState() } }
         text(app.getString(UiR.string.okou_retry)).performClick()
         compose.openChatListSettings()
-        text("Account and security").scrollAndAssertDisplayed()
+        compose.settingsRow("Account and security")
+    }
+
+    @Test
+    fun unavailableSessionWithSignedInSnapshotOffersRetryAndSignOut() {
+        val app = compose.activity.application as TestOkouApplication
+        val auth = app.authentication as TestAuthentication
+        compose.runOnIdle { auth.state.value = testAuthenticationState().copy(failed = true) }
+        text(app.getString(R.string.auth_unavailable)).assertIsDisplayed()
+        val retry = text(app.getString(UiR.string.okou_retry)).assertIsDisplayed()
+        val signOut = text(app.getString(R.string.auth_sign_out)).assertIsDisplayed()
+        assertTrue(retry.bounds().bottom <= signOut.bounds().top)
+        onIdle { auth.initializeAction = { auth.state.value = testAuthenticationState() } }
+        retry.performClick()
+        compose.openChatListSettings()
+        compose.settingsRow("Account and security")
     }
 
     @Test
@@ -103,18 +154,24 @@ internal class MainActivityTest : MainActivityComposeFixture {
                 }
             }
             compose.openChatListSettings()
-            text("Sign out").scrollAndClick()
+            compose.settingsRow("Sign out").performClick()
             node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
             text(signingOut).assertIsDisplayed()
             assertMissing(email, "Sign out")
-            compose.activityRule.scenario.recreate()
-            text(signingOut).assertIsDisplayed()
-            response.complete(Unit)
-            awaitLabel(failed, 5_000).scrollAndAssertDisplayed()
-            text("Account and security").scrollAndAssertDisplayed()
-            compose.onAllNodesWithText(email)[0].assertExists()
-            text("Sign out of Okou?").assertDoesNotExist()
-            text("Appearance").assertExists()
+            // The saved viewport starts several groups above Account in the shorter window.
+            withQualifiers("en-rUS-w411dp-h280dp-land-notnight", recreate = ::recreate) {
+                text(signingOut).assertIsDisplayed()
+                response.complete(Unit)
+                awaitLabel(failed, 5_000).assertIsDisplayed()
+                compose.settingsRow("Account and security")
+                compose.onAllNodesWithText(email)[0].assertExists()
+                text("Sign out of Okou?").assertDoesNotExist()
+
+                val top = compose.settingsRow("Appearance").bounds().top
+                clickBack()
+                compose.openChatListSettings()
+                assertEquals(top, text("Appearance").displayedBounds().top)
+            }
         }
     }
 }

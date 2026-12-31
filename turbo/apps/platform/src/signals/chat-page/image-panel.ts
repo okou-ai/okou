@@ -1,4 +1,8 @@
-import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
+import {
+  panelRouter,
+  panelSearchParams$,
+  updatePanelSearchParams$,
+} from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
@@ -6,7 +10,6 @@ import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
 import { resetSignal, throwIfAbort } from "../utils.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
-import { panelSession$ } from "./panel-location.ts";
 import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 import { galleryCandidates } from "./image-gallery.ts";
 import type { ArtifactRef } from "./thread-panel.ts";
@@ -55,7 +58,7 @@ const readGalleryCandidates$ = command(
   },
 );
 
-const readGallery$ = command(
+export const readGallery$ = command(
   async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
     const gallery = await set(readGalleryCandidates$, location, signal);
     signal.throwIfAborted();
@@ -118,7 +121,6 @@ export const imageFullscreen$ = computed((get) => {
 export function selectGalleryEntry(
   images: Gallery | null | undefined,
   imageId: string,
-  showThumbnails: boolean,
 ) {
   const index =
     images?.findIndex(({ id }) => {
@@ -127,9 +129,7 @@ export function selectGalleryEntry(
   return {
     current: images?.[index]?.ref,
     thumbnails:
-      images && images.length > 1 && index >= 0 && showThumbnails
-        ? { images, index }
-        : undefined,
+      images && images.length > 1 && index >= 0 ? { images, index } : undefined,
     previous: images?.[index - 1]?.id,
     next: index < 0 ? undefined : images?.[index + 1]?.id,
   };
@@ -138,8 +138,8 @@ export type ImageGalleryThumbnails = NonNullable<
   ReturnType<typeof selectGalleryEntry>["thumbnails"]
 >;
 
-export const readImageOwner$ = command(({ get }) => {
-  return get(imageLocation$) ? get(panelSession$)?.signal : undefined;
+export const readImageOwner$ = command(({ get, set }) => {
+  return get(imageLocation$) ? set(panelRouter.readSignal$) : undefined;
 });
 export const selectGalleryImage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -151,7 +151,7 @@ export const selectGalleryImage$ = command(
     const location = get(imageLocation$);
     const ref =
       location && images
-        ? selectGalleryEntry(images, location.imageId, false).current
+        ? selectGalleryEntry(images, location.imageId).current
         : undefined;
     if (ref) {
       set(
@@ -197,6 +197,6 @@ export const navigateGallery$ = command(({ get, set }, imageId: string) => {
   if (imageId && imageId !== get(imageLocation$)?.imageId) {
     const next = new URLSearchParams(get(panelSearchParams$));
     next.set("pnl_imageId", imageId);
-    set(replacePanelParams$, next);
+    set(updatePanelSearchParams$, next);
   }
 });

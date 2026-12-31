@@ -21,9 +21,11 @@ import {
   CreditCard,
   History,
   Laptop,
+  Keyboard,
   MessageCircle,
   MousePointer2,
   Puzzle,
+  Radio,
   Settings,
   ReceiptText,
   ShieldCheck,
@@ -36,6 +38,8 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ASSISTANT_NAME } from "../../../../signals/branding.ts";
+import { desktopWorkspaceMode$ } from "../../../../signals/okou-page/workspace-sidebar-mode.ts";
 import { i18n } from "../../../../i18n/index.ts";
 import { thisMac$ } from "../../../../signals/desktop-computer.ts";
 import type { DesktopComputer } from "../../../../lib/desktop-chat.ts";
@@ -46,7 +50,10 @@ import {
 } from "./sections/mac-settings.tsx";
 import { ThisMacSection } from "./sections/this-mac-section.tsx";
 import { ComputersSection } from "./sections/computers-section.tsx";
-import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
+import {
+  customShortcutsEnabled$,
+  featureSwitches$,
+} from "../../../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
@@ -62,14 +69,19 @@ import { settingsDialogSessionActive$ } from "../../../../signals/okou-page/sett
 import { billingPlansStandalone$ } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import { isOrgAdmin$ } from "../../../../signals/org.ts";
 import { BillingSection } from "./sections/billing-section.tsx";
+import { ShortcutsSection } from "./sections/shortcuts-section.tsx";
+import { editableShortcutPlatform$ } from "../../../../signals/okou-page/settings/user-preferences.ts";
+import { shortcutSystemName } from "../../../../lib/global-keyboard-shortcuts.ts";
 import { ChatSection } from "./sections/chat-section.tsx";
 import { CreditBalanceSection } from "./sections/credit-balance-section.tsx";
 import { DebugSection } from "./sections/debug-section.tsx";
-import { ToolsSection } from "./sections/paid-tools-section.tsx";
+import { ToolsSection, ToolUsageLink } from "./sections/paid-tools-section.tsx";
 import { PreferenceSection } from "./sections/preference-section.tsx";
 import { WalletSection } from "./sections/wallet-section.tsx";
 import { UsageRecordsSection } from "./sections/usage-records-section.tsx";
 import { MyOkouSection } from "./sections/my-okou-section.tsx";
+import { SkillsSection } from "../../../workflows-page/workflow-directory-page.tsx";
+import { ChannelsSection } from "../../works-page.tsx";
 import { AuditHistorySection } from "../../../audit-page/audit-history-page.tsx";
 import { OrgGeneralTab } from "../org-manage/org-general-tab.tsx";
 import { OrgInvoicesTab } from "../org-manage/org-invoices-tab.tsx";
@@ -93,6 +105,7 @@ const SECTION_CONFIG = {
   preference: { Component: PreferenceSection, icon: SlidersHorizontal },
   "my-okou": { Component: MyOkouSection, icon: UserRound },
   chat: { Component: ChatSection, icon: MessageCircle },
+  shortcuts: { Component: ShortcutsSection, icon: Keyboard },
   "this-mac": { Component: ThisMacSection, icon: Laptop },
   "app-general": { Component: MacGeneral, icon: Settings },
   "computer-use": { Component: ComputerUse, icon: MousePointer2 },
@@ -109,6 +122,8 @@ const SECTION_CONFIG = {
   invoices: { Component: OrgInvoicesTab, icon: ReceiptText },
   wallet: { Component: WalletSection, icon: Wallet },
   "access-history": { Component: AuditHistorySection, icon: ShieldCheck },
+  skills: { Component: SkillsSection, icon: Puzzle },
+  channels: { Component: ChannelsSection, icon: Radio },
 } as const satisfies Record<
   SettingsSection,
   {
@@ -136,6 +151,23 @@ const STATIC_SECTION_META = {
       description: i18n.t(($) => {
         return $.settings.dialog.sections.preference.description;
       }),
+    };
+  },
+  shortcuts: (system: string | null) => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.shortcuts.title;
+      }),
+      description: system
+        ? i18n.t(
+            ($) => {
+              return $.settings.shortcuts.description;
+            },
+            { system },
+          )
+        : i18n.t(($) => {
+            return $.settings.shortcuts.web;
+          }),
     };
   },
   chat: () => {
@@ -288,32 +320,51 @@ const STATIC_SECTION_META = {
       }),
     };
   },
+  skills: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.appShell.sidebar.workspace.skills;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.list.directoryDescription;
+      }),
+    };
+  },
+  channels: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.appShell.sidebar.rail.works;
+      }),
+      description: i18n.t(
+        ($) => {
+          return $.works.apps.description;
+        },
+        { displayName: ASSISTANT_NAME },
+      ),
+    };
+  },
 } as const satisfies Record<
   Exclude<SettingsSection, "usage-records" | "tools">,
-  () => { title: string; description: string }
+  (system: string | null) => { title: string; description: string }
 >;
 
 function sectionMetaFor(
   section: SettingsSection,
   showUsageDashboard: boolean,
-  showImageNativeCopy = false,
+  system: string | null = null,
 ): { title: string; description: string } {
   if (section === "tools") {
     return {
       title: i18n.t(($) => {
         return $.settings.dialog.sections.tools.title;
       }),
-      description: showImageNativeCopy
-        ? i18n.t(($) => {
-            return $.settings.paidTools.descriptionWithNativeFallback;
-          })
-        : i18n.t(($) => {
-            return $.settings.paidTools.description;
-          }),
+      description: i18n.t(($) => {
+        return $.settings.paidTools.description;
+      }),
     };
   }
   if (section !== "usage-records") {
-    return STATIC_SECTION_META[section]();
+    return STATIC_SECTION_META[section](system);
   }
   return {
     title: showUsageDashboard
@@ -335,10 +386,20 @@ function sectionMetaFor(
 
 // Unavailable sections stay out of navigation and their links open Preference.
 function switchedOffSections(
+  showShortcuts: boolean,
   showDebug: boolean,
+  workspaceMode: boolean,
   mac: DesktopComputer | null | undefined,
 ): ReadonlySet<SettingsSection> {
   const hidden = new Set<SettingsSection>();
+  // Elsewhere the navigation rail and Me lead to these pages.
+  if (!workspaceMode) {
+    hidden.add("skills");
+    hidden.add("channels");
+  }
+  if (!showShortcuts) {
+    hidden.add("shortcuts");
+  }
   // Older Desktop builds expose only the original native panel shortcuts.
   if (!mac || mac.settings) {
     hidden.add("this-mac");
@@ -370,6 +431,8 @@ function buildSidebarGroups(
       "access-history",
       "debug",
       "wallet",
+      "skills",
+      "channels",
     ] as const
   ).filter((section) => {
     return !hiddenSections.has(section);
@@ -382,14 +445,17 @@ function buildSidebarGroups(
       sections: personalSections,
     },
   ];
-  if (!hiddenSections.has("app-general")) {
+  const appSections = (
+    ["app-general", "shortcuts", "computer-use", "chrome-extension"] as const
+  ).filter((section) => {
+    return !hiddenSections.has(section);
+  });
+  if (appSections.length) {
     groups.push({
       label: i18n.t(($) => {
         return $.settings.dialog.groups.app;
       }),
-      sections: hiddenSections.has("chrome-extension")
-        ? ["app-general", "computer-use"]
-        : ["app-general", "computer-use", "chrome-extension"],
+      sections: appSections,
     });
   }
   if (isAdmin) {
@@ -475,7 +541,7 @@ function SettingsDialogNavigation({
   readonly onSectionChange: (section: SettingsSection) => void;
 }) {
   const { t } = useTranslation();
-  const hasApp = groups.some((group) => {
+  const hasAppGeneral = groups.some((group) => {
     return group.sections.includes("app-general");
   });
   const sectionItems = groups.flatMap((group) => {
@@ -484,7 +550,7 @@ function SettingsDialogNavigation({
       return {
         value: section,
         label:
-          hasApp && (section === "app-general" || section === "general")
+          hasAppGeneral && (section === "app-general" || section === "general")
             ? group.label + " · " + title
             : title,
       };
@@ -605,10 +671,13 @@ function SettingsDialog({
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
-  const showImageNativeCopy =
-    features?.[FeatureSwitchKey.ImageModelGuidance] ?? false;
   const mac = useGet(thisMac$);
-  const hiddenSections = switchedOffSections(showDebug, mac);
+  const hiddenSections = switchedOffSections(
+    useGet(customShortcutsEnabled$),
+    showDebug,
+    useGet(desktopWorkspaceMode$),
+    mac,
+  );
 
   // If the user lost admin while the dialog is open, fall back to a safe section
   const availableSection = resolveAvailableSettingsSection(
@@ -622,11 +691,8 @@ function SettingsDialog({
   const resolvedSection: SettingsSection = hiddenSections.has(availableSection)
     ? "preference"
     : availableSection;
-  const meta = sectionMetaFor(
-    resolvedSection,
-    showUsageDashboard,
-    showImageNativeCopy,
-  );
+  const system = shortcutSystemName(useGet(editableShortcutPlatform$));
+  const meta = sectionMetaFor(resolvedSection, showUsageDashboard, system);
   const SectionComponent = SECTION_CONFIG[resolvedSection].Component;
 
   return (
@@ -671,6 +737,7 @@ function SettingsDialog({
                   className={cn(
                     "flex min-h-7 items-center gap-2",
                     (resolvedSection === "my-okou" ||
+                      resolvedSection === "tools" ||
                       resolvedSection === "computers") &&
                       "max-sm:hidden",
                   )}
@@ -681,6 +748,12 @@ function SettingsDialog({
                 </div>
                 <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
                   {meta.description}
+                  {resolvedSection === "tools" && (
+                    <>
+                      {" "}
+                      <ToolUsageLink />
+                    </>
+                  )}
                 </p>
               </header>
             )}

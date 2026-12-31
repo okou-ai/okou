@@ -72,6 +72,15 @@ class OptionsActionModel(
         val localConfirmed: ChatOptionsSelection? = null,
     )
 
+    private class ResolvedOptions(entry: Entry, receipt: TranscriptReceipt) {
+        val followup = entry.followup.reconcile(receipt.delivery)
+        val readStatus = if (followup.isReceipt) OptionsReadStatus.Pending else entry.readStatus
+        val confirmed =
+            if (followup == FollowupState.Sent) receipt.selection ?: entry.localConfirmed else null
+        val optionId =
+            if (followup.isFinalReceipt) null else confirmed?.optionId ?: entry.selectedOptionId
+    }
+
     private val entries = MutableStateFlow<Map<OptionsReceiptKey, Entry>>(emptyMap())
     private val jobs = ConversationCardTracker<OptionsReceiptKey>(scope)
     private var retired = false
@@ -79,7 +88,8 @@ class OptionsActionModel(
         InputStatusReads<OptionsReceiptKey, ConversationInputObservation>(
             scope = scope,
             history = history,
-            canRead = ::canReadStatus,
+            isVisible = jobs::isVisible,
+            isEligible = ::canReadStatus,
             read = { key -> continuation.observeInput(key.threadId, key.requestId) },
             onSuccess = { key, observed ->
                 updateEntry(key) { entry ->
@@ -122,15 +132,12 @@ class OptionsActionModel(
         val unavailable = mutableSetOf<String>()
         for ((key, entry) in entries.value) {
             if (!key.threadId.equals(threadId, ignoreCase = true)) continue
-            val receipt = transcriptReceipt(key, state)
-            val followup = entry.followup.reconcile(receipt.delivery)
-            if (entry.readStatus == OptionsReadStatus.Unavailable && !followup.isReceipt) {
+            val resolved = ResolvedOptions(entry, transcriptReceipt(key, state))
+            if (resolved.readStatus == OptionsReadStatus.Unavailable) {
                 unavailable.add(key.requestId)
             }
-            // A rejection or revocation can arrive before history catches up. With no local
-            // choice, the card shows the first option even if history still has a selection.
-            val choice =
-                entry.confirmedSelection(followup, receipt)?.optionId ?: entry.selectedOptionId
+            // A local rejection or revocation can precede the removal of the recorded choice.
+            val choice = resolved.optionId
             if (choice == null) selected.remove(key.requestId) else selected[key.requestId] = choice
         }
         return OptionsText(threadId, selected, unavailable)
@@ -154,7 +161,7 @@ class OptionsActionModel(
         if (retired) return
         val key = request.receiptKey
         if (jobs.deactivate(key)) {
-            statusReads.cancel(key)
+            statusReads.cancel(key, keepScheduledRetry = true)
             prune(key)
         }
     }
@@ -255,30 +262,23 @@ class OptionsActionModel(
     }
 
     private fun canReadStatus(key: OptionsReceiptKey): Boolean =
-        !retired && jobs.isVisible(key) && effectiveFollowup(key, currentEntry(key)).canSend
+        !retired && effectiveFollowup(key, currentEntry(key)).canSend
 
     private fun refreshStatus(key: OptionsReceiptKey) {
         statusReads.refresh(key)
     }
-
-    private fun Entry.confirmedSelection(followup: FollowupState, receipt: TranscriptReceipt) =
-        if (followup == FollowupState.Sent) receipt.selection ?: localConfirmed else null
 
     private fun project(
         request: OptionsActionRequest,
         entry: Entry,
         receipt: TranscriptReceipt,
     ): OptionsCardState {
-        val followup = entry.followup.reconcile(receipt.delivery)
-        val readStatus = if (followup.isReceipt) OptionsReadStatus.Pending else entry.readStatus
-        val confirmedSelection = entry.confirmedSelection(followup, receipt)
-        val targetOptionId = confirmedSelection?.optionId ?: entry.selectedOptionId
-        val selectedOption = request.payload.selectedOption(targetOptionId)
+        val resolved = ResolvedOptions(entry, receipt)
         return OptionsCardState(
-            readStatus = readStatus,
-            followup = followup,
-            selectedOption = selectedOption,
-            confirmedLabel = confirmedSelection?.optionLabel,
+            readStatus = resolved.readStatus,
+            followup = resolved.followup,
+            selectedOption = request.payload.selectedOption(resolved.optionId),
+            confirmedLabel = resolved.confirmed?.optionLabel,
         )
     }
 

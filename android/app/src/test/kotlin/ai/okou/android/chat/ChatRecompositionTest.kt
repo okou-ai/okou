@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
+import ai.okou.android.api.httpError
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.remotedevices.*
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.text.AnnotatedString
@@ -24,6 +26,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 internal class ChatRecompositionTest : ContentComposeFixture() {
 
@@ -155,6 +158,76 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun scrollingPastARetryingReplyFadesInTheNewTotalWithoutMovingActions() {
+        val runs = (1..8).map { "55555555-5555-4555-8555-${it.toString().padStart(12, '0')}" }
+        val events = buildList {
+            var seq = 1L
+            for ((index, run) in runs.withIndex()) {
+                add(promptEvent(seq++, run, "Prompt $index"))
+                add(replyEvent(seq++, run, "Reply $index"))
+                add(completedEvent(seq++, run))
+            }
+        }
+        val backingOff = CompletableDeferred<Unit>()
+        val requested = CompletableDeferred<Unit>()
+        val settle = CompletableDeferred<Unit>()
+        val service = ConversationRunUsageService { _, ids ->
+            if (runs.last() in ids) {
+                backingOff.complete(Unit)
+                throw httpError(503, retryAfter = 60)
+            }
+            if (runs.first() in ids) {
+                requested.complete(Unit)
+                settle.await()
+                mapOf(
+                    runs.first() to SettledRunUsage(CanonicalInteger1, 42L, CHAT_DATE, emptyList()),
+                )
+            } else emptyMap()
+        }
+
+        withStaticHistory(events, service) { model ->
+            compose.runOnUiThread { model.open(chat) }
+            compose.setOkouContent {
+                ConversationRoute(
+                    model = model,
+                    threadId = CHAT_PERSONAL,
+                    threadState = EmptyConversationThreadState,
+                    modifier = Modifier.size(width = 360.dp, height = 400.dp),
+                    onShareReply = { true },
+                )
+            }
+            waitIdle { backingOff.isCompleted }
+            // The reverse list ends with the oldest prompt and its reply.
+            tag("conversation").performScrollToIndex(runs.size * 2)
+            waitIdle { requested.isCompleted }
+            text("Reply 0").assertIsDisplayed()
+            desc("Credit usage").assertDoesNotExist()
+            fun siblings() =
+                compose
+                    .onAllNodes(
+                        hasContentDescription("Copy reply") or hasContentDescription("Share reply"),
+                    )
+                    .fetchSemanticsNodes()
+                    .map { it.boundsInRoot }
+
+            val pending = siblings()
+            assertTrue(pending.isNotEmpty())
+            compose.runWithManualClock {
+                compose.runOnUiThread { settle.complete(Unit) }
+                advanceAndSettle(OkouMotion.pressMillis / 2L)
+                val credits = desc("Credit usage")
+                val entering = credits.pixels().buffer
+                advanceAndSettle(OkouMotion.pressMillis.toLong())
+                credits.assertIsDisplayed().assertTextEquals("42")
+                assertFalse(entering.contentEquals(credits.pixels().buffer))
+                assertEquals(pending, siblings())
+            }
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun streamingConversationRouteKeepsSettledRowsUsageActionsAndPlacementStable() {
         val runLive = "55555555-5555-4555-8555-000000000099"
@@ -169,7 +242,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             }
             add(promptEvent(seq, runLive, "Live prompt"))
         }
-        val liveEventId = eventId(99)
         val runUsageService = ConversationRunUsageService { _, runIds ->
             runIds.associateWith { runId ->
                 val credits = if (runId == runLatestSettled) 12L else 7L
@@ -223,25 +295,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 }
                 repeat(3) { compose.mainClock.advanceTimeByFrame() }
 
-                fun sendChunk(index: Long, delta: String) {
-                    compose.runOnUiThread {
-                        model.output.receive(
-                            checkNotNull(model.output.target.value),
-                            RunOutputSignal.Delta(
-                                SessionOutputDelta(
-                                    CHAT_PERSONAL,
-                                    runLive,
-                                    liveEventId,
-                                    "stream-$index",
-                                    CHAT_DATE,
-                                    index,
-                                    delta,
-                                ),
-                            ),
-                        )
-                    }
-                }
-
                 fun awaitPublished(expectedText: String?, requiredDelta: String) {
                     awaitFrame {
                         if (expectedText != null) hasAny(hasText(expectedText, substring = true))
@@ -258,7 +311,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 }
 
                 fun emitChunk(index: Long, delta: String, expectedText: String? = delta) {
-                    sendChunk(index, delta)
+                    model.sendChunk(index, delta)
                     shadowOf(Looper.getMainLooper())
                         .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
                     awaitPublished(expectedText, delta)
@@ -293,11 +346,11 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 // Multiple chunks arriving inside one flush window coalesce until the window ends.
                 val flushMillis = OkouMotion.streamFlushMillis.toLong()
                 val stepMillis = flushMillis / 3
-                sendChunk(3, "\n\nCoalesced ")
+                model.sendChunk(3, "\n\nCoalesced ")
                 shadowOf(Looper.getMainLooper()).idleFor(stepMillis, TimeUnit.MILLISECONDS)
-                sendChunk(4, "window ")
+                model.sendChunk(4, "window ")
                 shadowOf(Looper.getMainLooper()).idleFor(stepMillis, TimeUnit.MILLISECONDS)
-                sendChunk(5, "reply")
+                model.sendChunk(5, "reply")
                 shadowOf(Looper.getMainLooper()).idle()
                 compose.mainClock.advanceTimeByFrame()
                 assertFalse(hasAny(hasText("Coalesced", substring = true)))
@@ -332,9 +385,9 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     hasAny(hasTestTag("message_${eventId(11)}"))
                 }
                 val anchorBoundsBefore = tag("message_${eventId(11)}").bounds()
-                sendChunk(6, "\n\nAppended ")
+                model.sendChunk(6, "\n\nAppended ")
                 shadowOf(Looper.getMainLooper()).idleFor(stepMillis, TimeUnit.MILLISECONDS)
-                sendChunk(7, "while scrolled")
+                model.sendChunk(7, "while scrolled")
                 shadowOf(Looper.getMainLooper())
                     .idleFor(flushMillis - stepMillis, TimeUnit.MILLISECONDS)
                 awaitPublished(expectedText = null, requiredDelta = "\n\nAppended while scrolled")
@@ -345,6 +398,81 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 shadowOf(Looper.getMainLooper()).idle()
                 compose.mainClock.advanceTimeByFrame()
             }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun streamingReplyFollowsTheEndButKeepsTheParagraphWhereTheReaderStopped() {
+        withStaticHistory(listOf(promptEvent(1, HISTORY_RUN, "Live prompt"))) { model ->
+            compose.runOnUiThread { model.open(chat) }
+            compose.setOkouContent {
+                ConversationRoute(
+                    model = model,
+                    threadId = CHAT_PERSONAL,
+                    threadState = EmptyConversationThreadState,
+                    modifier = Modifier.size(width = 360.dp, height = 400.dp),
+                )
+            }
+            waitIdle { model.output.target.value?.runId == HISTORY_RUN }
+
+            var index = 0L
+            fun append(last: Int, delta: String = "\n\nParagraph $last") {
+                model.sendChunk(index++, delta)
+                shadowOf(Looper.getMainLooper())
+                    .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
+                waitExists(hasText("Paragraph $last"))
+            }
+
+            append(24, (1..24).joinToString("\n\n") { "Paragraph $it" })
+            val end = text("Paragraph 24").displayedBounds().top
+            append(25)
+            assertEquals(end, text("Paragraph 25").displayedBounds().top)
+
+            text("Paragraph 12").performScrollTo().assertIsDisplayed()
+            text("Paragraph 25").assertIsNotDisplayed()
+            val paragraph = text("Paragraph 16")
+            val readingTop = paragraph.displayedBounds().top
+            for (next in 26..27) {
+                append(next)
+                assertEquals(readingTop, paragraph.displayedBounds().top)
+            }
+
+            val list = tag("conversation")
+            list.performTouchInput {
+                down(center)
+                moveBy(Offset(0f, 32.dp.toPx()))
+            }
+            try {
+                assertTrue(paragraph.displayedBounds().top > readingTop)
+                append(28)
+                val duringDrag = paragraph.displayedBounds().top
+                list.performTouchInput { moveBy(Offset(0f, 32.dp.toPx())) }
+                assertTrue(paragraph.displayedBounds().top > duringDrag)
+            } finally {
+                list.performTouchInput { cancel() }
+            }
+        }
+    }
+
+    private fun ConversationHistoryModel.sendChunk(index: Long, delta: String) {
+        compose.runOnUiThread {
+            val target = checkNotNull(output.target.value)
+            output.receive(
+                target,
+                RunOutputSignal.Delta(
+                    SessionOutputDelta(
+                        target.threadId,
+                        target.runId,
+                        eventId(99),
+                        "stream-$index",
+                        CHAT_DATE,
+                        index,
+                        delta,
+                    ),
+                ),
+            )
         }
     }
 

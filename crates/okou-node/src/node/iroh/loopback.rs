@@ -14,21 +14,24 @@ use serde_json::json;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, Semaphore, mpsc};
 use tokio::task::JoinSet;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 use tokio_tungstenite::tungstenite::{
     Message,
     handshake::server::{Request, Response},
     http::StatusCode,
-    protocol::WebSocketConfig,
+    protocol::{CloseFrame, WebSocketConfig, frame::coding::CloseCode},
 };
 use tokio_tungstenite::{WebSocketStream, accept_hdr_async_with_config};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::TUNNEL_V3_ALPN;
-use super::endpoint::{IrohEndpointConfig, build_endpoint, build_endpoint_addr};
+use super::endpoint::{IrohEndpointConfig, build_endpoint, build_endpoint_addr, dial_endpoint};
 use super::identity::IrohIdentity;
-use crate::node::{context::NodeContext, session::MAX_STREAMS, ticket::Service};
+use crate::node::{
+    context::NodeContext,
+    session::MAX_STREAMS,
+    ticket::{Service, TicketError},
+};
 
 const ADDRESS: &str = "127.0.0.1:18443";
 const HANDSHAKE: Duration = Duration::from_secs(15);
@@ -37,30 +40,45 @@ const WINDOW: usize = 16;
 type Socket = WebSocketStream<TcpStream>;
 type Sessions = Arc<Mutex<HashMap<Uuid, mpsc::Sender<Socket>>>>;
 
-pub(crate) fn start(ctx: Arc<NodeContext>, identity: IrohIdentity, shutdown: CancellationToken) {
-    tokio::spawn(async move {
-        let listener = match TcpListener::bind(ADDRESS).await {
-            Ok(listener) => listener,
-            Err(error) => {
-                tracing::warn!(%error, "Local browser bridge unavailable");
-                return;
-            }
-        };
-        let sessions = Sessions::default();
-        let mut tasks = JoinSet::new();
-        loop {
-            tokio::select! {
-                _ = shutdown.cancelled() => break,
-                Some(_) = tasks.join_next() => {}
-                accepted = listener.accept(), if tasks.len() < 2 * MAX_STREAMS => {
-                    let Ok((tcp, _)) = accepted else { break };
-                    if let Some(connection_id) = ctx.node_id() {
-                        tasks.spawn(handle(tcp, connection_id, ctx.clone(), identity.clone(), sessions.clone()));
+pub(crate) async fn start(
+    ctx: Arc<NodeContext>,
+    identity: IrohIdentity,
+    shutdown: CancellationToken,
+) -> Option<tokio_util::task::AbortOnDropHandle<()>> {
+    start_on(ADDRESS, ctx, identity, shutdown).await
+}
+
+async fn start_on(
+    address: &str,
+    ctx: Arc<NodeContext>,
+    identity: IrohIdentity,
+    shutdown: CancellationToken,
+) -> Option<tokio_util::task::AbortOnDropHandle<()>> {
+    let listener = match TcpListener::bind(address).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            tracing::warn!(%error, "Local browser bridge unavailable");
+            return None;
+        }
+    };
+    Some(tokio_util::task::AbortOnDropHandle::new(tokio::spawn(
+        async move {
+            let sessions = Sessions::default();
+            let mut tasks = JoinSet::new();
+            loop {
+                tokio::select! {
+                    _ = shutdown.cancelled() => break,
+                    Some(_) = tasks.join_next() => {}
+                    accepted = listener.accept(), if tasks.len() < 2 * MAX_STREAMS => {
+                        let Ok((tcp, _)) = accepted else { break };
+                        if let Some(connection_id) = ctx.node_id() {
+                            tasks.spawn(handle(tcp, connection_id, ctx.clone(), identity.clone(), sessions.clone()));
+                        }
                     }
                 }
             }
-        }
-    });
+        },
+    )))
 }
 
 #[derive(Deserialize)]
@@ -118,40 +136,46 @@ struct Dial {
     relay_token: Option<String>,
 }
 
+// Older pages already treat a close as a failed exchange. Never send raw
+// errors here: they can include addresses or credentials.
+async fn reject_dial(ws: &mut Socket, reason: &'static str) {
+    let _ = ws
+        .close(Some(CloseFrame {
+            code: CloseCode::Library(4000),
+            reason: reason.into(),
+        }))
+        .await;
+}
+
 async fn authorize(
     ws: &mut Socket,
     ctx: &NodeContext,
-    identity: &IrohIdentity,
     connection_id: &str,
-    challenge: Uuid,
-) -> Option<(iroh::Endpoint, iroh::EndpointAddr)> {
-    let nonce = Uuid::new_v4();
-    let proof = format!("okou-loopback-v3\n{connection_id}\n{challenge}\n{nonce}");
-    let signature = identity.secret_key().sign(proof.as_bytes());
-    ws.send(Message::text(json!({
-        "hostId": connection_id, "nonce": nonce, "signature": URL_SAFE_NO_PAD.encode(signature.to_bytes())
-    }).to_string())).await.ok()?;
-
+    nonce: Uuid,
+) -> Result<(iroh::Endpoint, iroh::EndpointAddr), &'static str> {
     // Dial only the signed target, never arbitrary URLs supplied by a web page.
-    let request: Dial = read(ws).await?;
+    let request: Dial = read(ws).await.ok_or("invalid_dial")?;
     let claims = ctx
         .keys
         .verify(&request.ticket, &request.node_id)
         .await
-        .ok()?;
-    let grant = claims.bridge?;
-    if nonce != grant.nonce
-        || claims.service != Some(Service::Control)
-        || ctx.node_id().as_deref() != Some(connection_id)
-    {
-        return None;
+        .map_err(TicketError::code)?;
+    let grant = claims.bridge.ok_or("bridge_grant_missing")?;
+    if nonce != grant.nonce {
+        return Err("nonce_mismatch");
     }
-    let target = build_endpoint_addr(
-        claims.endpoint_id?.parse().ok()?,
-        &grant.relay_urls,
-        &grant.direct_addrs,
-    )
-    .ok()?;
+    if claims.service != Some(Service::Control) {
+        return Err("wrong_service");
+    }
+    if ctx.node_id().as_deref() != Some(connection_id) {
+        return Err("host_changed");
+    }
+    let target_id = claims
+        .endpoint_id
+        .and_then(|id| id.parse().ok())
+        .ok_or("invalid_target")?;
+    let target = build_endpoint_addr(target_id, &grant.relay_urls, &grant.direct_addrs)
+        .map_err(|_| "invalid_routes")?;
     // Isolate browser credentials from the resident host, including self-dials.
     let endpoint = build_endpoint(
         &IrohIdentity::ephemeral(),
@@ -162,8 +186,8 @@ async fn authorize(
         },
     )
     .await
-    .ok()?;
-    Some((endpoint, target))
+    .map_err(|_| "endpoint_setup_failed")?;
+    Ok((endpoint, target))
 }
 
 async fn handle(
@@ -186,20 +210,28 @@ async fn handle(
         Open::Dial { challenge } => challenge,
     };
     let revoke = ctx.session_token();
-    let Ok(Some((endpoint, target))) = timeout(
-        HANDSHAKE,
-        authorize(&mut ws, &ctx, &identity, &connection_id, challenge),
-    )
-    .await
-    else {
+    let deadline = Instant::now() + HANDSHAKE;
+    let nonce = Uuid::new_v4();
+    let proof = format!("okou-loopback-v3\n{connection_id}\n{challenge}\n{nonce}");
+    let signature = identity.secret_key().sign(proof.as_bytes());
+    let reply = json!({
+        "hostId": connection_id, "nonce": nonce, "signature": URL_SAFE_NO_PAD.encode(signature.to_bytes())
+    });
+    let Ok(Ok(())) = timeout_at(deadline, ws.send(Message::text(reply.to_string()))).await else {
         return;
     };
-    let dial = timeout(HANDSHAKE, endpoint.connect(target, TUNNEL_V3_ALPN));
+    let (endpoint, target) =
+        match timeout_at(deadline, authorize(&mut ws, &ctx, &connection_id, nonce)).await {
+            Ok(Ok(authorized)) => authorized,
+            Ok(Err(reason)) => return reject_dial(&mut ws, reason).await,
+            Err(_) => return reject_dial(&mut ws, "authorization_timeout").await,
+        };
     tokio::select! {
-        _ = revoke.cancelled() => {}
+        _ = revoke.cancelled() => reject_dial(&mut ws, ctx.cancel_reason()).await,
         _ = ws.next() => {}
-        result = dial => if let Ok(Ok(conn)) = result {
-            serve(ws, &endpoint, conn, sessions, revoke.clone()).await;
+        result = dial_endpoint(&endpoint, target) => match result {
+            Ok(conn) => serve(ws, &endpoint, conn, sessions, revoke.clone()).await,
+            Err(reason) => reject_dial(&mut ws, reason).await,
         }
     }
     endpoint.close().await;
@@ -375,8 +407,11 @@ mod tests {
         tungstenite::{client::IntoClientRequest, http::Uri},
     };
 
-    async fn sockets(origin: &'static str, path: &'static str) -> Option<(Socket, Socket)> {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    async fn connect(
+        listener: &TcpListener,
+        origin: &'static str,
+        path: &'static str,
+    ) -> Option<Socket> {
         let addr = listener.local_addr().unwrap();
         let mut req = Uri::builder()
             .scheme("ws")
@@ -387,10 +422,15 @@ mod tests {
             .into_client_request()
             .unwrap();
         req.headers_mut().insert("Origin", origin.parse().unwrap());
+        let tcp = TcpStream::connect(addr).await.unwrap();
+        Some(client_async(req, tcp).await.ok()?.0)
+    }
+
+    async fn sockets(origin: &'static str, path: &'static str) -> Option<(Socket, Socket)> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (client, server) = tokio::join!(
             async {
-                let tcp = TcpStream::connect(addr).await.unwrap();
-                let (mut ws, _) = client_async(req, tcp).await.ok()?;
+                let mut ws = connect(&listener, origin, path).await?;
                 ws.send(Message::text(json!({"session":Uuid::new_v4()}).to_string()))
                     .await
                     .unwrap();
@@ -410,6 +450,65 @@ mod tests {
                 .is_none()
         );
         assert!(sockets("null", "/v3/window").await.is_none());
+    }
+
+    async fn rejected_dial(request: Option<serde_json::Value>) -> Message {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = test_context(&dir);
+        let server = async {
+            handle(
+                listener.accept().await.unwrap().0,
+                ctx.node_id().unwrap(),
+                ctx,
+                IrohIdentity::ephemeral(),
+                Sessions::default(),
+            )
+            .await;
+        };
+        let browser = async {
+            let mut ws = connect(&listener, "https://app.okou.ai", "/v3/window")
+                .await
+                .unwrap();
+            ws.send(Message::text(
+                json!({"challenge": Uuid::new_v4()}).to_string(),
+            ))
+            .await
+            .unwrap();
+            let proof = read::<serde_json::Value>(&mut ws).await.unwrap();
+            assert!(proof["nonce"].is_string());
+            if let Some(request) = request {
+                ws.send(Message::text(request.to_string())).await.unwrap();
+            } else {
+                // The browser is still waiting for the API to issue a ticket.
+                raw_http_test_support::clock::advance_timer_phase(HANDSHAKE).await;
+            }
+            ws.next().await.unwrap().unwrap()
+        };
+        tokio::join!(server, browser).1
+    }
+
+    #[tokio::test]
+    async fn rejected_ticket_closes_with_only_the_verifier_code() {
+        let request = json!({"nodeId": "target", "ticket": "bad-ticket", "relayToken": "private"});
+        assert_eq!(
+            rejected_dial(Some(request)).await,
+            Message::Close(Some(CloseFrame {
+                code: CloseCode::Library(4000),
+                reason: "ticket_invalid".into(),
+            }))
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_dial_reports_authorization_timeout() {
+        assert_eq!(
+            rejected_dial(None).await,
+            Message::Close(Some(CloseFrame {
+                code: CloseCode::Library(4000),
+                reason: "authorization_timeout".into(),
+            }))
+        );
     }
 
     #[tokio::test]
@@ -506,5 +605,51 @@ mod tests {
             .unwrap();
         client.close().await;
         host.close().await;
+    }
+
+    fn test_context(dir: &tempfile::TempDir) -> Arc<NodeContext> {
+        NodeContext::new(crate::node::context::NodeContextOptions {
+            kind: crate::node::context::NodeKind::Standalone,
+            desktop_version: None,
+            keys: crate::node::ticket::TicketKeys::from_static(Default::default()),
+            directories: Arc::new(crate::directories::DirectoryBrowser::new(
+                dir.path().to_path_buf(),
+            )),
+            node_id: Some("local".to_owned()),
+        })
+    }
+
+    #[tokio::test]
+    async fn shutdown_releases_listener_so_immediate_rebind_succeeds() {
+        let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = probe.local_addr().unwrap().to_string();
+        drop(probe);
+
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = test_context(&dir);
+
+        let first_stop = CancellationToken::new();
+        let first = start_on(
+            &addr,
+            ctx.clone(),
+            IrohIdentity::ephemeral(),
+            first_stop.clone(),
+        )
+        .await
+        .expect("first loopback bind should succeed");
+        assert_eq!(
+            TcpListener::bind(&addr).await.unwrap_err().kind(),
+            io::ErrorKind::AddrInUse
+        );
+
+        first_stop.cancel();
+        first.await.unwrap();
+
+        let second_stop = CancellationToken::new();
+        let second = start_on(&addr, ctx, IrohIdentity::ephemeral(), second_stop.clone())
+            .await
+            .expect("immediate rebind after loopback shutdown should succeed");
+        second_stop.cancel();
+        second.await.unwrap();
     }
 }

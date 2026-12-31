@@ -213,6 +213,7 @@ internal class AblyRealtimeConnection(
     private val lock = Any()
     private var pending = ChatChanges()
     private var connection = RealtimePhase.Connecting
+    private var initialHandshake = true
     private val memberChannel = "user-org:$userId:$workspaceId:member"
     private val userOrgChannel = "user-org:$userId:$workspaceId"
     private val attachments =
@@ -308,7 +309,6 @@ internal class AblyRealtimeConnection(
 
     private fun publish(invalidate: Boolean) {
         if (closed.get()) return
-        if (invalidate) pending += ChatChanges(resync = true)
         val phase =
             when {
                 connection == RealtimePhase.Unavailable ||
@@ -319,10 +319,16 @@ internal class AblyRealtimeConnection(
                     RealtimePhase.Connected
                 else -> RealtimePhase.Connecting
             }
+        // Foreground already requested a read. Catch up once all channels attach, or when
+        // the SDK reports a failed or suspended channel on a live connection.
+        if (initialHandshake && phase == RealtimePhase.Connecting) return
+        val resync = if (initialHandshake) connection == RealtimePhase.Connected else invalidate
+        initialHandshake = false
+        if (resync) pending += ChatChanges(resync = true)
         mutable.update {
             it.copy(
                 phase = phase,
-                revision = it.revision + if (invalidate) 1 else 0,
+                revision = it.revision + if (resync) 1 else 0,
                 // StateFlow is conflated. A later SDK callback cannot erase a canonical API
                 // failure.
                 failure = it.failure,

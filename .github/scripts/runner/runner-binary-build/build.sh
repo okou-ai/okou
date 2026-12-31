@@ -127,6 +127,10 @@ materialize() {
     return 1
   fi
 
+  python3 -IB \
+    "${context_root}/.github/scripts/runner/runner-binary-build/stabilize-ci-versions.py" \
+    cargo "${context_root}/crates" >&2
+
   emit "context-root" "$context_root"
   trap - EXIT
   cleanup_materialize

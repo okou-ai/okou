@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerFeedbackSelection
-import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.ConversationShareVisit
@@ -104,7 +103,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     }
 
     fun cancelWorkflowDraftHandoff() {
-        clearWorkflowDraftReturn(models.workflows?.cancelDraftHandoff()?.draftReturn)
+        clearWorkflowDraftReturn(models.workflowDrafts?.cancel()?.draftReturn)
     }
 
     fun closeCodeReader() {
@@ -239,27 +238,19 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun workflowDraft(
         prefix: String,
         workflowId: String? = null,
-        draftReturn: WorkflowDraftAction? = null,
+        draftReturn: WorkflowDraftAction,
     ) {
         val activeComposer = models.composer ?: return
-        val activeWorkflows = models.workflows ?: return
+        val drafts = models.workflowDrafts ?: return
         if (!state.workspaceReady) return
         val route = state.workflowRoute
-        val useOriginTab = route.tab.takeIf { draftReturn == WorkflowDraftAction.Use }
         val started =
-            activeWorkflows.startDraftHandoff(
-                workflowId,
-                state.navigation,
-                useOriginTab,
-                draftReturn,
-            ) {
-                activeComposer.prefillNew(prefix) == ComposerPrefillResult.Ready
+            drafts.start(workflowId, state.navigation, route.tab, draftReturn) {
+                activeComposer.prefillNew(prefix)
             }
         if (!started) return
         platform.cancelNotificationRouting()
-        if (draftReturn != null) {
-            state.workflowRoute = route.copy(draftReturn = draftReturn)
-        }
+        state.workflowRoute = route.copy(draftReturn = draftReturn)
         state.workflowDraftError = null
     }
 

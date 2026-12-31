@@ -1,3 +1,4 @@
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { thisMac$ } from "../desktop-computer.ts";
 import { agentConnection$, standaloneAgent } from "../remote-agent.ts";
 import { reloadComputerReleases$ } from "../computer-updates.ts";
@@ -27,8 +28,10 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
 });
 
 export const setupConnectorsPage$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    set(subscribeBuiltinConnectorChanges$, signal);
+  async ({ get, set }, signal: AbortSignal) => {
+    if (!get(workspaceModeEnabled$)) {
+      set(subscribeBuiltinConnectorChanges$, signal);
+    }
     const customInitialization = set(openLinkedCustomConnector$, signal);
     set(showConnectors$, signal);
     set(

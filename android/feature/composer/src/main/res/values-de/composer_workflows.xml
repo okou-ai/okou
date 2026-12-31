@@ -13,7 +13,16 @@
     <string name="composer_slash_workflow">Workflow</string>
     <string name="composer_personal_skill">Persönlicher Skill</string>
     <string name="composer_workspace_skill">Arbeitsbereich-Skill</string>
+    <string name="composer_project_skill">Projekt-Skill</string>
     <string name="composer_skills_loading">Skills werden geladen</string>
     <string name="composer_skills_failed">Skills konnten nicht geladen werden</string>
     <string name="composer_slash_no_match">Keine passenden Workflows oder Skills</string>
+    <string name="composer_okou_skill">Okou-Skill</string>
+    <string name="composer_skill_all">Alle Skills</string>
+    <string name="composer_skill_empty">Keine Skills verfügbar</string>
+    <string name="composer_skill_loading">Skills werden geladen</string>
+    <string name="composer_skill_no_match">Keine passenden Skills</string>
+    <string name="composer_skill_read_failed">Skills sind vorübergehend nicht verfügbar</string>
+    <string name="composer_skill_search">Skills suchen</string>
+    <string name="composer_skill_title">Skills</string>
 </resources>

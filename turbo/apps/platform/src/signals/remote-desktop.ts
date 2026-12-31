@@ -7,6 +7,7 @@ import type {
   ClipboardControls,
 } from "../lib/desktop/clipboard.ts";
 import type { PrivacyStyle } from "../lib/desktop/privacy.ts";
+import { authenticatedSessionGuard$ } from "./auth.ts";
 import { reverify$ } from "./reverification.ts";
 
 import { command, computed, state, type Command, type State } from "ccstate";
@@ -21,7 +22,13 @@ import {
   type DisplayMenu,
 } from "./remote-desktop-client.ts";
 import type { DesktopStats } from "./remote-desktop-stats.ts";
-import { searchParams$, updateSearchParams$ } from "./route.ts";
+import { workspaceModeEnabled$ } from "./external/feature-switch.ts";
+import { ROUTES } from "./route-paths.ts";
+import {
+  detachedNavigateTo$,
+  searchParams$,
+  updateSearchParams$,
+} from "./route.ts";
 import { onRef, resetSignal } from "./utils.ts";
 
 export const standaloneDesktopId$ = computed((get) => {
@@ -36,7 +43,11 @@ export const closeRemotePanel$ = command(({ get, set }) => {
   params.delete("terminal");
   params.delete("localAgent");
   params.delete("session");
-  set(updateSearchParams$, params);
+  if (get(workspaceModeEnabled$)) {
+    set(detachedNavigateTo$, ROUTES.computers, { searchParams: params });
+  } else {
+    set(updateSearchParams$, params);
+  }
 });
 
 export function desktopHref(id: string) {
@@ -91,7 +102,7 @@ function desktopMount(
           if (
             status === "controlling" &&
             client &&
-            element.closest("[hidden]")
+            element.closest("[hidden], [inert]")
           ) {
             client.control(false);
             return;
@@ -108,6 +119,7 @@ function desktopMount(
           "abort",
           () => {
             set(current$, undefined);
+            set(status$, "connecting");
             set(displays$, undefined);
             set(syncClipboard$);
           },
@@ -125,6 +137,10 @@ function desktopMount(
             return;
           }
           failure = "connectionFailed";
+          // Replacing the session can retire the tunnel while the viewer stays mounted.
+          const assertCurrent = await get(authenticatedSessionGuard$);
+          signal.throwIfAborted();
+          assertCurrent();
           const issued = await set(
             openBrowserStream$,
             connectionId,
@@ -143,7 +159,9 @@ function desktopMount(
             return;
           }
           const lifetime = set(resetSession$, signal);
-          const preference = get(preference$);
+          const saved = get(preference$);
+          const preference =
+            saved?.connectionId === connectionId ? saved : undefined;
           await runDesktopClient(
             {
               ...issued.body,
@@ -168,13 +186,8 @@ function desktopMount(
                   set(displays$, catalog);
                 }
               },
-              watching:
-                preference?.connectionId === connectionId &&
-                preference.watching,
-              resolution:
-                preference?.connectionId === connectionId
-                  ? preference.resolution
-                  : 1080,
+              watching: preference?.watching ?? false,
+              resolution: preference?.resolution ?? 1080,
             },
             element,
             {
@@ -186,7 +199,7 @@ function desktopMount(
               },
             },
             update,
-          );
+          ).finally(assertCurrent);
         };
         await connect().finally(() => {
           // Once admitted, the desktop client owns the terminal phase.

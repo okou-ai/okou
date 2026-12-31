@@ -205,30 +205,6 @@ interface ChatCacheDao {
     )
     suspend fun deleteRelatedResources(scope: String, threadId: String?)
 
-    @Query("SELECT * FROM chat_artifact_catalogs WHERE scope = :scope AND threadId = :threadId")
-    suspend fun artifactCatalog(scope: String, threadId: String): ChatArtifactCatalogRecord?
-
-    @Upsert suspend fun putArtifactCatalog(catalog: ChatArtifactCatalogRecord)
-
-    @Query(
-        "SELECT * FROM chat_artifact_items WHERE scope = :scope AND threadId = :threadId ORDER BY position",
-    )
-    suspend fun artifactItems(scope: String, threadId: String): List<ChatArtifactItemRecord>
-
-    @Insert suspend fun putArtifactItems(rows: List<ChatArtifactItemRecord>)
-
-    @Query("DELETE FROM chat_artifact_catalogs WHERE scope = :scope AND threadId = :threadId")
-    suspend fun deleteArtifactCatalog(scope: String, threadId: String)
-
-    @Query("DELETE FROM chat_artifact_catalogs WHERE scope = :scope")
-    suspend fun deleteArtifactCatalogs(scope: String)
-
-    @Query(
-        "DELETE FROM chat_artifact_catalogs WHERE scope = :scope AND threadId IN " +
-            "(SELECT threadId FROM chat_artifact_items WHERE scope = :scope AND id IN (:ids))",
-    )
-    suspend fun invalidateArtifactCatalogs(scope: String, ids: List<String>)
-
     @Query("SELECT * FROM history_scopes WHERE scope = :scope AND threadId = :threadId")
     suspend fun historyScope(scope: String, threadId: String): HistoryScopeRecord?
 

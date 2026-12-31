@@ -1,3 +1,6 @@
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { gmailTriggerUrl } from "@okouai/api-contracts/validators/gmail-trigger";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
@@ -954,9 +957,15 @@ describe("confirmed Gmail trigger accounts", () => {
     expect(gmail.watchTokens).toStrictEqual([oauth.token]);
   });
 
-  it.each(["new_message", "label_applied"] as const)(
-    "creates %s from an owned chat only once after matching Gmail consent",
-    async (event) => {
+  it.each([
+    ["new_message", false],
+    ["label_applied", false],
+    ["new_message", true],
+    ["label_applied", true],
+  ] as const)(
+    "creates %s from an owned chat only once after matching Gmail consent (action %s)",
+    async (event, unified) => {
+      const asSkills = event === "new_message";
       configureGmailPubSub();
       const { actor } = await chat.entitledNativeChatActor();
       await fixture.connectors.updateFeatureSwitches(actor, {
@@ -1007,12 +1016,34 @@ describe("confirmed Gmail trigger accounts", () => {
         [400],
       );
       expect(attempt.body.error.code).toBe("GMAIL_MAILBOX_REQUIRED");
-      const sourceUrl = gmailTriggerUrl(
-        threadId,
-        workflowId,
-        eventConfig,
-        event === "new_message" ? mailbox : undefined,
-      );
+      const mailboxHint = event === "new_message" ? mailbox : undefined;
+      const issued = unified
+        ? (
+            await accept(
+              setupApp({ context, routes: chatActionsRoutes })(
+                chatActionsContract,
+              ).create({
+                headers: agent,
+                body: {
+                  schemaVersion: 1,
+                  request: {
+                    actionType: "gmail.trigger",
+                    arguments: {
+                      workflowId,
+                      eventConfig,
+                      mailbox: mailboxHint,
+                    },
+                  },
+                  resumePrompt: "Resume with the confirmed Gmail trigger",
+                },
+              }),
+              [201],
+            )
+          ).body
+        : undefined;
+      const sourceUrl =
+        issued?.url ??
+        gmailTriggerUrl(threadId, workflowId, eventConfig, mailboxHint);
       await chat.webhooks.requestAgentEvents(
         {
           runId,
@@ -1035,7 +1066,8 @@ describe("confirmed Gmail trigger accounts", () => {
         [200],
       );
       const page = await chat.chat.listThreadEvents(actor, threadId);
-      const sourceEventId = eventBackedContents(page.events, runId)[0]!.id;
+      const sourceEventId =
+        issued?.actionId ?? eventBackedContents(page.events, runId)[0]!.id;
       const params = { threadId, sourceEventId };
       const body = {
         sourceUrl,
@@ -1105,6 +1137,10 @@ describe("confirmed Gmail trigger accounts", () => {
       await fixture.connectors.updateFeatureSwitches(actor, {
         _googleOAuthRemediation: true,
       });
+      await fixture.connectors.updateFeatureSwitches(actor, {
+        _googleOAuthRemediation: true,
+        workflowAsSkills: asSkills,
+      });
       const list = () => {
         return accept(
           automationsApi.list({
@@ -1123,6 +1159,29 @@ describe("confirmed Gmail trigger accounts", () => {
         mailbox,
       });
       expect((await accept(confirm(), [201])).body).toStrictEqual(created.body);
+      if (issued) {
+        const history = await readProjectedChatEvents(context, {
+          threadId,
+          headers: fixture.as(actor),
+        });
+        // The admitted run replaces its queued event. Only one admission
+        // may consume this receipt, including after a repeated confirmation.
+        const prompts = history.filter((entry) => {
+          return (
+            entry.eventType === "input.prompt" &&
+            JSON.stringify(entry.userMessage).includes(
+              "automation show " + created.body.id,
+            )
+          );
+        });
+        expect(prompts).toMatchObject([
+          { id: created.body.id },
+          { revokesEventId: created.body.id, runId: expect.any(String) },
+        ]);
+        expect(JSON.stringify(prompts[1])).toContain(
+          `okou ${asSkills ? "skill" : "workflow"} automation show ${created.body.id}`,
+        );
+      }
       const saved = await list();
       expect(saved.body).toHaveLength(1);
       expect(saved.body[0]).toMatchObject({
@@ -2807,6 +2866,10 @@ describe("POST /api/webhooks/gmail", () => {
       expect(runner.acceptedOrder).toHaveLength(1);
       const manualRunId = runner.acceptedOrder[0] ?? "";
 
+      // Keep the existing REST watch and apply the owner's current policy to the next Run.
+      await updateFeatureSwitchesForUser(context, admin.actor, {
+        _googleOAuthRemediation: true,
+      });
       const pushed = await accept(pushGmail(mailbox.email, "101"), [200]);
       expect(pushed.body).toStrictEqual({
         success: true,
@@ -2836,6 +2899,16 @@ describe("POST /api/webhooks/gmail", () => {
       expect(execution.prompt).toContain(`"${mailbox.email}"`);
       expect(execution.prompt).toContain('"cc": []');
       expect(execution.prompt).toContain('"subject": "Invoice needs a reply"');
+      expect(execution.appendSystemPrompt).toContain(
+        "google-workspace-docs-mcp",
+      );
+      expect(execution.appendSystemPrompt).toContain(
+        "google-workspace-sheets-mcp",
+      );
+      expect(execution.platformEnvironment.OKOU_GOOGLE_DOCS_MCP_ONLY).toBe("1");
+      expect(execution.platformEnvironment.OKOU_GOOGLE_SHEETS_MCP_ONLY).toBe(
+        "1",
+      );
       expect(execution.appendSystemPrompt).toContain("# Identity");
     },
   );

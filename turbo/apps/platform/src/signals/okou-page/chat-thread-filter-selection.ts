@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { isEditableTarget } from "@okouai/ui";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "./settings/user-preferences.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import {
   currentChatThreadId$,
@@ -8,7 +8,6 @@ import {
 } from "../chat-thread-list.ts";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { currentRightThread$ } from "../chat-page/chat-thread-pane-state.ts";
-import { preserveRecentsForFilter$ } from "../chat-page/thread-recents.ts";
 import { loadLeftThread$ } from "../chat-page/chat-thread-pane-navigation.ts";
 import { resetSignal } from "../utils.ts";
 import {
@@ -58,7 +57,6 @@ export const selectChatThreadFilter$ = command(
       return threadId !== rightThreadId;
     });
     if (targetId) {
-      set(preserveRecentsForFilter$, targetId);
       set(loadLeftThread$, targetId);
     }
   },
@@ -86,7 +84,7 @@ export const setupChatThreadFilterShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     setupGlobalShortcut(
       {
-        [GLOBAL_KEYBOARD_SHORTCUTS.toggleUnreadOnly.binding]: {
+        toggleUnreadOnly: {
           allowInEditableTarget: true,
           shouldHandle: shouldHandleUnreadOnlyShortcut,
           run: async () => {
@@ -99,6 +97,11 @@ export const setupChatThreadFilterShortcut$ = command(
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );

@@ -1,13 +1,22 @@
 import type { V2ModelProvider } from "@okouai/api-contracts/contracts/models";
-import { getFrameworkDisplayName } from "@okouai/core/frameworks";
+import {
+  getFrameworkDisplayName,
+  SANDBOX_CLI_VERSIONS,
+} from "@okouai/core/frameworks";
 
 // models-v2.test.ts checks these against the sandbox image in build-template.sh.
 export const SUBSCRIPTION_CLIS = {
-  codex: { name: getFrameworkDisplayName("codex"), version: "0.180.0" },
-  claude: { name: getFrameworkDisplayName("claude-code"), version: "2.1.358" },
+  codex: {
+    name: getFrameworkDisplayName("codex"),
+    version: SANDBOX_CLI_VERSIONS.codex,
+  },
+  claude: {
+    name: getFrameworkDisplayName("claude-code"),
+    version: SANDBOX_CLI_VERSIONS["claude-code"],
+  },
   antigravity: {
     name: getFrameworkDisplayName("antigravity"),
-    version: "1.6.5",
+    version: SANDBOX_CLI_VERSIONS.antigravity,
   },
 } satisfies Record<
   Exclude<V2ModelProvider, "built-in">,

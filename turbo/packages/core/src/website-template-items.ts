@@ -22,6 +22,156 @@ const WEBSITE_TEMPLATE_PREVIEW_BASE_URL =
 
 export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
   {
+    id: "website-template:beauty-pleat",
+    slug: "beauty-pleat",
+    title: "Pleat",
+    description:
+      "A curl studio with a haircut finder, illustrated care notes and a guided appointment form.",
+    templateId: "template:beauty-pleat",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/beauty-pleat-3071e71ff5/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/beauty-pleat-8600640532ae.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/beauty-pleat-3071e71ff5/beauty-pleat-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:consumer-penumbra",
+    slug: "consumer-penumbra",
+    title: "Penumbra",
+    description:
+      "A ceramic wall light with an adjustable shade, an exploded view and a choice of finishes.",
+    templateId: "template:consumer-penumbra",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/consumer-penumbra-b5baf77dba/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/consumer-penumbra-e8acd43247f6.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/consumer-penumbra-b5baf77dba/consumer-penumbra-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:creator-overprint",
+    slug: "creator-overprint",
+    title: "Overprint",
+    description:
+      "A two-colour printmaking course with a hands-on registration exercise, lessons and live critiques.",
+    templateId: "template:creator-overprint",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/creator-overprint-ffea19c965/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/creator-overprint-4a1222616a70.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/creator-overprint-ffea19c965/creator-overprint-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:health-cadence",
+    slug: "health-cadence",
+    title: "Cadence",
+    description:
+      "A recovery studio with a changing portrait gallery, timed cooldown sessions and two locations.",
+    templateId: "template:health-cadence",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/health-cadence-9ffc40799d/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/health-cadence-6bd702d63ee5.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/health-cadence-9ffc40799d/health-cadence-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:hotel-nocturne",
+    slug: "hotel-nocturne",
+    title: "Nocturne",
+    description:
+      "A guided night walk through the rainforest with a trail to follow, wildlife sounds and tour dates.",
+    templateId: "template:hotel-nocturne",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/hotel-nocturne-cd04427b9e/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/hotel-nocturne-d8262d8651c9.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/hotel-nocturne-cd04427b9e/hotel-nocturne-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:realestate-loomlight",
+    slug: "realestate-loomlight",
+    title: "Loomlight",
+    description:
+      "A riverside mill conversion with material studies, apartment layouts and private viewings.",
+    templateId: "template:realestate-loomlight",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/realestate-loomlight-0bdcab1ce4/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/realestate-loomlight-3baa8c6ca3cc.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/realestate-loomlight-0bdcab1ce4/realestate-loomlight-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:realestate-sunprint",
+    slug: "realestate-sunprint",
+    title: "Sunprint",
+    description:
+      "A studio rental guide with sunlit workshop tours, day rates and a way to arrange a visit.",
+    templateId: "template:realestate-sunprint",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/realestate-sunprint-171e6711ae/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/realestate-sunprint-3e6456d57fda.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/realestate-sunprint-171e6711ae/realestate-sunprint-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:restaurant-tideglass",
+    slug: "restaurant-tideglass",
+    title: "Tideglass",
+    description:
+      "A coastal restaurant with a journey from catch to plate, individual menu pages and table reservations.",
+    templateId: "template:restaurant-tideglass",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/restaurant-tideglass-ff0b26280b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/restaurant-tideglass-2326ec48310e.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/restaurant-tideglass-ff0b26280b/restaurant-tideglass-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:saas-beamline",
+    slug: "saas-beamline",
+    title: "Beamline",
+    description:
+      "A stage lighting tool with a folding curtain, an interactive rehearsal and timed lighting cues.",
+    templateId: "template:saas-beamline",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/saas-beamline-47b6a6085b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/saas-beamline-f3eaea1aa0e6.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/saas-beamline-47b6a6085b/saas-beamline-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:saas-sounding",
+    slug: "saas-sounding",
+    title: "Sounding",
+    description:
+      "An acoustic survey system that dives below the surface to show how seafloor maps are made.",
+    templateId: "template:saas-sounding",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/saas-sounding-88755e313b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/saas-sounding-f5fbc3424f89.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/saas-sounding-88755e313b/saas-sounding-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
     id: "website-template:beauty-mistgallery",
     slug: "beauty-mistgallery",
     title: "Mist Gallery",

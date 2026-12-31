@@ -6,6 +6,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.settings.SettingsRefreshFailure
@@ -396,7 +397,7 @@ class MemberPreferencesModel(
             throw cancelled
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            if (current()) onFailure(error)
+            if (current() && error.isWorkspaceSessionFailure()) onFailure(error)
             return false
         }
     }
@@ -641,7 +642,7 @@ class MemberPreferencesModel(
         readingRepairTimezone: Boolean,
     ): Boolean {
         if (!current()) return false
-        onFailure(error)
+        if (error.isWorkspaceSessionFailure()) onFailure(error)
         if (!current()) return false
         val state = mutable.value
         if (sent == null) return failRead(state, error, readingRepairTimezone)

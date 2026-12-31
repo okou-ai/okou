@@ -8,6 +8,7 @@ import android.os.*
 import android.view.*
 import android.webkit.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.font.*
@@ -55,84 +56,6 @@ private fun ArtifactCatalogRootTestFixture.assertPredictiveBackCancelThenCommit(
 
 internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() {
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h380dp")
-    fun chatResourcesResumesTheSameFailedPageAndEvictsOnConfirmedRevocation() {
-        val fixture = installFixture { pageSize = 3 }
-        val deny = AtomicBoolean(false)
-        val releaseFailure = CountDownLatch(1)
-        val appendRequests = interceptFirstAppendFailure("3", releaseFailure, deny)
-        app.responseGate.countDown()
-        val retained = text(fixture.site.title)
-        val before =
-            releaseLatchesResult(releaseFailure) {
-                openChatResources(fixture.sourceTitle)
-                awaitText(fixture.summary.title)
-                val list = tag("chat_resources_list")
-                list.performScrollToKey(fixture.site.id)
-                // The related-chats skeleton also changes the list's scroll limit.
-                awaitRelatedChatsConfirmed("held append and confirmed related chats") {
-                    appendRequests.get() == 1
-                }
-                list.performScrollToKey("resource-page-feedback")
-                compose.waitUntil("chat resources list reaches the bottom", 10_000) {
-                    val axis =
-                        list
-                            .fetchSemanticsNode()
-                            .config[SemanticsProperties.VerticalScrollAxisRange]
-                    axis.value().let { it > 0f && it == axis.maxValue() }
-                }
-                retained.displayedBounds()
-            }
-        assertAppendFailureResumes(before, retained, appendRequests, fixture.slides.title)
-        deny.set(true)
-        realtime.invalidate(ChatChanges(artifactThreads = setOf(CHAT_PERSONAL)))
-        val firstReadError = "You don’t have access to this artifact catalog"
-        awaitText(firstReadError)
-        assertInitialReadFeedback(firstReadError)
-        text(fixture.summary.title).assertDoesNotExist()
-        val cache = ChatArtifactCache(workspaceCache)
-        waitMainIdle { runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL) == null } }
-    }
-
-    private fun interceptFirstAppendFailure(
-        cursor: String,
-        release: CountDownLatch,
-        deny: AtomicBoolean? = null,
-    ): AtomicInteger {
-        val requests = AtomicInteger()
-        interceptPath("/api/artifacts/catalog") { request, respond ->
-            when {
-                deny?.get() == true -> httpStatusResponse(403)
-                request.requestUrl?.queryParameter("cursor") == cursor &&
-                    requests.incrementAndGet() == 1 -> {
-                    release.waitOrFail()
-                    httpStatusResponse(400)
-                }
-                else -> respond(request)
-            }
-        }
-        return requests
-    }
-
-    private fun assertAppendFailureResumes(
-        before: DpRect,
-        retained: SemanticsNodeInteraction,
-        appendRequests: AtomicInteger,
-        resumedTitle: String,
-    ) {
-        val notice = "Couldn’t load more"
-        awaitText(notice)
-        assertEquals(before, retained.bounds())
-        assertEquals(12.dp, text(notice).bounds().top - before.bottom)
-        assertEquals(1, appendRequests.get())
-        resumeArtifactRoute()
-        awaitText(resumedTitle)
-        assertEquals(2, appendRequests.get())
-        assertEquals(before, retained.bounds())
-        text(notice).assertDoesNotExist()
-    }
-
-    @Test
     fun chatResourcesClosesAnOpenPreviewWhenConversationAccessIsLost() {
         val fixture = installAndOpen(RESOURCES, clickItem = { it.summary.title })
         awaitText(fixture.summary.title)
@@ -148,13 +71,8 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
 
     @Test
     fun chatResourcesRechecksAnOpenCatalogAfterRealtimeResync() {
-        val removed = AtomicBoolean(false)
         val fixture = installAndOpen(RESOURCES, awaitItem = { it.summary.title })
-        interceptPath("/api/artifacts/catalog") { request, respond ->
-            if (removed.get()) """{"artifacts":[],"nextCursor":null}""".toJsonResponse()
-            else respond(request)
-        }
-        removed.set(true)
+        fixture.removedCatalogIds = fixture.allItems.map { it.id }.toSet()
         realtime.invalidate()
         awaitText("No chat resources yet")
         assertDisplayedWithout(tag("content-empty-illustration"), text(fixture.summary.title))
@@ -190,6 +108,43 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
+    fun forwardingOriginFollowsWorkspaceTitleAndVisibilityWithoutPeerRows() {
+        val fixture = installFixture { showOnlyFiles() }
+        installSecondChat(fixture.sourceTitle, "")
+        interceptChatRelations()
+        val events = app.fixture.rowEventTail()
+        val origin =
+            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","runId":"$HISTORY_RUN","titleSnapshot":"Old title"}"""
+        app.fixture.setChatHistory(
+            promptPayloadWire(HISTORY_RUN, 1, promptPartsPayload(origin)),
+            completedEventWire(),
+        )
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+        awaitMatch(hasText("Origin") and hasText("New chat")).assertIsDisplayed()
+
+        events += 24L to ChatReplayFixture.event(24, "archived", CHAT_IN_PROJECT)
+        events += 25L to ChatReplayFixture.event(25, "renamed", CHAT_IN_PROJECT, "Renamed source")
+        onIdle { ready.chats.refresh() }
+        awaitMatch(hasText("Origin") and hasText("Renamed source")).assertIsDisplayed()
+
+        events +=
+            26L to
+                ChatReplayFixture.event(
+                    26,
+                    "sort_touched",
+                    CHAT_IN_PROJECT,
+                    extra = ""","hidden":true""",
+                )
+        onIdle { ready.chats.refresh() }
+        waitTextGone("Renamed source")
+        assertMissing("Origin")
+        assertDisplayed(fixture.summary.title)
+    }
+
+    @Test
+    @KeyboardInput
     fun relatedChatsDeduplicateAndReturnToTheResourcesList() {
         val fixture = ArtifactApiFixture(app.fixture)
         val communicationStatus = AtomicInteger(200)
@@ -198,7 +153,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         openChatResources(fixture.sourceTitle)
         awaitText("Handoff conversation")
         assertMissing("Original title")
-        text("Handoff conversation").assertHeightIsAtLeast(56.dp).performClick()
+        text("Handoff conversation").assertHeightIsAtLeast(56.dp).focusAndPress(Key.Enter)
         tag("chat_artifact_resources").assertDoesNotExist()
         val chat = tag("conversation").assertIsDisplayed()
         val underlay = unmergedTag("chat_artifact_resources")
@@ -212,7 +167,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             beforeCommit = { underlay.assertExists() },
         )
         awaitText("Related chats")
-        assertDisplayed("Handoff conversation")
+        awaitMatch(hasText("Handoff conversation") and isFocused()).assertIsDisplayed()
         communicationStatus.set(400)
         realtime.invalidate()
         val failure = "Couldn’t load related chats"
@@ -224,78 +179,6 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         waitTextGone("Handoff conversation")
         awaitText("Related chats are no longer available")
         assertMissing("Handoff conversation")
-    }
-
-    @Test
-    fun compactPreviewDismissesTheCatalogNoticeWithoutRepeatingItOnBack() {
-        val fixture = openCatalog()
-        failCatalogRefresh()
-        awaitText(REFRESH_FAILURE)
-        val row = text(fixture.summary.title)
-        row.performClick()
-        val back = desc("Back to artifacts").assertIsDisplayed()
-        text(REFRESH_FAILURE).assertDoesNotExist()
-        back.clickAndExpect { row.assertIsDisplayed().assertIsNotFocused() }
-        text(REFRESH_FAILURE).assertDoesNotExist()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun splitPreviewKeepsTheNoticeInTheStillVisibleCatalog() {
-        val fixture = openCatalog()
-        failCatalogRefresh()
-        awaitText(REFRESH_FAILURE)
-        text(fixture.summary.title).performClick()
-        assertDisplayed(desc("Back to artifacts"), text(REFRESH_FAILURE))
-    }
-
-    @Test
-    fun refreshingACachedChatRowKeepsThePendingDeleteAndItsFailure() {
-        val fresh = CountDownLatch(1)
-        val deleting = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val api = installAndOpen { beforeCatalog = { fresh.waitOrFail(15) } }
-        val cached = ArtifactItem(api.checklist.id, api.checklist.title, ArtifactKind.File, 1_000)
-        seedChatCatalog(listOf(cached), ageMinutes = 1)
-        val path = "/api/artifacts/catalog/${cached.id}"
-        failPath(path, 403, oneShot = true, latch = release, onHit = { deleting.countDown() })
-        releaseLatches(fresh, release) {
-            openChatResources(api.sourceTitle)
-            actionsFor(cached.title)
-            clickAfter("Delete")
-            awaitText("Delete artifact?")
-            text("Delete").clickAndExpect { awaitLatch(deleting, "delete request started") }
-            fresh.countDown()
-            waitMainIdle("live catalog confirms the cached row's owner") {
-                chatCatalog.value.page?.items?.any { it.id == cached.id && it.isOwner == true } ==
-                    true
-            }
-            text("Cancel").assertIsNotEnabled()
-            release.signalAndAwait { awaitText("Couldn’t delete artifact.") }
-            text("Delete").assertIsEnabled()
-        }
-    }
-
-    private fun openCatalog() = installAndOpen(HUB, awaitItem = { it.summary.title })
-
-    private fun failCatalogRefresh() {
-        failPath("/api/artifacts/catalog", 400, oneShot = true)
-        resumeArtifactRoute()
-    }
-
-    private fun seedChatCatalog(
-        items: List<ArtifactItem>,
-        ageMinutes: Int,
-        cursor: String? = null,
-    ) {
-        waitMainIdle { compose.activity.sessionModel().uiState.value.ready != null }
-        val page = ArtifactPage(items, cursor)
-        val confirmed =
-            ConfirmedArtifactCatalog(page, System.currentTimeMillis() - ageMinutes * 60_000L)
-        runBlocking {
-            ChatArtifactCache(workspaceCache)
-                .saveArtifactCatalog(CHAT_PERSONAL, confirmed, appendedTo = null)
-        }
     }
 
     @Test
@@ -321,12 +204,12 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             awaitText(artifacts.summary.title)
             tag("chat_resources_list").performScrollToNode(hasText(workflows.releaseTitle))
             text(workflows.releaseTitle).assertIsDisplayed()
-            val artifactReads = artifacts.catalogScopes.size
+            val artifactReads = artifacts.syncReads.get()
             workflowVisible.set(false)
             realtime.invalidate()
             compose.waitUntil(10_000) {
                 hasAny(hasTestTag("chat_resources_list")) &&
-                    artifacts.catalogScopes.size > artifactReads
+                    artifacts.syncReads.get() > artifactReads
             }
             assertEquals(1, workflowReads.get())
             releaseFirstRead.signalAndAwait { waitTextGone(workflows.releaseTitle) }

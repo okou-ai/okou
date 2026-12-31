@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
+import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
@@ -82,7 +83,10 @@ internal class ChatReadIntent(
             (through != null && serverUnreadAt != null && serverUnreadAt > through)
 }
 
-internal data class ChatPinOrderLock(val projectId: String?, val blocksUnpin: Boolean)
+internal data class ChatPinOrderLock(val projectId: String?, val moveTargetId: String? = null) {
+    val blocksUnpin: Boolean
+        get() = moveTargetId != null
+}
 
 internal class ChatRowActionFailure(
     val action: ChatRowAction,
@@ -374,27 +378,79 @@ fun ChatListUiState.projectUnreadChatIds(
     unreadIds: Set<String> = unreadChatIds(),
 ): Set<String> {
     if (unreadIds.isEmpty()) return unreadIds
-    // While archiving, hide the summary until the Project stream supplies the cutoff.
-    val archivingId = projectList.archivingProjectId
-    if (archivingId == null && projects.none { it.lastArchivedAt != null }) return unreadIds
-    val cutoffs =
-        projects
-            .mapNotNull { project ->
-                project.lastArchivedAt?.let { project.id to chatTime(it) }
-            }
-            .toMap()
-    val unreadAt = displayUnreadAt.orEmpty()
-    return unreadIds.toMutableSet().apply {
-        for (thread in threads) {
-            if (thread.id !in this) continue
-            if (archivingId != null && thread.projectId == archivingId) {
-                remove(thread.id)
-                continue
-            }
-            val cutoff = cutoffs[thread.projectId] ?: continue
-            if (unreadAt[thread.id]?.let { chatTime(it) > cutoff } != true) remove(thread.id)
+    val cutoffs = projectUnreadCutoffs()
+    if (projectList.archivingProjectId == null && cutoffs.isEmpty()) return unreadIds
+    val result = unreadIds.toMutableSet()
+    // Replay emits one row per ID. A retained unread also resolves a candidate.
+    var remaining = unreadIds.size
+    for (thread in threads) {
+        if (thread.id !in unreadIds) continue
+        if (!countsAsProjectUnread(thread, cutoffs[thread.projectId])) result.remove(thread.id)
+        if (--remaining == 0) break
+    }
+    return result
+}
+
+private fun ChatListUiState.projectUnreadCutoffs(): Map<String, Long> {
+    if (projects.none { it.lastArchivedAt != null }) return emptyMap()
+    return buildMap {
+        for (project in projects) {
+            project.lastArchivedAt?.let { put(project.id, chatTime(it)) }
         }
     }
+}
+
+private fun ChatListUiState.countsAsProjectUnread(
+    thread: ConfirmedChat?,
+    cutoff: Long?,
+): Boolean {
+    val projectId = thread?.projectId ?: return true
+    // While archiving, hide the summary until the Project stream supplies the cutoff.
+    if (projectId == projectList.archivingProjectId) return false
+    if (cutoff == null) return true
+    return displayUnreadAt?.get(thread.id)?.let { chatTime(it) > cutoff } == true
+}
+
+// A synchronized network rank scope stays usable across refreshes and retryable failures.
+private fun ChatListUiState.canOrderPins(projectId: String?, project: ConfirmedProject?): Boolean =
+    source == ChatListSource.Network &&
+        projectsSource != null &&
+        (projectId == null || project != null) &&
+        activePinOrderLocks.values.none { it.projectId == projectId }
+
+/** Resolve the menu selection against the current snapshot before claiming the project lock. */
+private fun ChatListUiState.pinOrderLock(index: Int, action: ChatRowAction): ChatPinOrderLock? {
+    val thread = threads[index]
+    val projectId = thread.projectId
+    val project = projectId?.let { id -> projects.firstOrNull { it.id == id } }
+    if (!canOrderPins(projectId, project)) return null
+    val cutoff =
+        if (filter == ChatListFilter.Unread) project?.lastArchivedAt?.let(::chatTime) else null
+    fun visible(row: ConfirmedChat) =
+        row.matchesFilter(filter, project?.archived == true) {
+            // Mirror unreadChatIds for this row without materializing the workspace's unread set.
+            val unread =
+                if (row.id in readIntents || row.id in automaticReadIntents) isUnread(row.id)
+                else displayUnreadAt?.containsKey(row.id) == true
+            unread && countsAsProjectUnread(row, cutoff)
+        }
+    if (!visible(thread)) return null
+    if (action == ChatRowAction.Pin) {
+        return if (thread.pinnedAt == null) ChatPinOrderLock(projectId) else null
+    }
+    if (thread.pinnedAt == null) return null
+    // Replay puts every pin first. Other projects and filtered pins can separate visible neighbors.
+    val step = if (action == ChatRowAction.MovePinUp) -1 else 1
+    var next = index + step
+    while (next in threads.indices) {
+        val row = threads[next]
+        if (row.pinnedAt == null) break
+        if (row.projectId == projectId && visible(row)) {
+            return ChatPinOrderLock(projectId, row.id)
+        }
+        next += step
+    }
+    return null
 }
 
 /**
@@ -412,14 +468,7 @@ fun ChatListUiState.rowActions(
         val pinReorderActive =
             activePinOrderLocks.values.any { it.projectId == thread.projectId && it.blocksUnpin }
         if (pinned && !pinReorderActive) add(ChatRowAction.Unpin)
-        // A synchronized network rank scope stays usable across refreshes and retryable failures.
-        if (
-            group != null &&
-                source == ChatListSource.Network &&
-                projectsSource != null &&
-                (group.projectId == null || group.project != null) &&
-                activePinOrderLocks.values.none { it.projectId == group.projectId }
-        ) {
+        if (group != null && canOrderPins(group.projectId, group.project)) {
             if (!pinned) add(ChatRowAction.Pin)
             else {
                 if (group.pinNeighbor(index, -1) != null) add(ChatRowAction.MovePinUp)
@@ -444,15 +493,19 @@ fun ChatListUiState.rowActions(
 fun ChatListUiState.canMarkAllRead(): Boolean {
     val unreadAt = indicators?.unreadAt ?: return false
     if (markingAllRead || unreadAt.isEmpty()) return false
-    val unread = projectUnreadChatIds()
+    val unread = unreadChatIds()
     if (unread.isEmpty()) return false
     val candidates = unreadAt.keys.filterTo(hashSetOf()) { it in unread }
     if (candidates.isEmpty()) return false
     val chats = findChatsByIds(threads, candidates)
+    val cutoffs = projectUnreadCutoffs()
     val archivedProjects = projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
     return candidates.any { id ->
         val chat = chats[id]
-        chat?.muted != true && chat?.hidden != true && chat?.projectId !in archivedProjects
+        chat?.muted != true &&
+            chat?.hidden != true &&
+            chat?.projectId !in archivedProjects &&
+            countsAsProjectUnread(chat, cutoffs[chat?.projectId])
     }
 }
 
@@ -503,8 +556,9 @@ class ChatListModel(
             onNotificationsMayBeRead,
             ::invalidateIndicators,
             restartIndicatorsAfterBulkRead = {
-                indicatorsRetry?.stopRetrying()
-                invalidateIndicators()
+                if (needsListRead && remoteAccessVerified()) {
+                    viewModelScope.launch { readIndicatorsAfterWrite(showFailureFeedback = true) }
+                }
             },
             indicatorsReading = { indicatorsJob?.isActive == true },
             readIndicatorsAfterWrite = ::readIndicatorsAfterWrite,
@@ -577,10 +631,8 @@ class ChatListModel(
     private var cacheRead = false
     private var restoreJob: Job? = null
     private var indicatorsJob: Job? = null
-    private var indicatorsRetry: ChatDependencyRetry? = null
-    private var indicatorFailures = 0
-    private var indicatorRetryIndex = 0
-    private var indicatorRetryAt: Long? = null
+    private var indicatorRefreshJob: Job? = null
+    private val indicatorRetry = ContinuousReadRetry()
 
     private val writes = Mutex()
 
@@ -596,6 +648,7 @@ class ChatListModel(
 
     private class IndicatorWriteRead(
         val verifyPendingRead: ((String) -> Boolean)?,
+        val showFailureFeedback: Boolean,
         val done: CompletableDeferred<Unit>,
     )
 
@@ -614,10 +667,7 @@ class ChatListModel(
     val missingAcceptedChats = mutableMissingAcceptedChats.asSharedFlow()
     // Reconciliation survives transport backoff and lasts until a read publishes successfully.
     private var completedActivityReconciliation: Any? = null
-    private var listRetry: Job? = null
-    private var listRetryAt: Long? = null
-    private var listFailures = 0
-    private var listRetryIndex = 0
+    private val listRetry = ContinuousReadRetry()
     private var listIsVisible = true
     private var listInForeground = initiallyInForeground
     private var listReadScope = Any()
@@ -637,8 +687,7 @@ class ChatListModel(
     private var listRebaseJob: Job? = null
     private var readyListRebase: PreparedListRebase? = null
     private val listReadRequests = Channel<Unit>(Channel.CONFLATED)
-    private val indicatorInvalidations = Channel<Unit>(Channel.CONFLATED)
-    private val indicatorWriteReads = Channel<Unit>(Channel.CONFLATED)
+    private val indicatorRequests = Channel<Unit>(Channel.CONFLATED)
     private val pendingIndicatorWriteReads = mutableListOf<IndicatorWriteRead>()
     private val unreadCacheWrites = Channel<CachedUnread>(Channel.CONFLATED)
     private val chatConfirmationWrites = Channel<CachedChats>(Channel.CONFLATED)
@@ -664,16 +713,7 @@ class ChatListModel(
         viewModelScope.launch { for (ignored in listReadRequests) readPendingListBatch() }
         viewModelScope.launch {
             try {
-                for (ignored in indicatorWriteReads) {
-                    pendingIndicatorWriteReads.removeAll { !it.done.isActive }
-                    if (pendingIndicatorWriteReads.isEmpty()) continue
-                    awaitIndicatorRead(beforeWriteReadback = true)
-                    pendingIndicatorWriteReads.removeAll { !it.done.isActive }
-                    if (pendingIndicatorWriteReads.isEmpty()) continue
-                    requireCurrent()
-                    readIndicators(afterWrite = true)
-                    indicatorsJob?.join()
-                }
+                for (ignored in indicatorRequests) drainIndicatorRequests()
             } finally {
                 pendingIndicatorWriteReads.forEach { it.done.cancel() }
                 pendingIndicatorWriteReads.clear()
@@ -693,28 +733,6 @@ class ChatListModel(
                 )
                     continue
                 if (cache.saveUnread(snapshot)) saved = snapshot
-            }
-        }
-        viewModelScope.launch {
-            for (ignored in indicatorInvalidations) {
-                awaitIndicatorRead()
-                if (!indicatorsInvalidated) continue
-                val remaining =
-                    indicatorsStartedAt?.let { (it + 1_000 - monotonicMillis()).coerceAtLeast(0) }
-                        ?: 0
-                if (!immediateIndicators && remaining > 0)
-                    withTimeoutOrNull(remaining) {
-                        // New status demand does not postpone the deadline. A read-cursor signal
-                        // wakes it immediately and cannot be downgraded by later status demand.
-                        while (needsListRead && !immediateIndicators) indicatorInvalidations
-                            .receive()
-                    }
-                // A refresh may have covered this demand while the worker was throttled.
-                awaitIndicatorRead()
-                if (indicatorsInvalidated && needsListRead && current()) {
-                    readIndicators()
-                    indicatorsJob?.join()
-                }
             }
         }
     }
@@ -879,8 +897,8 @@ class ChatListModel(
     ): Boolean {
         if (!current()) return false
         val state = mutable.value
-        val thread =
-            state.threads.firstOrNull { it.id == threadId && it.hidden != true } ?: return false
+        val index = state.threads.indexOfFirst { it.id == threadId && it.hidden != true }
+        val thread = state.threads.getOrNull(index) ?: return false
         if (threadId in state.pendingRowActions) return false
         if (
             action == ChatRowAction.Rename &&
@@ -888,11 +906,12 @@ class ChatListModel(
         )
             return false
         val movingProject = action == ChatRowAction.MoveProject
-        val pinGroup =
-            if (action.requiresPinGroup) chatListGroups(state).firstOrNull { thread in it.threads }
-            else null
-        val index = pinGroup?.threads?.indexOf(thread) ?: -1
-        if (action !in state.rowActions(thread, pinGroup, index)) return false
+        val pinOrderLock =
+            if (action.requiresPinGroup) state.pinOrderLock(index, action) ?: return false
+            else {
+                if (action !in state.rowActions(thread)) return false
+                null
+            }
         if (!action.updatesChat) {
             readMutations.submit(threadId, action, undoRequest, fromConversation)
             return true
@@ -917,15 +936,6 @@ class ChatListModel(
             else null
         val write =
             if (action == ChatRowAction.Unmute) readCoordinator.beginManualWrite(threadId) else null
-        val pinOrderLock =
-            when (action) {
-                ChatRowAction.Pin ->
-                    ChatPinOrderLock(checkNotNull(pinGroup).projectId, blocksUnpin = false)
-                ChatRowAction.MovePinUp,
-                ChatRowAction.MovePinDown ->
-                    ChatPinOrderLock(checkNotNull(pinGroup).projectId, blocksUnpin = true)
-                else -> null
-            }
         val projectMoveScope =
             if (movingProject) setOfNotNull(thread.projectId, value).takeIf { it.isNotEmpty() }
             else null
@@ -963,9 +973,8 @@ class ChatListModel(
                             threadId,
                             action,
                             value,
-                            pinGroup,
-                            index,
-                            state,
+                            pinOrderLock,
+                            state.threads,
                             renameEventId,
                         )
                     } catch (_: IllegalArgumentException) {
@@ -1344,6 +1353,14 @@ class ChatListModel(
             if (state.projectsPhase == ChatReadPhase.Failed) refreshMetadata()
         } else if (mutable.value.source == ChatListSource.Network || listRefreshJob == null) {
             endListReadScope()
+        } else if (indicatorRetry.isScheduled) {
+            indicatorRetry.reset(keepServerDelay = true)
+            val state = mutable.value
+            mutable.value =
+                state.copy(
+                    indicatorsPhase = settledIndicatorsPhase(state),
+                    indicatorsSkeletonStartedAt = null,
+                )
         }
         // The first read goes on: every other page offers these chats, such as in the @ panel.
     }
@@ -1364,12 +1381,14 @@ class ChatListModel(
         listReadScope = Any()
         if (listFeedbackScope != null) listFeedbackScope = Any()
         val listRefresh = listRefreshJob
-        val indicatorRefresh = indicatorsJob.takeIf { indicatorsRetry != null }
+        val indicatorRefresh = indicatorRefreshJob
+        val stopIndicators = indicatorRefresh != null || indicatorRetry.isScheduled
         listRebaseJob?.cancel()
         readyListRebase = null
         pendingListRead?.refresh = false
-        resetListReadFailures()
-        resetIndicatorReadFailures()
+        // A visit owns the jobs and ordinary backoff. Server waits belong to the workspace.
+        listRetry.reset(keepServerDelay = true)
+        indicatorRetry.reset(keepServerDelay = true)
         indicatorsInvalidated = false
         immediateIndicators = false
         readCursorChanged = false
@@ -1391,29 +1410,16 @@ class ChatListModel(
                             },
                         listRetryProgressVisible = false,
                         indicatorsPhase =
-                            if (indicatorRefresh == null) state.indicatorsPhase
-                            else if (state.indicators != null) ChatReadPhase.Ready
-                            else ChatReadPhase.Idle,
+                            if (stopIndicators) settledIndicatorsPhase(state)
+                            else state.indicatorsPhase,
                         indicatorsSkeletonStartedAt =
-                            state.indicatorsSkeletonStartedAt.takeIf { indicatorRefresh == null },
+                            state.indicatorsSkeletonStartedAt.takeIf { !stopIndicators },
                     )
         }
         listRefresh?.cancel()
         indicatorRefresh?.cancel()
-        // Wake the invalidation worker if it is delaying a now-obsolete read.
-        indicatorInvalidations.trySend(Unit)
-    }
-
-    private fun scheduleListRetry(retryAt: Long) {
-        listRetry?.cancel()
-        listRetry = viewModelScope.launch {
-            val wait = retryAt - monotonicMillis()
-            // A zero-delay retry must wait for the current failure to finish publishing.
-            if (wait > 0) delay(wait) else yield()
-            listRetry = null
-            listRetryAt = null
-            refreshList()
-        }
+        // Wake the indicator worker if it is delaying a now-obsolete read.
+        indicatorRequests.trySend(Unit)
     }
 
     fun restoreStartupCache(prepared: Deferred<PreparedChatList?>) {
@@ -1470,17 +1476,12 @@ class ChatListModel(
      */
     fun retryListReads() {
         if (!current() || !remoteAccessVerified()) return
-        listRetry?.cancel()
-        listRetry = null
-        listRetryAt = null
-        listRetryIndex = 0
-        listFailures = listRetryProgressThreshold - 1
+        // A failure from an in-flight read must not put the user's request back on hold.
+        listReadScope = Any()
+        listRetry.seedManualRetry()
         requestListRead()
         refreshMetadata()
-        indicatorRetryAt = null
-        indicatorRetryIndex = 0
-        indicatorFailures = listRetryProgressThreshold - 1
-        indicatorsRetry?.stopRetrying()
+        indicatorRetry.seedManualRetry()
         requestIndicators(immediate = true)
     }
 
@@ -1553,12 +1554,28 @@ class ChatListModel(
         return missing
     }
 
-    private fun canRefreshList() = listRetryAt == null
+    // Search can need a catch-up while the list timer is stopped.
+    private fun canRefreshList() = listRetry.canStartAutomaticRead()
 
     private fun requestListRead(resetCompletedActivity: Boolean = false) {
         if (!current()) return
         if (resetCompletedActivity) completedActivityReconciliation = Any()
-        if (!needsListRead || !canRefreshList()) return
+        if (!needsListRead || listRetry.isScheduled) return
+        listRetry.pendingDeadline?.let {
+            val previous = mutable.value
+            mutable.value =
+                previous.copy(
+                    listPhase =
+                        if (previous.listPhase == ChatReadPhase.Loading) previous.listPhase
+                        else ChatReadPhase.Failed,
+                    listReadFailure = ChatListReadFailure.Retrying,
+                    listSkeletonStartedAt =
+                        previous.listSkeletonStartedAt
+                            ?: markContentReadStart(monotonicTimeSource(monotonicMillis)),
+                )
+            listRetry.schedule(it.atMillis, ::refreshList)
+            return
+        }
         val batch = listReadBatch()
         batch.refresh = true
         listReadRequests.trySend(Unit)
@@ -1618,7 +1635,7 @@ class ChatListModel(
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent()
-                onFailure(error)
+                if (error.isWorkspaceSessionFailure()) onFailure(error)
             }
         }
     }
@@ -1688,37 +1705,44 @@ class ChatListModel(
             throw cancelled
         } catch (error: Exception) {
             requireCurrent()
-            val retryDelay = chatReadRetryDelayMillis(error, listRetryIndex)
+            val retryDelay = chatReadRetryDelayMillis(error, listRetry.retryIndex)
+            val serverDelay = retryAfterDelayMillis(error.retryAfterSeconds())
             fail(error) { state ->
                 val failed = state.copy(listPhase = ChatReadPhase.Failed)
                 if (retryDelay == null) {
-                    resetListReadFailures()
-                    failed.copy(
-                        listReadFailure = ChatListReadFailure.NeedsRetry,
-                        listSkeletonStartedAt = null,
-                        listRetryProgressVisible = false,
-                        listRefreshFailureOrder =
-                            if (
-                                batch.refresh &&
-                                    feedbackScope != null &&
-                                    feedbackScope === visibleListFeedbackScope &&
-                                    state.hasUsableList
-                            )
-                                nextPaneFeedbackOrder()
-                            else state.listRefreshFailureOrder,
-                    )
+                    if (!needsListRead || retryScope === listReadScope) {
+                        listRetry.reset()
+                    }
+                    if (needsListRead && retryScope !== listReadScope) {
+                        inactiveListFailureState(state)
+                    } else {
+                        failed.copy(
+                            listReadFailure = ChatListReadFailure.NeedsRetry,
+                            listSkeletonStartedAt = null,
+                            listRetryProgressVisible = false,
+                            listRefreshFailureOrder =
+                                if (
+                                    batch.refresh &&
+                                        feedbackScope != null &&
+                                        feedbackScope === visibleListFeedbackScope &&
+                                        state.hasUsableList
+                                )
+                                    nextPaneFeedbackOrder()
+                                else state.listRefreshFailureOrder,
+                        )
+                    }
                 } else if (needsListRead && retryScope === listReadScope) {
-                    recordListReadFailure(retryDelay, error.retryAfterSeconds())
+                    listRetry.recordFailure(retryDelay, error.retryAfterSeconds(), ::refreshList)
                     failed.copy(
                         listReadFailure = ChatListReadFailure.Retrying,
                         listRetryProgressVisible =
                             state.confirmedAt != null &&
                                 (state.listRetryProgressVisible ||
-                                    listFailures >= listRetryProgressThreshold),
+                                    listRetry.failures >= listRetryProgressThreshold),
                         // Say so once per streak; the retries go on underneath.
                         listRefreshFailureOrder =
                             if (
-                                listFailures == listRetryProgressThreshold &&
+                                listRetry.failures == listRetryProgressThreshold &&
                                     feedbackScope != null &&
                                     feedbackScope === visibleListFeedbackScope &&
                                     state.hasUsableList
@@ -1727,38 +1751,125 @@ class ChatListModel(
                             else state.listRefreshFailureOrder,
                     )
                 } else {
-                    state.copy(
-                        listPhase = settledListPhase(state),
-                        listSkeletonStartedAt = null,
-                    )
+                    if (retryScope === listReadScope) {
+                        listRetry.recordHiddenFailure(serverDelay)
+                    }
+                    inactiveListFailureState(state)
                 }
             }
             return false
         }
     }
 
+    private fun inactiveListFailureState(state: ChatListUiState): ChatListUiState {
+        val retryPending = needsListRead && listRetry.isScheduled
+        return state.copy(
+            listPhase = if (retryPending) ChatReadPhase.Failed else settledListPhase(state),
+            listReadFailure = if (needsListRead) state.listReadFailure else null,
+            listSkeletonStartedAt = state.listSkeletonStartedAt.takeIf { retryPending },
+            listRetryProgressVisible = needsListRead && state.listRetryProgressVisible,
+        )
+    }
+
+    private fun inactiveIndicatorsFailureState(state: ChatListUiState): ChatListUiState {
+        val retryPending = needsListRead && indicatorRetry.isScheduled
+        return state.copy(
+            indicatorsPhase =
+                if (retryPending) ChatReadPhase.Loading else settledIndicatorsPhase(state),
+            indicatorsNonRetryableFailure = false,
+            indicatorsSkeletonStartedAt = state.indicatorsSkeletonStartedAt.takeIf { retryPending },
+        )
+    }
+
     private fun settledListPhase(state: ChatListUiState) =
         if (state.source == ChatListSource.Network) ChatReadPhase.Ready else ChatReadPhase.Idle
 
-    private fun resetListReadFailures() {
-        listRetry?.cancel()
-        listRetry = null
-        listRetryAt = null
-        listFailures = 0
-        listRetryIndex = 0
+    private fun settledIndicatorsPhase(state: ChatListUiState) =
+        if (state.indicators != null) ChatReadPhase.Ready else ChatReadPhase.Idle
+
+    private class RetryDeadline(val atMillis: Long, val serverAtMillis: Long?) {
+        fun serverOnly(nowMillis: Long) =
+            serverAtMillis?.takeIf { it > nowMillis }?.let { RetryDeadline(it, it) }
     }
 
-    private fun recordListReadFailure(delayMillis: Long, retryAfterSeconds: Long?) {
-        listFailures = (listFailures + 1).coerceAtMost(continuousRetryDelays.size)
-        listRetryIndex = nextContinuousRetryIndex(listRetryIndex, retryAfterSeconds)
-        val retryAt = retryDeadlineMillis(delayMillis)
-        listRetryAt = retryAt
-        scheduleListRetry(retryAt)
-    }
+    /** Owns timer scheduling, ordinary backoff, and workspace server retry-after floors. */
+    private inner class ContinuousReadRetry {
+        var timer: Job? = null
+            private set
 
-    private fun retryDeadlineMillis(delayMillis: Long): Long {
-        val now = monotonicMillis()
-        return now + minOf(delayMillis, Long.MAX_VALUE - now.coerceAtLeast(0L))
+        var deadline: RetryDeadline? = null
+            private set
+
+        var failures = 0
+            private set
+
+        var retryIndex = 0
+            private set
+
+        val isScheduled: Boolean
+            get() = timer != null
+
+        val pendingDeadline: RetryDeadline?
+            get() = deadline?.takeIf { it.atMillis > monotonicMillis() }
+
+        fun canStartAutomaticRead(): Boolean = timer == null && pendingDeadline == null
+
+        fun cancelTimer() {
+            timer?.cancel()
+            timer = null
+        }
+
+        fun reset(keepServerDelay: Boolean = false) {
+            cancelTimer()
+            deadline = if (keepServerDelay) deadline?.serverOnly(monotonicMillis()) else null
+            failures = 0
+            retryIndex = 0
+        }
+
+        fun seedManualRetry() {
+            reset()
+            failures = listRetryProgressThreshold - 1
+        }
+
+        fun recordFailure(delayMillis: Long, retryAfterSeconds: Long?, onReady: () -> Unit) {
+            failures = (failures + 1).coerceAtMost(continuousRetryDelays.size)
+            retryIndex = nextContinuousRetryIndex(retryIndex, retryAfterSeconds)
+            val next =
+                nextDeadline(
+                    delayMillis,
+                    fromServer = retryAfterDelayMillis(retryAfterSeconds) != null,
+                )
+            deadline = next
+            schedule(next.atMillis, onReady)
+        }
+
+        fun recordHiddenFailure(serverDelayMillis: Long?) {
+            reset(keepServerDelay = true)
+            if (serverDelayMillis != null) {
+                deadline = nextDeadline(serverDelayMillis, fromServer = true)
+            }
+        }
+
+        fun schedule(retryAt: Long, onReady: () -> Unit) {
+            cancelTimer()
+            timer = viewModelScope.launch {
+                val wait = retryAt - monotonicMillis()
+                // A zero-delay retry must wait for the current failure to finish publishing.
+                if (wait > 0) delay(wait) else yield()
+                timer = null
+                deadline = null
+                onReady()
+            }
+        }
+
+        private fun nextDeadline(delayMillis: Long, fromServer: Boolean): RetryDeadline {
+            val now = monotonicMillis()
+            val at = now + minOf(delayMillis, Long.MAX_VALUE - now.coerceAtLeast(0L))
+            // Explicit verification can run early. Its failure cannot shorten the automatic wait.
+            val serverAt = deadline?.serverAtMillis?.takeIf { it > now }
+            val next = maxOf(at, serverAt ?: at)
+            return RetryDeadline(next, if (fromServer) next else serverAt)
+        }
     }
 
     private fun startListRebase(checkpoint: ChatCheckpoint) {
@@ -1782,7 +1893,7 @@ class ChatListModel(
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent()
-                onFailure(error)
+                if (error.isWorkspaceSessionFailure()) onFailure(error)
             }
         }
     }
@@ -1856,7 +1967,7 @@ class ChatListModel(
                     modelEdits.afterReplay(previousState.conversationModelEdits, changes),
                 confirmationRevision = previousState.confirmationRevision + 1,
             )
-        resetListReadFailures()
+        listRetry.reset()
         if (changes.rowsChanged) publishRows(state) else mutable.value = state
         projectOwner.reconcileConfirmedDeletes()
         // Snapshot absence can also mean a creation raced the read. Verify by thread ID.
@@ -1929,24 +2040,103 @@ class ChatListModel(
 
     fun requestIndicators(immediate: Boolean, verifyReadCursors: Boolean = false) {
         if (!needsListRead || !current() || !remoteAccessVerified()) return
+        if (
+            indicatorsJob?.isCompleted != false &&
+                !hasPendingIndicatorWriteReads() &&
+                armPendingIndicatorRetry(verifyReadCursors)
+        ) {
+            return
+        }
         indicatorsInvalidated = true
         immediateIndicators = immediateIndicators || immediate
         readCursorChanged = readCursorChanged || verifyReadCursors
-        indicatorInvalidations.trySend(Unit)
+        indicatorRequests.trySend(Unit)
     }
 
-    private suspend fun awaitIndicatorRead(beforeWriteReadback: Boolean = false) {
-        while (indicatorsJob?.isCompleted == false) {
-            if (beforeWriteReadback) indicatorsRetry?.stopRetrying()
+    private fun hasPendingIndicatorWriteReads(): Boolean {
+        pendingIndicatorWriteReads.removeAll { !it.done.isActive }
+        return pendingIndicatorWriteReads.isNotEmpty()
+    }
+
+    private fun armPendingIndicatorRetry(verifyReadCursors: Boolean): Boolean {
+        if (verifyReadCursors) readCursorChanged = true
+        if (indicatorRetry.isScheduled) return true
+        val pending = indicatorRetry.pendingDeadline ?: return false
+        val previous = mutable.value
+        mutable.value =
+            previous.copy(
+                indicatorsPhase = ChatReadPhase.Loading,
+                indicatorsNonRetryableFailure = false,
+                indicatorsSkeletonStartedAt =
+                    previous.indicatorsSkeletonStartedAt
+                        ?: markContentReadStart(monotonicTimeSource(monotonicMillis)),
+            )
+        indicatorRetry.schedule(pending.atMillis) { requestIndicators(immediate = true) }
+        return true
+    }
+
+    private suspend fun drainIndicatorRequests() {
+        while (true) {
+            if (hasPendingIndicatorWriteReads()) {
+                awaitIndicatorRead()
+                if (!hasPendingIndicatorWriteReads()) continue
+                requireCurrent()
+                readIndicators(afterWrite = true)
+                indicatorsJob?.join()
+                continue
+            }
+            awaitIndicatorRead()
+            if (hasPendingIndicatorWriteReads()) continue
+            if (!indicatorsInvalidated || !needsListRead || !current()) return
+            if (armPendingIndicatorRetry(verifyReadCursors = readCursorChanged)) {
+                indicatorsInvalidated = false
+                immediateIndicators = false
+                return
+            }
+            val remaining =
+                indicatorsStartedAt?.let { (it + 1_000 - monotonicMillis()).coerceAtLeast(0) } ?: 0
+            if (!immediateIndicators && remaining > 0) {
+                withTimeoutOrNull(remaining) {
+                    // New status demand does not postpone the deadline. A write readback or
+                    // read-cursor signal wakes it immediately and cannot be downgraded.
+                    while (
+                        needsListRead && !immediateIndicators && !hasPendingIndicatorWriteReads()
+                    ) {
+                        indicatorRequests.receive()
+                    }
+                }
+            }
+            if (hasPendingIndicatorWriteReads()) continue
+            // A refresh may have covered this demand while the worker was throttled.
+            awaitIndicatorRead()
+            if (hasPendingIndicatorWriteReads()) continue
+            if (!indicatorsInvalidated || !needsListRead || !current()) return
+            if (armPendingIndicatorRetry(verifyReadCursors = readCursorChanged)) {
+                indicatorsInvalidated = false
+                immediateIndicators = false
+                return
+            }
+            readIndicators()
             indicatorsJob?.join()
         }
     }
 
-    private suspend fun readIndicatorsAfterWrite(verifyPendingRead: ((String) -> Boolean)? = null) {
+    private suspend fun awaitIndicatorRead() {
+        while (indicatorsJob?.isCompleted == false) {
+            indicatorsJob?.join()
+        }
+    }
+
+    private suspend fun readIndicatorsAfterWrite(
+        verifyPendingRead: ((String) -> Boolean)? = null,
+        showFailureFeedback: Boolean = false,
+    ) {
         requireCurrent()
         val completion = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
-        pendingIndicatorWriteReads.add(IndicatorWriteRead(verifyPendingRead, completion))
-        indicatorWriteReads.trySend(Unit)
+        pendingIndicatorWriteReads.add(
+            IndicatorWriteRead(verifyPendingRead, showFailureFeedback, completion),
+        )
+        indicatorRequests.trySend(Unit)
         completion.await()
     }
 
@@ -1954,35 +2144,32 @@ class ChatListModel(
         if (!needsListRead || !remoteAccessVerified()) return
         val read = indicatorsJob
         if (read?.isCompleted != false) {
-            readIndicators(verifyPendingRead = { true })
+            if (hasPendingIndicatorWriteReads()) {
+                readCursorChanged = true
+                indicatorRequests.trySend(Unit)
+            } else if (!armPendingIndicatorRetry(verifyReadCursors = true)) {
+                readIndicators(verifyAllCursors = true)
+            }
         } else if (read.isCancelled) {
             // The old read still owns cleanup. Its replacement goes through the worker.
             requestIndicators(immediate = true, verifyReadCursors = true)
         }
     }
 
-    private fun resetIndicatorReadFailures() {
-        indicatorFailures = 0
-        indicatorRetryIndex = 0
-        indicatorRetryAt = null
-    }
-
     private fun readIndicators(
-        verifyPendingRead: ((String) -> Boolean)? = null,
+        verifyAllCursors: Boolean = false,
         afterWrite: Boolean = false,
     ) {
         if (!current() || indicatorsJob?.isCompleted == false) return
-        val feedbackScope = visibleListFeedbackScope.takeUnless { afterWrite }
-        val retry =
-            if (afterWrite) null
-            else
-                ChatDependencyRetry(
-                    previousFailures = indicatorFailures,
-                    previousRetryIndex = indicatorRetryIndex,
-                    waitBeforeReadMillis =
-                        indicatorRetryAt?.let { (it - monotonicMillis()).coerceAtLeast(0L) },
-                )
-        indicatorsRetry = retry
+        indicatorRetry.cancelTimer()
+        val retryScope = listReadScope.takeIf { needsListRead }
+        val feedbackScope = visibleListFeedbackScope
+        val verifyInvalidatedCursors = verifyAllCursors || (needsListRead && readCursorChanged)
+        if (needsListRead) {
+            indicatorsInvalidated = false
+            readCursorChanged = false
+            immediateIndicators = false
+        }
         val previous = mutable.value
         mutable.value =
             previous.copy(
@@ -1993,13 +2180,11 @@ class ChatListModel(
                     previous.indicatorsSkeletonStartedAt
                         ?: markContentReadStart(monotonicTimeSource(monotonicMillis)),
             )
-        indicatorsJob = viewModelScope.launch {
-            var verifyInvalidatedCursors = false
-            var writeReads = emptyList<IndicatorWriteRead>()
-            var verifyRead = verifyPendingRead
-            try {
-                suspend fun fetch():
-                    Pair<Map<String, ChatReadMutationOwner.ReadConfirmation>, Indicators> {
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                var writeReads = emptyList<IndicatorWriteRead>()
+                try {
+                    var verifyRead: ((String) -> Boolean)? = null
                     if (afterWrite) {
                         // Freeze at transport start so writes queued behind an older read share
                         // this request. Writes finishing during it belong to the next request.
@@ -2009,127 +2194,123 @@ class ChatListModel(
                             writeReads.any { it.verifyPendingRead?.invoke(id) == true }
                         }
                     }
-                    if (!afterWrite) {
-                        // A retry also covers invalidations received before this request.
-                        indicatorRetryAt = null
-                        verifyInvalidatedCursors = verifyInvalidatedCursors || readCursorChanged
-                        indicatorsInvalidated = false
-                        readCursorChanged = false
-                        immediateIndicators = false
-                    }
                     indicatorsStartedAt = monotonicMillis()
                     val eligible = readMutations.beginIndicatorRead()
-                    return eligible to service.indicators()
-                }
-                val (eligible, result) =
-                    retry?.read(
-                        isCurrent = { needsListRead && current() },
-                        continuous = true,
-                        onRetry = { failures, retryIndex ->
-                            indicatorFailures = failures
-                            indicatorRetryIndex = retryIndex
-                            val state = mutable.value
-                            // Only Unread depends on this read; the other lists stay as they are.
-                            if (
-                                failures == listRetryProgressThreshold &&
-                                    state.filter == ChatListFilter.Unread &&
-                                    state.hasUsableList &&
-                                    feedbackScope != null &&
-                                    feedbackScope === visibleListFeedbackScope
-                            )
-                                mutable.value =
-                                    state.copy(
-                                        indicatorsRefreshFailureOrder = nextPaneFeedbackOrder(),
+                    val result = service.indicators()
+                    requireCurrent()
+                    val checkedCursors =
+                        readMutations.verifyCursors(
+                            eligible,
+                            result,
+                            verifyInvalidatedCursors,
+                            verifyRead,
+                        )
+                    val unreadConfirmedAt = wallMillis()
+                    val state = mutable.value
+                    val (reconciled, settled, confirmedUnread) =
+                        readMutations.reconcileIndicators(eligible, result, checkedCursors)
+                    indicatorRetry.reset()
+                    mutable.publish(
+                        state.copy(
+                            indicators = reconciled,
+                            indicatorsPhase = ChatReadPhase.Ready,
+                            indicatorsConfirmedAt = unreadConfirmedAt,
+                            indicatorsSkeletonStartedAt = null,
+                            indicatorsRefreshFailureOrder = null,
+                            cachedUnread = null,
+                            readIntents = state.readIntents - settled,
+                            confirmationRevision = state.confirmationRevision + 1,
+                        ),
+                        confirmedUnread,
+                    )
+                    unreadCacheWrites.trySend(CachedUnread(unreadConfirmedAt, reconciled.unreadAt))
+                } catch (cancelled: CancellationException) {
+                    writeReads.forEach { it.done.cancel(cancelled) }
+                    throw cancelled
+                } catch (error: Exception) {
+                    requireCurrent()
+                    val retryDelay = dependencyRetryDelayMillis(error, indicatorRetry.retryIndex)
+                    val serverDelay = retryAfterDelayMillis(error.retryAfterSeconds())
+                    fail(error) { state ->
+                        if (retryDelay == null) {
+                            if (!needsListRead || retryScope === listReadScope) {
+                                indicatorRetry.reset()
+                            }
+                            if (needsListRead && retryScope !== listReadScope) {
+                                if (verifyInvalidatedCursors) readCursorChanged = true
+                                inactiveIndicatorsFailureState(state)
+                            } else {
+                                state.copy(
+                                    indicatorsPhase = ChatReadPhase.Failed,
+                                    indicatorsNonRetryableFailure = true,
+                                    indicatorsSkeletonStartedAt = null,
+                                    indicatorsRefreshFailureOrder =
+                                        if (
+                                            (!afterWrite ||
+                                                writeReads.any { it.showFailureFeedback }) &&
+                                                feedbackScope != null &&
+                                                feedbackScope === visibleListFeedbackScope
+                                        )
+                                            nextPaneFeedbackOrder()
+                                        else state.indicatorsRefreshFailureOrder,
+                                )
+                            }
+                        } else if (needsListRead && retryScope === listReadScope) {
+                            if (verifyInvalidatedCursors) readCursorChanged = true
+                            indicatorRetry.recordFailure(retryDelay, error.retryAfterSeconds()) {
+                                requestIndicators(immediate = true)
+                            }
+                            state.copy(
+                                indicatorsPhase = ChatReadPhase.Loading,
+                                indicatorsNonRetryableFailure = false,
+                                // Only Unread depends on this read; the other lists stay as they
+                                // are.
+                                indicatorsRefreshFailureOrder =
+                                    if (
+                                        indicatorRetry.failures == listRetryProgressThreshold &&
+                                            state.filter == ChatListFilter.Unread &&
+                                            state.hasUsableList &&
+                                            feedbackScope != null &&
+                                            feedbackScope === visibleListFeedbackScope
                                     )
-                        },
-                        fetch = ::fetch,
-                    ) ?: fetch()
-                requireCurrent()
-                val checkedCursors =
-                    readMutations.verifyCursors(
-                        eligible,
-                        result,
-                        verifyInvalidatedCursors,
-                        verifyRead,
-                    )
-                val unreadConfirmedAt = wallMillis()
-                val state = mutable.value
-                val (reconciled, settled, confirmedUnread) =
-                    readMutations.reconcileIndicators(eligible, result, checkedCursors)
-                resetIndicatorReadFailures()
-                mutable.publish(
-                    state.copy(
-                        indicators = reconciled,
-                        indicatorsPhase = ChatReadPhase.Ready,
-                        indicatorsConfirmedAt = unreadConfirmedAt,
-                        indicatorsSkeletonStartedAt = null,
-                        indicatorsRefreshFailureOrder = null,
-                        cachedUnread = null,
-                        readIntents = state.readIntents - settled,
-                        confirmationRevision = state.confirmationRevision + 1,
-                    ),
-                    confirmedUnread,
-                )
-                unreadCacheWrites.trySend(CachedUnread(unreadConfirmedAt, reconciled.unreadAt))
-            } catch (superseded: ChatDependencyRetry.Superseded) {
-                // A verification for another write cannot consume a realtime cursor signal.
-                if (verifyInvalidatedCursors || readCursorChanged)
-                    requestIndicators(immediate = true, verifyReadCursors = true)
-                throw superseded
-            } catch (cancelled: CancellationException) {
-                writeReads.forEach { it.done.cancel(cancelled) }
-                throw cancelled
-            } catch (error: Exception) {
-                val retryDelay = dependencyRetryDelayMillis(error, indicatorRetryIndex)
-                fail(error) { state ->
-                    if (afterWrite && retryDelay != null && needsListRead) {
-                        indicatorFailures =
-                            (indicatorFailures + 1).coerceAtMost(continuousRetryDelays.size)
-                        indicatorRetryIndex =
-                            nextContinuousRetryIndex(indicatorRetryIndex, error.retryAfterSeconds())
-                        indicatorRetryAt = retryDeadlineMillis(retryDelay)
-                    } else resetIndicatorReadFailures()
-                    val resumeListIndicators = indicatorRetryAt != null
-                    state.copy(
-                        indicatorsPhase = ChatReadPhase.Failed,
-                        indicatorsNonRetryableFailure = retryDelay == null,
-                        indicatorsSkeletonStartedAt =
-                            state.indicatorsSkeletonStartedAt.takeIf { resumeListIndicators },
-                        indicatorsRefreshFailureOrder =
-                            if (
-                                retryDelay == null &&
-                                    feedbackScope != null &&
-                                    feedbackScope === visibleListFeedbackScope
+                                        nextPaneFeedbackOrder()
+                                    else state.indicatorsRefreshFailureOrder,
                             )
-                                nextPaneFeedbackOrder()
-                            else state.indicatorsRefreshFailureOrder,
-                    )
+                        } else {
+                            if (retryScope === listReadScope) {
+                                indicatorRetry.recordHiddenFailure(serverDelay)
+                            }
+                            if (verifyInvalidatedCursors && needsListRead) readCursorChanged = true
+                            inactiveIndicatorsFailureState(state)
+                        }
+                    }
+                } finally {
+                    if (indicatorRefreshJob === coroutineContext[Job]) indicatorRefreshJob = null
+                    readMutations.finishIndicatorRead()
+                    writeReads.forEach { it.done.complete(Unit) }
                 }
-                if (indicatorRetryAt != null) requestIndicators(immediate = true)
-            } finally {
-                indicatorsRetry = null
-                readMutations.finishIndicatorRead()
-                writeReads.forEach { it.done.complete(Unit) }
             }
-        }
+        indicatorsJob = job
+        if (!afterWrite) indicatorRefreshJob = job
+        job.start()
     }
 
     private fun fail(error: Exception, update: (ChatListUiState) -> ChatListUiState) {
         if (!current()) return
-        onFailure(error)
+        if (error.isWorkspaceSessionFailure()) onFailure(error)
         if (current()) mutable.value = update(mutable.value)
     }
 
     override fun onCleared() {
         retired = true
-        resetListReadFailures()
+        listRetry.reset()
+        indicatorRetry.reset()
         listReadRequests.close()
         pendingListRead?.confirmations?.forEach { it.done.cancel() }
         pendingListRead = null
         readyListRebase = null
         projectOwner.close()
-        indicatorInvalidations.close()
-        indicatorWriteReads.close()
+        indicatorRequests.close()
         pendingIndicatorWriteReads.forEach { it.done.cancel() }
         pendingIndicatorWriteReads.clear()
         unreadCacheWrites.close()

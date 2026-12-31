@@ -433,7 +433,7 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
             read4Gate.started.await()
             assertEquals(4, accountReads)
 
-            m.reset(m.accts.value.orEmpty().single { it.id == Acct.primaryAccount })
+            m.reset(m.reviewReset(Acct.primaryAccount))
             resetGate.started.await()
             assertEquals(setOf(Acct.primaryAccount), m.ui.resetting)
             assertEquals(4, accountReads)
@@ -485,7 +485,7 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
             }
 
             suspend fun rejectStaleClickAfter(next: ModelAccountSubscription?) {
-                val reviewed = model.accts.value.orEmpty().single()
+                val reviewed = model.reviewReset(model.accts.value.orEmpty().single().id)
                 refresh(next)
                 // The model has published the refresh before the old dialog handles the click.
                 runStep { model.reset(reviewed) }
@@ -504,7 +504,7 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
             assertTrue(fixture.resetRequests.isEmpty())
 
             refresh(unnamed)
-            val reviewed = model.accts.value.orEmpty().single()
+            val reviewed = model.reviewReset(unnamed.id)
             fixture.resetCreditsByAccount[original.id] = 1L
             refresh(unnamed.copy(subscriptionResetCredits = 1L))
             model.reset(reviewed)
@@ -515,6 +515,63 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
             assertEquals(0L, settled.accounts.value.orEmpty().single().subscriptionResetCredits)
             assertEquals(listOf(original.id), fixture.resetRequests.map { it.first })
             assertEquals(0L, fixture.resetCreditsByAccount[original.id])
+        }
+
+    @Test
+    fun restoredAccountCannotReuseAnOldResetConfirmation() =
+        withSettingsApi({ resetCreditsByAccount[Acct.primaryAccount] = 2L }) { api, fixture ->
+            val original =
+                api.service.recoverySubscriptions().subscriptions.single {
+                    it.id == Acct.primaryAccount
+                }
+            var accounts = listOf(original)
+            var failure: Int? = null
+            val service = api.withAccountReads {
+                failure?.let { throw httpError(it) }
+                ModelAccountSubscriptions(accounts)
+            }
+            val model = settings(api, service = service, realtimeInvalidations = invalidations)
+            showAndRun(model, Dest.ModelAccounts)
+
+            suspend fun refresh(next: ModelAccountSubscription?, status: Int? = null) {
+                accounts = listOfNotNull(next)
+                failure = status
+                invalidate(invalidations, billing)
+            }
+
+            suspend fun rejectAfterRecovery(
+                intermediate: ModelAccountSubscription?,
+                status: Int? = null,
+            ) {
+                val reviewed = model.reviewReset(original.id)
+                refresh(intermediate, status)
+                assertNull(model.accountAccess.prompt.value)
+                refresh(original)
+                assertEquals(listOf(original), model.accts.value)
+                runStep { model.reset(reviewed) }
+                assertTrue(model.ui.resetting.isEmpty())
+                assertTrue(fixture.resetRequests.isEmpty())
+            }
+
+            rejectAfterRecovery(original.copy(subscriptionResetCredits = 0L))
+            rejectAfterRecovery(original.copy(accountEmail = "changed@example.test"))
+            rejectAfterRecovery(null)
+            rejectAfterRecovery(null, 403)
+
+            val cancelled = model.reviewReset(original.id)
+            assertTrue(model.accountAccess.dismissReset(cancelled))
+            val fresh = model.reviewReset(original.id)
+            refresh(original, 400)
+            assertNotNull(model.accts.refreshFailure)
+            refresh(original)
+            assertFalse(model.accountAccess.dismissReset(cancelled))
+            model.reset(cancelled)
+            assertSame(fresh, model.accountAccess.prompt.value)
+            model.reset(fresh)
+            model.await { it.resetting.isEmpty() }
+            runStep { model.reset(fresh) }
+            assertTrue(model.ui.resetting.isEmpty())
+            assertEquals(listOf(original.id), fixture.resetRequests.map { it.first })
         }
 
     private suspend fun TestScope.assertCached(
@@ -626,15 +683,12 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
         }
 
     @Test
-    fun deferredTemporaryFailureSuppressesIntermediateNoticeUntilQueuedRefreshSettles() =
+    fun queuedAccountInvalidationsSettleAtExhaustionAndALaterEventRecovers() =
         withSettingsApi { api, _ ->
             val seed = api.service.recoverySubscriptions()
             val recovered =
                 ModelAccountSubscriptions(seed.subscriptions.map { it.copy(planType = "plus") })
-            val firstFinalAttemptGate = SuspendGate()
-            val recoveryFollowUpGate = SuspendGate()
-            val secondFinalAttemptGate = SuspendGate()
-            val failingFollowUpGate = SuspendGate()
+            val last = SuspendGate()
             var reads = 0
             val service = api.withAccountReads {
                 when (++reads) {
@@ -642,99 +696,34 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
                     2,
                     3 -> throw httpError(503)
                     4 -> {
-                        firstFinalAttemptGate.hold()
+                        last.hold()
                         throw httpError(503)
                     }
-                    5 -> {
-                        recoveryFollowUpGate.hold()
-                        recovered
-                    }
-                    6,
-                    7 -> throw httpError(503)
-                    8 -> {
-                        secondFinalAttemptGate.hold()
-                        throw httpError(503)
-                    }
-                    9 -> {
-                        failingFollowUpGate.hold()
-                        throw httpError(503)
-                    }
-                    10,
-                    11 -> throw httpError(503)
+                    5 -> recovered
                     else -> error("Unexpected extra read #$reads")
                 }
             }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val m = settings(api, service = service, realtimeInvalidations = invalidations)
             showAndRun(m, Dest.ModelAccounts)
-            assertEquals(1, reads)
 
-            val observedFailures = mutableListOf<Pair<Boolean, SettingsRefreshFailure?>>()
-
-            fun hasFailure(): Boolean = observedFailures.any { (unavailable, notice) ->
-                unavailable || notice != null
-            }
-
-            val collector =
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                    m.uiState.collect { state ->
-                        observedFailures +=
-                            state.accounts.unavailable to state.accounts.refreshFailure
-                    }
-                }
-            try {
-                // Three failed attempts followed by a queued recovery never expose a failure.
-                completeOnExit(firstFinalAttemptGate.release, recoveryFollowUpGate.release) {
-                    invalidate(invalidations, billing)
-                    assertEquals(2, reads)
-                    advanceAndRun(3_000L)
-                    assertEquals(3, reads)
-                    advanceAndRun(3_000L)
-                    assertTrue(firstFinalAttemptGate.started.isCompleted)
-                    assertEquals(4, reads)
-
-                    invalidate(invalidations, billing, runModels)
-                    runStep { firstFinalAttemptGate.release.complete(Unit) }
-                    assertTrue(recoveryFollowUpGate.started.isCompleted)
-                    assertEquals(5, reads)
-                    assertFalse(hasFailure())
-                    assertEquals(seed.subscriptions, m.accts.value)
-
-                    runStep { recoveryFollowUpGate.release.complete(Unit) }
-                }
-                assertEquals(5, reads)
-                assertTrue(checkNotNull(m.accts.value).all { it.planType == "plus" })
-                assertFalse(hasFailure())
-
-                // A queued follow-up that also exhausts retries surfaces failure once settled.
-                observedFailures.clear()
-                completeOnExit(secondFinalAttemptGate.release, failingFollowUpGate.release) {
-                    invalidate(invalidations, runModels)
-                    assertEquals(6, reads)
-                    advanceAndRun(3_000L)
-                    assertEquals(7, reads)
-                    advanceAndRun(3_000L)
-                    assertTrue(secondFinalAttemptGate.started.isCompleted)
-                    assertEquals(8, reads)
-
-                    invalidate(invalidations, billing)
-                    runStep { secondFinalAttemptGate.release.complete(Unit) }
-                    assertTrue(failingFollowUpGate.started.isCompleted)
-                    assertEquals(9, reads)
-                    assertFalse(hasFailure())
-
-                    runStep { failingFollowUpGate.release.complete(Unit) }
-                }
-                expectAfter(3_000L) { assertEquals(10, reads) }
+            completeOnExit(last.release) {
+                invalidate(invalidations, billing)
+                last.started.await()
+                invalidate(invalidations, billing, runModels)
                 assertNull(m.accts.refreshFailure)
-                expectAfter(3_000L) { assertEquals(11, reads) }
-                assertTrue(m.accts.unavailable)
-                assertNotNull(m.accts.refreshFailure)
-                assertAllFalse(m.accts.initialFailure, m.accts.refreshing)
-                assertTrue(checkNotNull(m.accts.value).all { it.planType == "plus" })
-            } finally {
-                collector.cancel()
             }
+            runCurrent()
+            assertEquals(4, reads)
+            assertEquals(seed.subscriptions, m.accts.value)
+            assertTrue(m.accts.unavailable)
+            assertNotNull(m.accts.refreshFailure)
+            assertAllFalse(m.accts.initialFailure, m.accts.refreshing)
+
+            invalidate(invalidations, runModels)
+            assertEquals(5, reads)
+            assertEquals(recovered.subscriptions, m.accts.value)
+            assertNull(m.accts.refreshFailure)
+            assertAllFalse(m.accts.unavailable, m.accts.refreshing)
         }
 
     @Test

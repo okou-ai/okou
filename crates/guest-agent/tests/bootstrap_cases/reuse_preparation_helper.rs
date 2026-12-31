@@ -1044,6 +1044,11 @@ async fn prepare_for_cache_returns_only_the_current_runs_valid_session() -> Test
     let runs = guest_contracts::runtime_paths::runtime_parent_for_home(home.path());
     let memory = home.path().join("dev/shm");
     std::fs::create_dir_all(&memory)?;
+    let session_file = home
+        .path()
+        .join(".claude/projects/-home-user-workspace/session-1.jsonl");
+    std::fs::create_dir_all(session_file.parent().ok_or("missing session parent")?)?;
+    std::fs::write(&session_file, br#"{"sessionId":"session-1"}"#)?;
     let request = ReusePreparationRequest {
         current_runtime_dir: path_string(&runs.join("current")),
         retained_runtime_dir: None,
@@ -1079,6 +1084,88 @@ async fn prepare_for_cache_returns_only_the_current_runs_valid_session() -> Test
         let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
         assert_eq!(report.get("sessionSource"), expected);
         assert!(output.stderr.is_empty());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn prepare_for_cache_omits_session_source_when_backing_files_are_absent_or_unsafe()
+-> TestResult {
+    let home = tempfile::tempdir()?;
+    let runs = guest_contracts::runtime_paths::runtime_parent_for_home(home.path());
+    let memory = home.path().join("dev/shm");
+    std::fs::create_dir_all(&memory)?;
+    let pi_file = home
+        .path()
+        .join(".pi/agent/sessions/--home-user-workspace--/active.jsonl");
+    // Pi SessionManager eagerly creates sessionDir before lazily flushing the JSONL file.
+    std::fs::create_dir_all(pi_file.parent().ok_or("missing pi session dir")?)?;
+    let pi_source = serde_json::json!({
+        "Pi": {
+            "id": "pi-session-1",
+            "file": "/home/user/.pi/agent/sessions/--home-user-workspace--/active.jsonl",
+        }
+    });
+    let observation_path = memory.join(".okou-current-session");
+    let observation = serde_json::json!(["current", pi_source]).to_string();
+    std::fs::write(&observation_path, &observation)?;
+
+    let request = ReusePreparationRequest {
+        current_runtime_dir: path_string(&runs.join("current")),
+        retained_runtime_dir: None,
+    };
+    let codex_home = home.path().join(".codex");
+    let other = home.path().join("outside.jsonl");
+    std::fs::write(&other, b"non-empty")?;
+
+    #[derive(Debug)]
+    enum PrepareCase {
+        Missing,
+        Empty,
+        Directory,
+        Symlink,
+        Present,
+    }
+
+    // Missing file, empty file, directory, symlink, then valid regular file.
+    for (prepare_case, expected) in [
+        (PrepareCase::Missing, None),
+        (PrepareCase::Empty, None),
+        (PrepareCase::Directory, None),
+        (PrepareCase::Symlink, None),
+        (PrepareCase::Present, Some(&pi_source)),
+    ] {
+        match prepare_case {
+            PrepareCase::Missing => {}
+            PrepareCase::Empty => std::fs::write(&pi_file, b"")?,
+            PrepareCase::Directory => {
+                std::fs::remove_file(&pi_file)?;
+                std::fs::create_dir(&pi_file)?;
+            }
+            PrepareCase::Symlink => {
+                std::fs::remove_dir(&pi_file)?;
+                symlink(&other, &pi_file)?;
+            }
+            PrepareCase::Present => {
+                std::fs::remove_file(&pi_file)?;
+                std::fs::write(&pi_file, br#"{"type":"session","id":"pi-session-1"}"#)?;
+            }
+        }
+        let output = run_cache_helper(&request, &runs, &codex_home, None).await?;
+        assert!(
+            output.status.success(),
+            "case={prepare_case:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(
+            report.get("sessionSource"),
+            expected,
+            "case={prepare_case:?}"
+        );
+        assert!(output.stderr.is_empty(), "case={prepare_case:?}");
+        // Keep shared-memory observation intact for full-Home stage-home-session diagnostics.
+        assert_eq!(std::fs::read_to_string(&observation_path)?, observation);
     }
     Ok(())
 }

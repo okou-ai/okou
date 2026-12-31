@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -301,6 +300,7 @@ class ReplyMarkdown(
         restoreLinkReply: (() -> Unit)?,
         proseStartInset: Dp = 0.dp,
         externalActions: ConversationExternalActions? = null,
+        measureFromEnd: (() -> MarkdownDemand)? = null,
     ) =
         key(messageId) {
             val blocks = parsed[index]
@@ -317,9 +317,7 @@ class ReplyMarkdown(
             val renderedLinks = if (layoutCurrent) links else links?.copy(restoreKey = null)
             HistoryMarkdownBlocks(
                 blocks,
-                if (whole?.target?.highlighted == true)
-                    style.copy(color = MaterialTheme.colorScheme.onSecondaryContainer)
-                else style,
+                style,
                 renderedArtifacts,
                 messageId,
                 artifactTurnKey,
@@ -334,6 +332,7 @@ class ReplyMarkdown(
                 proseStartInset = proseStartInset,
                 wholeHighlight = whole,
                 externalActions = externalActions,
+                measureFromEnd = measureFromEnd,
             )
         }
 }
@@ -738,6 +737,7 @@ fun HistoryMarkdownBlocks(
     proseStartInset: Dp = 0.dp,
     wholeHighlight: ConversationFindHighlight? = null,
     externalActions: ConversationExternalActions? = null,
+    measureFromEnd: (() -> MarkdownDemand)? = null,
 ) {
     val imageLabel = stringResource(MediaR.string.artifact_image)
     val currentExternalActions by rememberUpdatedState(externalActions)
@@ -820,6 +820,7 @@ fun HistoryMarkdownBlocks(
         parentHighlighted = parentHighlighted,
         htmlBlockScope = htmlBlockScope,
         proseStartInset = proseStartInset,
+        measureFromEnd = measureFromEnd,
     )
 }
 

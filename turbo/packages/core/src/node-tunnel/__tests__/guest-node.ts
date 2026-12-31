@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { onTestFinished } from "vitest";
 import {
   threadNodeContract,
-  type IrohHostTransport,
+  type ThreadNodeTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 
 const binary = fileURLToPath(
@@ -17,7 +17,10 @@ const binary = fileURLToPath(
 );
 
 // A local API and Ably peer drive the native host through real admission.
-export async function startGuest(runId: string, onDemandRelayUrl?: string) {
+export async function startGuest(
+  runId: string,
+  relayUrl = "https://127.0.0.1:1",
+) {
   const threadId = randomUUID();
   const assignment = {
     orgId: "org",
@@ -27,7 +30,7 @@ export async function startGuest(runId: string, onDemandRelayUrl?: string) {
     nodeAssignment: { runnerId: randomUUID(), heartbeatGeneration: 1 },
   };
   const payload = Buffer.from(JSON.stringify(assignment)).toString("base64url");
-  let state: IrohHostTransport | undefined;
+  let state: ThreadNodeTransport | undefined;
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const channel = "thread-node:" + runId;
   const endpoints = new Set<string>();
@@ -68,8 +71,8 @@ export async function startGuest(runId: string, onDemandRelayUrl?: string) {
               nodeId: threadId,
               subject: "org:user",
               v3Channel: channel,
-              ...(onDemandRelayUrl ? { relayOnDemand: true } : {}),
-              irohRelays: [onDemandRelayUrl ?? "https://127.0.0.1:1"],
+              relayOnDemand: true,
+              irohRelays: [relayUrl],
               irohRelayToken: "local-test",
             }),
           );

@@ -46,3 +46,20 @@ struct MessageFilePreview: View {
     }
   }
 }
+
+/// Occupies the share slot while the viewer fetches the original behind a thumbnail.
+struct MessageImageDownloadStatus: View {
+  let error: Error?
+  let retry: () -> Void
+
+  var body: some View {
+    if let error {
+      if ChatRequestFailure.canRetry(error) {
+        Button(action: retry) { OkouToolbarIcon("refresh-cw") }
+          .accessibilityLabel("Retry download")
+      }
+    } else {
+      ProgressView().accessibilityLabel("Downloading file")
+    }
+  }
+}

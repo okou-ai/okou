@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.expectFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
@@ -17,7 +18,9 @@ import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.*
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockWebServer
@@ -212,6 +215,42 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
                     session.afterRead()
                 }
             }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun pickerResultBeforeResumeSurvivesScheduledRetry() = runTest {
+        registerFixtureProvider("browser-resume", "note.txt", byteArrayOf(1))
+        BrowserUserActionTestFixture().use { api ->
+            api.response = browserInputResponse(fileField("a".repeat(64)))
+            var rateLimited = false
+            val service =
+                object : BrowserUserActionService by api.service {
+                    override suspend fun read(
+                        request: BrowserUserActionRequest,
+                    ): BrowserUserAction {
+                        if (rateLimited) throw httpError(429, retryAfter = 9)
+                        return api.response
+                    }
+                }
+            val model = BrowserUserActionModel(service, api.continuation, {}, { throw it }, this)
+            model.activate(request)
+            runCurrent()
+            assertTrue(model.open(request))
+            model.settled { it.editor?.form != null }
+
+            rateLimited = true
+            model.check(request)
+            runCurrent()
+            model.deactivate(request)
+            model.pickFiles(request, "file", listOf("content://browser-resume/file".toUri()))
+            model.cancel(request)
+            rateLimited = false
+            model.activate(request)
+            val picked = model.settled { it.editor?.form?.edits?.get("file") != null }
+            val edit = picked.editor?.form?.edits?.get("file") as BrowserFieldEdit.File
+            assertEquals("note.txt", edit.files.single().name)
         }
     }
 

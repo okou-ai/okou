@@ -49,6 +49,15 @@ public struct ChatConnectorAccounts: Decodable, Sendable {
 
   private enum CodingKeys: String, CodingKey { case connections, nextCursor, defaultConnection }
 
+  init(
+    connections: [ChatConnectorAccount], nextCursor: String?,
+    defaultConnection: ChatConnectorAccount?
+  ) {
+    self.connections = connections
+    self.nextCursor = nextCursor
+    self.defaultConnection = defaultConnection
+  }
+
   public init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     connections = try values.decode([ChatConnectorAccount].self, forKey: .connections)
@@ -60,9 +69,33 @@ public struct ChatConnectorAccounts: Decodable, Sendable {
 /// User-session controls for accounts and access in the composer.
 public struct ChatComposerAccess: Sendable {
   let client: APIClient
-  public init(client: APIClient) { self.client = client }
+  let sync: ChatSync?
+  private let localSyncEnabled: @MainActor @Sendable () async throws -> Bool
+  public init(
+    client: APIClient, sync: ChatSync? = nil,
+    localSyncEnabled: @escaping @MainActor @Sendable () async throws -> Bool = { false }
+  ) {
+    self.client = client
+    self.sync = sync
+    self.localSyncEnabled = localSyncEnabled
+  }
+
+  @discardableResult
+  public func refreshDirectory() async throws -> Bool {
+    guard let sync, try await localSyncEnabled() else { return false }
+    return try await sync.refreshConnectorDirectory()
+  }
+
+  func localConnectors() async throws -> MemberConnectorDirectory? {
+    guard let sync, try await localSyncEnabled() else { return nil }
+    return try await sync.localConnectors(for: client.member)
+  }
 
   public func connectors() async throws -> [ChatComposerConnector] {
+    try await overview(directory: localConnectors())
+  }
+
+  func overview(directory: MemberConnectorDirectory?) async throws -> [ChatComposerConnector] {
     struct Entry: Decodable, Sendable {
       let target: ChatConnectorTarget
       let label: String
@@ -70,10 +103,35 @@ public struct ChatComposerAccess: Sendable {
       let hasPermissions: Bool
       let accounts: [ChatConnectorAccess.Account]
     }
-    let entries: [Entry] = try await client.request("/api/connector-account-access")
-    return entries.map { entry in
-      let access = ChatConnectorAccess(
-        target: entry.target, accounts: entry.accounts)
+    let entries: [Entry]
+    if let directory {
+      let slugs = Set(directory.accounts.upserts.map(\.connectorSlug)).sorted()
+      do {
+        entries = try await client.request(
+          "/api/connector-account-access",
+          query: [
+            URLQueryItem(name: "directorySlugs", value: slugs.joined(separator: ","))
+          ])
+      } catch let error as APIClientError where error.statusCode == 400 {
+        // Pre-directory servers accept only an empty query.
+        entries = try await client.request("/api/connector-account-access")
+      }
+    } else {
+      entries = try await client.request("/api/connector-account-access")
+    }
+    let now = Date()
+    return entries.compactMap { entry in
+      let accounts: [ChatConnectorAccess.Account]
+      if let directory, let slug = entry.target.connectorSlug {
+        accounts = directory.accounts(for: slug).map {
+          ChatConnectorAccess.Account(
+            connectionId: $0.id, displayName: $0.displayName, enabled: $0.enabled(at: now))
+        }
+        guard !accounts.isEmpty else { return nil }
+      } else {
+        accounts = entry.accounts
+      }
+      let access = ChatConnectorAccess(target: entry.target, accounts: accounts)
       return ChatComposerConnector(
         target: entry.target, label: entry.label, hasPermissions: entry.hasPermissions,
         icon: entry.icon,
@@ -93,6 +151,11 @@ public struct ChatComposerAccess: Sendable {
       query.append(URLQueryItem(name: "includeScopeMismatch", value: "true"))
     }
     let term = String(search.unicodeScalars.drop(while: CharacterSet.ecmaScriptWhitespace.contains))
+    if let slug = target.connectorSlug, let directory = try await localConnectors(),
+      let page = try await checkedAccounts(directory, slug: slug, search: term, cursor: cursor)
+    {
+      return page
+    }
     if !term.isEmpty { query.append(URLQueryItem(name: "search", value: term)) }
     if let cursor, !cursor.isEmpty { query.append(URLQueryItem(name: "cursor", value: cursor)) }
     let response: ChatConnectorAccounts = try await client.request(

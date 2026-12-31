@@ -273,7 +273,7 @@ private val LucideIcons: List<Pair<String, Int>> =
         "clock" to UiR.drawable.okou_ic_schedule,
         "cloud" to RemoteDevicesR.drawable.okou_ic_cloud,
         "code" to UiR.drawable.okou_ic_code,
-        "coins" to AppR.drawable.ic_paid,
+        "coins" to UiR.drawable.okou_ic_coins,
         "contact" to SettingsR.drawable.okou_ic_contacts,
         "copy" to UiR.drawable.okou_ic_content_copy,
         "cpu" to UiR.drawable.okou_ic_cpu,

@@ -25,6 +25,7 @@ import { ROUTES } from "./route-paths.ts";
 import {
   integrationPath,
   isConnectorOAuthPath,
+  isChatActionLocation,
 } from "./integration-continuation.ts";
 import {
   automationEventDestination,
@@ -469,7 +470,8 @@ const publishSession$ = command(
     onSessionChanged$: Command<void, [SessionChange]>,
     change: SessionChange,
   ) => {
-    if (get(internalAuthenticatedSessionKey$) !== key) {
+    const previous = get(internalAuthenticatedSessionKey$);
+    if (previous !== key) {
       set(internalAuthenticatedSessionKey$, key);
       set(onSessionChanged$, change);
     }
@@ -715,8 +717,7 @@ export const watchOrgSwitch$ = command(
       // Switching back to the initiating account can also change workspaces.
       // The OAuth page rechecks this tab's attempt under the new member.
       const retry =
-        set(consumeWorkspaceRetry$, clerk) ||
-        isConnectorOAuthPath(integrationPath(location.pathname));
+        set(consumeWorkspaceRetry$, clerk) || canRetryOnWorkspaceChange();
       // The access page owns both Clerk's modal return and setActive navigation.
       // A reload here would race the return and lose the one-use resume marker.
       if (!needsOnboarding && location.pathname === ROUTES.hostedSiteAccess) {
@@ -854,3 +855,10 @@ export const needsOrgSelection$ = computed(async (get) => {
   // No active organization — user must select or create one
   return true;
 });
+
+function canRetryOnWorkspaceChange() {
+  return (
+    isChatActionLocation(location) ||
+    isConnectorOAuthPath(integrationPath(location.pathname))
+  );
+}

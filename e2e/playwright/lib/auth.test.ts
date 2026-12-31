@@ -295,7 +295,7 @@ test("email-code sign-in forwards an optional redirect_url query parameter", asy
   context.after(() => browser.close());
   const page = await browser.newPage();
   const appUrl = "https://clerk-auth-fixture.test";
-  const redirectUrl = `${appUrl}/connectors/permissions`;
+  const redirectUrl = `${appUrl}/actions/41376cd3-118f-426c-b503-024372ad454f`;
   let requestedSignInUrl: string | null = null;
 
   await page.route(`${appUrl}/**`, (route) => {

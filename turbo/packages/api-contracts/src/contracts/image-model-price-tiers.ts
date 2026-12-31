@@ -26,6 +26,7 @@ export const IMAGE_MODEL_PRICE_TIER = Object.freeze<
   "fal-ai/flux-pro/v1.1-ultra": "$$$",
   "fal-ai/flux-2-pro": "$$",
   "alibaba/qwen-image-3/text-to-image": "$$",
+  "alibaba/qwen-image-3.5": "$",
   "ideogram/v4": "$",
   "fal-ai/bytedance/seedream/v4/text-to-image": "$$",
   "fal-ai/nano-banana-2": "$$$",

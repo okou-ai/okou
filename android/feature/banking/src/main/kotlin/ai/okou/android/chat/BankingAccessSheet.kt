@@ -29,15 +29,12 @@ fun BankingAccessSheet(
     followup: FollowupState,
     dismiss: () -> Unit,
 ) {
-    val matches = state.matches(request)
-    val draft = editor.selectedAccountIds
+    val ids = editor.selectedAccountIds
     val duration = editor.duration
     val activeGrant = state.activeGrant
     val confirmingRevoke = editor.confirmingRevoke?.takeIf { it == activeGrant }
-    val showEditor = draft != null || !matches
+    val showEditor = ids != null
     val healthy = state.healthyAccounts
-    val healthyIds = state.healthyAccountIds
-    val ids = draft.orEmpty().filterTo(linkedSetOf()) { it in healthyIds }
     val enabled = !state.busy && !state.disabled
     val matchesActiveCard =
         state.activeWriteCardId == null || state.activeWriteCardId == key.clientEventId
@@ -95,8 +92,8 @@ fun BankingAccessSheet(
                             else model.continueRequest(key, request)
                         },
                         enabled =
-                            enabled &&
-                                (if (showEditor) ids.isNotEmpty() else !state.grantInvalidated),
+                            if (showEditor) state.canSaveEditorGrant
+                            else enabled && !state.grantInvalidated,
                         layoutLabels = listOf(allowLabel, savingLabel, sendingLabel, continueLabel),
                         pending =
                             state.activeWrite == BankingWrite.Save ||
@@ -154,7 +151,7 @@ fun BankingAccessSheet(
                 }
             }
         }
-        if (showEditor) {
+        if (ids != null) {
             if (healthy.isEmpty()) {
                 OkouSectionNote(stringResource(BankingR.string.banking_no_accounts))
             } else {

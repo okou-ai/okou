@@ -22,13 +22,15 @@ Reach workflows by typing [`/`](#slash-workflow-suggestions).
   `88pt` strip with `Camera`. With full or limited access, include up to `24`
   recent photos and videos with duration badges. Pin `Add N` for multiple
   selections. Follow with `All photos` (`images`), `Scan Document` (`scan-text`)
-  when available and `Choose Files` (`folder`). Where supported, add
-  `Connectors` (`plug`) and `Computers` (`monitor`). Show `Confirm settings`
-  with a warning for unconfirmed connector changes. Use `trash-2` for Clear.
+  when available, `Choose Files` (`folder`) and [Templates](#templates-on-ios)
+  (`layout-grid`). Where supported, add `Connectors` (`plug`) and `Computers`
+  (`monitor`). Show `Confirm settings` with a warning for unconfirmed connector
+  changes. Use `trash-2` for Clear.
 
 ### Templates
 
-In new chats, replies and forks, show a grouped list with `Search templates`.
+iOS follows [Templates on iOS](#templates-on-ios). On Android, in new chats,
+replies and forks, show a grouped list with `Search templates`.
 Identify each template by name, kind and source, including workspace owner
 when known. Put accessible workspace items above built-ins. Keep confirmed
 items usable if one source fails. Offer posters, technical images and product
@@ -38,9 +40,14 @@ possible matches before showing `No templates available` or `No matching templat
 Preserve the query, visible row and offset across configuration, rotation,
 Back and newly arriving results unless the user searches or scrolls again.
 Keep settings and the original text selection. For a built-in presentation,
-offer `HTML` (default) or `PPTX` under `Output format` and, when available,
-`Color theme` starting with the template theme. Apply with `Insert template`.
-Other templates insert on tap.
+offer `HTML` (default) and `PPTX` under `Output format` unless the catalog
+limits the template to `HTML`. In that case, lock the selection to `HTML`
+even after restoring settings or refreshing the catalog. Keep the user's
+previous choice for when both formats are available again.
+
+When available, show `Color theme` starting with the template theme.
+`Insert template` applies the displayed format and theme. Other templates
+insert on tap.
 
 - Replace the selected text or insert at the caret in the original field, then
   close. If the position no longer matches, keep the query and settings open
@@ -53,6 +60,44 @@ Other templates insert on tap.
   Keep a fitting title together even with spaces and wrap longer titles at
   word boundaries. Leave Visualization and other content untouched. A template
   alone enables Send. Choosing it never sends, starts generation or grants access.
+
+### Templates on iOS
+
+A message follows at most one template, shown as a card instead of inline text.
+Choosing one never sends it.
+
+- **New chat:** while the draft is untouched, offer `Slides`, `Website` and
+  `Image` as gray pills above the composer. A pill becomes the task chip beside
+  `+` and changes the placeholder. Above the composer show two rows of covers
+  with `See all N`, or one row when the keyboard leaves too little room. Hide
+  the offer once the draft has content. Existing chats never show it.
+- **Choosing:** a cover in the tray selects at once and folds the tray. A cover
+  in the full list opens its preview with `Use this template`. Keep the keyboard
+  as it was.
+- **Selected card:** show cover, name and kind above the composer. Tap to
+  preview, change the theme or `Change template`; `circle-x` removes it. The
+  task stays in a new chat and leaves with its template elsewhere.
+- **Full list:** `See all` and Templates in `+` open one sheet. Under
+  `Search templates`, choose the kind with the Search page's filter chips.
+  Put `Your templates` first and mark the chosen cover with an amber frame and
+  check. Show two covers per row on a phone for every kind. Without a match offer
+  `Describe it instead`.
+- **Preview:** open the template full screen, out of its cover. Run slides, pages
+  and pictures edge to edge under one another; run a website live, start it
+  below the controls at the top and let it run on under the panel to the bottom
+  of the screen. Never fill in behind the panel. Float one small panel over them:
+  name, page counter, color themes and `Use this template`. Never offer other
+  kinds here. Show every slide, also when the catalog has only a cover, and
+  recolor every slide with the theme. When they cannot be drawn, keep the cover
+  and offer `Try again`.
+- **Task chip:** its `x` removes the task and its template at once and keeps the
+  text. Its name opens Template, `Slide count` and `Output format` for slides,
+  output size for images, and `Switch task`, which drops the template. A web-only
+  template locks the format and says why.
+- **States:** a failed catalog keeps Send available with `Try again` in the
+  tray. A template that is no longer available turns its card red and blocks
+  Send until it is replaced or removed.
+- **Sent:** show the card above the message bubble. It has no settings.
 
 ### Visualization
 
@@ -149,7 +194,9 @@ workflows when Project access or skills are unavailable.
   optional `Workflow · ` prefix and `bodySmall` description. Show skill `/name`
   above `Personal skill` or `Workspace skill`. Match descriptions after names.
   Keep hints and description in one ellipsized secondary line outside the draft.
-  On iOS label workspace skills `Project skill`.
+  On iOS, label skills from the connected folder `Project skill`. When the
+  menu is titled `Skills`, both platforms use `Project skill` for those files
+  and `Okou skill` for saved Okou commands in the same list.
 
 ## At-sign mention suggestions
 
@@ -158,6 +205,12 @@ Offer titled chats, artifacts from the user's visible chats across the workspace
 directories. List linked Android phones as computers. Include shared and
 offline devices. Omit devices without a connection. Disambiguate artifacts
 by source chat. Project names can label chats but are not results.
+
+When artifact ranking is enabled, offer up to three presentations, websites,
+documents or spreadsheets. Match title prefixes before other text matches.
+Within each group, prefer the current chat, then other chats in the current
+project, then the rest of the workspace. Show recent edits first within each
+scope. A new chat outside a project has no preferred scope.
 
 Insert one bound [inline reference](conversation-content.md#inline-references).
 A single arrow press crosses it and Backspace removes it as a unit. Allow a
@@ -193,16 +246,26 @@ a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show
 
 ## Verification
 
+- With ranking enabled, check that three newer images leave room for a matching
+  document. Compare a recent edit in the current chat with a match in another
+  project, then confirm that a title prefix wins across projects.
 - Check Add to chat, nested Back and focus return with the keyboard open.
   Mention the same computer in text and a quote note, then apply profiles to
   the other field and check that only its selection changes.
 - Pick between same-name templates in a quote and check cancellation and a
   changed insertion position.
+- Select `PPTX`, then restore the picker after the template becomes HTML-only.
+  Check that it shows and inserts `HTML`. Verify that a template with both
+  formats or no listed restrictions still allows `PPTX`.
+- On iOS pick a template with the keyboard open and closed, switch task, remove
+  it, then send. Repeat with a failed catalog and an unavailable template.
 - Check chart-only choices, clearing and retry with large text.
 - Compare the speed after changing effort and after switching models. Check
   dismissal and failed saves against the saved settings.
 - Compare a workflow and two same-name skills. Verify keyboard choice after
-  the list changes and in a short window.
+  the list changes and in a short window. In the `Skills` menu, confirm that
+  choosing `Project skill` keeps the folder reference and choosing `Okou skill`
+  inserts the plain slash command.
 - Compare a linked Android phone with an unlinked device. Check offline
   computers, revoked access and repeated profile names. Delete one reference
   and verify neighboring text and bindings.

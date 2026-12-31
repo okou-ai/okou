@@ -1,3 +1,5 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import {
   findFastControl,
   queryFastControl,
@@ -17,7 +19,7 @@ import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { hostedSiteArtifactDetail } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
-import { openSharing } from "./site-access-fixtures.ts";
+import { openSharing, readySiteShareButton } from "./site-access-fixtures.ts";
 
 const context = testContext();
 
@@ -54,8 +56,8 @@ async function openSite(
     slug: last,
     url: link(last),
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [published], nextCursor: null });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(200, artifactSnapshot([published]));
   });
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(200, data);
@@ -131,7 +133,7 @@ async function openSite(
   });
   click(await findArtifactAction("Planning board"));
   if (!options.gate) {
-    click(await findFastControl("button", "Share artifact"));
+    click(await readySiteShareButton());
   }
 }
 const shareDialog = () => {
@@ -170,12 +172,15 @@ test("A site with a stale preview address only offers sharing once the current a
   const clip = context.mocks.browser.clipboardWriteText();
   await openSite({ gate: gate.promise });
   await screen.findByTestId("artifact-sidebar");
-  expect(screen.getByLabelText("Share artifact")).not.toBeVisible();
+  const share = screen.getByLabelText("Share artifact");
+  expect(share).toBeVisible();
+  expect(share).toBeDisabled();
+  expect(getButtonByName("Enter fullscreen")).toBeEnabled();
   await expect(
     findFastControl("button", "Close artifact"),
   ).resolves.toBeEnabled();
   gate.resolve();
-  click(await findFastControl("button", "Share artifact"));
+  click(await readySiteShareButton());
   await currentAddressRow();
   await verifyCopy(clip.writes, link("planning-board"));
 });

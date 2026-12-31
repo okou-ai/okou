@@ -2,6 +2,7 @@ import {
   array,
   boolean,
   object,
+  optional,
   string,
   enum as zEnum,
   type infer as Infer,
@@ -19,13 +20,20 @@ const session = object({
   resumable: boolean(),
 });
 const page = object({ sessions: array(session) });
-const catalog = object({ agents: array(localAgent), ...page.shape });
+const catalog = object({
+  agents: array(localAgent),
+  canInstall: optional(boolean()),
+  ...page.shape,
+});
+const installResult = object({ agents: array(localAgent), success: boolean() });
 const status = object({ name: string(), state: string() });
 const envelope = object({ type: string() });
 const named = object({ name: string() });
 export type AgentCatalog = Infer<typeof catalog>;
 export type AgentAction =
+  | { type: "install"; agent: Infer<typeof localAgent> }
   | { type: "list" }
+  | { type: "attachExact"; name: string; instanceId: string; permit: string }
   | {
       type: "start";
       agent: Infer<typeof localAgent>;
@@ -44,6 +52,9 @@ function parseAgentEvent(data: unknown) {
   }
   if (type === "agents") {
     return { type, ...catalog.parse(data) } as const;
+  }
+  if (type === "installResult") {
+    return { type, ...installResult.parse(data) } as const;
   }
   if (type === "stopped") {
     return { type } as const;

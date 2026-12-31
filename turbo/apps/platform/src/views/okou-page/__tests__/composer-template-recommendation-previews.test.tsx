@@ -1,5 +1,4 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
+import { findWebsiteTemplateItem } from "@okouai/core/website-template-items";
 import { DOCUMENT_TEMPLATE_ITEMS } from "@okouai/core/document-template-items";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
@@ -38,10 +37,7 @@ function servePresentationSlides(slides: number) {
   return item;
 }
 
-async function openShelfWithDraft(
-  task: "Presentation" | "Document",
-  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
-) {
+async function openShelfWithDraft(task: "Presentation" | "Document") {
   const submitted = context.mocks.deferred<UserMessageDocument | undefined>();
   createChatRunFixtures(context).installRunChat({
     onSendRequest: (body) => {
@@ -52,7 +48,6 @@ async function openShelfWithDraft(
     context,
     host: "app.okou.ai",
     path: "/",
-    ...(featureSwitches ? { featureSwitches } : {}),
   });
   const editor = await screen.findByLabelText("Message");
   const explore = await screen.findByRole("group", {
@@ -160,19 +155,11 @@ test("composer-template-recommendation-previews-002 direct previews restore focu
   }
 });
 
-test("composer-template-recommendation-previews-003 the shelf preview is reachable and operable with both keyboard activation keys", async () => {
+test("composer-template-recommendation-previews-003 the card preview is operable with both keyboard activation keys", async () => {
   servePresentationSlides(2);
-  await openShelfWithDraft("Presentation", {
-    [FeatureSwitchKey.PresentationTemplatePage]: false,
-  });
-  const select = await findAction("button", title);
-  const colors = await findAction("button", "Color Play · " + title);
-  const open = await findAction("button", "Preview template " + title);
-  select.focus();
-  await userEvent.keyboard("{Tab}");
-  expect(colors).toHaveFocus();
-  await userEvent.keyboard("{Tab}");
-  expect(open).toHaveFocus();
+  await openShelfWithDraft("Presentation");
+  const open = await previewControl(title);
+  open.focus();
   for (const key of ["{Enter}", "[Space]"]) {
     await userEvent.keyboard(key);
     const dialog = await screen.findByRole("dialog");
@@ -324,7 +311,7 @@ test("The Document card opens a report preview that can be dismissed, reopened a
   );
 });
 
-const site = WEBSITE_TEMPLATE_ITEMS[0];
+const site = findWebsiteTemplateItem("beauty-mistgallery")!;
 const siteExampleTitle = "Beauty collection";
 async function website() {
   const sent = captureTemplateSubmission(context);

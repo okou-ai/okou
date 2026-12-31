@@ -1,5 +1,9 @@
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { PanelOpenWindow } from "@okouai/ui";
+import {
+  artifactWindowHref$,
+  fileWindowPath,
+} from "../../signals/artifacts-page/artifact-window.ts";
 import { useGet } from "ccstate-react";
 
 import { useTranslation } from "react-i18next";
@@ -24,7 +28,7 @@ function independentAddress(
     return url;
   }
   const file = authenticatedWebFile(url);
-  const link = file ? shareUrl : url;
+  const link = file ? (fileWindowPath(file.id) ?? shareUrl) : url;
   if (!link) {
     return null;
   }
@@ -62,12 +66,15 @@ export function ArtifactWindowAction({
   const { t } = useTranslation();
   const changes = useGet(hostedSiteUrlChanges$);
   const address = independentAddress(url, publication, shareUrl);
-  if (!address || new URL(address, location.origin).href === location.href) {
-    return null;
-  }
   const label = t(($) => {
     return $.artifacts.actions.openNewWindow;
   });
+  if (!address) {
+    return authenticatedWebFile(url) ? <PendingWindowAction /> : null;
+  }
+  if (new URL(address, location.origin).href === location.href) {
+    return null;
+  }
   return (
     <PanelOpenWindow
       href={currentHostedSiteUrl(address, changes)}
@@ -75,4 +82,17 @@ export function ArtifactWindowAction({
       data-testid="artifact-sidebar-open-external"
     />
   );
+}
+
+export function PendingWindowAction() {
+  const { t } = useTranslation();
+  const href = useGet(artifactWindowHref$);
+  return href ? (
+    <PanelOpenWindow
+      href={href}
+      aria-label={t(($) => {
+        return $.artifacts.actions.openNewWindow;
+      })}
+    />
+  ) : null;
 }

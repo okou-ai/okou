@@ -124,15 +124,17 @@ async fn run_home_image_cache_with_home(
             }
         }
         HomeImageCacheCommand::Gc(gc) => {
-            let telemetry = runner_remote::telemetry::Sink::from_env(
-                uuid::Uuid::new_v4().to_string(),
-            )
-            .map(|sink| {
-                runner_executor::telemetry::JobTelemetry::new_runner(
-                    sink.for_runner(env!("CARGO_PKG_VERSION")),
-                    None,
-                )
-            });
+            let (telemetry, telemetry_guard) =
+                match runner_remote::telemetry::Sink::from_env(uuid::Uuid::new_v4().to_string()) {
+                    Some((sink, guard)) => (
+                        Some(runner_executor::telemetry::JobTelemetry::new_runner(
+                            sink.for_runner(env!("CARGO_PKG_VERSION")),
+                            None,
+                        )),
+                        Some(guard),
+                    ),
+                    None => (None, None),
+                };
             let mut cache = shared_cache(home);
             if let Some(telemetry) = &telemetry {
                 cache = cache.with_telemetry(telemetry.reporter());
@@ -147,6 +149,9 @@ async fn run_home_image_cache_with_home(
             });
             if let Some(telemetry) = telemetry {
                 telemetry.flush().await;
+            }
+            if let Some(guard) = telemetry_guard {
+                guard.shutdown().await;
             }
             result.map_err(Into::into)
         }

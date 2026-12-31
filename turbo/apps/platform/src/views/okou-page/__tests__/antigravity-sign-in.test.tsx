@@ -96,21 +96,11 @@ function serveSignIn() {
   return calls;
 }
 
-// The pilot switch is only available to staff organizations.
-const staffOrg = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-
 async function openModels(enabled: boolean) {
   await setupPage({
     context,
     path: "/?settings=model",
     featureSwitches: { [FeatureSwitchKey.GeminiAntigravity]: enabled },
-    auth: {
-      user: { id: "user_antigravity_pilot", fullName: "Pilot member" },
-      organization: {
-        activeOrg: { id: staffOrg, name: "Staff" },
-        memberships: [{ id: staffOrg }],
-      },
-    },
   });
 }
 
@@ -125,12 +115,19 @@ test("connects a Google AI account by pasting the redirect address", async () =>
     name: "Connect your Gemini plan",
   });
   const signIn = await findAction("link", "Continue with Google", dialog);
+  expect(
+    within(dialog).getByText("agy login --no-browser"),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("signin to okou cloud sandbox"),
+  ).toBeInTheDocument();
   expect(signIn).toHaveAttribute("href", browserUrl);
   expect(signIn).toHaveAttribute("rel", "noopener noreferrer");
   expect(calls.start).toStrictEqual([{ mode: "add" }]);
 
   expect(within(dialog).queryByRole("textbox")).toBeNull();
   expect(signIn).toHaveAttribute("target", "_blank");
+  click(within(dialog).getByText("How do I copy the URL?"));
   expect(
     within(dialog).getByText("This site can’t be reached"),
   ).toBeInTheDocument();
@@ -314,13 +311,6 @@ test("the composer shows CLI names and versions for linked and unlinked groups a
       [FeatureSwitchKey.GeminiAntigravity]: false,
       [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
     },
-    auth: {
-      user: { id: "user_antigravity_pilot", fullName: "Pilot member" },
-      organization: {
-        activeOrg: { id: staffOrg, name: "Staff" },
-        memberships: [{ id: staffOrg }],
-      },
-    },
   });
   click(await composerModelTrigger("Okou"));
   const panelEl = await screen.findByRole("dialog", { name: "Chat models" });
@@ -427,13 +417,6 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
     context,
     path: "/",
     featureSwitches: { [FeatureSwitchKey.GeminiAntigravity]: false },
-    auth: {
-      user: { id: "user_antigravity_pilot", fullName: "Pilot member" },
-      organization: {
-        activeOrg: { id: staffOrg, name: "Staff" },
-        memberships: [{ id: staffOrg }],
-      },
-    },
   });
 
   await composerModelTrigger("Gemini 4 Neon");
@@ -757,7 +740,13 @@ test("closing the dialog while session start is in flight cancels the newly crea
   const dialog = await screen.findByRole("dialog", {
     name: "Connect your Gemini plan",
   });
-  await within(dialog).findByTestId("antigravity-sign-in-loading");
+  await expect(within(dialog).findByRole("status")).resolves.toHaveTextContent(
+    "starting cloud sandbox",
+  );
+  expect(
+    within(dialog).getByText("agy login --no-browser"),
+  ).toBeInTheDocument();
+  expect(queryAllByRoleFast("link", dialog)).toHaveLength(0);
   await startStarted.promise;
 
   click(getAction("button", "Close", dialog));

@@ -16,12 +16,44 @@ describe("user preferences contract", () => {
     sendMode: "enter",
     cloudBrowserEnabledByDefault: true,
     forYouCoverId: null,
+    threadRecentsCollapsed: true,
+    threadRecentsExpandedRows: 3,
     presentationFormat: null,
     debugRunUntil: null,
     theme: null,
     colorTheme: null,
     memoryInitialized: true,
   };
+
+  it("accepts older preferences but never saves fullscreen as the image preview mode", () => {
+    expect(userPreferencesSchema.parse(basePreferences)).toStrictEqual(
+      basePreferences,
+    );
+    expect(
+      updateUserPreferencesRequestSchema.safeParse({
+        imagePreviewMode: "fullscreen",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("allows only whole, positive Recents heights within the indicator window", () => {
+    for (const rows of [1, 6]) {
+      const layout = {
+        threadRecentsExpandedRows: rows,
+        threadRecentsCollapsed: false,
+      };
+      expect(updateUserPreferencesRequestSchema.parse(layout)).toStrictEqual(
+        layout,
+      );
+    }
+    for (const rows of [0, 1.5, 7]) {
+      expect(
+        updateUserPreferencesRequestSchema.safeParse({
+          threadRecentsExpandedRows: rows,
+        }).success,
+      ).toBe(false);
+    }
+  });
 
   it("accepts Indonesian as a user locale", () => {
     const preferences = userPreferencesSchema.parse({

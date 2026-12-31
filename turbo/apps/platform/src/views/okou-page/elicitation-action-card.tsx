@@ -12,6 +12,7 @@ import {
   type McpElicitationFieldIssue,
   type McpElicitationPayload,
   type McpElicitationStringFormat,
+  WORKSPACE_SOURCE,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import {
@@ -48,7 +49,6 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  WORKSPACE_SOURCE,
   idleGrantStatus$,
   type ElicitationActionSignals,
   type ElicitationFormSignals,

@@ -42,6 +42,14 @@ const SLACK_CALLBACK_PATH = "/api/integrations/slack/oauth/callback";
 const SLACK_STATE_MAX_AGE_SECONDS = 15 * 60;
 const ANONYMOUS_STATE_DOMAIN_PREFIX = "slack-oauth-state-v2:";
 
+const slackOAuthRejectionSchema = object({
+  code: literal("slack_webapi_platform_error"),
+  data: object({
+    ok: literal(false),
+    error: literal(["invalid_code", "code_already_used", "access_denied"]),
+  }),
+});
+
 // Only anonymous bot installs use this state format. A previously issued
 // named authorization must restart through the authenticated connector flow.
 const anonymousStateSchema = object({
@@ -203,6 +211,13 @@ const handleAnonymousInstallCallback$ = command(
         args.redirectUri,
       ),
       (error) => {
+        const rejection = slackOAuthRejectionSchema.safeParse(error);
+        if (rejection.success) {
+          L.warn("Slack OAuth exchange rejected", {
+            reason: rejection.data.data.error,
+          });
+          return;
+        }
         L.error("Slack OAuth exchange failed", { error });
       },
     );

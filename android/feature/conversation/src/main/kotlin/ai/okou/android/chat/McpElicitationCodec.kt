@@ -139,7 +139,7 @@ internal fun parseElicitationRequest(
     val envelope = parsePayloadActionUrl(raw, url, ElicitationPath, threadId) ?: return null
     val payload =
         try {
-            parsePayload(envelope.json)
+            parseElicitationPayload(envelope.json)
         } catch (_: IllegalArgumentException) {
             return null
         }
@@ -178,7 +178,7 @@ private fun JsonObject.memberGrant(): ElicitationToolGrant? {
     return ElicitationToolGrant(slug, toolName)
 }
 
-private fun parsePayload(payload: JsonObject): McpElicitationPayload {
+fun parseElicitationPayload(payload: JsonObject): McpElicitationPayload {
     if ("confirmation" in payload) {
         require(payload.keys.all { it in setOf("v", "confirmation", "grant") })
         require(

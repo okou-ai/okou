@@ -38,11 +38,13 @@ export function NodeActions({
   device,
   connection,
   time,
+  agentSessions,
   children,
 }: {
   readonly device: RemoteDirectoryDevice;
   readonly connection: RemoteDeviceConnection;
   readonly time: number;
+  readonly agentSessions?: ReactNode;
   readonly children: (
     tab: "terminal" | "desktop",
     icon: LucideIcon,
@@ -66,6 +68,7 @@ export function NodeActions({
             return $.webTerminal.title;
           }),
         )}
+      {agentSessions}
       {desktop &&
         children(
           "desktop",

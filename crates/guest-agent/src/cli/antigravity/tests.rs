@@ -178,6 +178,107 @@ fn live_preview_reconciles_chunks_to_one_durable_block() {
     assert_eq!(durable["message"]["content"][0]["text"], preview);
 }
 
+fn agent_text_with_id(id: &str, text: &str) -> AcpNotification {
+    session_update(json!({
+        "sessionUpdate": "agent_message_chunk", "messageId": id,
+        "content": {"type": "text", "text": text},
+    }))
+}
+
+#[test]
+fn assistant_message_ids_separate_background_progress_from_the_final_answer() {
+    let (output, mut chunks) = crate::cli::session_output::test_channel(16, "test");
+    let mut projector = EventProjector::new(MODEL, Some(output));
+    projector.begin_session(SESSION_ID.into());
+    let mut events = Vec::new();
+    for update in [
+        session_update(json!({
+            "sessionUpdate": "tool_call", "toolCallId": "bg", "name": "run_command",
+            "status": "in_progress",
+        })),
+        agent_text_with_id("progress", "Wait"),
+        agent_text_with_id("progress", "ing"),
+        session_update(json!({
+            "sessionUpdate": "tool_call_update", "toolCallId": "bg", "status": "completed",
+        })),
+        agent_text("."),
+        session_update(json!({
+            "sessionUpdate": "agent_message_chunk", "messageId": null,
+            "content": {"type": "text", "text": "\n"},
+        })),
+        agent_text_with_id("answer", "Done."),
+    ] {
+        events.extend(projector.project_notification(&update).unwrap());
+    }
+    events.extend(projector.record_prompt_response(&json!({"stopReason": "end_turn"})));
+    let [_, _, progress, answer] = events.as_slice() else {
+        panic!("expected tool use, result and two messages, got {events:?}");
+    };
+    assert_eq!(progress["message"]["content"][0]["text"], "Waiting.\n");
+    assert_eq!(answer["message"]["content"][0]["text"], "Done.");
+    assert_ne!(progress["runEventId"], answer["runEventId"]);
+    let mut previews = std::collections::HashMap::<_, String>::new();
+    while let Ok(chunk) = chunks.try_recv() {
+        previews
+            .entry(chunk.run_event_id)
+            .or_default()
+            .push_str(&chunk.delta);
+    }
+    for message in [progress, answer] {
+        let id = message["runEventId"].as_str().unwrap();
+        assert_eq!(message["message"]["content"][0]["text"], previews[id]);
+    }
+    let (terminal, _) = projector.finish_settled();
+    assert_eq!(terminal[0]["result"], "Done.");
+}
+
+#[test]
+fn message_ids_before_visible_text_separate_replies_and_preserve_terminal_errors() {
+    let mut projector = EventProjector::new(MODEL, None);
+    projector.begin_session(SESSION_ID.into());
+    let mut events = Vec::new();
+    for update in [
+        agent_text_with_id("progress", ""),
+        agent_text("Waiting."),
+        session_update(json!({
+            "sessionUpdate": "agent_message_chunk", "messageId": "answer",
+            "content": {"type": "resource_link", "name": "Report", "uri": "file:///report"},
+        })),
+        agent_text("Partial answer.\n⚠ Verification Required\n"),
+        agent_text_with_id("empty", ""),
+    ] {
+        events.extend(projector.project_notification(&update).unwrap());
+    }
+    events.extend(projector.record_prompt_response(&json!({"stopReason": "end_turn"})));
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["message"]["content"][0]["text"], "Waiting.");
+    assert_eq!(
+        events[1]["message"]["content"][0]["text"],
+        "Partial answer."
+    );
+    let (_, failure) = projector.finish_settled();
+    assert_eq!(
+        failure.unwrap().failure_reason,
+        Some(FailureReason::GoogleAccountVerificationRequired)
+    );
+}
+
+#[test]
+fn oversized_new_message_leaves_previous_text_for_shutdown() {
+    let mut projector = EventProjector::new(MODEL, None);
+    projector.begin_session(SESSION_ID.into());
+    projector
+        .project_notification(&agent_text_with_id("progress", "Waiting.\n"))
+        .unwrap();
+    let limit = guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
+    let oversized = agent_text_with_id("answer", &"x".repeat(limit + 1));
+    let error = projector.project_notification(&oversized).unwrap_err();
+    assert!(error.to_string().contains("guest message limit"));
+    let flushed = projector.flush_safe_text();
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(flushed[0]["message"]["content"][0]["text"], "Waiting.\n");
+}
+
 #[test]
 fn tool_call_and_update_project_to_tool_use_and_tool_result() {
     let mut projector = EventProjector::new(MODEL, None);
@@ -1296,6 +1397,15 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
         },
         PromptErrorCase {
             chunks: &[
+                "Partial answer.\n⚠ The response was blocked by ",
+                "content safety filters.\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::SafetyPolicyRefusal),
+            expected_message: "Antigravity's model provider blocked the response under its safety policy",
+        },
+        PromptErrorCase {
+            chunks: &[
                 "\n⚠ ",
                 "Error 529, Message: Overloaded (private-provider-detail), Status: OVERLOADED, Details: []\n",
             ],
@@ -1509,6 +1619,10 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
             "This is a quoted notice.",
         ],
         &["Summary:\n⚠ Verification Required", " for this transfer.\n"],
+        &[
+            "Example:\n⚠ The response was blocked by content safety filters.\n",
+            "This is a quoted notice.",
+        ],
     ];
     for chunks in cases {
         let (output, mut preview_rx) = crate::cli::session_output::test_channel(32, "test");

@@ -1,4 +1,4 @@
-import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
+import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   sidebarViewport,
@@ -400,6 +400,7 @@ interface DesktopProps {
   readonly name: string;
   readonly signals: DesktopSignals;
   readonly embedded?: boolean;
+  readonly preview?: boolean;
   readonly onClose: () => void;
 }
 
@@ -521,11 +522,42 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
   );
 }
 
+function VisibilityNotice({ preview }: { readonly preview?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <Collapsible.Root defaultOpen>
+      <Collapsible.Panel
+        className={cn("flex justify-center", preview && "hidden")}
+      >
+        <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl bg-overlay/95 py-1.5 pr-1 pl-3 text-xs text-on-filled">
+          {t(($) => {
+            return $.remoteDesktop.visibility;
+          })}
+          <Collapsible.Trigger
+            render={
+              <Button
+                variant="quiet"
+                size="icon-sm"
+                className="text-on-filled hover:bg-on-filled/15 hover:text-on-filled"
+                aria-label={t(($) => {
+                  return $.browserViewer.dismiss;
+                })}
+              />
+            }
+          >
+            <X />
+          </Collapsible.Trigger>
+        </div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
+  );
+}
 export function RemoteDesktop({
   connectionId,
   name,
   signals,
   embedded,
+  preview,
   onClose,
 }: DesktopProps) {
   const { t } = useTranslation();
@@ -581,14 +613,14 @@ export function RemoteDesktop({
           data-connection-id={connectionId}
           ref={mount}
           className={cn(
-            "absolute inset-0 flex items-center justify-center bg-[#000000] [container-type:size]",
+            "absolute inset-0 flex items-center justify-center [container-type:size]",
             !connected && "invisible",
           )}
         />
         {connected && catalog && !catalog.ready && (
           <div
             role="status"
-            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-on-filled"
+            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-muted-foreground"
           >
             {t(($) => {
               if (catalog.selected) {
@@ -607,29 +639,7 @@ export function RemoteDesktop({
           >
             {embedded &&
               (!catalog?.privacy || catalog.privacy.current === "off") && (
-                <Collapsible.Root defaultOpen>
-                  <Collapsible.Panel className="flex justify-center">
-                    <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl bg-overlay/95 py-1.5 pr-1 pl-3 text-xs text-on-filled">
-                      {t(($) => {
-                        return $.remoteDesktop.visibility;
-                      })}
-                      <Collapsible.Trigger
-                        render={
-                          <Button
-                            variant="quiet"
-                            size="icon-sm"
-                            className="text-on-filled hover:bg-on-filled/15 hover:text-on-filled"
-                            aria-label={t(($) => {
-                              return $.browserViewer.dismiss;
-                            })}
-                          />
-                        }
-                      >
-                        <X />
-                      </Collapsible.Trigger>
-                    </div>
-                  </Collapsible.Panel>
-                </Collapsible.Root>
+                <VisibilityNotice preview={preview} />
               )}
             {phase === "controlling" && <ClipboardBar signals={signals} />}
           </div>
@@ -687,6 +697,7 @@ export function RemotePanelActions({
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const Close = sidebar ? WorkspacePanelClose : PanelClose;
   const viewport = sidebar ? sidebarViewport : standaloneViewport;
   const fullscreen = useGet(viewport.active$);
   const toggle = useSet(viewport.toggle$);
@@ -713,15 +724,12 @@ export function RemotePanelActions({
         ) : null
       }
       close={
-        <>
-          <PanelClose
-            aria-label={t(($) => {
-              return sidebar ? $.actions.close : $.remoteDesktop.disconnect;
-            })}
-            onClick={onClose}
-          />
-          {sidebar && <WorkspacePanelToggle pressed />}
-        </>
+        <Close
+          aria-label={t(($) => {
+            return sidebar ? $.actions.close : $.remoteDesktop.disconnect;
+          })}
+          onClick={onClose}
+        />
       }
     />
   );

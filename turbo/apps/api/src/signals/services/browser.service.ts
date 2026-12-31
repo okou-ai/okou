@@ -51,6 +51,7 @@ import {
 import type { BrowserServiceError } from "./browser-error";
 import {
   BrowserUseProviderError,
+  BrowserUseWindowHealthTimeoutError,
   browserUseWindowExists,
   browserUseNativeConnection,
   createBrowserUseSession,
@@ -803,6 +804,100 @@ function browserPresent(
   );
 }
 
+type WindowOperation = "lease" | "open-reuse";
+
+function windowCheckFailure(
+  operation: WindowOperation,
+  window: Window,
+  phase: SharedProbeFailure["phase"],
+  error: unknown,
+): BrowserServiceError {
+  const retry =
+    operation === "lease"
+      ? "The lease was not extended. Retry the renewal."
+      : "Retry opening the browser.";
+  const failure = browserWindowFailure(error);
+  if (phase === "check-native-window") {
+    // An interrupted read leaves the window's existence unknown. Fail the
+    // request without renewing or reclaiming the binding.
+    if (error instanceof BrowserUseWindowHealthTimeoutError) {
+      return {
+        kind: "error",
+        status: error.status,
+        code: error.code,
+        message: `The browser window check timed out. ${retry}`,
+      };
+    }
+    if (
+      failure.errorKind === "transport" &&
+      failure.socketSource === "native-close" &&
+      failure.closeCode === 1006
+    ) {
+      return {
+        kind: "error",
+        status: 502,
+        code: "BROWSER_USE_SHARED_OPERATION_FAILED",
+        message: `The browser window check was interrupted. ${retry}`,
+      };
+    }
+  }
+
+  const providerError =
+    error instanceof BrowserUseProviderError ? error : undefined;
+  // A provider 502 message can contain the upstream response body.
+  const mapped =
+    providerError?.status === 503
+      ? providerError
+      : new BrowserUseProviderError(
+          502,
+          providerError?.code ?? "BROWSER_USE_SHARED_OPERATION_FAILED",
+          phase === "find-provider"
+            ? `The browser session lookup failed. ${retry}`
+            : `The browser window check failed. ${retry}`,
+          providerError?.upstreamHttpStatus,
+        );
+  return errorResult(
+    mapped,
+    { operation, instanceId: window.instanceId },
+    { phase, primaryWindowId: window.primaryWindowId, failure },
+  );
+}
+
+async function lookupWindowSession(
+  operation: WindowOperation,
+  profile: Profile,
+  window: Window,
+  signal: AbortSignal,
+): Promise<Result<BrowserUseSession | null>> {
+  const found = await settleIncludingAbort(
+    lookupActiveBrowserSession(profile, signal),
+  );
+  signal.throwIfAborted();
+  return found.ok
+    ? { kind: "ok", value: found.value }
+    : windowCheckFailure(operation, window, "find-provider", found.error);
+}
+
+async function checkNativeWindow(
+  operation: WindowOperation,
+  connection: BrowserUseNativeConnection,
+  window: Window,
+  signal: AbortSignal,
+): Promise<Result<boolean>> {
+  const health = await settleIncludingAbort(
+    browserUseWindowExists(connection, window.primaryWindowId, signal),
+  );
+  signal.throwIfAborted();
+  return health.ok
+    ? { kind: "ok", value: health.value }
+    : windowCheckFailure(
+        operation,
+        window,
+        "check-native-window",
+        health.error,
+      );
+}
+
 const resolveBrowserWindow$ = command(
   async (
     { get, set },
@@ -811,14 +906,19 @@ const resolveBrowserWindow$ = command(
   ): Promise<Result<Window> | null> => {
     let window = args.window;
     if (window) {
-      if (
-        window.state !== "active" ||
-        window.expiresAt <= nowDate() ||
-        !(await provider(
-          browserUseWindowExists(args, window.primaryWindowId, signal),
-          signal,
-        ))
-      ) {
+      if (window.state !== "active" || window.expiresAt <= nowDate()) {
+        return null;
+      }
+      const checked = await checkNativeWindow(
+        "open-reuse",
+        args,
+        window,
+        signal,
+      );
+      if (checked.kind === "error") {
+        return checked;
+      }
+      if (!checked.value) {
         return null;
       }
     } else {
@@ -891,12 +991,27 @@ const connectBrowser$ = command(
     if (profile.timeoutAt <= nowDate()) {
       return null;
     }
-    const session =
+    let session: BrowserUseSession | null;
+    if (
       args.session &&
       profile.status === "active" &&
       profile.providerSessionId === args.session.id
-        ? args.session
-        : await findActiveBrowserSession(profile, signal);
+    ) {
+      session = args.session;
+    } else if (args.window) {
+      const found = await lookupWindowSession(
+        "open-reuse",
+        profile,
+        args.window,
+        signal,
+      );
+      if (found.kind === "error") {
+        return found;
+      }
+      session = found.value;
+    } else {
+      session = await findActiveBrowserSession(profile, signal);
+    }
     if (!session || session.status !== "active") {
       return null;
     }
@@ -1075,57 +1190,6 @@ function browserOpen(
   );
 }
 
-async function checkBrowserLease(
-  profile: Profile,
-  primaryWindowId: number,
-  signal: AbortSignal,
-): Promise<Result<BrowserUseSession | null>> {
-  function failed(phase: SharedProbeFailure["phase"], error: unknown) {
-    const providerError =
-      error instanceof BrowserUseProviderError ? error : undefined;
-    // A provider 502 message can contain the upstream response body.
-    const mapped =
-      providerError?.status === 503
-        ? providerError
-        : new BrowserUseProviderError(
-            502,
-            providerError?.code ?? "BROWSER_USE_SHARED_OPERATION_FAILED",
-            phase === "find-provider"
-              ? "The browser session lookup failed. The lease was not extended. Retry the renewal."
-              : "The browser window check failed. The lease was not extended. Retry the renewal.",
-            providerError?.upstreamHttpStatus,
-          );
-    return errorResult(
-      mapped,
-      { operation: "lease", instanceId: profile.instanceId },
-      { phase, primaryWindowId, failure: browserWindowFailure(error) },
-    );
-  }
-
-  const found = await settleIncludingAbort(
-    lookupActiveBrowserSession(profile, signal),
-  );
-  signal.throwIfAborted();
-  if (!found.ok) {
-    return failed("find-provider", found.error);
-  }
-  if (!isLiveBrowserSession(found.value)) {
-    return { kind: "ok", value: null };
-  }
-  const health = await settleIncludingAbort(
-    browserUseWindowExists(
-      browserUseNativeConnection(found.value),
-      primaryWindowId,
-      signal,
-    ),
-  );
-  signal.throwIfAborted();
-  if (!health.ok) {
-    return failed("check-native-window", health.error);
-  }
-  return { kind: "ok", value: health.value ? found.value : null };
-}
-
 function browserLease(
   context$: ReturnType<typeof browserContext>,
   view$: ReturnType<typeof browserView>,
@@ -1145,16 +1209,28 @@ function browserLease(
         { operation: "lease", instanceId: view.profile.instanceId },
         signal,
         async () => {
-          const checked = await checkBrowserLease(
+          const found = await lookupWindowSession(
+            "lease",
             view.profile,
-            window.primaryWindowId,
+            window,
             signal,
           );
-          if (checked.kind === "error") {
+          if (found.kind === "error") {
+            return found;
+          }
+          const session = found.value;
+          const checked = isLiveBrowserSession(session)
+            ? await checkNativeWindow(
+                "lease",
+                browserUseNativeConnection(session),
+                window,
+                signal,
+              )
+            : null;
+          if (checked?.kind === "error") {
             return checked;
           }
-          const session = checked.value;
-          if (!session) {
+          if (!session || !checked?.value) {
             await set(reconcileBrowsers$, ctx.owner, signal);
             return unavailable();
           }

@@ -121,7 +121,8 @@ internal class StubDirectoryService(
     override suspend fun renameDevice(deviceId: String, displayName: String): String =
         renameHandler?.invoke(deviceId, displayName) ?: displayName
 
-    override suspend fun deleteDevice(deviceId: String) {
+    override suspend fun deleteDevice(deviceId: String, beforeWrite: () -> Unit) {
+        beforeWrite()
         deleteHandler?.invoke(deviceId)
     }
 
@@ -134,7 +135,6 @@ internal fun ownedDevice() =
     RemoteDeviceItem(
         id = "dev-owned",
         displayName = "Mac Studio",
-        accessAllowed = true,
         connections =
             listOf(ConnectionInfo("host-1", "Mac Studio Desktop", "2026-12-18T11:30:00Z")),
         accessDurations = listOf("1h", "24h", "always"),

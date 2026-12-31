@@ -1040,8 +1040,16 @@ impl IdleEntry {
         self.into_destroy_job_with_home_promotion(HomePromotionPolicy::Promote(turn))
     }
 
+    pub fn take_home_promotion(&mut self) -> Option<HomeImagePromotionContext> {
+        self.resources.home_promotion.take()
+    }
+
     pub fn into_destroy_job_without_home_promotion_for_mismatch(self) -> IdleDestroyJob {
         self.into_destroy_job_abandoning_home_promotion("promotion_identity_mismatch")
+    }
+
+    pub fn into_destroy_job_for_source_mismatch(self) -> IdleDestroyJob {
+        self.into_destroy_job_abandoning_home_promotion("source_mismatch")
     }
 
     pub fn validate_home_promotion_identity(
@@ -1257,6 +1265,13 @@ impl ReservedIdleSandbox {
             ReservedIdleSandboxState::Parked(entry) => {
                 entry.into_destroy_job_without_home_promotion_for_mismatch()
             }
+            ReservedIdleSandboxState::Running(candidate) => candidate.into_destroy_job(),
+        }
+    }
+
+    pub fn into_destroy_job_for_source_mismatch(self) -> IdleDestroyJob {
+        match self.state {
+            ReservedIdleSandboxState::Parked(entry) => entry.into_destroy_job_for_source_mismatch(),
             ReservedIdleSandboxState::Running(candidate) => candidate.into_destroy_job(),
         }
     }

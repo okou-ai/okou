@@ -1,4 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { initSentry } from "../../../lib/sentry.ts";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
@@ -20,13 +22,22 @@ import {
   remoteDevicesContract,
   type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { now } from "../../../lib/time.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   createMessageExperienceHelpers,
   findFastControl,
@@ -43,7 +54,189 @@ const { installMessageExperienceChat } =
   createMessageExperienceHelpers(context);
 const { mockResourceHost } = createRemoteDeviceApprovalHelpers(context);
 
-function mockResourceDirectory() {
+async function savePersonalComputer() {
+  const resumed = context.mocks.deferred<void>();
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteDeviceLocalSync] });
+  });
+  const path = "/connectors?scope=remote-control";
+  const first = createTestRuntime(context, { preserveStorageOnDispose: true });
+  const requests: (number | undefined)[] = [];
+  const host = {
+    id: deviceId,
+    hostKind: "desktop" as const,
+    osVersion: "macOS",
+    appVersion: "2.0.0",
+    supportedCapabilities: [],
+  };
+  const connection = {
+    id: deviceId,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    ownerAccess: true,
+    connections: [
+      {
+        id: deviceId,
+        kind: "desktop" as const,
+        supportsTerminal: true,
+        lastSeenAt: null,
+      },
+    ],
+  };
+  const shared = {
+    id: runId,
+    displayName: "Team Mac",
+    sharedWithMe: true,
+    connections: [
+      {
+        id: runId,
+        kind: "standalone" as const,
+        displayName: "Team Mac",
+        lastSeenAt: null,
+      },
+    ],
+    accessAllowed: false,
+    accessExpiresAt: null,
+  };
+  mockResourceHost();
+  context.mocks.api(
+    remoteDeviceSyncContract.read,
+    async ({ query, respond }) => {
+      requests.push(query.since);
+      expect(query.live).toBe("1");
+      if (query.since === 1) {
+        await resumed.promise;
+      }
+      const removed = query.since === 2;
+      return respond(200, {
+        userId: "test-user-123",
+        orgId: "org_default",
+        throughSeq: (query.since ?? 0) + 1,
+        reset: query.since === undefined,
+        more: false,
+        deletes: removed ? [deviceId] : [],
+        upserts: removed
+          ? []
+          : [
+              {
+                ...host,
+                displayName: query.since ? "Office Mac" : "Studio Mac",
+              },
+            ],
+        live: { owned: [connection], shared: removed ? [shared] : [] },
+      });
+    },
+  );
+  await setupPage({ context: first, path });
+  await findFastControl("link", /Studio Mac.*Online/);
+  first.dispose();
+  cleanup();
+  return { path, requests, resumed };
+}
+
+test("personal titles survive a restart, replay renames, and require a current connection", async () => {
+  const { path, requests, resumed } = await savePersonalComputer();
+  await setupPage({ context, path });
+  const saved = await screen.findByText("Studio Mac");
+  expect(saved.closest("a,button")).toBeNull();
+  resumed.resolve();
+  await findFastControl("link", /Office Mac.*Online/);
+  fireEvent(window, new Event("online"));
+  click(await findFastControl("tab", /Shared with me\s*1/));
+  await screen.findByText("Team Mac");
+  expect(screen.queryByText("Office Mac")).not.toBeInTheDocument();
+  expect(requests).toStrictEqual([undefined, 1, 2]);
+});
+
+test.each(["readonly", "readwrite"] as const)(
+  "reconnecting replays the rename after an interrupted %s device transaction",
+  async (mode) => {
+    const interrupted = context.mocks.deferred<void>();
+    const transaction = IDBDatabase.prototype.transaction;
+    let interrupt = false;
+    vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
+      this: IDBDatabase,
+      ...args
+    ) {
+      const tx = transaction.apply(this, args);
+      if (
+        interrupt &&
+        this.name === "okou-owned-computers" &&
+        tx.mode === mode
+      ) {
+        interrupt = false;
+        queueMicrotask(() => {
+          tx.abort();
+          interrupted.resolve();
+        });
+      }
+      return tx;
+    });
+    const { path, requests, resumed } = await savePersonalComputer();
+    interrupt = true;
+    await setupPage({ context, path });
+    async function reconnect() {
+      await interrupted.promise;
+      fireEvent(window, new Event("online"));
+    }
+    if (mode === "readonly") {
+      await reconnect();
+    }
+    const saved = await screen.findByText("Studio Mac");
+    expect(saved.closest("a,button")).toBeNull();
+    resumed.resolve();
+    if (mode === "readwrite") {
+      await reconnect();
+    }
+    await findFastControl("link", /Office Mac.*Online/);
+    expect(requests).toStrictEqual(
+      mode === "readwrite" ? [undefined, 1, 1] : [undefined, 1],
+    );
+  },
+);
+
+test("a pre-live API keeps saved computers read-only until the legacy directory confirms membership", async () => {
+  const pending = context.mocks.deferred<void>();
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteDeviceLocalSync] });
+  });
+  context.mocks.api(remoteDeviceSyncContract.read, ({ query, respond }) => {
+    return respond(200, {
+      userId: "test-user-123",
+      orgId: "org_default",
+      throughSeq: 1,
+      reset: query.since === undefined,
+      more: false,
+      deletes: [],
+      upserts:
+        query.since === undefined
+          ? [
+              {
+                id: deviceId,
+                displayName: "Saved Studio",
+                hostKind: "desktop",
+                osVersion: "macOS 15",
+                appVersion: "2.0.0",
+                supportedCapabilities: ["node.service.v1"],
+              },
+            ]
+          : [],
+    });
+  });
+  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+    await pending.promise;
+    return respond(200, { devices: [] });
+  });
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  const name = await screen.findByText("Saved Studio");
+  expect(name.closest("a,button")).toBeNull();
+  pending.resolve();
+  await waitFor(() => {
+    expect(screen.queryByText("Saved Studio")).not.toBeInTheDocument();
+  });
+});
+
+function mockResourceDirectory(supportsTerminal = true) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -63,7 +256,7 @@ function mockResourceDirectory() {
               id: deviceId,
               kind: "desktop",
               displayName: "Build Mac",
-              supportsTerminal: true,
+              supportsTerminal,
               supportsRemoteDesktop: true,
               lastSeenAt: null,
             },
@@ -74,8 +267,12 @@ function mockResourceDirectory() {
   });
 }
 
-function mockResourceDevice(direct = false, endResources?: () => boolean) {
-  mockResourceDirectory();
+function mockResourceDevice(
+  direct = false,
+  endResources?: () => boolean,
+  supportsTerminal = false,
+) {
+  mockResourceDirectory(supportsTerminal);
   const sample = {
     host: "office",
     os: "macOS",
@@ -253,6 +450,11 @@ test("owners can inspect live resources with all agent permissions denied", asyn
     details.findByRole("meter", { name: "CPU" }),
   ).resolves.toHaveAttribute("aria-valuenow", "17");
   expect(details.getByTitle("macOS · office")).toBeInTheDocument();
+  const usage = await findFastControl("button", /System usage/);
+  expect(usage).toHaveAttribute("aria-expanded", "false");
+  expect(details.queryByText("12 × CPU · Load 1.0")).toBeNull();
+  click(usage);
+  expect(usage).toHaveAttribute("aria-expanded", "true");
   expect(details.getByText("12 × CPU · Load 1.0")).toBeInTheDocument();
   // Live usage belongs to Dashboard only, with no duplicate in the toolbar.
   expect(details.getAllByText("17%")).toHaveLength(1);
@@ -289,6 +491,7 @@ test("a direct connection appears between the browser and the computer", async (
   const dashboard = within(
     await screen.findByRole("region", { name: "Build Mac" }),
   );
+  click(await findFastControl("button", /System usage/));
   const direct = await dashboard.findByText("Direct");
   expect(dashboard.getByText("Browser")).toAppearBefore(direct);
   expect(direct).toAppearBefore(dashboard.getByText("Computer"));
@@ -422,7 +625,7 @@ test("the sidebar opens one resource stream and closes independently", async () 
 test.each(["Terminal", "Desktop"])(
   "the dashboard shows live resources before %s requests verification",
   async (tab) => {
-    mockResourceDevice();
+    mockResourceDevice(false, undefined, true);
     mockResourceHost();
     context.mocks.api(orgContract.reverification, ({ respond }) => {
       return respond(200, { enabled: true, required: true });
@@ -440,11 +643,17 @@ test.each(["Terminal", "Desktop"])(
     await screen.findByTitle("macOS · office");
     expect(verifySession).not.toHaveBeenCalled();
 
-    click(await findFastControl("tab", tab));
+    click(await findFastControl("button", "Dashboard"));
+    click(
+      await findFastControl(
+        "menuitem",
+        tab === "Terminal" ? "New terminal" : "New desktop",
+      ),
+    );
     await waitFor(() => {
       expect(verifySession).toHaveBeenCalledTimes(1);
     });
-    click(await findFastControl("tab", "Build Mac · Dashboard"));
+    click(await findFastControl("button", "Build Mac"));
     await screen.findByTitle("macOS · office");
     expect(verifySession).toHaveBeenCalledTimes(1);
   },
@@ -452,7 +661,7 @@ test.each(["Terminal", "Desktop"])(
 
 test("devices only request resource tickets when selected, including when the endpoint is offline", async () => {
   const user = userEvent.setup();
-  mockResourceDirectory();
+  mockResourceDirectory(false);
   mockResourceHost();
   const tickets: string[] = [];
   context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {

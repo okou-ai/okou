@@ -1,5 +1,4 @@
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import mermaid from "@okouai/mermaid-lite";
@@ -573,14 +572,13 @@ test("markdown-mermaid-001 A finished diagram opens from its inline image and re
     return respond(200, chatEventRowsResponse([], query));
   });
   click(screen.getAllByLabelText("View diagram")[0]!);
-  const close = await findFastControl("button", "Close artifact");
-  const side = screen.getByTestId("artifact-sidebar");
+  const side = await screen.findByTestId("artifact-sidebar");
   const image = await within(side).findByRole("img");
   const url = image.getAttribute("src");
   expect(url).toMatch(/^blob:/);
   expect(reads).toBe(0);
   const revoked = vi.spyOn(URL, "revokeObjectURL");
-  click(close);
+  click(await findFastControl("button", "Close artifact", side));
   await waitFor(() => {
     return expect(revoked).toHaveBeenCalledWith(url);
   });
@@ -607,9 +605,7 @@ test("An artifact library deep link renders the second diagram from its message 
       ];
     },
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   const params = new URLSearchParams({
     pnl_type: "attachment",
     pnl_threadId: chat.threadId,

@@ -73,7 +73,7 @@ export const noDirectChatThreadWrite = createRule({
     if (!/chat|threads/iu.test(sourceCode.text)) return {};
     if (context.filename.endsWith(".sql")) {
       const deletionFunction =
-        /(?:^|\/)packages\/db\/src\/(?:functions\/delete-chat-thread-content|migrations\/1779_strict_thread_deletion_event)\.sql$/u.test(
+        /(?:^|\/)packages\/db\/src\/(?:functions\/delete-chat-thread-content|migrations\/(?:1779_strict_thread_deletion_event|1847_owned_artifact_stream))\.sql$/u.test(
           context.filename.replaceAll("\\", "/"),
         );
       return {

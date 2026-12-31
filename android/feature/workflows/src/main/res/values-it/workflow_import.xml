@@ -9,4 +9,5 @@
     <string name="workflow_imported">Importate come flussi privati</string>
     <string name="workflow_copy_failed">Impossibile copiare le istruzioni. Riprova.</string>
     <string name="workflow_import_results_failed">Impossibile aggiornare le competenze importate.</string>
+    <string name="skill_imported">Importate come skill private</string>
 </resources>

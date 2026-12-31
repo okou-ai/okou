@@ -265,24 +265,27 @@ impl RegistryPublication {
 
     /// Observe after releasing publication/registration locks. A missing reply
     /// does not undo publication, establish rejection, or authorize replay.
-    /// Returns whether a coherent receipt arrived, or None without an addon
-    /// target. Even a rejection can be a valid receipt.
-    pub async fn observe(&self) -> Option<bool> {
-        self.target.as_ref()?;
+    pub async fn observe(&self) {
+        if self.target.is_none() {
+            return;
+        }
+        let started = tokio::time::Instant::now();
         let result = self.apply().await;
-        match &result {
+        let observation_ms = started.elapsed().as_secs_f64() * 1000.0;
+        match result {
             Ok(receipt) => info!(
                 registry_digest = %self.digest.0,
+                observation_ms,
                 application = ?receipt,
                 "observed addon registry application"
             ),
             Err(error) => info!(
                 registry_digest = %self.digest.0,
+                observation_ms,
                 %error,
                 "registry published; addon application outcome not confirmed"
             ),
         }
-        Some(result.is_ok())
     }
 }
 

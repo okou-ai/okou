@@ -200,4 +200,6 @@
     <string name="artifact_details_kind">Tipo</string>
     <string name="artifact_details_created">Creato</string>
     <string name="artifact_details_source">Conversazione di origine</string>
+    <string name="chat_resources_skills">Skill attivate in precedenza</string>
+    <string name="chat_resources_skills_load_failed">Impossibile caricare le skill correlate al momento</string>
 </resources>

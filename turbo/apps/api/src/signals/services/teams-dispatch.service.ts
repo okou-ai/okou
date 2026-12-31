@@ -21,6 +21,7 @@ import { formatConversationContext } from "../../lib/integration-conversation-co
 import { INTEGRATION_DM_SESSION_KEY } from "../../lib/integration-dm-session";
 import { logger } from "../../lib/log";
 import { inferMimetype } from "../../lib/mimetype";
+import { teamsFileDownloadKind } from "../../lib/teams-file-url";
 import { teamsBotDisplayName } from "../../lib/teams-official-app";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -33,6 +34,7 @@ import {
   fetchTeamsUsers,
   sendTeamsMessageReply,
   type TeamsGraphAttachment,
+  type TeamsGraphFileAccess,
   type TeamsGraphMessage,
   type TeamsGraphUserInfo,
 } from "../external/teams-bot-client";
@@ -59,6 +61,7 @@ import {
   disconnectTeamsConnection$,
   publishTeamsChanged$,
 } from "./teams-connect.service";
+import { teamsGraphFileAccess$ } from "./teams-file-access.service";
 import type { TeamsFileTokenPayload } from "./teams-file-token";
 import { formatTeamsFileForContext } from "./teams-prompt";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
@@ -1037,6 +1040,42 @@ function teamsLaunchMessageFiles(
   ];
 }
 
+function teamsInputFiles(args: {
+  readonly files: readonly TeamsPromptFile[];
+  readonly activity: TeamsMessageActivity;
+  readonly chatEventId: string;
+  readonly graphAccess: TeamsGraphFileAccess | null;
+}): IntegrationInputFile[] {
+  const { activity, graphAccess } = args;
+  return args.files.flatMap((file): IntegrationInputFile[] => {
+    const graph = file.payload.downloadMode === "graph";
+    if (graph && !graphAccess) {
+      return [];
+    }
+    return [
+      {
+        sourceId: file.fileId,
+        filename: file.name,
+        contentType: file.contentType,
+        provenance: {
+          provider: "teams",
+          installationId: activity.tenantId,
+          messageId: `${activity.conversationId}:${activity.activityId ?? activity.idempotencyKey}`,
+          // A new message must recheck access even for a previously imported URL.
+          externalFileId: graph
+            ? `${args.chatEventId}:${file.upstreamFileId}`
+            : file.upstreamFileId,
+        },
+        resource: {
+          provider: "teams",
+          payload: file.payload,
+          graphAccess: graph ? graphAccess : null,
+        },
+      },
+    ];
+  });
+}
+
 type PersistedTeamsChatMessage =
   | {
       readonly inserted: true;
@@ -1085,25 +1124,31 @@ const persistTeamsChatMessage$ = command(
     );
     signal.throwIfAborted();
 
+    const chatEventId = teamsChatMessageId(args.activity, args.connection.id);
+    const owner = {
+      userId: args.connection.userId,
+      orgId: args.installation.executionOrgId,
+      chatThreadId: route.chatThreadId,
+    };
+    const graphAccess = args.promptFiles.some((file) => {
+      return teamsFileDownloadKind(file.payload) === "graph";
+    })
+      ? await set(
+          teamsGraphFileAccess$,
+          { kind: "chat", ...owner },
+          args.connection.teamsAadObjectId,
+          signal,
+        )
+      : null;
     const assets = await set(
       materializeIntegrationInputAssets$,
       {
-        userId: args.connection.userId,
-        orgId: args.installation.executionOrgId,
-        chatThreadId: route.chatThreadId,
-        files: args.promptFiles.map((file): IntegrationInputFile => {
-          return {
-            sourceId: file.fileId,
-            filename: file.name,
-            contentType: file.contentType,
-            provenance: {
-              provider: "teams" as const,
-              installationId: args.installation.teamsTenantId,
-              messageId: `${args.activity.conversationId}:${args.activity.activityId ?? args.activity.idempotencyKey}`,
-              externalFileId: file.upstreamFileId,
-            },
-            resource: { provider: "teams", payload: file.payload },
-          };
+        ...owner,
+        files: teamsInputFiles({
+          files: args.promptFiles,
+          activity: args.activity,
+          chatEventId,
+          graphAccess,
         }),
       },
       signal,
@@ -1120,7 +1165,6 @@ const persistTeamsChatMessage$ = command(
         assets,
       ),
     });
-    const chatEventId = teamsChatMessageId(args.activity, args.connection.id);
     const eventId = await set(
       resolveAndEnqueueIntegrationChatInput$,
       {

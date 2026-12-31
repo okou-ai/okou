@@ -1,9 +1,10 @@
+import { bindConnectionAction$ } from "./chat-action-binding";
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import type { ConnectorNativeCallback } from "@okouai/api-contracts/validators/connectors";
 import {
-  connectorStartUrl,
+  connectorStartUrl$,
   connectorHttpsReturnState,
   connectorHttpsCallbackUrl,
 } from "./connector-native-return";
@@ -1124,6 +1125,18 @@ const persistCustomConnectorOAuthStart$ = command(
     if (result.oauthStateId === null) {
       throw new Error("Failed to create connector OAuth state");
     }
+    await set(
+      bindConnectionAction$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        customConnectorId: connector.id,
+        accountMutation: args.account,
+      },
+      result.oauthStateId,
+      signal,
+    );
+    signal.throwIfAborted();
     return {
       kind: "ready" as const,
       oauthAttemptId: result.oauthStateId,
@@ -1390,7 +1403,8 @@ export const startCustomConnectorOAuth2$ = command(
     }
     return {
       result: "authorization" as const,
-      authorizationUrl: connectorStartUrl(
+      authorizationUrl: await set(
+        connectorStartUrl$,
         mutationStart.oauthAttemptId,
         prepared.authorizationUrl,
         args.completionBinding,
@@ -1572,7 +1586,8 @@ const startStaticMcpOAuthReauthorization$ = command(
       return mcpOAuthReauthorizationUnavailable("account");
     }
     return {
-      authorizationUrl: connectorStartUrl(
+      authorizationUrl: await set(
+        connectorStartUrl$,
         persisted.oauthAttemptId,
         authorizationUrl,
         args.completionBinding,
@@ -1698,7 +1713,8 @@ export const startCustomConnectorMcpOAuthReauthorization$ = command(
       return mcpOAuthReauthorizationUnavailable("account");
     }
     return {
-      authorizationUrl: connectorStartUrl(
+      authorizationUrl: await set(
+        connectorStartUrl$,
         persisted.oauthAttemptId,
         prepared.authorizationUrl,
         args.completionBinding,

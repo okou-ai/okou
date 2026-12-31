@@ -368,9 +368,11 @@ fn prepare(
     });
     #[cfg(target_os = "linux")]
     let session_source = if retention == RuntimeRetention::TerminalCache {
+        let home = home_path();
         current_name
             .to_str()
             .and_then(crate::session_recovery::current_source)
+            .filter(|source| source.has_present_files(&home))
     } else {
         None
     };

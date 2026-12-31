@@ -11,6 +11,7 @@ struct ComputersView: View {
   let close: (() -> Void)?
   @LoadableValue private var directory: Loadable<ComputerDirectoryRead>
   @LoadableStatus<ComputerDirectoryRead> private var refresh: LoadableState
+  @ResolvedValue private var saved: [SavedComputer]?
   @ResolvedValue private var recent: [UUID: Int]?
   @Environment(\.scenePhase) private var scenePhase
   @State private var detail: UUID?
@@ -22,6 +23,7 @@ struct ComputersView: View {
     self.close = close
     _directory = LoadableValue(task: resources.computers, keepLast: true)
     _refresh = LoadableStatus(task: resources.computers)
+    _saved = ResolvedValue(resources.savedComputers)
     _recent = ResolvedValue(resources.recentAccess)
   }
 
@@ -29,8 +31,16 @@ struct ComputersView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: OkouSpace.md) {
         switch directory {
-        case .loading: OkouLoadingRow("\(computerText("Loading computers…"))")
-        case .hasError:
+        case .loading:
+          if let saved, !saved.isEmpty {
+            savedRows(saved)
+          } else {
+            OkouLoadingRow("\(computerText("Loading computers…"))")
+          }
+        case .hasError(let error):
+          if let saved, !saved.isEmpty, error is URLError {
+            savedRows(saved)
+          }
           ComputerLoadError(resources: resources)
         case .hasData(let list):
           let snapshot = list.directory
@@ -91,9 +101,28 @@ struct ComputersView: View {
       request = nil
       await resources.reload()
     }
-    .onAppear { resources.refresh() }
+    .onAppear {
+      if refresh != .loading { resources.refresh() }
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active, resources.viewer.current == nil { resources.refresh() }
+    }
+  }
+
+  private func savedRows(_ computers: [SavedComputer]) -> some View {
+    VStack(alignment: .leading, spacing: OkouSpace.md) {
+      Text(computerText("My computers"))
+        .font(.okou(.subheadline))
+        .foregroundStyle(OkouColor.mutedForeground)
+      ForEach(computers) { computer in
+        VStack(alignment: .leading) {
+          Text(computer.displayName)
+            .font(.okou(.body))
+          Text(computerText("Status unavailable"))
+            .font(.okou(.subheadline))
+            .foregroundStyle(OkouColor.mutedForeground)
+        }
+      }
     }
   }
 

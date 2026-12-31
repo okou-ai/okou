@@ -1697,17 +1697,22 @@
     },
     "Dismiss": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "忽略" } }
+        "de": { "stringUnit": { "state": "translated", "value": "Ausblenden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Descartar" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ignorer" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "हटाएँ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Abaikan" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ignora" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "閉じる" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "닫기" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Dispensar" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "忽略" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "忽略" } }
       }
     },
     "Automation paused": {
       "localizations": {
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "自动化已暂停" } }
-      }
-    },
-    "Automation enabled": {
-      "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已启用自动化" } }
       }
     },
     "Chat archived": {
@@ -4394,43 +4399,6 @@
         }
       }
     },
-    "Allow microphone access in Settings to dictate.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Erlauben Sie in den Einstellungen den Zugriff auf das Mikrofon, um zu diktieren." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permite el acceso al micrófono en Ajustes para dictar." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autorisez l’accès au micro dans Réglages pour dicter." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "बोलकर लिखने के लिए सेटिंग्स में माइक्रोफ़ोन ऐक्सेस की अनुमति दें।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izinkan akses mikrofon di Pengaturan untuk mendikte." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Consenti l'accesso al microfono in Impostazioni per dettare." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "音声入力を使うには、設定でマイクへのアクセスを許可してください。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "음성 입력을 사용하려면 설정에서 마이크 접근을 허용하세요." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permita o acesso ao microfone nos Ajustes para ditar." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "请在“设置”中允许访问麦克风以使用语音输入。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "請在「設定」中允許取用麥克風以使用語音輸入。" }
-        }
-      }
-    },
     "Allow permission": {
       "extractionState": "manual",
       "localizations": {
@@ -5803,43 +5771,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "取消" }
-        }
-      }
-    },
-    "Cancel dictation": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Diktat abbrechen" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Cancelar dictado" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Annuler la dictée" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "डिक्टेशन रद्द करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Batalkan dikte" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Annulla dettatura" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "音声入力をキャンセル" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "음성 입력 취소" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Cancelar ditado" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "取消语音输入" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "取消語音輸入" }
         }
       }
     },
@@ -8582,43 +8513,6 @@
         }
       }
     },
-    "Couldn't transcribe the recording. Try again.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Die Aufnahme konnte nicht transkribiert werden. Versuchen Sie es erneut." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "No se pudo transcribir la grabación. Inténtalo de nuevo." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Impossible de transcrire l’enregistrement. Réessayez." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "रिकॉर्डिंग ट्रांसक्राइब नहीं हो सकी। फिर कोशिश करें।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tidak dapat mentranskripsi rekaman. Coba lagi." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Impossibile trascrivere la registrazione. Riprova." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "録音を文字起こしできませんでした。もう一度お試しください。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "녹음을 텍스트로 변환할 수 없습니다. 다시 시도하세요." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Não foi possível transcrever a gravação. Tente novamente." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "无法转写录音。请重试。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "無法轉寫錄音。請再試一次。" }
-        }
-      }
-    },
     "Create a logo for my business": {
       "extractionState": "stale",
       "localizations": {
@@ -9492,80 +9386,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "圖表。用兩指縮放，或點兩下。" }
-        }
-      }
-    },
-    "Dictate a message": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Nachricht diktieren" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Dictar un mensaje" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Dicter un message" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "बोलकर संदेश लिखें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Diktekan pesan" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Detta un messaggio" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "メッセージを音声入力" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "메시지 음성 입력" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Ditar uma mensagem" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "语音输入消息" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "語音輸入訊息" }
-        }
-      }
-    },
-    "Dictation": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Diktat" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Dictado" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Dictée" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "डिक्टेशन" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Dikte" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Dettatura" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "音声入力" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "음성 입력" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Ditado" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "语音输入" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "語音輸入" }
         }
       }
     },
@@ -10966,6 +10786,43 @@
         }
       }
     },
+    "Favorited": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Als Favorit markiert" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "En favoritos" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Dans les favoris" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "पसंदीदा में जोड़ा गया" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Ditambahkan ke favorit" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Nei preferiti" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "お気に入りに追加済み" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "즐겨찾기에 추가됨" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Nos favoritos" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已收藏" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已收藏" }
+        }
+      }
+    },
     "File": {
       "localizations": {
         "de": {
@@ -12134,43 +11991,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "收件匣" }
-        }
-      }
-    },
-    "Insert transcription": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Transkription einfügen" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Insertar transcripción" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Insérer la transcription" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "ट्रांसक्रिप्शन डालें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Sisipkan transkripsi" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Inserisci trascrizione" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "文字起こしを挿入" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "변환된 텍스트 삽입" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Inserir transcrição" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "插入转写文本" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "插入轉寫文字" }
         }
       }
     },
@@ -15495,43 +15315,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "沒有結果" }
-        }
-      }
-    },
-    "No speech detected.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Keine Sprache erkannt." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "No se ha detectado voz." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Aucune parole détectée." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "कोई आवाज़ नहीं मिली।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tidak ada suara yang terdeteksi." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Nessuna voce rilevata." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "音声が検出されませんでした。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "음성이 감지되지 않았습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Nenhuma fala detectada." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "未检测到语音。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "未偵測到語音。" }
         }
       }
     },
@@ -24048,43 +23831,6 @@
         }
       }
     },
-    "Transcribing…": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Wird transkribiert…" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Transcribiendo…" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Transcription…" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "ट्रांसक्राइब हो रहा है…" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Mentranskripsi…" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Trascrizione…" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "文字起こし中…" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "텍스트로 변환 중…" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Transcrevendo…" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "正在转写…" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "正在轉寫…" }
-        }
-      }
-    },
     "Translation": {
       "extractionState": "manual",
       "localizations": {
@@ -25929,43 +25675,6 @@
         }
       }
     },
-    "Voice input isn't included in this workspace's plan.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Die Spracheingabe ist im Tarif dieses Arbeitsbereichs nicht enthalten." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "La entrada de voz no está incluida en el plan de este espacio de trabajo." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "La saisie vocale n’est pas incluse dans le forfait de cet espace de travail." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "वॉइस इनपुट इस वर्कस्पेस के प्लान में शामिल नहीं है।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Input suara tidak termasuk dalam paket ruang kerja ini." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "L'input vocale non è incluso nel piano di quest'area di lavoro." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "このワークスペースのプランには音声入力が含まれていません。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "이 워크스페이스의 요금제에는 음성 입력이 포함되어 있지 않습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "A entrada de voz não está incluída no plano deste espaço de trabalho." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "此工作区的套餐不包含语音输入。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "此工作區的方案不包含語音輸入。" }
-        }
-      }
-    },
     "Wait for the current run to finish, then allow.": {
       "localizations": {
         "de": {
@@ -27190,80 +26899,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "昨天" }
-        }
-      }
-    },
-    "Your voice input limit has been reached.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Du hast dein Limit für die Spracheingabe erreicht." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Has alcanzado el límite de entrada de voz." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Vous avez atteint la limite de saisie vocale." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "आप वॉइस इनपुट की सीमा तक पहुँच गए हैं।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Anda telah mencapai batas input suara." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Hai raggiunto il limite per l’input vocale." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "音声入力の上限に達しました。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "음성 입력 한도에 도달했습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Você atingiu o limite de entrada de voz." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已达到语音输入上限。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "已達到語音輸入上限。" }
-        }
-      }
-    },
-    "You've reached today's voice input limit.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Sie haben das heutige Limit für die Spracheingabe erreicht." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Has alcanzado el límite de entrada de voz de hoy." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Vous avez atteint la limite de saisie vocale du jour." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "आप आज की वॉइस इनपुट सीमा तक पहुँच गए हैं।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Anda telah mencapai batas input suara hari ini." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Hai raggiunto il limite di input vocale di oggi." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "本日の音声入力の上限に達しました。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "오늘의 음성 입력 한도에 도달했습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Você atingiu o limite de entrada de voz de hoje." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "你已达到今日的语音输入上限。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "你已達到今日的語音輸入上限。" }
         }
       }
     },

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
+import ai.okou.android.api.httpError
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -10,6 +11,7 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class ComposerSkillCatalogTest {
     private val project = SkillProject(CHAT_PROJECT, "host", "/repo")
     private val changes = MutableSharedFlow<ChatChanges>()
@@ -37,13 +39,82 @@ internal class ComposerSkillCatalogTest {
         ComposerSkillCatalog(backgroundScope, read, changes, { true }, { throw it }, clock)
 
     @Test
+    fun resumeAndResyncCannotExtendAnExhaustedProjectRead() = runTest {
+        val times = mutableListOf<Long>()
+        val last = CompletableDeferred<Unit>()
+        val catalog = catalog {
+            times += currentTime
+            if (times.size == 3) last.await()
+            if (times.size <= 3) throw httpError(429, retryAfter = 9)
+            result
+        }
+        val visit = catalog.Visit(project)
+        fun observe() = backgroundScope.launch { visit.results.collect {} }
+        val first = observe()
+        advanceTimeBy(1_000)
+        first.cancelAndJoin()
+        advanceTimeBy(1_000)
+        val resumed = observe()
+        advanceTimeBy(16_000)
+        runCurrent()
+        changes.emit(ChatChanges(resync = true))
+        runCurrent()
+        last.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertEquals(ComposerSkills.Failed, catalog.initial(project))
+
+        changes.emit(ChatChanges(workspaceSkills = true))
+        runCurrent()
+        assertTrue(catalog.contains(project, target))
+        resumed.cancelAndJoin()
+        assertFalse(catalog.contains(project, target))
+        assertTrue(catalog.initial(project) is ComposerSkills.Loaded)
+        changes.emit(ChatChanges(workspaceSkills = true))
+        runCurrent()
+        assertEquals(ComposerSkills.Loading, catalog.initial(project))
+        assertEquals(4, times.size)
+        visit.close()
+    }
+
+    @Test
+    fun onlyTheLastVisitReleasesTheProjectRetry() = runTest {
+        val times = mutableListOf<Long>()
+        val catalog = catalog {
+            times += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        val first = catalog.Visit(project)
+        val second = catalog.Visit(project)
+        val one = backgroundScope.launch { first.results.collect {} }
+        val two = backgroundScope.launch { second.results.collect {} }
+        advanceTimeBy(1_000)
+        one.cancelAndJoin()
+        first.close()
+        advanceTimeBy(9_000)
+        assertEquals(listOf(0L, 9_000L), times)
+        two.cancelAndJoin()
+        second.close()
+
+        val next = catalog.Visit(project)
+        val reader = backgroundScope.launch { next.results.collect {} }
+        runCurrent()
+        assertEquals(listOf(0L, 9_000L, 10_000L), times)
+        reader.cancelAndJoin()
+        advanceTimeBy(10_000)
+        assertEquals(3, times.size)
+        next.close()
+    }
+
+    @Test
     fun refreshFailureKeepsTheOldTargetUntilAccessIsWithdrawn() = runTest {
         var status = 200
         val catalog = catalog {
             if (status != 200) throw ApiFailure.Http(status, null, null, null)
             result
         }
-        val visit = backgroundScope.launch { catalog.observe(project).collect {} }
+        val visit = catalog.Visit(project)
+        val reader = backgroundScope.launch { visit.results.collect {} }
         testScheduler.runCurrent()
         status = 400
         changes.emit(ChatChanges(resync = true))
@@ -55,7 +126,8 @@ internal class ComposerSkillCatalogTest {
         testScheduler.runCurrent()
         assertNull(catalog.initial(project))
         assertFalse(catalog.contains(project, target))
-        visit.cancelAndJoin()
+        reader.cancelAndJoin()
+        visit.close()
         assertEquals(ComposerSkills.Loading, catalog.initial(project))
     }
 

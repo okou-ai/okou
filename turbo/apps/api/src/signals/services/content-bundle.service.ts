@@ -5,15 +5,11 @@ import {
   type ContentBundleFile,
 } from "@okouai/core/content-bundle";
 import { env } from "../../lib/env";
-import { checkS3ObjectExists$, putImmutableS3Object } from "../external/s3";
+import { checkS3ObjectExists$, putImmutableS3Object$ } from "../external/s3";
 
 /** Shared immutable bytes are retained; an unsuccessful publisher must never delete them. */
 export const publishContentBundle$ = command(
-  async (
-    { get, set },
-    files: readonly ContentBundleFile[],
-    signal: AbortSignal,
-  ) => {
+  async ({ set }, files: readonly ContentBundleFile[], signal: AbortSignal) => {
     const prepared = await prepareContentBundle(files);
     signal.throwIfAborted();
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
@@ -23,14 +19,15 @@ export const publishContentBundle$ = command(
     const exists = await set(checkS3ObjectExists$, bucket, key, signal);
     signal.throwIfAborted();
     if (!exists) {
-      await get(
-        putImmutableS3Object(
+      await set(
+        putImmutableS3Object$,
+        {
           bucket,
           key,
-          prepared.archive,
-          "application/gzip",
-          signal,
-        ),
+          body: prepared.archive,
+          contentType: "application/gzip",
+        },
+        signal,
       );
     }
     signal.throwIfAborted();

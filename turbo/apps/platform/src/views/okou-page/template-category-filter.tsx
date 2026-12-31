@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import {
   cn,
   ScrollArea,
@@ -14,21 +13,12 @@ import { SCROLL_FADE_Y_START_WHEN_OVERFLOWING } from "./scroll-fade.ts";
 /**
  * A category is the shared plain tab, with the type, radius and selected
  * layer every plain tab and segment carries, rather than a pill of its own:
- * it narrows the choices below instead of switching what the tray offers, and
- * having no tab shape of its own already keeps it a step lighter than the
- * tray's tabs. Selection changes only colour and fill, so choosing a category
- * never resizes one or shifts the line. The ring is inset, so the line's
- * horizontal scroller cannot clip it.
+ * it narrows the choices below instead of switching what the page offers.
+ * Selection changes only colour and fill, so choosing a category never resizes
+ * one or shifts the line. The ring is inset, so the line's horizontal scroller
+ * cannot clip it.
  */
 const CATEGORY_TAB = "focus-visible:ring-inset";
-
-/**
- * The window under a category line: the tray's window less the line and the
- * gap under it, so a catalog with categories keeps the tray's height. The
- * window takes that gap back inside (see `CapabilityTrayBody`), so covers
- * scroll out from the foot of the line.
- */
-const CATEGORY_FILTER_BODY = "h-[calc(var(--capability-tray-body)_-_2.25rem)]";
 
 /**
  * A template page is a column: its lines stay at the top and only the catalog
@@ -69,8 +59,8 @@ export interface TemplatePage {
 }
 
 /** The words a page search is looking for, or "" when it shows everything. */
-export function templatePageQuery(page: TemplatePage | undefined) {
-  return page?.query.trim() ?? "";
+export function templatePageQuery(page: TemplatePage) {
+  return page.query.trim();
 }
 
 /**
@@ -106,15 +96,12 @@ export function TemplateSearchResults({
   count,
   children,
 }: {
-  readonly page: TemplatePage | undefined;
+  readonly page: TemplatePage;
   readonly catalogReady: boolean;
   readonly count: number;
   readonly children: ReactNode;
 }) {
-  return page &&
-    templatePageQuery(page) !== "" &&
-    catalogReady &&
-    count === 0 ? (
+  return templatePageQuery(page) !== "" && catalogReady && count === 0 ? (
     <TemplateSearchEmpty />
   ) : (
     children
@@ -156,13 +143,11 @@ export function TemplatePageHeader({
  * tray can still take its catalog's height up to the tray's limit.
  */
 export function TemplateCategoryBody({
-  page,
   children,
 }: {
-  readonly page?: TemplatePage;
   readonly children: ReactNode;
 }) {
-  return page ? (
+  return (
     <ScrollArea.Root className={cn("relative", TEMPLATE_PAGE_FILL)}>
       <ScrollArea.Viewport
         focusable={false}
@@ -181,32 +166,20 @@ export function TemplateCategoryBody({
       </ScrollArea.Viewport>
       <ScrollBar />
     </ScrollArea.Root>
-  ) : (
-    <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
-      {children}
-    </CapabilityTrayBody>
   );
 }
 
 /**
- * A catalog's own categories, as one line at the top of its panel. In the
- * legacy tray a `search` field ends the line, narrower in a narrow tray so the
- * categories keep most of it; a page keeps its search on its first line.
- *
- * The line keeps 4px above and below for a category's focus ring, taken back
- * with a negative margin, so it stands 32px tall; the panel under it takes
- * `CATEGORY_FILTER_BODY` for its window.
+ * A catalog's own categories, as one line at the top of its page under the
+ * title/type header line.
  */
 export function TemplateCategoryFilter<Value extends string>({
-  page,
   label,
   categories,
   value,
   onValueChange,
-  search,
   children,
 }: {
-  readonly page?: TemplatePage;
   readonly label: string;
   readonly categories: readonly {
     readonly value: Value;
@@ -214,16 +187,13 @@ export function TemplateCategoryFilter<Value extends string>({
   }[];
   readonly value: Value;
   readonly onValueChange: (value: Value) => void;
-  readonly search?: ReactNode;
   /** The active category's panel, as a single `TabsContent`. */
   readonly children: ReactNode;
 }) {
   const list = (
     <TabsList
       variant="plain"
-      // On the page one selection slides between categories; the legacy tray
-      // keeps filling the active tab.
-      indicator={!!page}
+      indicator
       activateOnFocus
       aria-label={label}
       className="-my-1 h-10 min-w-0 flex-1 justify-start gap-1 overflow-x-auto py-1 [scrollbar-width:none]"
@@ -232,9 +202,7 @@ export function TemplateCategoryFilter<Value extends string>({
         return (
           <TabsTrigger
             key={category.value}
-            ref={
-              page && category.value === value ? revealTemplateTab : undefined
-            }
+            ref={category.value === value ? revealTemplateTab : undefined}
             value={category.value}
             className={CATEGORY_TAB}
           >
@@ -248,32 +216,19 @@ export function TemplateCategoryFilter<Value extends string>({
     <Tabs
       value={value}
       onValueChange={(next: Value, details) => {
-        // The tray and the page both reuse the active category's viewport.
         resetTemplateScroll(details.event);
-        if (page && details.event.target instanceof Element) {
+        if (details.event.target instanceof Element) {
           revealTemplateTab(
             details.event.target.closest<HTMLElement>('[role="tab"]'),
           );
         }
         onValueChange(next);
       }}
-      className={cn(
-        "@container flex min-w-0 flex-col",
-        page ? "min-h-0 flex-1" : "gap-4",
-      )}
+      className="@container flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      {page ? (
-        <TemplatePageHeader>
-          {categories.length > 1 ? list : null}
-        </TemplatePageHeader>
-      ) : (
-        <div className="flex min-w-0 items-center gap-3">
-          {list}
-          {search !== undefined && (
-            <div className="w-28 shrink-0 @lg:w-40">{search}</div>
-          )}
-        </div>
-      )}
+      <TemplatePageHeader>
+        {categories.length > 1 ? list : null}
+      </TemplatePageHeader>
       {children}
     </Tabs>
   );

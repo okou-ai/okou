@@ -6,7 +6,11 @@ import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.httpError
 import ai.okou.android.completeOnExit
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,6 +18,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class BankingStatusReadTest {
     private val key = BankingCardKey.forCard(bankingRequest, "message", bankingUrl)
+    private val other = BankingCardKey.forCard(bankingRequest, "other", bankingUrl)
     private val resync = ChatChanges(resync = true)
     private val accessChanged = ChatChanges(bankingAccess = true)
     private val active = bankingStatusFixture(granted = true)
@@ -24,6 +29,7 @@ internal class BankingStatusReadTest {
     private val sessions = mutableListOf<ApiFailure>()
 
     private fun TestScope.model(
+        scope: CoroutineScope = this,
         saveGrant: suspend () -> BankingWorkspaceSnapshot = { error("Unexpected save") },
         read: suspend () -> BankingWorkspaceSnapshot,
     ): BankingActionModel {
@@ -47,7 +53,7 @@ internal class BankingStatusReadTest {
 
                 override suspend fun revoke() = error("Unexpected revoke")
             }
-        return BankingActionModel(service, continuation, {}, { sessions += it }, this)
+        return BankingActionModel(service, continuation, {}, { sessions += it }, scope)
     }
 
     private fun TestScope.openReview(
@@ -59,6 +65,59 @@ internal class BankingStatusReadTest {
         assertTrue(model.openEditor(key, bankingRequest))
         model.activate(key)
         return model
+    }
+
+    @Test
+    fun distinctCardsShareAnInFlightReadButRefreshAfterItSettles() = runTest {
+        val read = SuspendGate()
+        val model =
+            model(scope = this + UnconfinedTestDispatcher(testScheduler)) {
+                if (times.size == 1) {
+                    read.hold()
+                    active
+                } else revoked
+            }
+        completeOnExit(read.release) {
+            model.activate(key)
+            assertTrue(read.started.isCompleted)
+            model.activate(other)
+        }
+        advanceUntilIdle()
+        assertEquals(1, times.size)
+        assertEquals(active, model.currentCard(key, bankingRequest).workspace.status)
+        assertEquals(active, model.currentCard(other, bankingRequest).workspace.status)
+
+        model.deactivate(other)
+        model.activate(other)
+        advanceUntilIdle()
+        assertEquals(2, times.size)
+        assertEquals(revoked, model.state.value.status)
+    }
+
+    @Test
+    fun cardActivatedDuringSaveRequestsFreshStatusAfterTheWrite() = runTest {
+        val save = SuspendGate()
+        val model =
+            model(
+                saveGrant = {
+                    save.hold()
+                    active
+                },
+            ) {
+                if (times.size == 1) bankingStatusFixture() else revoked
+            }
+        model.activate(key)
+        runCurrent()
+        completeOnExit(save.release) {
+            model.saveGrant(bankingRequest, setOf(BANK_ACCOUNT), BankingGrantDuration.VALUE_7D)
+            save.started.await()
+            model.activate(other)
+            runCurrent()
+            assertEquals(1, times.size)
+        }
+        advanceUntilIdle()
+        assertEquals(2, times.size)
+        assertEquals(revoked, model.state.value.status)
     }
 
     @Test
@@ -84,6 +143,55 @@ internal class BankingStatusReadTest {
         advanceUntilIdle()
         assertEquals(0, continuation.attempts.get())
         assertEquals(2, times.size)
+    }
+
+    @Test
+    fun inheritedChecksCannotBeSavedDuringOrAfterRevocation() = runTest {
+        val refresh = SuspendGate()
+        val model = openReview {
+            refresh.hold()
+            revoked
+        }
+        model.beginChange(key, checkNotNull(active.grant))
+        assertEquals(setOf(BANK_ACCOUNT), model.state.value.editor?.selectedAccountIds)
+        completeOnExit(refresh.release) {
+            model.onChatChanges(accessChanged)
+            refresh.started.await()
+            model.saveEditorGrant(key)
+            assertTrue(model.state.value.reading)
+        }
+        advanceUntilIdle()
+        assertEquals(revoked, model.state.value.status)
+        assertEquals(emptySet<String>(), model.state.value.editor?.selectedAccountIds)
+        model.saveEditorGrant(key)
+        advanceUntilIdle()
+        assertEquals(0, continuation.attempts.get())
+    }
+
+    @Test
+    fun refreshNeverRechecksDeselectedOrReturningAccounts() = runTest {
+        val connection = checkNotNull(active.connection)
+        val checking = connection.accounts.single()
+        val savings = checking.copy(id = BANK_REPAIR_ACCOUNT, name = "Savings")
+        var accounts = listOf(checking, savings)
+        val model = openReview { active.copy(connection = connection.copy(accounts = accounts)) }
+        model.beginChange(key, checkNotNull(active.grant))
+        model.toggleAccount(key, checking.id, false)
+        model.refresh()
+        advanceUntilIdle()
+        assertEquals(emptySet<String>(), model.state.value.editor?.selectedAccountIds)
+
+        model.toggleAccount(key, checking.id, true)
+        model.toggleAccount(key, savings.id, true)
+        assertEquals(setOf(checking.id, savings.id), model.state.value.editor?.selectedAccountIds)
+        accounts = listOf(checking.copy(repairRequired = true))
+        model.refresh()
+        advanceUntilIdle()
+        assertEquals(emptySet<String>(), model.state.value.editor?.selectedAccountIds)
+        accounts = listOf(checking, savings)
+        model.refresh()
+        advanceUntilIdle()
+        assertEquals(emptySet<String>(), model.state.value.editor?.selectedAccountIds)
     }
 
     @Test
@@ -199,15 +307,111 @@ internal class BankingStatusReadTest {
 
     @Test
     fun resyncDoesNotRestartRateLimitedStatusReads() = runTest {
-        val model = model { throw httpError(429, retryAfter = 9) }
-        model.activate(key)
-        advanceTimeBy(1_000L)
-        model.onChatChanges(resync)
+        val last = SuspendGate()
+        val model = model {
+            if (times.size == 3) last.hold()
+            throw httpError(429, retryAfter = 9)
+        }
+        completeOnExit(last.release) {
+            model.activate(key)
+            advanceTimeBy(1_000L)
+            model.onChatChanges(resync)
+            last.started.await()
+            model.onChatChanges(resync)
+        }
         advanceUntilIdle()
 
         assertEquals(listOf(0L, 9_000L, 18_000L), times)
         assertTrue(model.state.value.failed)
         assertFalse(model.state.value.reading)
+    }
+
+    @Test fun pauseDuringFirstStatusWaitKeepsBothRetries() = checkStatusPause(1_000L)
+
+    @Test fun pauseDuringSecondStatusWaitKeepsOnlyTheLastRetry() = checkStatusPause(10_000L)
+
+    private fun checkStatusPause(pauseAt: Long) = runTest {
+        val model = model { throw httpError(429, retryAfter = 9) }
+        model.activate(key)
+        advanceTimeBy(pauseAt)
+        model.deactivate(key)
+        advanceTimeBy(1_000L)
+        model.activate(key)
+        advanceUntilIdle()
+
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertTrue(model.state.value.failed)
+        assertFalse(model.state.value.reading)
+    }
+
+    @Test
+    fun statusRetriesWhileOneObserverRemainsAndRecoversAfterAHiddenDeadline() = runTest {
+        val model = model {
+            if (times.size <= 2) throw httpError(429, retryAfter = 9)
+            active
+        }
+        model.activate(key)
+        model.activate(key)
+        advanceTimeBy(1_000L)
+        model.deactivate(key)
+        advanceTimeBy(9_000L)
+        model.deactivate(key)
+        advanceTimeBy(10_000L)
+        assertEquals(listOf(0L, 9_000L), times)
+
+        model.activate(key)
+        runCurrent()
+        assertEquals(listOf(0L, 9_000L, 20_000L), times)
+        assertEquals(active, model.state.value.status)
+    }
+
+    @Test
+    fun lastObserverCancelsADispatchedRetryWithoutRestoringAnInvalidGrant() = runTest {
+        var cancelled = false
+        val model = model {
+            when (times.size) {
+                1 -> active
+                2 -> throw httpError(429, retryAfter = 9)
+                3 ->
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled = true
+                    }
+                else -> revoked
+            }
+        }
+        model.activate(key)
+        runCurrent()
+        model.onChatChanges(accessChanged)
+        advanceTimeBy(10_000L)
+        model.deactivate(key)
+        runCurrent()
+        assertTrue(cancelled)
+        assertTrue(model.state.value.grantInvalidated)
+
+        model.activate(key)
+        runCurrent()
+        assertEquals(revoked, model.state.value.status)
+        assertFalse(model.state.value.grantInvalidated)
+    }
+
+    @Test
+    fun statusWaitBelongsToTheWorkspaceAcrossCardChanges() = runTest {
+        val first = model(scope = backgroundScope) { throw httpError(429, retryAfter = 9) }
+        first.activate(key)
+        advanceTimeBy(1_000L)
+        first.deactivate(key)
+        first.activate(other)
+        advanceTimeBy(9_000L)
+        assertEquals(listOf(0L, 9_000L), times)
+
+        backgroundScope.cancel()
+        val next = model { active }
+        next.activate(key)
+        advanceTimeBy(10_000L)
+        assertEquals(listOf(0L, 9_000L, 10_000L), times)
+        assertEquals(active, next.state.value.status)
     }
 
     @Test

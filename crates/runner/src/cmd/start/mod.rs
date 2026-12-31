@@ -707,12 +707,17 @@ async fn run_start_observed(
     } else {
         None
     };
+    let telemetry = if local_group_dir.is_none() {
+        runner_remote::telemetry::Sink::from_env(runner_client_session_id)
+    } else {
+        None
+    };
     let guest_rpc = local_group_dir.is_none().then(|| {
         let mut runtime = crate::guest_rpc::Runtime::new(usage);
         if let Some(browser) = &browser {
             runtime = runtime.with_browser(Arc::clone(browser));
         }
-        runtime.telemetry = runner_remote::telemetry::Sink::from_env(runner_client_session_id);
+        runtime.telemetry = telemetry.as_ref().map(|(sink, _)| sink.clone());
         runtime.debug_events = debug_events.as_ref().map(|(sink, _)| sink.clone());
         runtime
     });
@@ -896,6 +901,11 @@ async fn run_start_observed(
         telemetry.flush().await;
     }
     tokio::join!(
+        async {
+            if let Some((_, guard)) = telemetry {
+                guard.shutdown().await;
+            }
+        },
         async {
             if let Some((_, guard)) = debug_events {
                 guard.shutdown().await;

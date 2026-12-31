@@ -1,11 +1,14 @@
 "use strict";
 const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
 const { test } = require("node:test");
 const {
   accountRequest,
   computerRequest,
+  settingRequest,
   connectorHandoff,
   configureNavigation,
+  installAppLinks,
   canOpenExternal,
   secure,
   trustedFrame,
@@ -14,6 +17,7 @@ const {
   canNavigate,
   commandWAction,
   acceptsIdentity,
+  watchChatPage,
   isNewVersion,
   canRefresh,
 } = require("./policy.cjs");
@@ -25,16 +29,173 @@ const externalLinks = [
   "http://device.local:8080/setup?step=1#network",
   "https://example.org/path?q=a%20b#details",
 ];
+const appLinks = [
+  "mailto:contact@example.org",
+  "mailto:join+test@example.org?subject=01234567&body=01234567",
+  "sms:+14155550186",
+  "sms:+14155550186?body=01234567",
+  "slack://open",
+  "slack://open?team=T123",
+  "slack://channel?team=T123&id=C456",
+  "discord://-/channels/123456789012345678",
+];
 const blockedLinks = [
   "http://user@192.168.4.1/",
   "http://:password@device.local/",
   "https://user:password@example.org/",
   "file:///tmp/file",
-  "mailto:contact@example.org",
+  ...appLinks,
   "javascript:void(0)",
   "data:text/plain,example",
   "not a URL",
 ];
+
+function chatPage(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const contents = new EventEmitter();
+  contents.getURL = () => contents.mainFrame.url;
+  const start = () =>
+    contents.emit("did-start-navigation", { isMainFrame: true });
+  const commit = (status = 200) => {
+    contents.mainFrame = { url: origin };
+    contents.emit("did-navigate", {}, origin, status);
+    return { sender: contents, senderFrame: contents.mainFrame };
+  };
+  const failures = [];
+  const causes = [];
+  const retries = [];
+  const page = watchChatPage(
+    contents,
+    origin,
+    { userId: "user", orgId: "org" },
+    () => {},
+    (reason, cause, retry) => {
+      failures.push(reason);
+      causes.push(cause);
+      if (retry) retries.push(retry);
+    },
+  );
+  start();
+  const first = commit();
+  assert.ok(page.verify(first, "user", "org"));
+  return { contents, page, start, commit, first, failures, causes, retries };
+}
+
+test("every full navigation gets its own verification deadline", (t) => {
+  const { contents, page, start, commit, first, failures } = chatPage(t);
+  contents.emit("did-start-navigation", { isMainFrame: false });
+  contents.emit("did-start-navigation", {
+    isMainFrame: true,
+    isSameDocument: true,
+  });
+  t.mock.timers.tick(61_000);
+  assert.ok(page.ready());
+  start();
+  assert.equal(page.ready(), false);
+  assert.equal(page.verify(first, "user", "org"), false);
+  page.failed(first);
+  t.mock.timers.tick(59_999);
+  start();
+  contents.emit("did-fail-load", {}, -3, "", origin, true);
+  contents.emit("did-fail-load", {}, -2, "", origin, false);
+  const current = commit();
+  contents.emit("did-finish-load");
+  assert.equal(page.verify(first, "user", "org"), false);
+  page.failed(first);
+  t.mock.timers.tick(59_999);
+  assert.deepEqual(failures, []);
+  t.mock.timers.tick(1);
+  assert.equal(page.verify(current, "user", "org"), false);
+  page.failed(current);
+  start();
+  assert.equal(page.verify(commit(), "user", "org"), false);
+  assert.deepEqual(failures, ["failed"]);
+});
+
+test("retry after a timeout still requires the original workspace", (t) => {
+  const { page, contents, start, commit, failures, retries } = chatPage(t);
+  const thread = origin + "/chats/current";
+  contents.mainFrame.url = thread;
+  start();
+  const expired = commit();
+  t.mock.timers.tick(60_000);
+  const destinations = [];
+  contents.loadURL = (url) => {
+    destinations.push(url);
+    start();
+  };
+  const retry = retries.shift();
+  assert.ok(retry);
+  retry();
+  assert.deepEqual(destinations, [thread]);
+  assert.equal(page.verify(expired, "user", "org"), false);
+  assert.equal(page.verify(commit(), "user", "other"), false);
+  assert.deepEqual(failures, ["failed", "auth-failed"]);
+  assert.equal(retries.length, 0);
+});
+
+test("a renderer exit on the offline page ends recovery", (t) => {
+  const { contents, start, commit, causes, retries } = chatPage(t);
+  start();
+  commit(503);
+  const retry = retries.shift();
+  assert.ok(retry);
+  start();
+  commit();
+  contents.emit("render-process-gone");
+  assert.deepEqual(causes, ["http=503", "renderer"]);
+  assert.equal(retries.length, 0);
+  contents.loadURL = () => assert.fail("A retired page cannot navigate");
+  retry();
+});
+
+test("verified reloads cancel the deadline and preserve auth recovery", (t) => {
+  const { page, start, commit, failures } = chatPage(t);
+  start();
+  const current = commit();
+  assert.ok(page.verify(current, "user", "org"));
+  t.mock.timers.tick(60_000);
+  assert.ok(page.ready());
+  page.failed(current);
+  assert.equal(page.ready(), false);
+  assert.deepEqual(failures, ["auth-failed"]);
+});
+
+test("a retired or stalled page cannot report a failure for its successor", (t) => {
+  const { contents, page, start, commit, failures } = chatPage(t);
+  start();
+  const pending = commit();
+  contents.emit("destroyed");
+  t.mock.timers.tick(60_000);
+  page.failed(pending);
+  assert.equal(page.verify(pending, "user", "org"), false);
+  assert.deepEqual(failures, []);
+});
+
+test("a missing entry script offers retry without refreshing credentials", (t) => {
+  const { page, start, commit, failures } = chatPage(t);
+  start();
+  const current = commit();
+  page.failed(current, "load");
+  assert.deepEqual(failures, ["failed"]);
+  assert.equal(page.verify(current, "user", "org"), false);
+});
+
+for (const [status, user, org] of [
+  [503, "user", "org"],
+  [200, "other", "org"],
+  [200, "user", "other"],
+]) {
+  test(`reject reload with HTTP ${status}, ${user} and ${org}`, (t) => {
+    const { page, start, commit, failures } = chatPage(t);
+    start();
+    assert.equal(page.verify(commit(status), user, org), false);
+    assert.equal(page.ready(), false);
+    assert.deepEqual(failures, [status === 503 ? "failed" : "auth-failed"]);
+    t.mock.timers.tick(60_000);
+    assert.deepEqual(failures, [status === 503 ? "failed" : "auth-failed"]);
+  });
+}
 
 test("account changes are scoped to the verified workspace and one specific destination", () => {
   const current = "org_A";
@@ -192,7 +353,18 @@ test("the Clerk origin is navigable only within the initial handoff", () => {
     false,
   );
 });
-test("Command-W returns to home before a separate press closes chat", () => {
+test("Command-W closes a main tab even on Home and ignores held keys", () => {
+  const input = { type: "keyDown", meta: true, key: "w" };
+  for (const path of ["/chats/123?panel=files", "/projects/123", "/"]) {
+    const contents = { getURL: () => origin + path };
+    assert.equal(commandWAction(input, contents, origin, true), "closeTab");
+    assert.equal(
+      commandWAction({ ...input, isAutoRepeat: true }, contents, origin, true),
+      "ignore",
+    );
+  }
+});
+test("Without a closable tab Command-W returns home before a separate press closes chat", () => {
   const input = { type: "keyDown", meta: true, key: "w" };
   let url = origin + "/chats/123?panel=files#message";
   const contents = { getURL: () => url };
@@ -223,7 +395,7 @@ test("other shortcuts and the sign-in handoff keep their default behavior", () =
     );
   }
   const clerk = { getURL: () => "https://clerk.okou.ai/transfer" };
-  assert.equal(commandWAction(input, clerk, origin), null);
+  assert.equal(commandWAction(input, clerk, origin, true), null);
 });
 test("a different account or workspace cannot reuse this window", () => {
   const config = { userId: "u", orgId: "a" };
@@ -318,14 +490,8 @@ test("computer requests accept panel names or a single typed viewer target", () 
     "logs",
     "settings",
     "updates",
-    "online",
-    "offline",
     "accessMenu",
     "installChrome",
-    "stopAllProfiles",
-    "confirmSignOut",
-    "confirmWorkspace",
-    "confirmSync",
     "keepAwake",
     "allowSleep",
     "enableAccessibility",
@@ -339,6 +505,7 @@ test("computer requests accept panel names or a single typed viewer target", () 
   for (const action of [
     "show\nfailed",
     "signOut",
+    "switchWorkspace",
     "grant",
     "exec",
     {},
@@ -348,18 +515,41 @@ test("computer requests accept panel names or a single typed viewer target", () 
   }
 });
 
-test("only Chrome profile prompts accept a single profile ID", () => {
+test("only the settings channel accepts Chrome edits, stops and reconnects", () => {
   const profileId = "95460738-d1e0-443c-935b-47bdeedb4926";
-  for (const action of ["renameProfile", "stopProfile"]) {
-    assert.deepEqual(computerRequest(action, profileId), { action, profileId });
-    for (const invalid of [undefined, [profileId], "Work", ""]) {
-      assert.equal(computerRequest(action, invalid), null);
-    }
-    assert.equal(computerRequest(action, profileId, "name"), null);
+  const save = {
+    action: "saveChromeName",
+    profileId,
+    profileName: "🎾".repeat(40),
+  };
+  assert.deepEqual(settingRequest(save), save);
+  for (const profileName of [
+    "",
+    " ",
+    "\ninvalid",
+    "a\tb",
+    "🎾".repeat(41),
+    4,
+    undefined,
+  ]) {
+    assert.equal(settingRequest({ ...save, profileName }), null);
   }
+  assert.equal(settingRequest({ ...save, profileId: "wrong" }), null);
+  const stop = { action: "stopChromeProfile", profileId };
+  assert.deepEqual(settingRequest(stop), stop);
+  assert.equal(settingRequest({ ...stop, profileName: "Work" }), null);
+  assert.equal(settingRequest({ action: stop.action }), null);
+  for (const action of ["goOnline", "stopAllChrome", "revealChrome"]) {
+    assert.deepEqual(settingRequest({ action }), { action });
+    assert.equal(settingRequest({ action, profileId }), null);
+    assert.equal(computerRequest(action), null);
+  }
+  assert.equal(computerRequest(save.action, profileId, save.profileName), null);
+  assert.equal(computerRequest(save.action, profileId), null);
+  assert.equal(computerRequest(stop.action, profileId), null);
+  assert.equal(settingRequest({ action: "grant" }), null);
 });
 
-const { EventEmitter } = require("node:events");
 const { installContextMenu } = require("./context-menu.cjs");
 
 test("only a terminal can target a specific shell on a specific computer", () => {
@@ -422,6 +612,122 @@ test("separate links leave chat once, while navigation and sign-in stay in the a
   assert.deepEqual(opened, links);
 });
 
+test("navigation and redirects cannot invoke a native app", () => {
+  const { chat, opened } = navigation();
+  for (const url of appLinks) {
+    for (const type of ["will-navigate", "will-redirect"]) {
+      let blocked = false;
+      chat.emit(type, {
+        url,
+        isMainFrame: true,
+        preventDefault: () => {
+          blocked = true;
+        },
+      });
+      assert.ok(blocked, url);
+    }
+  }
+  assert.deepEqual(opened, []);
+});
+
+function appWindow({ missing = false, response = 1 } = {}) {
+  const opened = [],
+    dialogs = [];
+  const mainFrame = { url: origin + "/works" };
+  const sender = { mainFrame };
+  const win = { webContents: sender, isDestroyed: () => false };
+  const event = { sender, senderFrame: mainFrame };
+  let ready = true;
+  const ipcMain = new EventEmitter();
+  installAppLinks(win, origin, () => ready, {
+    ipcMain,
+    shell: {
+      openExternal: async (url) => {
+        opened.push(url);
+        if (missing && !url.startsWith("https:")) throw new Error("No handler");
+      },
+    },
+    dialog: {
+      showMessageBox: async (_, options) => {
+        dialogs.push(options);
+        return { response };
+      },
+    },
+  });
+  const [open] = ipcMain.listeners("chat:app-link");
+  return {
+    opened,
+    dialogs,
+    open: (url, from = event) => open(from, url),
+    event,
+    revoke: () => {
+      ready = false;
+    },
+  };
+}
+
+test("verified app links preserve recipients, codes, workspace and server", async () => {
+  const w = appWindow();
+  for (const url of appLinks) await w.open(url);
+  assert.deepEqual(w.opened, appLinks);
+  assert.deepEqual(w.dialogs, []);
+});
+
+test("app links reject other frames, unverified windows and unexpected actions", async () => {
+  const w = appWindow();
+  for (const url of [
+    ...externalLinks,
+    "file:///tmp/a",
+    "tel:+14155550186",
+    "javascript:void(0)",
+    "mailto:contact@example.org?bcc=other@example.org",
+    "mailto:contact@example.org?subject=01234567%0d%0a&body=01234567",
+    "sms:+14155550186,+14155550187",
+    "sms:+14155550186?body=01234567&send=true",
+    "slack://open@elsewhere",
+    "slack://settings",
+    "slack://open?team=T123&team=T456",
+    "slack://channel?team=T123&id=C456%2Fother",
+    "discord://-/channels/18446744073709551616",
+    "discord://-/channels/123/../settings",
+  ])
+    await w.open(url);
+  await w.open("slack://open", { ...w.event, senderFrame: { url: origin } });
+  await w.open("slack://open", { ...w.event, sender: {} });
+  w.revoke();
+  await w.open("slack://open");
+  assert.deepEqual(w.opened, []);
+  assert.deepEqual(w.dialogs, []);
+});
+
+test("a missing app offers a fixed web destination only on explicit acceptance", async () => {
+  const w = appWindow({ missing: true, response: 0 });
+  await w.open("sms:+14155550186?body=01234567");
+  await w.open("mailto:join@example.org?subject=01234567&body=01234567");
+  await w.open("slack://channel?team=T123&id=C456");
+  await w.open("discord://-/channels/123456789012345678");
+  assert.deepEqual(
+    w.dialogs.map(({ buttons }) => buttons),
+    [
+      ["OK"],
+      ["OK"],
+      ["Open in Browser", "Cancel"],
+      ["Open in Browser", "Cancel"],
+    ],
+  );
+  assert.deepEqual(w.opened, [
+    "sms:+14155550186?body=01234567",
+    "mailto:join@example.org?subject=01234567&body=01234567",
+    "slack://channel?team=T123&id=C456",
+    "https://app.slack.com/client/T123/C456",
+    "discord://-/channels/123456789012345678",
+    "https://discord.com/channels/123456789012345678",
+  ]);
+  const cancelled = appWindow({ missing: true });
+  await cancelled.open("slack://open");
+  assert.deepEqual(cancelled.opened, ["slack://open"]);
+});
+
 test("only the chat main frame can enter fullscreen", async () => {
   const { chat } = navigation();
   for (const [sender, site, isMainFrame, allowed] of [
@@ -454,6 +760,7 @@ function chatWindow() {
   const sender = Object.assign(new EventEmitter(), {
     session,
     mainFrame,
+    ipc: { handle: (name, handler) => handlers.set(name, handler) },
     downloadURL: (url) => downloads.push(url),
   });
   const event = { sender, senderFrame: mainFrame };
@@ -463,7 +770,6 @@ function chatWindow() {
     origin,
     () => ready,
     {
-      ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
       Menu: {
         buildFromTemplate: (items) => ({
           popup: (options) => menus.push({ items, options }),

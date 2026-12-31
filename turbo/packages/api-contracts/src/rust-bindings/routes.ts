@@ -67,6 +67,11 @@ export const rustRouteBindings = [
     rustConstName: "SUGGESTIONS",
   },
   {
+    route: runInnerVoiceContract.subscriptionUsage,
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "SUBSCRIPTION_USAGE",
+  },
+  {
     route: runnersSteerContract.next,
     rustModulePath: [
       "runners",

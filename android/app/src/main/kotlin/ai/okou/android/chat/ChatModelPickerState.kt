@@ -13,7 +13,9 @@ import ai.okou.android.settings.ModelPickerContent
 import ai.okou.android.settings.ModelPickerPage
 import ai.okou.android.settings.ModelProvider
 import ai.okou.android.settings.ModelSpeed
+import ai.okou.android.settings.modelPickerId
 import ai.okou.android.settings.modelProviderIcon
+import ai.okou.android.settings.resolveFast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -42,50 +44,40 @@ internal class ChatModelPickerState(
 ) {
     private val thread = conversation?.confirmed?.withModelEdits(conversation.edits)
     val draftSelection = if (thread == null) draft ?: defaults.draftDefaults() else null
-    val tier = thread?.serviceTier
     private val catalog = defaults.options
-    private val rawSelectedId =
-        if (thread != null) thread.selectedModel.takeUnless(::isAutoDefaultModel)
-        else draftSelection?.model
-    val selectedId = catalog?.resolve(rawSelectedId) ?: rawSelectedId
-    val choice = catalog?.choices?.firstOrNull { it.id == selectedId }
+    val selectedId =
+        if (thread != null) modelPickerId(thread.selectedModel) else draftSelection?.model
+    val choice = catalog?.choice(selectedId)
     val effort = choice?.let { model ->
         if (thread != null) {
-            val saved = thread.modelSettings?.get(model.id)?.effort?.name
-            model.efforts.firstOrNull { it.name == saved } ?: model.defaultEffort
+            val saved = thread.modelSettings?.get(model.id)?.effort
+            model.resolveEffort(saved?.let { ModelEffort.valueOf(it.name) })
         } else {
             draftSelection?.effortFor(model)
         }
     }
     val speed =
-        when {
-            thread != null ->
-                when (tier) {
-                    ChatArchiveChatThreadsItemServiceTier.ULTRAFAST -> ModelSpeed.Ultrafast
-                    ChatArchiveChatThreadsItemServiceTier.PRIORITY -> ModelSpeed.Fast
-                    null -> ModelSpeed.Standard
-                }
-            draftSelection?.fast == true && choice?.supportsFast == true -> ModelSpeed.Fast
-            else -> ModelSpeed.Standard
+        when (thread?.serviceTier) {
+            ChatArchiveChatThreadsItemServiceTier.ULTRAFAST -> ModelSpeed.Ultrafast
+            ChatArchiveChatThreadsItemServiceTier.PRIORITY -> ModelSpeed.Fast
+            null ->
+                if (choice.resolveFast(draftSelection?.fast == true)) ModelSpeed.Fast
+                else ModelSpeed.Standard
         }
 
     // A confirmed "auto" and an unread preference both resolve to a null picker ID.
     val selectionKnown =
         thread != null || draft != null || draftReady && defaults.confirmedSelectionKnown
     val visible =
-        !selectionKnown ||
-            selectedId != null ||
-            catalog == null ||
-            catalog.choices.any { it.canSelect }
+        !selectionKnown || selectedId != null || catalog == null || catalog.hasSelectableChoices
 
-    val choices =
-        catalog?.choices?.takeIf { thread != null || defaults.record != null && draftReady }
+    val options = catalog?.takeIf { thread != null || defaults.record != null && draftReady }
 
     /** The chosen model can no longer answer, so a send would fail until another is picked. */
     val needsAttention =
         selectionKnown && catalog != null && selectedId != null && choice?.canSelect != true
 
-    val enabled = visible && choices != null && (thread != null || draftEditable)
+    val enabled = visible && options != null && (thread != null || draftEditable)
     /** A failed catalog still opens the sheet, which says so; a submitted choice does not. */
     val opens =
         enabled ||
@@ -145,11 +137,10 @@ internal fun rememberChatModelPicker(
     }
 }
 
-internal fun DefaultModelState.draftDefaults(): DraftModelSelection {
+private fun DefaultModelState.draftDefaults(): DraftModelSelection {
     val confirmed = record?.confirmed
-    val model = confirmed?.selectedModel?.takeUnless(::isAutoDefaultModel)
     return DraftModelSelection(
-        options?.resolve(model) ?: model,
+        modelPickerId(confirmed?.selectedModel),
         confirmed
             ?.modelSettings
             .orEmpty()
@@ -161,10 +152,10 @@ internal fun DefaultModelState.draftDefaults(): DraftModelSelection {
     )
 }
 
-internal fun DraftModelSelection.effortFor(choice: DefaultModelChoice): ModelEffort? =
-    choice.efforts.firstOrNull { it.name == efforts[choice.id]?.name } ?: choice.defaultEffort
+private fun DraftModelSelection.effortFor(choice: DefaultModelChoice): ModelEffort? =
+    choice.resolveEffort(efforts[choice.id]?.let { ModelEffort.valueOf(it.name) })
 
-internal fun DraftModelSelection.withModel(
+private fun DraftModelSelection.withModel(
     choice: DefaultModelChoice,
     fast: Boolean,
     effort: ModelEffort? = effortFor(choice),
@@ -174,21 +165,20 @@ internal fun DraftModelSelection.withModel(
         efforts =
             if (effort == null) efforts - choice.id
             else efforts + (choice.id to CreateThreadRequestReasoningEffort.valueOf(effort.name)),
-        fast = fast && choice.supportsFast,
+        fast = choice.resolveFast(fast),
     )
 
-internal fun DefaultModelOptions.asDraftModelPolicy(): DraftModelPolicy =
+private fun DefaultModelOptions.asDraftModelPolicy(): DraftModelPolicy =
     DraftModelPolicy { selection ->
-        val selected = resolve(selection.model) ?: selection.model
-        val capability = choices.firstOrNull { it.id == selected && it.canSelect }
+        val choice = selectableChoice(selection.model)
         val effort =
-            capability
+            choice
                 ?.let { selection.effortFor(it) }
                 ?.let { CreateThreadRequestReasoningEffort.valueOf(it.name) }
         ResolvedDraftModel(
-            model = selected,
+            model = selection.model,
             reasoningEffort = effort,
-            fast = selection.fast && capability?.supportsFast == true,
+            fast = choice.resolveFast(selection.fast),
         )
     }
 
@@ -297,17 +287,17 @@ private fun ChatOptionsModelPage(
     val conversationModel = picker.conversation
     val selectedId = picker.selectedId
     val choice = picker.choice
-    val modelChoices = picker.choices
+    val options = picker.options
     ModelPickerContent(
         page = page,
         openPage = openPage,
-        choices = modelChoices,
+        options = options,
         selectedId = selectedId,
         selectionKnown = picker.selectionKnown,
         effort = picker.effort,
         speed = picker.speed,
         select = { id ->
-            val selectedChoice = modelChoices?.firstOrNull { it.id == id && it.canSelect }
+            val selectedChoice = options?.selectableChoice(id)
             if (id == null || selectedChoice != null) {
                 if (conversationModel != null) {
                     if (id != selectedId)
@@ -329,24 +319,17 @@ private fun ChatOptionsModelPage(
             }
         },
         selectEffort = { effort ->
-            if (choice != null && effort in choice.efforts) {
+            if (choice != null && choice.canSelectEffort(effort)) {
                 if (conversationModel == null) {
                     val draft = checkNotNull(picker.draftSelection)
                     composer.editDraftModel(target, draft.withModel(choice, draft.fast, effort))
                 } else if (effort != picker.effort) {
-                    val preserveServerTier =
-                        when (picker.tier) {
-                            ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
-                                choice.supportsUltrafast
-                            ChatArchiveChatThreadsItemServiceTier.PRIORITY -> choice.supportsFast
-                            // Another client may have selected a speed since we saw Standard.
-                            null -> choice.supportsFast || choice.supportsUltrafast
-                        }
                     conversationModel.chats.saveConversationModel(
                         conversationModel.confirmed.id,
                         choice.id,
                         SetThreadModelRequestReasoningEffort.valueOf(effort.name),
-                        fast = if (preserveServerTier) null else false,
+                        fast =
+                            if (choice.preservesSpeedOnEffortChange(picker.speed)) null else false,
                     )
                 }
             }
@@ -357,9 +340,8 @@ private fun ChatOptionsModelPage(
                     val draft = checkNotNull(picker.draftSelection)
                     composer.editDraftModel(target, draft.withModel(choice, fast = enabled))
                 } else {
-                    val nextTier =
-                        if (enabled) ChatArchiveChatThreadsItemServiceTier.PRIORITY else null
-                    if (nextTier != picker.tier)
+                    val speed = if (enabled) ModelSpeed.Fast else ModelSpeed.Standard
+                    if (speed != picker.speed)
                         conversationModel.chats.saveConversationModel(
                             conversationModel.confirmed.id,
                             choice.id,

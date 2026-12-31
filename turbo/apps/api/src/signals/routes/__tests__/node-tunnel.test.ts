@@ -73,183 +73,6 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
-  it("approves, dials, renews and revokes a device for a standalone agent", async () => {
-    setupOkouRelayEnv();
-    const owner = member();
-    const installationId = randomUUID();
-    const { hostId, v3Channel } = await createComputerUseBddApi(
-      context,
-    ).startComputerUseHost(owner, {
-      installationId,
-      hostName: "Mac",
-      supportedCapabilities: serviceCapabilities(
-        "node.screen.v2",
-        "node.chrome.v2",
-      ),
-      irohTransport: makeIrohTransport(installationId).transport,
-    });
-    serveAblyPresence(context, v3Channel, owner.userId);
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    await accept(
-      remoteDevicesApi.createAgentSession({ headers, body: { connect: true } }),
-      [404],
-    );
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.RemoteAgentSessions]: true,
-      [FeatureSwitchKey.OkouChromeExtension]: true,
-    });
-    const clerk = createRouteMocks(context).clerk;
-    clerk.session(owner.userId, owner.orgId);
-    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
-      data: [{ organization: { id: owner.orgId }, role: "org:admin" }],
-      totalCount: 1,
-    });
-    const agent = async (connect: boolean) => {
-      const session = await accept(
-        remoteDevicesApi.createAgentSession({ headers, body: { connect } }),
-        [200],
-      );
-      return { authorization: "Bearer " + session.body.token };
-    };
-    const caller = await agent(true);
-    await accept(
-      remoteDevicesApi.createAgentSession({
-        headers: caller,
-        body: { connect: true },
-      }),
-      [401],
-    );
-    const directory = await accept(
-      remoteDevicesApi.listForAgent({ headers: caller, query: {} }),
-      [200],
-    );
-    expect(directory.body.devices).toMatchObject([
-      { id: hostId, accessAllowed: false },
-    ]);
-    const dial = (renewEndpoint?: string, credential = caller) => {
-      return nodeTunnelApi.connectV3({
-        headers: credential,
-        query: { service: "control", renewEndpoint },
-        body: { connectionId: hostId, services: ["svc:chrome"] },
-      });
-    };
-    await accept(dial(), [403]);
-    const items = JSON.stringify([
-      {
-        deviceId: hostId,
-        service: "control",
-        operations: ["exec", "fs", "desktop", "resources"],
-        reason: "Test the build",
-      },
-    ]);
-    const request = async () => {
-      const actionId = randomUUID();
-      await accept(
-        remoteDevicesApi.requestAccess({
-          headers: caller,
-          body: { actionId, items },
-        }),
-        [204],
-      );
-      return { actionId };
-    };
-    const denied = await request();
-    await accept(
-      remoteDevicesApi.decideAccess({
-        headers,
-        params: denied,
-        body: { action: "deny" },
-      }),
-      [204],
-    );
-    expect(
-      (
-        await accept(
-          remoteDevicesApi.accessRequest({ headers: caller, params: denied }),
-          [200],
-        )
-      ).body.status,
-    ).toBe("denied");
-    const approve = { action: "approve", expiresIn: "1h" } as const;
-    await accept(
-      remoteDevicesApi.decideAccess({ headers, params: denied, body: approve }),
-      [404],
-    );
-    const params = await request();
-    const read = await accept(
-      remoteDevicesApi.accessRequest({ headers, params }),
-      [200],
-    );
-    expect(read.body).toStrictEqual({ ...params, items, status: "pending" });
-    const other = { ...member(), orgId: owner.orgId };
-    await updateFeatureSwitchesForUser(context, other, {
-      [FeatureSwitchKey.RemoteAgentSessions]: true,
-    });
-    await accept(remoteDevicesApi.accessRequest({ headers, params }), [404]);
-    await accept(
-      remoteDevicesApi.decideAccess({ headers, params, body: approve }),
-      [404],
-    );
-    clerk.session(owner.userId, owner.orgId);
-    await accept(
-      remoteDevicesApi.decideAccess({ headers: caller, params, body: approve }),
-      [401],
-    );
-    await accept(
-      remoteDevicesApi.decideAccess({ headers, params, body: approve }),
-      [204],
-    );
-    await accept(
-      remoteDevicesApi.decideAccess({ headers, params, body: approve }),
-      [404],
-    );
-    expect(
-      (
-        await accept(
-          remoteDevicesApi.accessRequest({ headers: caller, params }),
-          [200],
-        )
-      ).body.status,
-    ).toBe("approved");
-    await accept(dial(undefined, await agent(false)), [401]);
-    const first = await accept(dial(), [200]);
-    const endpoint = first.body.target.endpointId;
-    const browserSession = (ticket: string) => {
-      return object({ chrome_run: string() }).parse(
-        decodeSegment(ticket.split(".")[1]),
-      ).chrome_run;
-    };
-    const session = browserSession(first.body.ticket);
-    await withMockNowForTest(now() + 601_000, async () => {
-      await accept(dial(endpoint), [401]);
-    });
-    const renewed = await accept(dial(endpoint), [200]);
-    expect(browserSession(renewed.body.ticket)).toBe(session);
-    expect(
-      browserSession(
-        (await accept(dial(undefined, await agent(true)), [200])).body.ticket,
-      ),
-    ).not.toBe(session);
-    await accept(
-      nodeTunnelApi.connectV3({
-        headers: caller,
-        query: { service: "network" },
-        body: { connectionId: hostId, services: ["tcp"] },
-      }),
-      [403],
-    );
-    await accept(
-      remoteDevicesApi.setServiceAccess({
-        headers,
-        params: { deviceId: hostId },
-        body: { service: "control", action: "deny" },
-      }),
-      [204],
-    );
-    await accept(dial(endpoint), [403]);
-    await accept(dial(), [403]);
-  });
-
   it("limits Chrome discovery to enabled Desktop hosts with a live Control grant, including on renewal", async () => {
     setupOkouRelayEnv();
     const owner = member();
@@ -723,12 +546,16 @@ describe("node tunnel routes", () => {
 
   it("records a host kind on stream failure only after authorization", async () => {
     const owner = member();
-    // Desktop can advertise terminal support without a fresh transport proof.
+    // Terminal is advertised, but this host cannot serve grouped sessions.
     const { hostId } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, {
       hostName: "Office Mac",
-      supportedCapabilities: serviceCapabilities("node.terminal.v1"),
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.terminal.v1",
+      ],
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const sessionId = randomUUID();
@@ -767,7 +594,7 @@ describe("node tunnel routes", () => {
   });
 
   it.each([true, false])(
-    "gates signed Agent grants on the switch and host capability (capable: %s)",
+    "binds a signed Agent request to the authorized terminal even with the home list off (legacy hints: %s)",
     async (capable) => {
       const owner = member();
       const installationId = randomUUID();
@@ -777,7 +604,7 @@ describe("node tunnel routes", () => {
         installationId,
         supportedCapabilities: serviceCapabilities(
           "node.terminal.v1",
-          ...(capable ? ["node.agent.v1"] : []),
+          ...(capable ? ["node.agent.v1", "node.agent.catalog.v1"] : []),
         ),
         irohTransport: makeIrohTransport(installationId).transport,
       });
@@ -792,7 +619,8 @@ describe("node tunnel routes", () => {
           return item.id === current.hostId;
         });
       expect(host?.supportsTerminal).toBeTruthy();
-      expect(!!host?.supportsAgent).toBe(capable);
+      expect(host?.supportsAgent).toBeTruthy();
+      expect(host?.supportsAgentCatalog).toBeTruthy();
       const sessionId = randomUUID();
       const authorize = (connectionId: string) => {
         return nodeTunnelApi.authorizeStream({
@@ -803,25 +631,17 @@ describe("node tunnel routes", () => {
       await updateFeatureSwitchesForUser(context, owner, {
         [FeatureSwitchKey.LocalCodingAgents]: false,
       });
-      await accept(authorize(current.hostId), [409]);
-      await updateFeatureSwitchesForUser(context, owner, {
-        [FeatureSwitchKey.LocalCodingAgents]: true,
-      });
-      if (!capable) {
-        await accept(authorize(current.hostId), [409]);
-        return;
-      }
       const grant = await accept(authorize(current.hostId), [200]);
       expect(decodeSegment(grant.body.ticket.split(".")[1])).toMatchObject({
         aud: current.hostId,
-        access_version: { generation: current.connectionGeneration },
+        eid: current.endpointId,
         operation: "agent",
         sessionId,
       });
     },
   );
 
-  it("signs a terminal grant for one browser session on the current host generation", async () => {
+  it("signs a terminal grant for one browser session on the current host endpoint", async () => {
     const owner = member();
     const installationId = randomUUID();
     const { transport } = makeIrohTransport(installationId);
@@ -878,7 +698,7 @@ describe("node tunnel routes", () => {
       aud: connection.hostId,
       eid: transport.endpointId,
       sub: `${owner.orgId}:${owner.userId}:owner`,
-      access_version: { generation: connection.connectionGeneration },
+      access_version: { control: 0, network: 0 },
       operation: "terminal",
       sessionId,
       jti: grant.body.id,
@@ -888,7 +708,7 @@ describe("node tunnel routes", () => {
     expect(expires).toBeLessThanOrEqual(Math.floor(now() / 1000) + 45);
   });
 
-  it("publishes service revocation to the current V3 host generation", async () => {
+  it("publishes service revocation to the current V3 host endpoint", async () => {
     setupOkouRelayEnv();
     const owner = member();
     const hosts = createComputerUseBddApi(context);
@@ -931,7 +751,7 @@ describe("node tunnel routes", () => {
       [204],
     );
     expect((await hosts.v3Access(connection)).body).toStrictEqual({
-      generation: connection.connectionGeneration,
+      endpointId: connection.endpointId,
       control: initial.body.control + 1,
       network: initial.body.network,
     });
@@ -1004,7 +824,6 @@ describe("node tunnel routes", () => {
     expect(ticketPayload).toMatchObject({
       aud: v3Host.hostId,
       access_version: {
-        generation: v3Host.connection.connectionGeneration,
         control: 0,
         network: 0,
       },
@@ -1105,47 +924,18 @@ describe("node tunnel routes", () => {
     expect(staleRes.body.error.code).toBe("INVALID_IROH_TRANSPORT");
   });
 
-  it("returns 503 IROH_TRANSPORT_UNAVAILABLE when a V3 host lacks verified irohTransport, delivers relay.okou.site relays + 24-hour tokens, and refreshes tokens on state sync after five minutes", async () => {
+  it("rejects registration without a signed endpoint and refreshes relay credentials on state sync", async () => {
     const brokenOwner = member();
     const healthyOwner = member();
     const computerUse = createComputerUseBddApi(context);
     const { publicKeyBase64Url } = setupOkouRelayEnv("staging");
-
-    // 1. Host advertises node.tunnel.v3 without irohTransport -> connectV3 MUST
-    // return 503 IROH_TRANSPORT_UNAVAILABLE.
-    const brokenV3Host = await computerUse.startComputerUseHost(brokenOwner, {
-      hostName: "Broken V3 Host",
-      supportedCapabilities: serviceCapabilities(),
-    });
-    expect(brokenV3Host.irohRelays).toStrictEqual(standardRelayUrls);
-    expect(
-      verifyRelayToken(brokenV3Host.irohRelayToken ?? "", publicKeyBase64Url),
-    ).toMatchObject({
-      env: "staging",
-      userId: brokenOwner.userId,
-      orgId: brokenOwner.orgId,
-    });
-
-    context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: brokenOwner.userId }],
-    });
-    createRouteMocks(context).clerk.session(
-      brokenOwner.userId,
-      brokenOwner.orgId,
+    const missing = await computerUse.registerComputerUseHostRejected(
+      brokenOwner,
+      {
+        irohTransport: null,
+      },
     );
-
-    const unavailable = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        query: { service: "control" },
-        body: {
-          connectionId: brokenV3Host.hostId,
-          services: ["svc:meta", "svc:fs"],
-        },
-      }),
-      [503],
-    );
-    expect(unavailable.body.error.code).toBe("IROH_TRANSPORT_UNAVAILABLE");
+    expect(missing.body.error.code).toBe("INVALID_IROH_TRANSPORT");
 
     // 2. Healthy V3 host receives relay.okou.site relays + signed 24-hour token
     // on register, state, and /v3/connect.
@@ -1374,8 +1164,7 @@ describe("node tunnel routes", () => {
       host.connection,
       {
         ...runtime,
-        irohTransport: makeIrohTransport(installationId, { relayUrls: relays })
-          .transport,
+        irohTransport: { ...runtime.irohTransport, relayUrls: relays },
       },
     );
     expect(revoked.irohRelays).toStrictEqual(standardRelayUrls);

@@ -72,6 +72,9 @@ function billingStatus(
 export function queryComposerModelTrigger(label: string): HTMLElement | null {
   return (
     queryAllByRoleFast("button").find((button) => {
+      if (!button.closest('[data-slot="chat-composer-card"]')) {
+        return false;
+      }
       const name = button.getAttribute("aria-label");
       return (
         name === label ||
