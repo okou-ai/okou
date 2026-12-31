@@ -1447,7 +1447,7 @@ function rawBaseForDecisionMatch(rawBase: string): string | null {
   return stripRawUrlMalformedPort(stripRawUrlUserinfo(rawBase));
 }
 
-function rawPathFromUrl(url: string): string {
+export function rawPathFromUrl(url: string): string {
   const urlWithoutQuery = stripUrlQueryAndFragment(url);
   const schemeEnd = urlWithoutQuery.indexOf("://");
   const authorityStart = schemeEnd === -1 ? 0 : schemeEnd + 3;

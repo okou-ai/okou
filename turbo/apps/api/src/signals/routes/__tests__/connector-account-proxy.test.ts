@@ -1480,3 +1480,35 @@ test.each([
     expect(calls).toStrictEqual(writes);
   },
 );
+
+test("connector-account-proxy-029 preserves quoted Drive queries on equivalent HTTPS origins", async () => {
+  const owner = actor();
+  const { id } = await connect(owner, "google-drive");
+  await enable(owner);
+  const query = "name='Quarterly'";
+  const calls: (string | null)[] = [];
+  server.use(
+    http.get("https://www.googleapis.com/drive/v3/files", ({ request }) => {
+      calls.push(new URL(request.url).searchParams.get("q"));
+      return HttpResponse.json({ files: [] });
+    }),
+  );
+  for (const origin of [
+    "https://www.googleapis.com",
+    "https://WWW.googleapis.com:443",
+  ]) {
+    await accept(
+      accounts.proxy({
+        headers: bdd.authenticate(owner),
+        params: { connectionId: id },
+        body: {
+          connectorSlug: "google-drive",
+          method: "GET",
+          url: origin + "/drive/v3/files?q=" + encodeURIComponent(query),
+        },
+      }),
+      [200],
+    );
+  }
+  expect(calls).toStrictEqual([query, query]);
+});

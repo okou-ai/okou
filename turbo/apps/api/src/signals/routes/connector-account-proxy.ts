@@ -3,7 +3,10 @@ import {
   type ConnectorAccountProxyBody,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { isSensitiveAwsDiagnosticQueryKey } from "@okouai/connectors/firewall-expander";
-import { matchCredentialedFirewallRequest } from "@okouai/connectors/firewall-rule-matcher";
+import {
+  matchCredentialedFirewallRequest,
+  rawPathFromUrl,
+} from "@okouai/connectors/firewall-rule-matcher";
 import type { FirewallApi } from "@okouai/connectors/firewall-types";
 import {
   isFeatureEnabled,
@@ -69,9 +72,9 @@ function parseProviderUrl(input: ConnectorAccountProxyBody) {
   ) {
     return null;
   }
-  // Reject path normalization before policy matching. A bare HTTPS origin
-  // with an optional query is equivalent to its root URL.
-  if (url.href !== input.url && url.origin + url.search !== input.url) {
+  // Fetch may normalize the host and encode query values. Its path must
+  // still be the exact path the firewall checks on the original URL.
+  if (rawPathFromUrl(input.url) !== url.pathname) {
     return null;
   }
   return url;
@@ -231,7 +234,7 @@ const authorize$ = command(
       firewall,
       policy,
       method: input.method,
-      url: url.href,
+      url: input.url,
       aws: firewall.apis.some((api) => {
         return api.auth.awsSigv4;
       })
