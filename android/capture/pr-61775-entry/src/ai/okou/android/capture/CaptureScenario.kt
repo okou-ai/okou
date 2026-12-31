@@ -155,6 +155,8 @@ class CaptureScenario {
                         """
                     buffers { size_kb: 32768 fill_policy: RING_BUFFER }
                     duration_ms: 120000
+                    write_into_file: true
+                    file_write_period_ms: 2500
                     data_sources { config { name: "android.surfaceflinger.frametimeline" } }
                     data_sources { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }
                     data_sources { config { name: "linux.ftrace" ftrace_config {
