@@ -6442,7 +6442,7 @@
         },
         "sectionTitle": "외관",
         "terminal": {
-          "description": "웹 터미널은 색상 테마를 따릅니다."
+          "description": "웹 터미널은 컬러 테마를 따릅니다."
         },
         "theme": {
           "dark": "다크",

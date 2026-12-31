@@ -6442,7 +6442,7 @@
         },
         "sectionTitle": "外观",
         "terminal": {
-          "description": "网页终端的配色跟随颜色主题。"
+          "description": "网页终端会跟随配色主题。"
         },
         "theme": {
           "dark": "深色",

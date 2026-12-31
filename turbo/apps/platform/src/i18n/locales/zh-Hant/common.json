@@ -6442,7 +6442,7 @@
         },
         "sectionTitle": "外觀",
         "terminal": {
-          "description": "網頁終端機的配色跟隨顏色主題。"
+          "description": "網頁終端機會跟隨配色主題。"
         },
         "theme": {
           "dark": "深色",
