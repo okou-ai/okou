@@ -13,10 +13,15 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { canonicalProjectChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
-import { artifactLocalSyncEnabled$ } from "../external/feature-switch.ts";
 import { artifactCache } from "../external/artifact-idb.ts";
-import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import { onDomEventFn, resetSignal, detach, Reason } from "../utils.ts";
+import { waitAblyInvalidationLoopUntil$ } from "../realtime.ts";
+import {
+  onDomEventFn,
+  resetSignal,
+  detach,
+  Reason,
+  throttleCommand,
+} from "../utils.ts";
 
 interface Owner {
   key: string;
@@ -31,19 +36,14 @@ const opening$ = state<Promise<void> | null>(null);
 const initialRead$ = state<Promise<void> | null>(null);
 const artifactOwner$ = computed((get) => {
   const current = get(current$);
-  return current?.key === get(authenticatedSessionKey$) &&
-    get(artifactLocalSyncEnabled$)
-    ? current
-    : null;
+  return current?.key === get(authenticatedSessionKey$) ? current : null;
 });
-const supersedeRefresh$ = resetSignal();
 const refreshArtifactDirectory$ = command(
-  async ({ get, set }, parent: AbortSignal) => {
+  async ({ get, set }, key: string, signal: AbortSignal) => {
     const owner = get(artifactOwner$);
-    if (!owner) {
+    if (!owner || owner.key !== key) {
       return;
     }
-    const signal = set(supersedeRefresh$, parent);
     const client = get(apiClient$)(artifactSyncContract);
     let directory = owner.directory;
     for (;;) {
@@ -84,16 +84,24 @@ const refreshArtifactDirectory$ = command(
   },
 );
 
+// An invalidation during the first snapshot must not cancel readers waiting
+// on it. Collapse changes during a sync into a single follow-up delta.
+const syncDirectory$ = throttleCommand(refreshArtifactDirectory$, 0, (key) => {
+  return key;
+});
+
 export const reconcileDirectory$ = command(({ get, set }) => {
   const owner = get(artifactOwner$);
-  if (owner) {
-    const read = set(refreshArtifactDirectory$, owner.signal);
-    if (!owner.directory) {
-      set(initialRead$, read);
-    }
-    detach(read, Reason.Daemon, "refresh artifact directory");
+  if (!owner) {
+    return;
   }
+  const read = set(syncDirectory$, owner.key, owner.signal);
+  if (!owner.directory) {
+    set(initialRead$, read);
+  }
+  detach(read, Reason.Daemon, "refresh artifact directory");
 });
+
 export const retireArtifactDirectory$ = command(({ get, set }) => {
   const owner = get(current$);
   set(opening$, null);
@@ -135,41 +143,41 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
     directory: stored,
   });
-  // Reconcile also covers online and visibility changes before Ably attaches.
-  set(
-    setAblyInvalidationLoop$,
-    {
-      scope: "member",
-      topic: artifactChangedTopic,
-      invalidations: [reconcileDirectory$],
-      reconcile: true,
-    },
-    signal,
-  );
   set(reconcileDirectory$);
 });
 
-export const startArtifactDirectory$ = command(
-  ({ get, set }, parent: AbortSignal) => {
+export const runArtifactDirectory$ = command(
+  async ({ get, set }, member: Promise<boolean>, parent: AbortSignal) => {
+    const authenticated = await member;
     parent.throwIfAborted();
-    const enabled = get(artifactLocalSyncEnabled$);
-    if (enabled === Boolean(get(opening$))) {
+    if (!authenticated) {
       return;
     }
     const signal = set(resetDirectory$, parent);
     set(current$, null);
     set(initialRead$, null);
-    const opening = enabled ? set(openDirectory$, signal) : null;
+    const opening = set(openDirectory$, signal);
     set(opening$, opening);
-    return opening;
+    await opening;
+    signal.throwIfAborted();
+    if (!get(artifactOwner$)) {
+      return;
+    }
+    // Reconcile also covers online and visibility changes before Ably attaches.
+    await set(
+      waitAblyInvalidationLoopUntil$,
+      {
+        scope: "member",
+        topic: artifactChangedTopic,
+        invalidations: [reconcileDirectory$],
+        reconcile: true,
+      },
+      signal,
+    );
   },
 );
 
-// Null selects the old endpoints. A cold or empty personal directory never does.
 export const localArtifacts$ = computed(async (get) => {
-  if (!get(artifactLocalSyncEnabled$)) {
-    return null;
-  }
   if (!get(artifactOwner$)?.directory) {
     await get(opening$);
     await get(initialRead$);

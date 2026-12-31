@@ -6,7 +6,6 @@ import {
   pureBrowserIrohDialer$,
   setPureBrowserIrohDialer$,
 } from "../../../signals/node-tunnel-transport.ts";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   mockChatEventRows,
@@ -1254,9 +1253,7 @@ test("a Git link over the artifact library resolves the project binding without 
     connectionId: CONNECTION_ID,
     path: HOME + "/dev/site",
   };
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
     fs({ path, query }) {

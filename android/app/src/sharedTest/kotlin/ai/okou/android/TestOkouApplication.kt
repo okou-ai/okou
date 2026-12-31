@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.GatedAnimatedImageDecoderFactory
@@ -26,6 +27,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -326,7 +328,14 @@ open class TestOkouApplication : OkouApplication() {
     ): WorkspaceSession {
         val fixture = chatService
         val backend =
-            fixture ?: CanonicalWorkspaceSession(identity, tokens, { this }, installedVersion.name)
+            fixture
+                ?: run {
+                    // Keep foreground sync offline in shell tests without an API fixture.
+                    val offline = WorkspaceTokenProvider {
+                        throw ApiFailure.Network(IOException("No API fixture"))
+                    }
+                    CanonicalWorkspaceSession(identity, offline, { this }, installedVersion.name)
+                }
         val remoteSettings = settingsService ?: fixture?.settings
         val recovery =
             recoveryService

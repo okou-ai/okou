@@ -100,6 +100,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Use Qwen Image 3.5 for image generation and editing in place of Qwen Image 3.",
     enabled: true,
   },
+  [FeatureSwitchKey.ApprovalPresentation]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Include task context written by the agent in approval details.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -162,13 +168,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Show saved personal computers while the live directory is unavailable.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ArtifactLocalSync]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Read the personal artifact directory from local snapshots and incremental updates.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -353,18 +352,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Request filter access when connecting or reconnecting Gmail.",
     enabled: false,
   },
-  [FeatureSwitchKey.GoogleDriveOAuthRemediation]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Enable the new Google Drive connection and Drive agent policy.",
-    enabled: false,
-  },
-  [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Enable the new Google Slides connection and Slides agent policy.",
-    enabled: false,
-  },
   [FeatureSwitchKey.GoogleDocsOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
     description: "Enable the new Google Docs connection and Docs agent policy.",
@@ -378,7 +365,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
-    description: "Use the new Google connection and agent policy for Gmail.",
+    description:
+      "Use the new Google connections and agent policy for Gmail, Drive and Slides.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -386,7 +374,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Enable the Zoom connector (OAuth 2.0) for meetings, past participants, and cloud recordings access",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.RealAgentInPreview]: {
     maintainer: "ethan@okou.ai",

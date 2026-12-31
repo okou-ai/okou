@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { now } from "../../../lib/time.ts";
 import { HttpResponse } from "msw";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
@@ -57,6 +58,7 @@ async function current(name: string) {
   });
 }
 interface Scene {
+  workspace?: boolean;
   count?: number;
   projects?: number;
   children?: number;
@@ -69,6 +71,7 @@ interface Scene {
   unreadCount?: number;
 }
 async function openHistory({
+  workspace = false,
   count = 26,
   projects = 0,
   children = 2,
@@ -146,6 +149,7 @@ async function openHistory({
   await setupPage({
     context,
     ...pageOptions,
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: workspace },
     host: notice ? "app.okou.ai" : undefined,
     path: open ? "/chats/" + threads[0]!.id : "/",
   });
@@ -209,6 +213,42 @@ test("sidebar-virtualization-002 Adjacent-chat navigation scrolls the list back 
     return expect(viewport().scrollTop).toBe(36);
   });
 });
+test("Workspace navigation selects an unmounted neighbor and scrolls it into view", async () => {
+  await openHistory({ count: 40, open: true, workspace: true });
+  await current("History 1");
+  scrollTo(20 * 36);
+  await shown("History 21");
+  expect(within(list()).queryByText("History 2")).toBeNull();
+  await userEvent.keyboard("{Control>}{Shift>}{ArrowDown}{/Shift}{/Control}");
+  await current("History 2");
+  await shown("History 2");
+  expect(viewport().scrollTop).toBe(36);
+});
+
+test("Workspace arrows open a Project and skip its folded chats", async () => {
+  await openHistory({ projects: 1, workspace: true });
+  const user = userEvent.setup({ delay: null });
+  const down = "{Control>}{Shift>}{ArrowDown}{/Shift}{/Control}";
+  await user.keyboard(down);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/for-you");
+  });
+  await user.keyboard(down);
+  await waitFor(() => {
+    expect(location.pathname).toMatch(/^\/projects\//u);
+  });
+  await user.keyboard(down);
+  await current("History 3");
+  await user.keyboard("{Control>}{Shift>}{ArrowUp}{/Shift}{/Control}");
+  await waitFor(() => {
+    expect(location.pathname).toMatch(/^\/projects\//u);
+  });
+  await toggle();
+  await shown("History 1");
+  await user.keyboard(down);
+  await current("History 1");
+});
+
 test("Scrolling an edited row out of the list saves its title while Escape discards the next edit", async () => {
   const { threads } = await openHistory({ count: 40, open: true });
   const saved = context.mocks.deferred<{ id: string; title: string }>();

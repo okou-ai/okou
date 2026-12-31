@@ -23,8 +23,6 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
-    FeatureSwitchKey.GoogleDriveOAuthRemediation,
-    FeatureSwitchKey.GoogleSlidesOAuthRemediation,
     FeatureSwitchKey.GoogleDocsOAuthRemediation,
     FeatureSwitchKey.GoogleSheetsOAuthRemediation,
   ])("keeps %s off for staff until explicitly enabled", (key) => {
@@ -38,12 +36,6 @@ describe("isFeatureEnabled", () => {
       ...staff,
       overrides: { [key]: true },
     });
-    expect(states[FeatureSwitchKey.GoogleDriveOAuthRemediation]).toBe(
-      key === FeatureSwitchKey.GoogleDriveOAuthRemediation,
-    );
-    expect(states[FeatureSwitchKey.GoogleSlidesOAuthRemediation]).toBe(
-      key === FeatureSwitchKey.GoogleSlidesOAuthRemediation,
-    );
     expect(states[FeatureSwitchKey.GoogleDocsOAuthRemediation]).toBe(
       key === FeatureSwitchKey.GoogleDocsOAuthRemediation,
     );
@@ -69,7 +61,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.RemoteDeviceLocalSync,
-    FeatureSwitchKey.ArtifactLocalSync,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ImageModelGuidance,
@@ -355,9 +346,6 @@ describe("getFeatureSwitchMetadata", () => {
       "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.ArtifactLocalSync].rolloutStage).toBe(
-      "beta",
-    );
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.DesktopWebChat].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.WorkflowAsSkills].rolloutStage).toBe(

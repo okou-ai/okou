@@ -13,6 +13,8 @@ export const installedShortcutDefaults = {
   toggleChatList: "mod+b",
   toggleWorkspacePanel: "mod+shift+b",
   togglePanelPin: "mod+alt+s",
+  switchToPreviousPanel: "mod+shift+[",
+  switchToNextPanel: "mod+shift+]",
   showShortcuts: "shift+/",
   newChat: "mod+n",
   copyLink: "mod+l",
@@ -41,7 +43,7 @@ export type ShortcutPlatform = zInfer<typeof platformSchema>;
 export const bindingSchema = string()
   .max(48)
   .regex(
-    /^(?:(?:mod\+(?:ctrl\+)?(?:alt\+)?|ctrl\+(?:alt\+)?|alt\+)(?:shift\+)?(?:[a-z0-9/]|arrow(?:up|down|left|right)|f(?:[1-9]|1[0-9]|2[0-4]))|shift\+\/|f(?:[1-9]|1[0-9]|2[0-4]))$/u,
+    /^(?:(?:mod\+(?:ctrl\+)?(?:alt\+)?|ctrl\+(?:alt\+)?|alt\+)(?:shift\+)?(?:[a-z0-9/]|\[|\]|arrow(?:up|down|left|right)|f(?:[1-9]|1[0-9]|2[0-4]))|shift\+\/|f(?:[1-9]|1[0-9]|2[0-4]))$/u,
   );
 
 const overridesSchema = partialRecord(
@@ -69,15 +71,22 @@ export function shortcutConflict(
   });
 }
 
+// These actions share the global dispatcher but never enter saved overrides.
+export const fixedShortcuts = {
+  scrollTop: "mod+arrowup",
+  scrollBottom: "mod+arrowdown",
+  previousThread: "mod+shift+arrowup",
+  nextThread: "mod+shift+arrowdown",
+  voiceInput: "mod+shift+e",
+  changeIcon: "shift+f2",
+} as const;
+
+const fixedBindings = new Set<string>(Object.values(fixedShortcuts));
+
 export function reservedShortcut(platform: ShortcutPlatform, binding: string) {
-  // Fixed chat navigation, voice, emoji, numbered rows and native menu commands.
   return (
+    fixedBindings.has(binding) ||
     [
-      "mod+arrowup",
-      "mod+arrowdown",
-      "mod+shift+arrowup",
-      "mod+shift+arrowdown",
-      "mod+shift+e",
       "mod+w",
       "mod+q",
       "mod+r",

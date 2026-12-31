@@ -402,7 +402,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   it.each([
     [
       "google-workspace-drive-mcp",
-      "_googleDriveOAuthRemediation",
+      "_googleOAuthRemediation",
       "Google Drive",
       [
         "https://www.googleapis.com/auth/drive",
@@ -411,7 +411,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
     [
       "google-workspace-slides-mcp",
-      "_googleSlidesOAuthRemediation",
+      "_googleOAuthRemediation",
       "Google Slides",
       [
         "https://www.googleapis.com/auth/presentations",
@@ -454,8 +454,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       const member = signIn();
       await updateFeatureSwitchesForUser(context, member, {
         _googleOAuthRemediation: true,
-        _googleDriveOAuthRemediation: true,
-        _googleSlidesOAuthRemediation: true,
         _googleDocsOAuthRemediation: true,
         _googleSheetsOAuthRemediation: true,
         [key]: false,
@@ -463,8 +461,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       await requestStart(slug, { callbackTarget: "app" }, [400]);
       await updateFeatureSwitchesForUser(context, member, {
         _googleOAuthRemediation: false,
-        _googleDriveOAuthRemediation: false,
-        _googleSlidesOAuthRemediation: false,
         _googleDocsOAuthRemediation: false,
         _googleSheetsOAuthRemediation: false,
         [key]: true,
@@ -478,8 +474,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(url.searchParams.get("access_type")).toBe("offline");
       await updateFeatureSwitchesForUser(context, member, {
         _googleOAuthRemediation: true,
-        _googleDriveOAuthRemediation: true,
-        _googleSlidesOAuthRemediation: true,
         _googleDocsOAuthRemediation: true,
         _googleSheetsOAuthRemediation: true,
         [key]: false,
@@ -605,8 +599,8 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   );
 
   it.each([
-    ["google-drive", "_googleDriveOAuthRemediation", "drive", true],
-    ["google-drive", "_googleDriveOAuthRemediation", "drive", false],
+    ["google-drive", "_googleOAuthRemediation", "drive", true],
+    ["google-drive", "_googleOAuthRemediation", "drive", false],
     ["google-docs", "_googleDocsOAuthRemediation", "documents", true],
     ["google-docs", "_googleDocsOAuthRemediation", "documents", false],
     ["google-sheets", "_googleSheetsOAuthRemediation", "spreadsheets", true],
@@ -620,7 +614,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       const member = signIn();
       await updateFeatureSwitchesForUser(context, member, {
         _googleOAuthRemediation: !enabled,
-        _googleSlidesOAuthRemediation: !enabled,
         [key]: enabled,
       });
       const requests = mockTokenEndpoint(
@@ -658,7 +651,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   it("requires a separate Drive user client for new consent", async () => {
     configureClient("GOOGLE", "agent");
     configureClient("GOOGLE_USER", "agent");
-    await signInWithSwitch(FeatureSwitchKey.GoogleDriveOAuthRemediation);
+    await signInWithSwitch(FeatureSwitchKey.GoogleOAuthRemediation);
     const same = await requestStart("google-drive", {}, [403]);
     expect(same.body).toMatchObject({ error: { code: "FORBIDDEN" } });
     mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_SECRET", undefined);

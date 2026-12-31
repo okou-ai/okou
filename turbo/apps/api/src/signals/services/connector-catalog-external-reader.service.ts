@@ -50,7 +50,6 @@ import {
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import {
   hidesLegacyWorkspaceSkill,
-  DRIVE_MCP,
   SLIDES_MCP,
 } from "./google-workspace-access";
 import { isGmailConnector, withToolPermissions } from "./connector-tool-policy";
@@ -863,8 +862,6 @@ function workspaceSearchAccess(states: ConnectorFeatureStates) {
   return {
     workspaceMcpOnly:
       states?.[FeatureSwitchKey.GoogleOAuthRemediation] === true,
-    driveMcpOnly: states?.[googleRemediationSwitch(DRIVE_MCP)] === true,
-    slidesMcpOnly: states?.[googleRemediationSwitch(SLIDES_MCP)] === true,
     docsMcpOnly: states?.[googleRemediationSwitch("google-docs")] === true,
     sheetsMcpOnly: states?.[googleRemediationSwitch("google-sheets")] === true,
   };
@@ -937,8 +934,9 @@ export function connectorCatalogSearchFromSnapshot(
   return {
     connectors,
     ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
-    ...(access.driveMcpOnly ? { driveMcpOnly: true } : {}),
-    ...(access.slidesMcpOnly ? { slidesMcpOnly: true } : {}),
+    ...(access.workspaceMcpOnly
+      ? { driveMcpOnly: true, slidesMcpOnly: true }
+      : {}),
     ...(access.docsMcpOnly ? { docsMcpOnly: true } : {}),
     ...(access.sheetsMcpOnly ? { sheetsMcpOnly: true } : {}),
     total: keyword ? hits.length : effective.length + args.custom.length,

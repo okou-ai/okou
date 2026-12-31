@@ -452,7 +452,7 @@ internal fun HistoryBlock.isInlineUserContent(): Boolean =
 
 internal fun HistoryBlock.isAttachmentBlock(): Boolean {
     if (kind == HistoryBlockKind.Attachment) return true
-    if (kind != HistoryBlockKind.Reference) return false
+    if (kind != HistoryBlockKind.Reference || inlineReference != null) return false
     val part = Json.parseToJsonElement(text) as? JsonObject
     return when (part?.text("type")) {
         "attachment",

@@ -45,19 +45,6 @@ extension ChatSync {
     let workflows: [ChatSearchWorkflow] = try await client.request("/api/workflows")
     return workflows.filter { $0.official == nil }
   }
-
-  /// The workspace's results (sites, files, images, decks) whose title matches, as the web's
-  /// search asks the artifact catalog. Shared conversations are left out: the app cannot open them.
-  public func searchArtifacts(keyword: String) async throws -> [ChatSearchArtifact] {
-    struct Response: Decodable { let artifacts: [ChatSearchArtifact] }
-    let response: Response = try await client.request(
-      "/api/artifacts/catalog",
-      query: [
-        URLQueryItem(name: "keyword", value: keyword),
-        URLQueryItem(name: "limit", value: String(ChatSearchArtifact.searchLimit))
-      ])
-    return response.artifacts.filter { $0.kind != "shared-thread" }
-  }
 }
 
 /// A workflow in workspace search: what to show and its `/name` command.

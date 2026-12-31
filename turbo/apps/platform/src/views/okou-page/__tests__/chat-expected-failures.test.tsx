@@ -1,7 +1,7 @@
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 // @vitest-environment-options {"url":"https://app.okou.ai"}
 import { initSentry } from "../../../lib/sentry.ts";
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import {
@@ -36,55 +36,79 @@ test("chat-expected-failures-001 a headerless client upgrade response during cha
   expect(window._okou?.rootSignal.aborted).toBeTruthy();
 });
 
-test("chat-expected-failures-003 the user can retry a reported microphone denial without losing their notes", async () => {
-  const sentry = context.mocks.sentry();
-  initSentry();
-  context.mocks.browser.voiceInput({ rms: 0.3 });
-  const denial = new DOMException(
-    "Recording permission denied by user",
-    "NotAllowedError",
+function microphonePermission(state: PermissionState | "unsupported") {
+  const query = vi.spyOn(navigator.permissions, "query");
+  if (state === "unsupported") {
+    query.mockRejectedValueOnce(new TypeError("Unknown permission name"));
+    return;
+  }
+  query.mockResolvedValueOnce(
+    Object.assign(new EventTarget(), {
+      name: "microphone",
+      state,
+      onchange: null,
+    }),
   );
-  vi.spyOn(navigator.mediaDevices, "getUserMedia").mockRejectedValueOnce(
-    denial,
-  );
-  const logged: unknown[][] = [];
-  const reporter = vi.spyOn(console, "error");
-  const original = reporter.getMockImplementation();
-  reporter.mockImplementation((...args) => {
-    if (
-      args.includes(denial) ||
-      args.some((value) => {
-        return (
-          typeof value === "string" &&
-          /[Mm]icrophone|[Rr]ecording permission denied/.test(value)
-        );
-      })
-    ) {
-      logged.push(args);
-    } else {
-      original?.(...args);
-    }
-  });
-  mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
-  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
-  const editor = await screen.findByRole("textbox", { name: "Message" });
-  await fill(editor, "Keep the field notes");
-  click(await findFastControl("button", "Voice input"));
-  await screen.findByText(
-    "Microphone access was denied. Allow microphone access and try again.",
-  );
-  expect(editor).toHaveTextContent("Keep the field notes");
-  click(await findFastControl("button", "Voice input"));
-  await findFastControl("button", "Send recording");
-  expect(logged.flat()).toContain(denial);
-  await waitFor(() => {
-    expect(sentry.reports).toContainEqual(
-      expect.objectContaining({ type: "exception", error: denial }),
-    );
-  });
-});
+}
 
-test.each(["AbortError", "NotReadableError"])(
+test.each([
+  ["Permission dismissed", "prompt"],
+  ["Permission denied", "denied"],
+  ["Recording permission denied by user", "unsupported"],
+] as const)(
+  "chat-expected-failures-003 %s keeps the draft and allows retry without an error report",
+  async (message, state) => {
+    const sentry = context.mocks.sentry();
+    initSentry();
+    context.mocks.browser.voiceInput({ rms: 0.3 });
+    const denial = new DOMException(message, "NotAllowedError");
+    vi.spyOn(navigator.mediaDevices, "getUserMedia").mockRejectedValueOnce(
+      denial,
+    );
+    microphonePermission(state);
+    const reporter = vi.spyOn(console, "error");
+    mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+    await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    await fill(editor, "Keep the field notes");
+    click(await findFastControl("button", "Voice input"));
+    const guidance = await screen.findByText(
+      "Microphone access was denied. Allow microphone access and try again.",
+    );
+    expect(editor).toHaveTextContent("Keep the field notes");
+    click(await findFastControl("button", "Voice input"));
+    await findFastControl("button", "Send recording");
+    expect(guidance).not.toBeInTheDocument();
+    expect(reporter.mock.calls.flat()).not.toContain(denial);
+    expect(sentry.reports).toStrictEqual([]);
+  },
+);
+
+test.each(["NotFoundError", "NotReadableError", "NotAllowedError"])(
+  "A microphone failure with access granted (%s) is reported and leaves the draft intact",
+  async (name) => {
+    const sentry = context.mocks.sentry();
+    initSentry();
+    context.mocks.browser.voiceInput({ rms: 0.3 });
+    microphonePermission("granted");
+    const failure = new DOMException("Microphone unavailable", name);
+    vi.spyOn(navigator.mediaDevices, "getUserMedia").mockRejectedValueOnce(
+      failure,
+    );
+    mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+    await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    await fill(editor, "Keep the field notes");
+    click(await findFastControl("button", "Voice input"));
+    await screen.findByText("Could not start recording.");
+    expect(editor).toHaveTextContent("Keep the field notes");
+    expect(sentry.reports).toStrictEqual([
+      expect.objectContaining({ type: "exception", error: failure }),
+    ]);
+  },
+);
+
+test.each(["AbortError", "NotReadableError", "NotAllowedError"])(
   "A waveform startup %s releases the microphone and preserves the message",
   async (name) => {
     const stopped = vi.fn<() => void>();

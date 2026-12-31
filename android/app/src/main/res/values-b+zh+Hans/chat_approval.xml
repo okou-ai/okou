@@ -13,4 +13,7 @@
     <string name="chat_approval_failed">提交失败，请重试。</string>
     <string name="chat_approval_changed">可选项已更新，请重新核对。</string>
     <string name="chat_approval_queued">任务已排队</string>
+    <string name="chat_approval_details">详情</string>
+    <string name="chat_approval_more">显示更多</string>
+    <string name="chat_approval_less">收起</string>
 </resources>

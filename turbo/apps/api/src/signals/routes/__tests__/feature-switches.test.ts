@@ -125,6 +125,7 @@ describe("/api/feature-switches", () => {
     );
     expect(appEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
+      "artifactLocalSync",
       "composerWebsiteCategories",
       "developerOnboarding",
       "holidayTemplates",
@@ -143,16 +144,26 @@ describe("/api/feature-switches", () => {
         [CLIENT_VERSION_HEADER]:
           androidClientCompatibility.minimumSupportedVersion,
       },
-      { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI },
     ];
     for (const extraHeaders of registeredOnlyClients) {
       const enabled = await accept(
         api().enabled({ headers, extraHeaders }),
         [200],
       );
-      expect(enabled.body.enabled).toStrictEqual(enabledKeys);
+      expect(enabled.body.enabled).toStrictEqual([
+        ...enabledKeys,
+        "artifactLocalSync",
+      ]);
       await expect(read(extraHeaders)).resolves.toStrictEqual(initial);
     }
+    const cli = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI };
+    expect(
+      (await accept(api().enabled({ headers, extraHeaders: cli }), [200])).body
+        .enabled,
+    ).toStrictEqual(enabledKeys);
+    expect((await read(cli)).effectiveSwitches).not.toHaveProperty(
+      "artifactLocalSync",
+    );
     const ios = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_IOS };
     const iosEnabled = await accept(
       api().enabled({ headers, extraHeaders: ios }),
@@ -160,6 +171,7 @@ describe("/api/feature-switches", () => {
     );
     expect(iosEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
+      "artifactLocalSync",
       "composerImageCategories",
       "composerVoiceOnly",
       "presentationColorThemes",
@@ -218,10 +230,50 @@ describe("/api/feature-switches", () => {
       [dummy]: false,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
-      registered.sort(),
+      [...registered, "artifactLocalSync"].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
   });
+
+  it.each([
+    [CLIENT_TYPE_APP, webClientCompatibility.minimumSupportedVersion],
+    [CLIENT_TYPE_ANDROID, androidClientCompatibility.minimumSupportedVersion],
+    [CLIENT_TYPE_IOS, "0.139.0"],
+  ] as const)(
+    "keeps the installed %s directory enabled for a non-staff member after an opt-out",
+    async (type, version) => {
+      signIn(newUser(), newOrg());
+      const client = {
+        [CLIENT_TYPE_HEADER]: type,
+        [CLIENT_VERSION_HEADER]: version,
+      };
+      const key = "artifactLocalSync";
+      const startup = await accept(
+        api().enabled({ headers, extraHeaders: client }),
+        [200],
+      );
+      expect(startup.headers.get("cache-control")).toBe("private, no-store");
+      expect(startup.body.enabled).toContain(key);
+      expect(
+        (await update({ [key]: false }, client)).effectiveSwitches[key],
+      ).toBeTruthy();
+      expect((await read(client)).effectiveSwitches[key]).toBeTruthy();
+      const enabled = await accept(
+        api().enabled({ headers, extraHeaders: client }),
+        [200],
+      );
+      expect(enabled.body.enabled).toContain(key);
+      const lab = await accept(
+        api().lab({ headers, extraHeaders: client }),
+        [200],
+      );
+      expect(
+        lab.body.items.map(({ key }) => {
+          return key;
+        }),
+      ).not.toContain(key);
+    },
+  );
 
   it("feature-switches-015 deletes the caller's overrides and organization keys without deleting a peer's personal override", async () => {
     const orgId = newOrg();

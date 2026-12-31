@@ -1,3 +1,4 @@
+import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import type { DesktopMenu } from "../../../lib/desktop-menu.ts";
 import { desktop } from "./desktop-chat-test-helpers.ts";
 import { HttpResponse } from "msw";
@@ -130,18 +131,14 @@ function watchGalleryReads() {
       hasMore: false,
     });
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   return requests;
 }
 
 test("a cold gallery link loads the selected upload and its neighbor without mounting Chat", async () => {
   const groupId = crypto.randomUUID();
   twoImageChat(groupId);
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   const params = new URLSearchParams({
     pnl_type: "image",
     pnl_threadId: ATTACHMENT_THREAD_ID,
@@ -203,9 +200,7 @@ test("a failed gallery catch-up settles to unavailable instead of staying busy",
       { status: 500 },
     );
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   const path =
     "/artifacts?pnl_type=image&pnl_threadId=" +
     ATTACHMENT_THREAD_ID +
@@ -890,6 +885,25 @@ function privateArtwork() {
         filename,
         contentType: "image/png",
         target: { kind: "file", id: fileId },
+      });
+    },
+  );
+  context.mocks.api(
+    artifactLibraryPreviewsContract.resolve,
+    async ({ body, respond }) => {
+      expect(body.expected).toStrictEqual([
+        { id: artifactId, url: locationUrl },
+      ]);
+      await reply.promise;
+      return respond(200, {
+        previews: [
+          {
+            artifactId,
+            url: authorized,
+            contentType: "image/png",
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        ],
       });
     },
   );

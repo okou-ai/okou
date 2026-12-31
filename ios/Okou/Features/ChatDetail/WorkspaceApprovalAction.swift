@@ -61,8 +61,6 @@ struct WorkspaceApprovalAction {
 
   static func remediationKey(source: String?) -> String {
     switch source {
-    case "google-drive", "google-workspace-drive-mcp": "_googleDriveOAuthRemediation"
-    case "google-slides", "google-workspace-slides-mcp": "_googleSlidesOAuthRemediation"
     case "google-docs", "google-workspace-docs-mcp": "_googleDocsOAuthRemediation"
     case "google-sheets", "google-workspace-sheets-mcp": "_googleSheetsOAuthRemediation"
     default: "_googleOAuthRemediation"
