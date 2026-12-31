@@ -1,6 +1,6 @@
 [package]
 name = "runner"
-version = "0.288.39"
+version = "0.288.40"
 edition.workspace = true
 
 [dependencies]
