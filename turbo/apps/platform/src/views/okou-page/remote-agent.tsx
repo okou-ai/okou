@@ -142,7 +142,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
         key={s.name}
         type="button"
         disabled={past && (!s.resumable || !agents.includes(s.agent))}
-        className="flex h-14 w-full items-center gap-3 rounded-lg text-start hover:bg-muted disabled:opacity-50"
+        className="flex h-14 w-full items-center gap-1.5 rounded-lg px-2 text-start hover:bg-state-hover disabled:opacity-50"
         onClick={() => {
           if (past) {
             send({ type: "resume", name: s.name });
@@ -151,7 +151,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
           }
         }}
       >
-        <AgentIcon agent={s.agent} size={20} />
+        <AgentIcon agent={s.agent} />
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="truncate text-sm font-medium" dir="auto">
             {s.name}
@@ -169,9 +169,9 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
     );
   }
   return (
-    <section className="min-w-0">
+    <section className="-mx-2 min-w-0">
       {!full && (
-        <div className="flex h-8 items-center gap-2">
+        <div className="flex h-8 items-center gap-2 ps-2">
           <h2 className="text-sm font-semibold">
             {t(($) => {
               return $.remoteDevices.localAgents;
@@ -181,7 +181,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
           <Button
             size="xs"
             variant="quiet"
-            className="ms-auto"
+            className="ms-auto gap-1.5 px-2"
             onClick={() => {
               return select("agent");
             }}
@@ -195,7 +195,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
       )}
       {live.map(row)}
       {!live.length && (
-        <p className="py-3 text-sm text-muted-foreground">
+        <p className="px-2 py-3 text-sm text-muted-foreground">
           {t(($) => {
             return phase === "denied"
               ? $.webTerminal.denied
@@ -207,8 +207,8 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
       )}
       {!!ended.length && (
         <details className="group">
-          <summary className="flex h-8 cursor-default list-none items-center gap-1 rounded-lg text-xs text-muted-foreground hover:bg-muted">
-            <ChevronRight className="size-3.5 group-open:rotate-90" />
+          <summary className="flex h-8 cursor-default list-none items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-state-hover">
+            <ChevronRight className="size-4 shrink-0 group-open:rotate-90" />
             {t(($) => {
               return $.localAgent.history;
             })}{" "}

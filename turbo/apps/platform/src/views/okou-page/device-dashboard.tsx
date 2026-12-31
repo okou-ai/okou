@@ -28,7 +28,7 @@ export function DashboardSkeleton() {
         <Skeleton className="h-3 w-20" />
         <Skeleton className="ms-auto h-4 w-20" />
       </PanelHeader>
-      <div className="grid gap-5 px-4 @lg:px-6">
+      <div className="grid gap-5 px-4">
         <UsageSkeleton />
         <div className={cn("grid grid-cols-2 gap-3", previewHeight)}>
           <Skeleton className="rounded-2xl" />
@@ -41,8 +41,8 @@ export function DashboardSkeleton() {
           </div>
           {[1, 2, 3].map((row) => {
             return (
-              <div key={row} className="flex h-14 items-center gap-3">
-                <Skeleton className="size-5 rounded-full" />
+              <div key={row} className="flex h-14 items-center gap-1.5">
+                <Skeleton className="size-4 rounded-full" />
                 <div className="flex flex-col gap-2">
                   <Skeleton className="h-3 w-24" />
                   <Skeleton className="h-2 w-32" />
@@ -159,12 +159,12 @@ export function SystemUsage({
   }
   const rtt = data.network?.rttMs ?? latency;
   return (
-    <div className="pt-3 text-xs tabular-nums">
+    <div className="flex flex-col pt-3 text-xs tabular-nums">
       <button
         type="button"
         aria-expanded={expanded}
         onClick={toggle}
-        className="group flex h-8 w-full items-center gap-2 rounded-lg hover:bg-muted @max-md:gap-1 @lg:gap-4"
+        className="group -mx-2 flex h-8 items-center gap-2 rounded-lg px-2 hover:bg-state-hover @max-md:gap-1 @lg:gap-4"
       >
         <span className="flex min-w-0 items-center gap-1 font-semibold @md:text-sm">
           <span className="truncate">
