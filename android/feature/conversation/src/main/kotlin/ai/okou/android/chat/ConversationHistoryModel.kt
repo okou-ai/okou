@@ -657,7 +657,6 @@ class ConversationHistoryModel(
     ) {
         val retained = confirmed?.history
         val pending = dirty[threadId]
-        android.os.Trace.beginAsyncSection("entry:restore", attempt.toInt())
         val saved =
             try {
                 cache.restoreHistory(threadId, retained, pending)
@@ -667,16 +666,12 @@ class ConversationHistoryModel(
                 requireCurrentRead(ticket, attempt)
                 Log.w("ConversationHistory", "Could not read the conversation history cache")
                 pending?.history
-            } finally {
-                android.os.Trace.endAsyncSection("entry:restore", attempt.toInt())
             }
         requireCurrentRead(ticket, attempt)
         if (saved == null || saved === retained) return
         val currentThread = mutable.value.thread?.takeIf { it.id == threadId } ?: return
         val timeline = projectTimeline(currentThread, saved)
         requireCurrentRead(ticket, attempt)
-        android.os.Trace.beginSection("entry:publish")
-        android.os.Trace.endSection()
         if (pending != null && saved !== pending.history) dirty.remove(threadId)
         acceptTimeline(timeline)
         val state = mutable.value
@@ -714,7 +709,6 @@ class ConversationHistoryModel(
         history: CachedHistory,
     ): ConfirmedTimeline =
         withContext(dispatcher) {
-            android.os.Trace.beginSection("entry:cost")
             val limit = recentTimelineBudget + 1
             var cost = 0L
             for (row in history.checkpoint.rows) {
@@ -722,10 +716,7 @@ class ConversationHistoryModel(
                 cost += row.estimatedRetentionCost(limit - cost)
                 if (cost >= limit) break
             }
-            android.os.Trace.endSection()
-            android.os.Trace.beginSection("entry:history")
             val transcript = projectHistory(history.checkpoint, allowCreditAdvice)
-            android.os.Trace.endSection()
             ensureActive()
             // Finish the first display on this dispatcher before publishing or retaining it.
             transcript.savedConversation
