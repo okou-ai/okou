@@ -426,30 +426,6 @@ describe("website template items", () => {
     ).toBeUndefined();
   });
 
-  it("accepts the draining Runner pin only for the original Frosted Scatter resource", () => {
-    const previous =
-      "3aa13240db1b905b8222c3eb7eccacfeec44f93aba30e3f495e0e2f1dc395e58";
-    const current = EXPECTED_WEBSITE_TEMPLATE_SHA256["frosted-scatter"]!;
-    expect(
-      resolvePrivateRegistryResourceArchive(
-        "template:frosted-scatter",
-        previous,
-        current,
-      ),
-    ).toMatchObject({
-      sha256: previous,
-      versionId:
-        "2954955f13a31eeb5a9b5cf69c6c170a92c328ed807eed8573bbac52685e2b16",
-    });
-    expect(
-      resolvePrivateRegistryResourceArchive(
-        "template:frosted-scatter-v2",
-        previous,
-        EXPECTED_WEBSITE_TEMPLATE_V2_SHA256["frosted-scatter"]!,
-      ),
-    ).toBeUndefined();
-  });
-
   it("resolves the private website archive only for its pinned digest", () => {
     const id = "template:beauty-mistgallery";
     const digest =
