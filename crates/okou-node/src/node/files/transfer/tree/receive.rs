@@ -1,7 +1,7 @@
 use super::{
-    Conflict, Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_WINDOW, Requests, Stats, TransferError,
-    block, check_location, check_name, data_batches, delta, files, frame, more_frames, native,
-    stream,
+    Conflict, Entry, Error, LeafArena, LeafRef, MAX_DEPTH, MAX_ENTRIES, MAX_WINDOW,
+    ManifestDecoder, Requests, Stats, TransferError, block, check_location, check_name,
+    data_batches, delta, files, frame, more_frames, native, stream,
 };
 use crate::node::files::local::FileVersion;
 use crate::node::files::native::WriteDirectory;
@@ -11,11 +11,11 @@ use crate::node::files::transfer::{
 };
 use bytes::Bytes;
 use futures_util::future::join_all;
-use rustix::fs::{FileType, Mode, Stat, readlinkat, symlinkat};
+use rustix::fs::{AtFlags, CWD, FileType, Mode, Stat, fstat, readlinkat, statat, symlinkat};
 use std::{
     collections::{HashSet, VecDeque},
     fs, io,
-    os::unix::fs::MetadataExt,
+    os::{fd::AsFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -25,19 +25,183 @@ use std::{
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
+const INLINE_NAMES_LIMIT: usize = 12;
+
+enum DirNames {
+    Small(Vec<String>),
+    Large(HashSet<String>),
+}
+
+impl Default for DirNames {
+    fn default() -> Self {
+        Self::Small(Vec::new())
+    }
+}
+
+impl DirNames {
+    fn contains(&self, name: &str) -> bool {
+        match self {
+            Self::Small(names) => names.iter().any(|existing| existing == name),
+            Self::Large(names) => names.contains(name),
+        }
+    }
+
+    fn insert_unique(&mut self, name: String) {
+        match self {
+            Self::Small(names) => {
+                if names.len() < INLINE_NAMES_LIMIT {
+                    names.push(name);
+                    return;
+                }
+                let mut set = HashSet::with_capacity(names.len() * 2 + 2);
+                set.extend(names.drain(..));
+                set.insert(name);
+                *self = Self::Large(set);
+            }
+            Self::Large(names) => {
+                names.insert(name);
+            }
+        }
+    }
+}
+
+struct SkipDir {
+    path: PathBuf,
+    dev: u64,
+    ino: u64,
+    handle: Option<Arc<WriteDirectory>>,
+    verify_unchanged: Option<Stat>,
+}
+
+struct SkippedFile {
+    dir: u32,
+    leaf: LeafRef,
+    existing: FileVersion,
+}
+
+#[derive(Default)]
+struct SkippedFiles {
+    dirs: Vec<SkipDir>,
+    leaves: LeafArena,
+    files: Vec<SkippedFile>,
+    fallback: Vec<(PathBuf, FileVersion)>,
+    kept_handles: usize,
+}
+
+impl SkippedFiles {
+    fn len(&self) -> usize {
+        self.files.len() + self.fallback.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.fallback.is_empty()
+    }
+
+    fn push_dir(&mut self, path: PathBuf, dev: u64, ino: u64) -> files::Result<u32> {
+        let idx = u32::try_from(self.dirs.len())
+            .map_err(|_| Error::Internal("Too many skipped directories".into()))?;
+        self.dirs.push(SkipDir {
+            path,
+            dev,
+            ino,
+            handle: None,
+            verify_unchanged: None,
+        });
+        Ok(idx)
+    }
+
+    fn try_retain_handle(
+        &mut self,
+        skip_idx: Option<u32>,
+        wd: Arc<WriteDirectory>,
+        cap: usize,
+        in_use: usize,
+        directory_limit: usize,
+    ) {
+        if let Some(skip_idx) = skip_idx
+            && self.kept_handles < cap
+            && in_use + self.kept_handles < directory_limit
+            && let Some(dir) = self.dirs.get_mut(skip_idx as usize)
+            && dir.handle.is_none()
+        {
+            dir.handle = Some(wd);
+            self.kept_handles += 1;
+        }
+    }
+
+    fn evict_one_handle(&mut self) -> bool {
+        if self.kept_handles == 0 {
+            return false;
+        }
+        for dir in &mut self.dirs {
+            if dir.handle.take().is_some() {
+                self.kept_handles -= 1;
+                return true;
+            }
+        }
+        false
+    }
+
+    fn release_handles(&mut self) {
+        if self.kept_handles == 0 {
+            return;
+        }
+        for dir in &mut self.dirs {
+            dir.handle = None;
+        }
+        self.kept_handles = 0;
+    }
+
+    fn verify(self, cancelled: &CancellationToken) -> files::Result<()> {
+        for dir in &self.dirs {
+            native::check_active(cancelled)?;
+            if dir.handle.is_none() && dir.verify_unchanged.is_none() {
+                continue;
+            }
+            let current = statat(CWD, &dir.path, AtFlags::SYMLINK_NOFOLLOW)?;
+            if let Some(initial) = &dir.verify_unchanged {
+                verify_existing_dir(initial, &current)?;
+            } else {
+                native::check_stat_location(&current, dir.dev, dir.ino)?;
+            }
+        }
+        for file in self.files {
+            native::check_active(cancelled)?;
+            let dir = self
+                .dirs
+                .get(file.dir as usize)
+                .ok_or_else(|| Error::Internal("Invalid skipped directory index".into()))?;
+            if let Some(wd) = &dir.handle {
+                super::verify_entry_at(
+                    wd.handle.as_fd(),
+                    self.leaves.cstr(file.leaf)?,
+                    file.existing,
+                )?;
+            } else {
+                let path = dir.path.join(self.leaves.as_str(file.leaf)?);
+                super::verify_entry(&path, file.existing)?;
+            }
+        }
+        for (path, old) in self.fallback {
+            native::check_active(cancelled)?;
+            super::verify_entry(&path, old)?;
+        }
+        Ok(())
+    }
+}
+
+fn verify_dir_cap(directory_limit: usize) -> usize {
+    directory_limit.saturating_sub(MAX_DEPTH + 4)
+}
+
 enum DirParent {
     RootParent(Arc<WriteDirectory>),
     Dir(Arc<DeferredDir>),
 }
 
 enum DirKind {
-    New {
-        mode: Mode,
-    },
-    Existing {
-        initial: Box<fs::Metadata>,
-        mtime_matches: bool,
-    },
+    New { mode: Mode },
+    Existing { initial: Stat, mtime_matches: bool },
 }
 
 enum DirState {
@@ -51,22 +215,39 @@ struct DeferredLink {
     target: String,
 }
 
-fn verify_existing_dir(initial: &fs::Metadata, current: &fs::Metadata) -> files::Result<()> {
-    if !current.is_dir() || (current.dev(), current.ino()) != (initial.dev(), initial.ino()) {
+fn verify_existing_dir(initial: &Stat, current: &Stat) -> files::Result<()> {
+    if FileType::from_raw_mode(current.st_mode) != FileType::Directory
+        || (current.st_dev, current.st_ino) != (initial.st_dev, initial.st_ino)
+    {
         return Err(Error::Conflict(Conflict::DirectoryChanged));
     }
     verify_version(initial, current)
 }
 
-fn verify_unchanged_dir(path: &Path, initial: &fs::Metadata) -> files::Result<()> {
-    let current = fs::symlink_metadata(path)?;
+fn verify_unchanged_dir(path: &Path, initial: &Stat) -> files::Result<()> {
+    let current = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
     verify_existing_dir(initial, &current)
+}
+
+fn check_dir_location(path: &Path, initial: &Stat) -> files::Result<Stat> {
+    let current = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
+    let (dev, ino) = native::stat_id(initial);
+    native::check_stat_location(&current, dev, ino)?;
+    Ok(current)
+}
+
+fn check_handle_stat(path: &Path, handle: &fs::File) -> files::Result<Stat> {
+    let current = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
+    let pinned = fstat(handle)?;
+    let (dev, ino) = native::stat_id(&pinned);
+    native::check_stat_location(&current, dev, ino)?;
+    Ok(pinned)
 }
 
 fn open_existing_child(
     parent_wd: &WriteDirectory,
     path: &Path,
-    initial: &fs::Metadata,
+    initial: &Stat,
 ) -> files::Result<Arc<WriteDirectory>> {
     let leaf = path.file_name().ok_or(Error::PermissionDenied)?;
     let wd = match parent_wd.open_child(leaf, None) {
@@ -76,7 +257,7 @@ fn open_existing_child(
             return Err(err);
         }
     };
-    verify_existing_dir(initial, &check_location(path, &wd.handle)?)?;
+    verify_existing_dir(initial, &check_handle_stat(path, &wd.handle)?)?;
     Ok(wd)
 }
 
@@ -140,7 +321,7 @@ impl DeferredSubtree {
             }
             native::check_active(cancelled)?;
             open_dirs.fetch_sub(1, Ordering::Relaxed);
-            let current = check_location(&self.path, &wd.handle)?;
+            let current = check_handle_stat(&self.path, &wd.handle)?;
             if self.needs_finish {
                 wd.finish(self.modified)?;
             } else if let DirKind::Existing { initial, .. } = &self.kind {
@@ -198,14 +379,14 @@ impl DeferredDir {
     fn existing(
         parent: DirParent,
         path: PathBuf,
-        initial: fs::Metadata,
-        offer: Offer,
+        initial: Stat,
+        offer_stamp: Stamp,
+        modified: std::time::SystemTime,
         pinned: Option<Arc<WriteDirectory>>,
         open_dirs: &AtomicUsize,
-    ) -> files::Result<Arc<Self>> {
-        let attrs = offer.attributes()?;
-        let mtime_matches = (initial.mtime(), initial.mtime_nsec() as u32)
-            == (offer.stamp.mtime, offer.stamp.mtime_ns);
+    ) -> Arc<Self> {
+        let mtime_matches = (initial.st_mtime, initial.st_mtime_nsec as u32)
+            == (offer_stamp.mtime, offer_stamp.mtime_ns);
         let state = match pinned {
             Some(wd) => {
                 open_dirs.fetch_add(1, Ordering::Relaxed);
@@ -213,12 +394,12 @@ impl DeferredDir {
             }
             None => DirState::Unopened,
         };
-        Ok(Arc::new(Self {
+        Arc::new(Self {
             parent,
             path,
-            modified: attrs.modified,
+            modified,
             kind: DirKind::Existing {
-                initial: Box::new(initial),
+                initial,
                 mtime_matches,
             },
             mutated: AtomicBool::new(false),
@@ -228,14 +409,14 @@ impl DeferredDir {
             deferred_links: Mutex::new(Vec::new()),
             deferred_children: Mutex::new(Vec::new()),
             state: Mutex::new(state),
-        }))
+        })
     }
 
     fn is_existing(&self) -> bool {
         matches!(self.kind, DirKind::Existing { .. })
     }
 
-    fn initial(&self) -> Option<&fs::Metadata> {
+    fn initial(&self) -> Option<&Stat> {
         match &self.kind {
             DirKind::Existing { initial, .. } => Some(initial),
             DirKind::New { .. } => None,
@@ -542,7 +723,7 @@ impl DeferredDir {
             match prior {
                 DirState::Open(dir) => {
                     open_dirs.fetch_sub(1, Ordering::Relaxed);
-                    let current = check_location(&self.path, &dir.handle)?;
+                    let current = check_handle_stat(&self.path, &dir.handle)?;
                     if let Some(initial) = self.initial() {
                         verify_existing_dir(initial, &current)?;
                     }
@@ -578,8 +759,10 @@ impl DeferredDir {
 
 struct StackEntry {
     dir: Arc<DeferredDir>,
-    names: HashSet<String>,
+    names: DirNames,
+    names_bytes: usize,
     scan_handle: Option<Arc<WriteDirectory>>,
+    skip_dir_idx: Option<u32>,
 }
 
 // Keep an existing directory open. Its inode can be reused as soon as
@@ -610,38 +793,46 @@ impl Target {
         Ok(Self { entry, directory })
     }
 
-    fn file_in(
+    fn root_file_in(
         dest: Destination,
         parent: FileParent,
         offer: Offer,
         allow_reuse: bool,
-    ) -> files::Result<PreparedFile> {
+        batch: &mut Prepared,
+    ) -> files::Result<()> {
         let dest = dest.regular_file()?;
         let mut decision = offer.stamp.plan(dest.existing.as_ref().map(Stamp::from));
-        let attrs = offer.attributes()?;
+        let index = batch.file_count;
         if decision == Plan::Skip {
+            offer.validate()?;
             let existing = dest
                 .existing
                 .ok_or(Error::BadRequest("Cannot skip a missing file"))?;
-            return Ok(PreparedFile::Skip {
-                path: dest.path,
-                existing: FileVersion::from(&existing),
-            });
+            batch
+                .skipped
+                .fallback
+                .push((dest.path, FileVersion::from(&existing)));
+            batch.file_count += 1;
+            return Ok(());
         }
+        let attrs = offer.attributes()?;
         if decision == Plan::Copy
             && allow_reuse
             && can_reuse_basis(offer.stamp.size, dest.existing.as_ref())
         {
             decision = Plan::Reuse;
         }
-        Ok(PreparedFile::Active {
+        batch.active_files.push(ActiveFile {
+            index,
             path: dest.path,
             parent,
             existing: dest.existing,
             attrs,
             size: offer.stamp.size,
             decision,
-        })
+        });
+        batch.file_count += 1;
+        Ok(())
     }
 
     fn check_existing_link(dest: &Destination, target: &str) -> files::Result<Option<SkippedLink>> {
@@ -674,19 +865,14 @@ enum FileParent {
     Dir(Arc<DeferredDir>),
 }
 
-enum PreparedFile {
-    Skip {
-        path: PathBuf,
-        existing: FileVersion,
-    },
-    Active {
-        path: PathBuf,
-        parent: FileParent,
-        existing: Option<Stat>,
-        attrs: FileAttributes,
-        size: u64,
-        decision: Plan,
-    },
+struct ActiveFile {
+    index: usize,
+    path: PathBuf,
+    parent: FileParent,
+    existing: Option<Stat>,
+    attrs: FileAttributes,
+    size: u64,
+    decision: Plan,
 }
 
 struct CopyFile {
@@ -795,38 +981,84 @@ impl TailLink {
 #[derive(Default)]
 struct Prepared {
     prev_stack: Vec<Arc<DeferredDir>>,
-    files: Vec<PreparedFile>,
+    file_count: usize,
+    active_files: Vec<ActiveFile>,
+    skipped: SkippedFiles,
     skipped_links: Vec<SkippedLink>,
     root_links: Vec<TailLink>,
-    left_dirs: Vec<Arc<DeferredDir>>,
+    left_dirs: Vec<(Arc<DeferredDir>, Option<u32>)>,
+}
+
+struct CheckedName {
+    #[cfg(target_os = "macos")]
+    key: String,
+    bytes: usize,
 }
 
 impl Tree {
-    fn child_path(&mut self, name: String) -> files::Result<PathBuf> {
+    fn validate_child_name(&self, name: &str) -> files::Result<CheckedName> {
         let dir = self
             .stack
-            .last_mut()
+            .last()
             .ok_or(Error::BadRequest("Unexpected second root"))?;
-        check_name(&name)?;
-        let path = dir.dir.path.join(&name);
-        if path.as_os_str().len() >= libc::PATH_MAX as usize {
+        check_name(name)?;
+        let parent_len = dir.dir.path.as_os_str().len();
+        if parent_len + 1 + name.len() >= libc::PATH_MAX as usize {
             return Err(Error::BadRequest("Tree path is too long"));
         }
         // macOS volumes can resolve canonically equivalent spellings to
         // the same entry. Keep the original path and normalize only the key.
         #[cfg(target_os = "macos")]
-        let name = {
+        let key: String = {
             use unicode_normalization::UnicodeNormalization;
-            name.to_lowercase().nfc().collect::<String>()
+            name.to_lowercase().nfc().collect()
         };
-        // Account for both the allocation and hash entry in open directories.
-        self.names_size += name.len() + 48;
-        if self.names_size > 32 * 1024 * 1024 {
+        #[cfg(target_os = "macos")]
+        let lookup = key.as_str();
+        #[cfg(not(target_os = "macos"))]
+        let lookup = name;
+        let bytes = lookup.len() + 48;
+        if self.names_size + bytes > 32 * 1024 * 1024 {
             return Err(Error::BadRequest("Too many names in open directories"));
         }
-        if !dir.names.insert(name) {
+        if dir.names.contains(lookup) {
             return Err(Error::Conflict(Conflict::AmbiguousName));
         }
+        Ok(CheckedName {
+            #[cfg(target_os = "macos")]
+            key,
+            bytes,
+        })
+    }
+
+    fn record_child_name(&mut self, name: String, checked: CheckedName) -> files::Result<()> {
+        let dir = self
+            .stack
+            .last_mut()
+            .ok_or(Error::BadRequest("Unexpected second root"))?;
+        #[cfg(target_os = "macos")]
+        let key = {
+            let _ = name;
+            checked.key
+        };
+        #[cfg(not(target_os = "macos"))]
+        let key = name;
+        self.names_size += checked.bytes;
+        dir.names_bytes += checked.bytes;
+        dir.names.insert_unique(key);
+        Ok(())
+    }
+
+    fn child_path(&mut self, name: String) -> files::Result<PathBuf> {
+        let checked = self.validate_child_name(&name)?;
+        let path = self
+            .stack
+            .last()
+            .ok_or(Error::BadRequest("Unexpected second root"))?
+            .dir
+            .path
+            .join(&name);
+        self.record_child_name(name, checked)?;
         Ok(path)
     }
 
@@ -848,7 +1080,10 @@ impl Tree {
             .count()
     }
 
-    fn evict_scan_handle(&mut self, keep_idx: usize) {
+    fn evict_for_scan(&mut self, keep_idx: usize, skipped: &mut SkippedFiles) {
+        if skipped.evict_one_handle() {
+            return;
+        }
         for (idx, entry) in self.stack.iter_mut().enumerate() {
             if idx != keep_idx && entry.scan_handle.take().is_some() {
                 break;
@@ -856,28 +1091,56 @@ impl Tree {
         }
     }
 
-    fn release_scan_handles(&mut self) {
+    fn verify_open_locations(&self) -> files::Result<()> {
+        for entry in &self.stack {
+            if let Some(initial) = entry.dir.initial() {
+                check_dir_location(&entry.dir.path, initial)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn release_scan_handles(
+        &mut self,
+        prepared: &mut Prepared,
+        open_dirs: &AtomicUsize,
+        directory_limit: usize,
+    ) {
+        let cap = verify_dir_cap(directory_limit);
+        let mut active_scans = self.scan_handle_count();
         for entry in &mut self.stack {
-            entry.scan_handle = None;
+            let Some(wd) = entry.scan_handle.take() else {
+                continue;
+            };
+            active_scans = active_scans.saturating_sub(1);
+            prepared.skipped.try_retain_handle(
+                entry.skip_dir_idx,
+                wd,
+                cap,
+                open_dirs.load(Ordering::Relaxed) + active_scans,
+                directory_limit,
+            );
         }
     }
 
-    // Reopen an existing directory on the active traversal stack when its
-    // transient scan handle was released between windows or evicted under cap.
-    fn top_scan_handle(
+    // Ensure the top existing directory on the active traversal stack has an
+    // open descriptor, returning an owned handle only when using DirState::Open
+    // (such as root) so normal subdirectories can borrow `scan_handle` directly.
+    fn ensure_top_scan_handle(
         &mut self,
         open_dirs: &AtomicUsize,
         directory_limit: usize,
-    ) -> files::Result<Arc<WriteDirectory>> {
+        skipped: &mut SkippedFiles,
+    ) -> files::Result<Option<Arc<WriteDirectory>>> {
         let top = self
             .stack
             .last()
             .ok_or(Error::BadRequest("Unexpected second root"))?;
-        if let Some(wd) = top.dir.open_handle() {
-            return Ok(wd);
+        if top.scan_handle.is_some() {
+            return Ok(None);
         }
-        if let Some(wd) = &top.scan_handle {
-            return Ok(wd.clone());
+        if let Some(wd) = top.dir.open_handle() {
+            return Ok(Some(wd));
         }
         let top_idx = self.stack.len() - 1;
         let (anchor, mut parent_wd) = self
@@ -906,8 +1169,10 @@ impl Tree {
             let initial = dir.initial().ok_or_else(|| {
                 Error::Internal("Expected existing directory on scan stack".into())
             })?;
-            if open_dirs.load(Ordering::Relaxed) + self.scan_handle_count() >= directory_limit {
-                self.evict_scan_handle(idx - 1);
+            if open_dirs.load(Ordering::Relaxed) + self.scan_handle_count() + skipped.kept_handles
+                >= directory_limit
+            {
+                self.evict_for_scan(idx - 1, skipped);
             }
             let wd = open_existing_child(&parent_wd, &dir.path, initial)?;
             if let Some(entry) = self.stack.get_mut(idx) {
@@ -915,7 +1180,22 @@ impl Tree {
             }
             parent_wd = wd;
         }
-        Ok(parent_wd)
+        Ok(None)
+    }
+
+    fn top_scan_handle(
+        &mut self,
+        open_dirs: &AtomicUsize,
+        directory_limit: usize,
+        skipped: &mut SkippedFiles,
+    ) -> files::Result<Arc<WriteDirectory>> {
+        if let Some(wd) = self.ensure_top_scan_handle(open_dirs, directory_limit, skipped)? {
+            return Ok(wd);
+        }
+        self.stack
+            .last()
+            .and_then(|entry| entry.scan_handle.clone())
+            .ok_or_else(|| Error::Internal("Missing scan handle after ensure".into()))
     }
 
     fn prepare(
@@ -927,8 +1207,8 @@ impl Tree {
         allow_reuse: bool,
         cancelled: &CancellationToken,
     ) -> files::Result<()> {
-        let mut frame = frame.into_iter().peekable();
-        while let Some(entry) = frame.next() {
+        let cap = verify_dir_cap(directory_limit);
+        for entry in frame {
             native::check_active(cancelled)?;
             match entry {
                 Entry::Directory(name, offer) => {
@@ -939,15 +1219,16 @@ impl Tree {
                     if let Some(root) = self.take_root(&name)? {
                         let dir = match root.directory {
                             Some(wd) => {
-                                let initial = check_location(&root.entry.path, &wd.handle)?;
+                                let initial = check_handle_stat(&root.entry.path, &wd.handle)?;
                                 DeferredDir::existing(
                                     DirParent::RootParent(root.entry.directory),
                                     root.entry.path,
                                     initial,
-                                    offer,
+                                    offer.stamp,
+                                    attrs.modified,
                                     Some(Arc::new(wd)),
                                     open_dirs,
-                                )?
+                                )
                             }
                             None if root.entry.existing.is_none() => {
                                 // Catch a directory created concurrently during negotiation
@@ -967,59 +1248,94 @@ impl Tree {
                         };
                         self.stack.push(StackEntry {
                             dir,
-                            names: HashSet::new(),
+                            names: DirNames::default(),
+                            names_bytes: 0,
                             scan_handle: None,
+                            skip_dir_idx: None,
                         });
                         continue;
                     }
-                    let path = self.child_path(name)?;
-                    let parent_dir = self
+                    let entry_bytes = self.validate_child_name(&name)?;
+                    let parent_is_existing = self
                         .stack
                         .last()
                         .ok_or(Error::BadRequest("Unexpected second root"))?
                         .dir
-                        .clone();
-                    let (dir, scan_handle) = if let Some(pinned) = parent_dir.initial() {
-                        let parent_wd = self.top_scan_handle(open_dirs, directory_limit)?;
-                        native::check_location(&fs::symlink_metadata(&parent_dir.path)?, pinned)?;
-                        if open_dirs.load(Ordering::Relaxed) + self.scan_handle_count()
+                        .is_existing();
+                    let (dir, scan_handle) = if parent_is_existing {
+                        let owned_parent = self.ensure_top_scan_handle(
+                            open_dirs,
+                            directory_limit,
+                            &mut batch.skipped,
+                        )?;
+                        if open_dirs.load(Ordering::Relaxed)
+                            + self.scan_handle_count()
+                            + batch.skipped.kept_handles
                             >= directory_limit
                         {
-                            self.evict_scan_handle(self.stack.len() - 1);
+                            self.evict_for_scan(self.stack.len() - 1, &mut batch.skipped);
                         }
-                        let target = Target::inspect(path, parent_wd)?;
-                        match target.directory {
-                            Some(wd) => {
-                                let initial = check_location(&target.entry.path, &wd.handle)?;
+                        let top = self
+                            .stack
+                            .last()
+                            .ok_or(Error::BadRequest("Unexpected second root"))?;
+                        let parent_wd = owned_parent
+                            .as_deref()
+                            .or(top.scan_handle.as_deref())
+                            .ok_or_else(|| {
+                                Error::Internal("Missing parent scan handle for directory".into())
+                            })?;
+                        let opened = parent_wd.open_existing_child(std::ffi::OsStr::new(&name));
+                        let parent_dir = top.dir.clone();
+                        let path = parent_dir.path.join(&name);
+                        self.record_child_name(name, entry_bytes)?;
+                        match opened {
+                            Ok(Some((wd, initial))) => {
                                 let dir = DeferredDir::existing(
                                     DirParent::Dir(parent_dir),
-                                    target.entry.path,
+                                    path,
                                     initial,
-                                    offer,
+                                    offer.stamp,
+                                    attrs.modified,
                                     None,
                                     open_dirs,
-                                )?;
+                                );
                                 (dir, Some(Arc::new(wd)))
                             }
-                            None if target.entry.existing.is_none() => {
+                            Ok(None) => {
+                                if let Some(pinned) = parent_dir.initial() {
+                                    check_dir_location(&parent_dir.path, pinned)?;
+                                }
                                 parent_dir.mark_mutated();
-                                let dir = DeferredDir::new_dir(
-                                    DirParent::Dir(parent_dir),
-                                    target.entry.path,
-                                    attrs,
-                                );
+                                let dir =
+                                    DeferredDir::new_dir(DirParent::Dir(parent_dir), path, attrs);
                                 (dir, None)
                             }
-                            None => return Err(Error::NotDirectory),
+                            Err(err) => {
+                                if let Some(pinned) = parent_dir.initial() {
+                                    check_dir_location(&parent_dir.path, pinned)?;
+                                }
+                                return Err(err);
+                            }
                         }
                     } else {
+                        let parent_dir = self
+                            .stack
+                            .last()
+                            .ok_or(Error::BadRequest("Unexpected second root"))?
+                            .dir
+                            .clone();
+                        let path = parent_dir.path.join(&name);
+                        self.record_child_name(name, entry_bytes)?;
                         let dir = DeferredDir::new_dir(DirParent::Dir(parent_dir), path, attrs);
                         (dir, None)
                     };
                     self.stack.push(StackEntry {
                         dir,
-                        names: HashSet::new(),
+                        names: DirNames::default(),
+                        names_bytes: 0,
                         scan_handle,
+                        skip_dir_idx: None,
                     });
                 }
                 Entry::Leave => {
@@ -1027,12 +1343,22 @@ impl Tree {
                         .stack
                         .pop()
                         .ok_or(Error::BadRequest("Unexpected directory end"))?;
-                    for name in entry.names.drain() {
-                        self.names_size -= name.len() + 48;
+                    self.names_size -= entry.names_bytes;
+                    if let Some(initial) = entry.dir.initial() {
+                        check_dir_location(&entry.dir.path, initial)?;
+                        if let Some(wd) = entry.scan_handle.take() {
+                            batch.skipped.try_retain_handle(
+                                entry.skip_dir_idx,
+                                wd,
+                                cap,
+                                open_dirs.load(Ordering::Relaxed) + self.scan_handle_count(),
+                                directory_limit,
+                            );
+                        }
                     }
                     drop(entry.scan_handle);
                     entry.dir.mark_left();
-                    batch.left_dirs.push(entry.dir);
+                    batch.left_dirs.push((entry.dir, entry.skip_dir_idx));
                 }
                 Entry::Link(name, target) => {
                     if let Some(root) = self.take_root(&name)? {
@@ -1055,8 +1381,9 @@ impl Tree {
                         .dir
                         .clone();
                     if let Some(pinned) = parent_dir.initial() {
-                        let parent_wd = self.top_scan_handle(open_dirs, directory_limit)?;
-                        native::check_location(&fs::symlink_metadata(&parent_dir.path)?, pinned)?;
+                        let parent_wd =
+                            self.top_scan_handle(open_dirs, directory_limit, &mut batch.skipped)?;
+                        check_dir_location(&parent_dir.path, pinned)?;
                         let dest = Destination::inspect_in(path, parent_wd)?;
                         if let Some(skipped) = Target::check_existing_link(&dest, &target)? {
                             batch.skipped_links.push(skipped);
@@ -1071,59 +1398,144 @@ impl Tree {
                 Entry::File(name, offer) => {
                     if let Some(root) = self.take_root(&name)? {
                         let parent = FileParent::RootParent(root.entry.directory.clone());
-                        batch
-                            .files
-                            .push(Target::file_in(root.entry, parent, offer, allow_reuse)?);
+                        Target::root_file_in(root.entry, parent, offer, allow_reuse, batch)?;
                         continue;
                     }
-                    let path = self.child_path(name)?;
-                    let parent_dir = self
+                    let entry_bytes = self.validate_child_name(&name)?;
+                    let parent_is_existing = self
                         .stack
                         .last()
                         .ok_or(Error::BadRequest("Unexpected second root"))?
                         .dir
-                        .clone();
-                    let file = if let Some(pinned) = parent_dir.initial() {
-                        let parent_wd = self.top_scan_handle(open_dirs, directory_limit)?;
-                        let dest = Destination::inspect_in(path, parent_wd)?;
-                        let file = Target::file_in(
-                            dest,
-                            FileParent::Dir(parent_dir.clone()),
-                            offer,
-                            allow_reuse,
+                        .is_existing();
+                    if parent_is_existing {
+                        let owned_parent = self.ensure_top_scan_handle(
+                            open_dirs,
+                            directory_limit,
+                            &mut batch.skipped,
                         )?;
-                        // Consecutive skips inspect the same pinned directory. Check its
-                        // location before leaving this run or making any active request.
-                        if !matches!(file, PreparedFile::Skip { .. })
-                            || !matches!(frame.peek(), Some(Entry::File(..)))
-                        {
-                            native::check_location(
-                                &fs::symlink_metadata(&parent_dir.path)?,
-                                pinned,
-                            )?;
-                        }
-                        if matches!(
-                            file,
-                            PreparedFile::Active {
-                                decision: Plan::Copy | Plan::Reuse,
-                                ..
+                        let top = self
+                            .stack
+                            .last_mut()
+                            .ok_or(Error::BadRequest("Unexpected second root"))?;
+                        let parent_wd = owned_parent
+                            .as_deref()
+                            .or(top.scan_handle.as_deref())
+                            .ok_or_else(|| {
+                                Error::Internal("Missing parent scan handle for file".into())
+                            })?;
+                        let stat_res =
+                            statat(&parent_wd.handle, name.as_str(), AtFlags::SYMLINK_NOFOLLOW);
+                        let existing = match stat_res {
+                            Ok(meta) => match FileType::from_raw_mode(meta.st_mode) {
+                                FileType::RegularFile => {
+                                    if offer.stamp.plan(Some(Stamp::from(&meta))) == Plan::Skip {
+                                        offer.validate()?;
+                                        let skip_dir_idx = match top.skip_dir_idx {
+                                            Some(idx) => idx,
+                                            None => {
+                                                let initial =
+                                                    top.dir.initial().ok_or_else(|| {
+                                                        Error::Internal(
+                                                            "Expected existing parent dir".into(),
+                                                        )
+                                                    })?;
+                                                let (dev, ino) = native::stat_id(initial);
+                                                let idx = batch.skipped.push_dir(
+                                                    top.dir.path.clone(),
+                                                    dev,
+                                                    ino,
+                                                )?;
+                                                top.skip_dir_idx = Some(idx);
+                                                idx
+                                            }
+                                        };
+                                        let leaf =
+                                            batch.skipped.leaves.push_bytes(name.as_bytes())?;
+                                        batch.skipped.files.push(SkippedFile {
+                                            dir: skip_dir_idx,
+                                            leaf,
+                                            existing: FileVersion::from(&meta),
+                                        });
+                                        batch.file_count += 1;
+                                        self.record_child_name(name, entry_bytes)?;
+                                        continue;
+                                    }
+                                    Some(meta)
+                                }
+                                FileType::Directory => {
+                                    if let Some(pinned) = top.dir.initial() {
+                                        check_dir_location(&top.dir.path, pinned)?;
+                                    }
+                                    return Err(Error::IsDirectory);
+                                }
+                                _ => {
+                                    if let Some(pinned) = top.dir.initial() {
+                                        check_dir_location(&top.dir.path, pinned)?;
+                                    }
+                                    return Err(Error::BadRequest(
+                                        "Destination is not a regular file",
+                                    ));
+                                }
+                            },
+                            Err(rustix::io::Errno::NOENT) => None,
+                            Err(err) => {
+                                if let Some(pinned) = top.dir.initial() {
+                                    check_dir_location(&top.dir.path, pinned)?;
+                                }
+                                return Err(err.into());
                             }
-                        ) {
+                        };
+                        let parent_dir = top.dir.clone();
+                        let path = parent_dir.path.join(&name);
+                        if let Some(pinned) = parent_dir.initial() {
+                            check_dir_location(&parent_dir.path, pinned)?;
+                        }
+                        self.record_child_name(name, entry_bytes)?;
+                        let attrs = offer.attributes()?;
+                        let mut decision = offer.stamp.plan(existing.as_ref().map(Stamp::from));
+                        if decision == Plan::Copy
+                            && allow_reuse
+                            && can_reuse_basis(offer.stamp.size, existing.as_ref())
+                        {
+                            decision = Plan::Reuse;
+                        }
+                        if matches!(decision, Plan::Copy | Plan::Reuse) {
                             parent_dir.mark_mutated();
                         }
-                        file
+                        let index = batch.file_count;
+                        batch.active_files.push(ActiveFile {
+                            index,
+                            path,
+                            parent: FileParent::Dir(parent_dir),
+                            existing,
+                            attrs,
+                            size: offer.stamp.size,
+                            decision,
+                        });
+                        batch.file_count += 1;
                     } else {
+                        let parent_dir = self
+                            .stack
+                            .last()
+                            .ok_or(Error::BadRequest("Unexpected second root"))?
+                            .dir
+                            .clone();
+                        let path = parent_dir.path.join(&name);
+                        self.record_child_name(name, entry_bytes)?;
                         let attrs = offer.attributes()?;
-                        PreparedFile::Active {
+                        let index = batch.file_count;
+                        batch.active_files.push(ActiveFile {
+                            index,
                             path,
                             parent: FileParent::Dir(parent_dir),
                             existing: None,
                             attrs,
                             size: offer.stamp.size,
                             decision: Plan::Copy,
-                        }
-                    };
-                    batch.files.push(file);
+                        });
+                        batch.file_count += 1;
+                    }
                 }
             }
         }
@@ -1132,13 +1544,13 @@ impl Tree {
 }
 
 struct WindowPlan {
-    skipped: Vec<(PathBuf, FileVersion)>,
+    skipped: SkippedFiles,
     copies: Vec<CopyFile>,
     early_finish_dirs: Vec<Arc<DeferredDir>>,
     skipped_links: Vec<SkippedLink>,
     tail_links: Vec<TailLink>,
     tail_dirs: Vec<Arc<DeferredDir>>,
-    unchanged_dirs: Vec<(PathBuf, fs::Metadata)>,
+    unchanged_dirs: Vec<(PathBuf, Stat)>,
 }
 
 struct ReceiveContext<'a> {
@@ -1152,16 +1564,10 @@ impl Prepared {
     fn requests(&self) -> files::Result<Requests> {
         let mut requests = Requests::default();
         let mut linked = HashSet::new();
-        for (index, file) in self.files.iter().enumerate() {
-            let PreparedFile::Active {
-                existing, decision, ..
-            } = file
-            else {
-                continue;
-            };
+        for file in &self.active_files {
             // A comparison may still turn into a skip. Check only confirmed copies/reuses.
-            if matches!(*decision, Plan::Copy | Plan::Reuse)
-                && let Some(old) = existing
+            if matches!(file.decision, Plan::Copy | Plan::Reuse)
+                && let Some(old) = &file.existing
             {
                 if old.st_mode & 0o222 == 0 {
                     return Err(Error::PermissionDenied);
@@ -1172,59 +1578,49 @@ impl Prepared {
                     return Err(Error::Conflict(Conflict::InvalidReplacement));
                 }
             }
-            match decision {
-                Plan::Copy => requests.copy.push(index),
-                Plan::Compare => requests.compare.push(index),
-                Plan::Reuse => requests.reuse.push(index),
+            match file.decision {
+                Plan::Copy => requests.copy.push(file.index),
+                Plan::Compare => requests.compare.push(file.index),
+                Plan::Reuse => requests.reuse.push(file.index),
                 Plan::Skip => {}
             }
         }
         Ok(requests)
     }
 
-    fn build_plan(self, stack_dirs: &[Arc<DeferredDir>]) -> files::Result<WindowPlan> {
-        let mut skipped = Vec::new();
+    fn build_plan(mut self, stack_dirs: &[Arc<DeferredDir>]) -> files::Result<WindowPlan> {
         let mut copies = Vec::new();
-        for file in self.files {
-            match file {
-                PreparedFile::Skip { path, existing } => skipped.push((path, existing)),
-                PreparedFile::Active {
-                    path,
-                    parent,
-                    existing,
-                    attrs,
-                    size,
-                    decision,
-                } => {
-                    if decision == Plan::Skip {
-                        let existing =
-                            existing.ok_or(Error::BadRequest("Cannot skip a missing file"))?;
-                        skipped.push((path, FileVersion::from(&existing)));
-                    } else {
-                        if let FileParent::Dir(dir) = &parent {
-                            dir.mark_mutated();
-                        }
-                        copies.push(CopyFile {
-                            path,
-                            parent,
-                            existing,
-                            attrs,
-                            size,
-                            reuse: decision == Plan::Reuse,
-                        });
-                    }
+        for file in self.active_files {
+            if file.decision == Plan::Skip {
+                let existing = file
+                    .existing
+                    .ok_or(Error::BadRequest("Cannot skip a missing file"))?;
+                self.skipped
+                    .fallback
+                    .push((file.path, FileVersion::from(&existing)));
+            } else {
+                if let FileParent::Dir(dir) = &file.parent {
+                    dir.mark_mutated();
                 }
+                copies.push(CopyFile {
+                    path: file.path,
+                    parent: file.parent,
+                    existing: file.existing,
+                    attrs: file.attrs,
+                    size: file.size,
+                    reuse: file.decision == Plan::Reuse,
+                });
             }
         }
 
         let prev_stack: HashSet<*const DeferredDir> =
             self.prev_stack.iter().map(Arc::as_ptr).collect();
-        let left_dirs: Vec<(Arc<DeferredDir>, bool)> = self
+        let left_dirs: Vec<(Arc<DeferredDir>, bool, Option<u32>)> = self
             .left_dirs
             .into_iter()
-            .map(|dir| {
+            .map(|(dir, skip_idx)| {
                 let was_prev = prev_stack.contains(&Arc::as_ptr(&dir));
-                (dir, was_prev)
+                (dir, was_prev, skip_idx)
             })
             .collect();
         drop(self.prev_stack);
@@ -1248,10 +1644,10 @@ impl Prepared {
 
         let mut early_finish_dirs = Vec::new();
         let mut tail_dirs = Vec::new();
-        let mut unchanged_dirs = Vec::new();
+        let mut raw_unchanged = Vec::new();
 
         // left_dirs is in post-order (children before parents).
-        for (dir, was_prev) in left_dirs {
+        for (dir, was_prev, skip_idx) in left_dirs {
             if file_bearing.contains(&Arc::as_ptr(&dir)) {
                 if let DirParent::Dir(parent) = &dir.parent {
                     parent.pending_files.fetch_add(1, Ordering::Relaxed);
@@ -1272,8 +1668,12 @@ impl Prepared {
             let open = dir.is_open();
             let needs_work = dir.needs_finish() || has_links || has_children || open;
             if !needs_work {
-                if let Some(initial) = dir.initial() {
-                    unchanged_dirs.push((dir.path.clone(), initial.clone()));
+                if let Some(&initial) = dir.initial() {
+                    let path = match Arc::try_unwrap(dir) {
+                        Ok(owned) => owned.path,
+                        Err(shared) => shared.path.clone(),
+                    };
+                    raw_unchanged.push((path, initial, skip_idx));
                 }
                 continue;
             }
@@ -1314,8 +1714,24 @@ impl Prepared {
             }
         }
 
+        let merge_unchanged = copies.is_empty()
+            && early_finish_dirs.is_empty()
+            && tail_links.is_empty()
+            && tail_dirs.is_empty();
+        let mut unchanged_dirs = Vec::new();
+        for (path, initial, skip_idx) in raw_unchanged {
+            if merge_unchanged
+                && let Some(idx) = skip_idx
+                && let Some(skip_dir) = self.skipped.dirs.get_mut(idx as usize)
+            {
+                skip_dir.verify_unchanged = Some(initial);
+                continue;
+            }
+            unchanged_dirs.push((path, initial));
+        }
+
         Ok(WindowPlan {
-            skipped,
+            skipped: self.skipped,
             copies,
             early_finish_dirs,
             skipped_links: self.skipped_links,
@@ -1339,19 +1755,17 @@ impl Prepared {
         frame::write_json(io, &self.requests()?).await?;
         // Read every digest before treating further input as a premature payload.
         let mut comparisons = Vec::new();
-        for file in &mut self.files {
-            if let PreparedFile::Active {
-                path,
-                existing,
-                size,
-                decision,
-                ..
-            } = file
-                && *decision == Plan::Compare
-            {
+        for file in &mut self.active_files {
+            if file.decision == Plan::Compare {
                 let mut hash = [0; 32];
                 io.read_exact(&mut hash).await?;
-                comparisons.push((path.as_path(), existing.as_ref(), *size, decision, hash));
+                comparisons.push((
+                    file.path.as_path(),
+                    file.existing.as_ref(),
+                    file.size,
+                    &mut file.decision,
+                    hash,
+                ));
             }
         }
         if !comparisons.is_empty() {
@@ -1381,6 +1795,13 @@ impl Prepared {
             let size: u64 = batch.iter().map(|file| file.size).sum();
             let count = batch.len();
             let has_reuse = batch.iter().any(|file| file.reuse);
+            let streaming_single = (has_reuse && size > super::MAX_BYTES)
+                || (!has_reuse && count == 1 && !block::packed(size));
+            if streaming_single {
+                // Release retained verify directory handles before stage_single_file
+                // opens destination or staging directories within directory_limit.
+                plan.skipped.release_handles();
+            }
             let fits_single = match batch.first() {
                 Some(file) if count == 1 && !block::packed(size) => {
                     let unopened = match &file.parent {
@@ -1653,6 +2074,10 @@ static SECOND_RECEIVER: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new
 const SHARED_PUBLICATIONS: usize = 2;
 
 impl Pending {
+    fn is_empty(&self) -> bool {
+        matches!(self, Self::Buffered(files) if files.is_empty())
+    }
+
     async fn publish(
         self,
         directory_limit: usize,
@@ -1871,28 +2296,54 @@ struct Commit {
     open_dirs: Arc<AtomicUsize>,
     early_finish_dirs: Vec<Arc<DeferredDir>>,
     pending: Pending,
-    skipped: Vec<(PathBuf, FileVersion)>,
+    skipped: SkippedFiles,
     skipped_links: Vec<SkippedLink>,
     tail_links: Vec<TailLink>,
     tail_dirs: Vec<Arc<DeferredDir>>,
-    unchanged_dirs: Vec<(PathBuf, fs::Metadata)>,
+    unchanged_dirs: Vec<(PathBuf, Stat)>,
 }
 
 const WRITEBACK_GROUP: usize = 16;
 
 impl Commit {
     async fn publish(self, caches: Option<&super::Caches>, stats: &mut Stats) -> files::Result<()> {
-        stats.skipped += self.skipped.len() as u64;
-        stats.files += self.skipped.len() as u64;
-        if !self.skipped.is_empty() {
-            tokio::task::spawn_blocking(move || {
-                for (path, old) in self.skipped {
-                    super::verify_entry(&path, old)?;
+        let skipped_count = self.skipped.len() as u64;
+        stats.skipped += skipped_count;
+        stats.files += skipped_count;
+        if self.early_finish_dirs.is_empty() && self.pending.is_empty() {
+            let caches = caches.cloned();
+            let open_dirs = self.open_dirs;
+            native::run_change(move |cancelled| {
+                // Drop kept verify directory handles before tail links/dirs open any write handles.
+                self.skipped.verify(cancelled)?;
+                for link in self.skipped_links {
+                    native::check_active(cancelled)?;
+                    link.verify()?;
                 }
-                Ok::<_, Error>(())
+                for link in self.tail_links {
+                    native::check_active(cancelled)?;
+                    link.publish(cancelled, &open_dirs)?;
+                }
+                for dir in self.tail_dirs {
+                    native::check_active(cancelled)?;
+                    dir.finish_self(cancelled, &open_dirs)?;
+                }
+                for (path, initial) in self.unchanged_dirs {
+                    native::check_active(cancelled)?;
+                    verify_unchanged_dir(&path, &initial)?;
+                }
+                if let Some(caches) = caches {
+                    caches.invalidate();
+                }
+                Ok(())
             })
-            .await
-            .map_err(io::Error::other)??;
+            .await?;
+            stats.batches += 1;
+            return Ok(());
+        }
+        if !self.skipped.is_empty() {
+            let skipped = self.skipped;
+            native::run_change(move |cancelled| skipped.verify(cancelled)).await?;
         }
         if !self.early_finish_dirs.is_empty() {
             let open = self.open_dirs.clone();
@@ -1965,22 +2416,64 @@ async fn receive(
     };
     let mut stats = Stats::default();
     let mut decoder = block::Decoder::default();
+    let mut manifest_decoder = ManifestDecoder::new()?;
     loop {
         let mut total = 0;
+        for entry in &mut tree.stack {
+            entry.skip_dir_idx = None;
+        }
         let mut prepared = Prepared {
             prev_stack: tree.stack.iter().map(|entry| entry.dir.clone()).collect(),
             ..Default::default()
         };
+        let mut frames = Vec::with_capacity(MAX_WINDOW / MAX_ENTRIES);
+        let mut depth = tree.stack.len();
+        let mut root_open = tree.root.is_some();
         loop {
-            let frame = super::read_manifest(io).await?;
+            let frame = manifest_decoder.read(io).await?;
             let len = frame.len();
             if len == 0 || len > MAX_ENTRIES || total + len > MAX_WINDOW {
                 return Err(Error::BadRequest("Invalid tree batch size").into());
             }
-            let open = open_dirs.clone();
-            let next_total = total + len;
-            let more;
-            (tree, prepared, more) = native::run_change(move |cancelled| {
+            let mut invalid_structure = false;
+            for entry in &frame {
+                match entry {
+                    Entry::Directory(..) => {
+                        if root_open {
+                            root_open = false;
+                        } else if depth == 0 || depth >= MAX_DEPTH {
+                            invalid_structure = true;
+                            break;
+                        }
+                        depth += 1;
+                    }
+                    Entry::Leave => {
+                        let Some(next) = depth.checked_sub(1) else {
+                            invalid_structure = true;
+                            break;
+                        };
+                        depth = next;
+                    }
+                    Entry::File(..) | Entry::Link(..) => {
+                        if root_open {
+                            root_open = false;
+                        } else if depth == 0 {
+                            invalid_structure = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            stats.manifest_frames += 1;
+            total += len;
+            frames.push(frame);
+            if invalid_structure || !more_frames(len, total, depth > 0) {
+                break;
+            }
+        }
+        let open = open_dirs.clone();
+        (tree, prepared) = native::run_change(move |cancelled| {
+            for frame in frames {
                 tree.prepare(
                     frame,
                     &mut prepared,
@@ -1989,19 +2482,12 @@ async fn receive(
                     allow_reuse,
                     cancelled,
                 )?;
-                let more = more_frames(len, next_total, !tree.stack.is_empty());
-                if !more {
-                    tree.release_scan_handles();
-                }
-                Ok((tree, prepared, more))
-            })
-            .await?;
-            stats.manifest_frames += 1;
-            total = next_total;
-            if !more {
-                break;
             }
-        }
+            tree.verify_open_locations()?;
+            tree.release_scan_handles(&mut prepared, &open, directory_limit);
+            Ok((tree, prepared))
+        })
+        .await?;
         stats.manifest_windows += 1;
         let stack_dirs: Vec<Arc<DeferredDir>> =
             tree.stack.iter().map(|entry| entry.dir.clone()).collect();
@@ -2082,24 +2568,25 @@ mod tests {
         let weak_root_wd = Arc::downgrade(&root_wd);
         let weak_existing_wd = Arc::downgrade(&existing_wd);
 
+        let root_attrs = root_offer.attributes().unwrap();
         let root = DeferredDir::existing(
             DirParent::RootParent(root_parent),
             root_path.clone(),
-            root_wd.handle.metadata().unwrap(),
-            root_offer,
+            fstat(&root_wd.handle).unwrap(),
+            root_offer.stamp,
+            root_attrs.modified,
             Some(root_wd),
             &open_dirs,
-        )
-        .unwrap();
+        );
         let existing = DeferredDir::existing(
             DirParent::Dir(root.clone()),
             existing_path.clone(),
-            existing_wd.handle.metadata().unwrap(),
-            root_offer,
+            fstat(&existing_wd.handle).unwrap(),
+            root_offer.stamp,
+            root_attrs.modified,
             Some(existing_wd),
             &open_dirs,
-        )
-        .unwrap();
+        );
         let child = DeferredDir::new_dir(
             DirParent::Dir(existing.clone()),
             existing_path.join("empty"),
@@ -2121,10 +2608,17 @@ mod tests {
 
         let prepared = Prepared {
             prev_stack: vec![root.clone(), existing.clone()],
-            files: Vec::new(),
+            file_count: 0,
+            active_files: Vec::new(),
+            skipped: SkippedFiles::default(),
             skipped_links: Vec::new(),
             root_links: Vec::new(),
-            left_dirs: vec![grandchild, child, existing, root],
+            left_dirs: vec![
+                (grandchild, None),
+                (child, None),
+                (existing, None),
+                (root, None),
+            ],
         };
         let plan = prepared.build_plan(&[]).unwrap();
         assert_eq!(plan.tail_dirs.len(), 1);
@@ -2162,7 +2656,9 @@ mod tests {
 
         let prepared = Prepared {
             prev_stack: Vec::new(),
-            files: vec![PreparedFile::Active {
+            file_count: 1,
+            active_files: vec![ActiveFile {
+                index: 0,
                 path: tmp.path().join("new_root/file"),
                 parent: FileParent::Dir(parent.clone()),
                 existing: None,
@@ -2170,9 +2666,10 @@ mod tests {
                 size: 4,
                 decision: Plan::Copy,
             }],
+            skipped: SkippedFiles::default(),
             skipped_links: Vec::new(),
             root_links: Vec::new(),
-            left_dirs: vec![deep, empty, parent],
+            left_dirs: vec![(deep, None), (empty, None), (parent, None)],
         };
         let plan = prepared.build_plan(&[]).unwrap();
         assert_eq!(plan.copies.len(), 1);
