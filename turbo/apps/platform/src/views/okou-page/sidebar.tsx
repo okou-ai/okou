@@ -664,9 +664,12 @@ export function SidebarReveal() {
   });
   return (
     <div
+      data-sidebar-reveal=""
       className={cn(
         "mr-2 flex shrink-0 items-center gap-1",
         !hidden && "workspace-wide:hidden",
+        // Keep the create menu and title in place beside the pinned toggle.
+        split ? "workspace-wide:pl-9" : "pl-9",
       )}
     >
       {split && (
@@ -674,14 +677,6 @@ export function SidebarReveal() {
           hidden
           drawer
           className="workspace-wide:hidden"
-          showTooltip
-          aria-label={label}
-        />
-      )}
-      {hidden && (
-        <ThreeColumnChatListToggle
-          hidden
-          className={split ? "max-workspace-wide:hidden" : undefined}
           showTooltip
           aria-label={label}
         />
