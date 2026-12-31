@@ -22,8 +22,10 @@ export async function computerCache(key: string, signal: AbortSignal) {
   }
   signal.throwIfAborted();
   return {
-    read() {
-      return db.get("owners", key);
+    async read() {
+      const tx = db.transaction("owners");
+      const [saved] = await Promise.all([tx.store.get(key), tx.done]);
+      return saved;
     },
     async commit(
       previous: ComputerSnapshot | undefined,
@@ -31,14 +33,18 @@ export async function computerCache(key: string, signal: AbortSignal) {
     ) {
       signal.throwIfAborted();
       const tx = db.transaction("owners", "readwrite");
-      const current = await tx.store.get(key);
-      if (current?.throughSeq !== previous?.throughSeq || signal.aborted) {
-        await tx.done;
-        return current;
+      // An abort can reject both the first request and the transaction.
+      const [saved] = await Promise.all([write(), tx.done]);
+      return saved;
+
+      async function write() {
+        const current = await tx.store.get(key);
+        if (current?.throughSeq !== previous?.throughSeq || signal.aborted) {
+          return current;
+        }
+        await tx.store.put(next, key);
+        return next;
       }
-      await tx.store.put(next, key);
-      await tx.done;
-      return next;
     },
     retire() {
       return db.delete("owners", key);
