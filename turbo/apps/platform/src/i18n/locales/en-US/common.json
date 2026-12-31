@@ -226,7 +226,6 @@
       "markdownExportFailed": "Export failed. Select an export option to try again.",
       "more": "More artifact actions",
       "nextImage": "Next image artifact",
-      "openInSidebar": "Open in sidebar",
       "openNewWindow": "Open in a new window",
       "openSplitView": "Open in split view",
       "previousImage": "Previous image artifact",
@@ -6490,7 +6489,7 @@
         },
         "description": "Choose defaults for new chats and how messages are sent.",
         "imagePreview": {
-          "description": "Changing the view in the image toolbar also updates this setting.",
+          "description": "Choose how images open when you click them in chat messages.",
           "dialog": "Dialog",
           "sidebar": "Sidebar",
           "title": "Image preview"

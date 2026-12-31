@@ -26,8 +26,7 @@ import { customShortcutsEnabled$ } from "../../external/feature-switch.ts";
 
 const preferenceReload$ = state(0);
 
-// The panel needs the mode synchronously, including on the first render of a deep link.
-const confirmedImageMode$ = state<ImagePreviewMode>("dialog");
+const confirmedImageMode$ = state<ImagePreviewMode>("sidebar");
 export const savedImagePreviewMode$ = computed((get) => {
   return get(confirmedImageMode$);
 });
@@ -98,7 +97,7 @@ export const initializeUserPreferences$ = command(
     const preferences = await get(readPreferences$);
     signal.throwIfAborted();
     if (preferences) {
-      set(confirmedImageMode$, preferences.imagePreviewMode ?? "dialog");
+      set(confirmedImageMode$, preferences.imagePreviewMode ?? "sidebar");
       set(savedShortcuts$, preferences.shortcuts);
       return;
     }
@@ -112,7 +111,7 @@ export const initializeUserPreferences$ = command(
       signal,
     );
     signal.throwIfAborted();
-    set(confirmedImageMode$, initialized.body.imagePreviewMode ?? "dialog");
+    set(confirmedImageMode$, initialized.body.imagePreviewMode ?? "sidebar");
     set(savedShortcuts$, initialized.body.shortcuts);
     set(initialized$, workspacePreferences(initialized.body));
   },

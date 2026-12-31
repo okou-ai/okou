@@ -226,7 +226,6 @@
       "markdownExportFailed": "导出失败。选择一种格式可重试。",
       "more": "更多成果操作",
       "nextImage": "下一张图片成果",
-      "openInSidebar": "在侧边栏中打开",
       "openNewWindow": "在新窗口打开",
       "openSplitView": "在分屏中打开",
       "previousImage": "上一张图片成果",
@@ -6465,7 +6464,7 @@
         },
         "description": "设置新聊天的默认项和消息发送方式。",
         "imagePreview": {
-          "description": "在图片工具栏切换预览方式后，这里的设置也会更新。",
+          "description": "点击聊天消息中的图片时，在弹窗或侧栏中预览。",
           "dialog": "弹窗",
           "sidebar": "侧栏",
           "title": "图片预览方式"

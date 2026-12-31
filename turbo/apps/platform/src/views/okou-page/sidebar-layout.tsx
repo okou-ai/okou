@@ -9,20 +9,12 @@ import { WorkspaceSidebar } from "./workspace-sidebar.tsx";
 import { DirectoryPanel } from "./workspace-directory-panel.tsx";
 import { sidebarViewport } from "../../signals/remote-viewport.ts";
 import { DeviceDirectoryActions } from "./remote-device-directory.tsx";
-import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
-import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
-import { imagePreviewRequested$ } from "../../signals/artifacts-page/artifact-location.ts";
-import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
-import {
-  useClosePanel,
-  useTogglePanelFullscreen,
-} from "./use-panel-actions.ts";
+import { useClosePanel } from "./use-panel-actions.ts";
 import { ArtifactCatalogSidebar } from "../artifacts-page/artifact-catalog-sidebar.tsx";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
 import {
   toolPanel$,
   emptyTarget$,
-  toolAttachment$,
 } from "../../signals/chat-page/tool-panel.ts";
 import {
   mailListPanel$,
@@ -39,10 +31,7 @@ import { WorkspacePanelStart } from "./workspace-panel-start.tsx";
 import { ImagePanel } from "./image-panel.tsx";
 import {
   imageFullscreen$,
-  toggleImageFullscreen$,
-  imageGallery$,
   imageLocation$,
-  selectGalleryEntry,
 } from "../../signals/chat-page/image-panel.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
@@ -56,11 +45,11 @@ import {
 } from "../../signals/chat-page/panel-coordinator.ts";
 import { PageFrame, type WorkspacePanel } from "./page-frame.tsx";
 import type { ReactNode } from "react";
-import { useGet, useSet, useLastLoadable, useLoadable } from "ccstate-react";
+import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Share2, UserPlus } from "lucide-react";
 import type { RouteKey } from "../../signals/route-paths.ts";
-import { Button, cn, Dialog, DialogContent } from "@okouai/ui";
+import { Button, cn } from "@okouai/ui";
 import {
   ChatListColumn,
   SidebarReveal,
@@ -411,173 +400,10 @@ export function Workspace({
     </PageLayout>
   );
 }
-function ImagePreviewDialog({
-  children,
-  filename,
-  fullscreen,
-  onRestore,
-  onClose,
-}: {
-  children: ReactNode;
-  filename: string | undefined;
-  fullscreen: boolean;
-  onRestore: () => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Dialog
-      open
-      onOpenChange={(open, details) => {
-        if (!open && fullscreen && details.reason === "escape-key") {
-          details.cancel();
-          onRestore();
-          return;
-        }
-        if (!open) {
-          onClose();
-        }
-      }}
-    >
-      <DialogContent
-        data-image-preview-dialog
-        aria-label={
-          filename === undefined
-            ? t(($) => {
-                return $.artifacts.sidebar.singularTitle;
-              })
-            : t(
-                ($) => {
-                  return $.artifacts.preview.dialogLabel;
-                },
-                { filename },
-              )
-        }
-        showCloseButton={false}
-        initialFocus={() => {
-          // The gallery may still be resolving when Base UI requests focus.
-          const dialog = document.querySelector<HTMLElement>(
-            "[data-image-preview-dialog]",
-          );
-          return (
-            dialog?.querySelector<HTMLElement>(
-              "[data-image-navigation-owner]",
-            ) ?? dialog
-          );
-        }}
-        maxWidth={1120}
-        height={720}
-        surface="canvas"
-        mode={fullscreen ? "fullscreen" : "windowed"}
-        scrollable={false}
-        contentClassName="flex flex-col gap-0 p-0"
-      >
-        {children}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function imageDialogPanel(
-  content: ReactNode,
-  filename: string | undefined,
-  fullscreen: boolean,
-  onRestore: () => void,
-  onClose: () => void,
-): WorkspacePanel {
-  return {
-    open: true,
-    overlay: true,
-    content: (
-      <ImagePreviewDialog
-        onRestore={onRestore}
-        filename={filename}
-        fullscreen={fullscreen}
-        onClose={onClose}
-      >
-        {content}
-      </ImagePreviewDialog>
-    ),
-  };
-}
-
-function useGalleryPanel(dialog: boolean) {
-  const location = useGet(imageLocation$);
-  const fullscreen = useGet(imageFullscreen$);
-  const restore = useSet(toggleImageFullscreen$);
-  const gallery = useLoadable(
-    dialog && location ? imageGallery$ : emptyTarget$,
-  );
-  const close = useClosePanel(closeWorkspacePanel$);
-  if (location) {
-    const current =
-      gallery.state === "hasData" && gallery.data
-        ? selectGalleryEntry(gallery.data, location.imageId).current
-        : undefined;
-    const content = <ImagePanel location={location} />;
-    return dialog
-      ? imageDialogPanel(content, current?.filename, fullscreen, restore, close)
-      : { open: true, fullscreen, content };
-  }
-  return undefined;
-}
-
-function usePanelImage(dialog: boolean) {
-  const requested = useGet(imagePreviewRequested$);
-  const tools = useGet(toolPanel$);
-  const attachment = useLoadable(toolAttachment$);
-  const detail = useLoadable(
-    dialog
-      ? (tools?.panel.artifactCatalog.selectedArtifactDetail$ ??
-          artifactCatalogSidebar.detail$)
-      : emptyTarget$,
-  );
-  const ref =
-    attachment.state === "hasData" && attachment.data
-      ? attachment.data
-      : detail.state === "hasData" && detail.data
-        ? artifactDetailPreview(detail.data)
-        : undefined;
-  if (!ref) {
-    // Keep one surface while the details load, refresh or turn out missing.
-    return requested ? { filename: undefined } : undefined;
-  }
-  return ref.kind === "image" ? { filename: ref.filename } : undefined;
-}
-
-function useImageDialogPanel(panel: WorkspacePanel) {
-  const dialog = useGet(imagePreviewMode$) === "dialog";
-  const gallery = useGalleryPanel(dialog);
-  const tools = useGet(toolPanel$);
-  const image = usePanelImage(dialog);
-  const library = useGet(artifactCatalogSidebar.open$);
-  const libraryFullscreen = useGet(artifactCatalogSidebar.fullscreen$);
-  const restore = useTogglePanelFullscreen(
-    library || !tools
-      ? artifactCatalogSidebar.toggleFullscreen$
-      : tools.panel.toggleFullscreen$,
-  );
-  const closeArtifact = useClosePanel(
-    library
-      ? closeArtifactCatalogPreview$
-      : (tools?.panel.close$ ?? closeWorkspacePanel$),
-  );
-  if (gallery) {
-    return gallery;
-  }
-  if (!dialog || !panel.open || !image) {
-    return panel;
-  }
-  return imageDialogPanel(
-    panel.content,
-    image.filename,
-    library ? libraryFullscreen : Boolean(panel.fullscreen),
-    restore,
-    closeArtifact,
-  );
-}
 
 function useWorkspacePanel(): WorkspacePanel {
+  const location = useGet(imageLocation$);
+  const imageFullscreen = useGet(imageFullscreen$);
   const tools = useGet(toolPanel$);
   const target = useGet(tools?.panel.target$ ?? emptyTarget$);
   const fullscreen = useGet(tools?.panel.fullscreen$ ?? emptyTarget$) ?? false;
@@ -595,6 +421,13 @@ function useWorkspacePanel(): WorkspacePanel {
   const start = useGet(panelStartOpen$);
   const directory = useGet(directoryPanel$);
   const directoryFullscreen = useGet(directoryFullscreen$);
+  if (location) {
+    return {
+      open: true,
+      fullscreen: imageFullscreen,
+      content: <ImagePanel location={location} />,
+    };
+  }
   if (directory) {
     return {
       open: true,
@@ -679,7 +512,6 @@ function PageLayout({
 }) {
   const pwaNavigation = useGet(mobileChatViewport$);
   const homeDirectory = useGet(homeDirectory$);
-  const workspacePanel = useImageDialogPanel(panel);
   const activeRoute = useGet(activeRoute$);
 
   const titlebar = useGet(macWorkspaceTitlebar$);
@@ -726,7 +558,7 @@ function PageLayout({
   return (
     <PageFrame
       sidebar={sidebar}
-      panel={workspacePanel}
+      panel={panel}
       header={workspaceHeader}
       directoryRoot={unified && agentChatPage && homeDirectory}
       footer={workspaceFooter}

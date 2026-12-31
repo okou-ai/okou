@@ -56,7 +56,6 @@ import { MailDraftPanel } from "./mail-draft-panel.tsx";
 import { MailDraftBatchPanel } from "./mail-draft-batch.tsx";
 import { ThreadMailLink } from "./thread-mail.tsx";
 import { artifactSidebarSyncTarget } from "./artifact-actions.tsx";
-import { imagePreviewRequested$ } from "../../signals/artifacts-page/artifact-location.ts";
 import {
   PendingArtifactPanel,
   ArtifactSidebar,
@@ -170,7 +169,6 @@ function ThreadArtifactUnavailable({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
   const close = useClosePanel(thread.panel.close$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
-  const image = useGet(imagePreviewRequested$);
   return (
     <Panel
       aria-label={t(($) => {
@@ -179,7 +177,6 @@ function ThreadArtifactUnavailable({ thread }: { readonly thread: ToolPanel }) {
       data-testid="thread-sidebar-artifact-unavailable"
     >
       <ThreadPanelHeader
-        image={image}
         title={t(($) => {
           return $.artifacts.sidebar.singularTitle;
         })}
@@ -234,7 +231,6 @@ function ThreadSharedArtifactDetail({
 }
 
 function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
-  const image = useGet(imagePreviewRequested$);
   const sidebar = thread.panel;
   const fullscreen = useGet(sidebar.fullscreen$);
   const toggleFullscreen = useTogglePanelFullscreen(sidebar.toggleFullscreen$);
@@ -252,7 +248,6 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
   if (detailLoadable.state === "loading") {
     return (
       <PendingArtifactPanel
-        image={image}
         onBack={backToArtifacts}
         onClose={close}
         fullscreenState={fullscreenState}
@@ -493,7 +488,6 @@ function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
 
 function AttachmentPanel({ thread }: { thread: ToolPanel }) {
   const attachment = useLoadable(toolAttachment$);
-  const image = useGet(imagePreviewRequested$);
   const active = useGet(thread.panel.fullscreen$);
   const toggle = useTogglePanelFullscreen(thread.panel.toggleFullscreen$);
   const close = useClosePanel(thread.panel.close$);
@@ -506,7 +500,6 @@ function AttachmentPanel({ thread }: { thread: ToolPanel }) {
   if (attachment.state !== "hasData" || !attachment.data) {
     return (
       <PendingArtifactPanel
-        image={image}
         fullscreenState={{ active, toggle }}
         attachmentId={thread.panel.attachment?.id}
         onClose={close}

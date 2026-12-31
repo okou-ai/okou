@@ -2365,7 +2365,8 @@ async function deleteReleaseFromSidebar() {
   expect(location.pathname).toBe(threadPath);
 }
 
-test("An image from the sidebar opens in one dialog without showing the right panel first", async () => {
+test("An image from the sidebar stays in the right panel while its details load", async () => {
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
   const page = workspacePage(threadPath + "?sb_type=artifacts");
   const image = artifact({ id: documentId, title: "Trail.png" });
   const reading = context.mocks.deferred<void>();
@@ -2385,17 +2386,14 @@ test("An image from the sidebar opens in one dialog without showing the right pa
   await setupPage(page);
   click(await button("Trail.png"));
 
-  const dialog = await screen.findByRole("dialog", { name: "Artifact" });
-  expect(panel()).toBeEmptyDOMElement();
-  await expect(
-    findFastControl("button", "Close artifact", dialog),
-  ).resolves.toBeEnabled();
-
+  const pending = await within(panel()).findByRole("complementary", {
+    name: "Artifact",
+  });
+  expect(pending).toHaveAttribute("aria-busy", "true");
   reading.resolve();
   await expect(
-    screen.findByRole("dialog", { name: "Trail.png preview" }),
+    within(panel()).findByRole("group", { name: "Trail.png preview" }),
   ).resolves.toBeInTheDocument();
-  expect(panel()).toBeEmptyDOMElement();
 });
 
 test("Deleting a file in the sidebar leaves a different preview open", async () => {

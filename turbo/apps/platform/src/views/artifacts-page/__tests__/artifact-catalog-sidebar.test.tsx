@@ -503,7 +503,8 @@ test("Closing a loading sidebar cancels its preview and allows a later reopen", 
   expect(frame).toHaveAttribute("src", `${url}#navpanes=0`);
 });
 
-test("A Library image that no longer exists reports it in the dialog it opened", async () => {
+test("A missing Library image reports its error in the panel even when chat uses Dialog", async () => {
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
   const summary = artifact({ kind: "image", title: "ridge.png" });
   serveCatalog(summary);
   const reading = context.mocks.deferred<void>();
@@ -515,13 +516,20 @@ test("A Library image that no longer exists reports it in the dialog it opened",
   });
   await openCatalog();
   click(await findArtifactAction(summary.title));
-  const dialog = await screen.findByRole("dialog", { name: "Artifact" });
+  const loading = await screen.findByRole("complementary", {
+    name: "Artifact",
+  });
+  expect(loading).toHaveAttribute("aria-busy", "true");
 
   reading.resolve();
-  await within(dialog).findByText("This artifact is no longer available.");
-  click(getButtonByName("Close artifact", dialog));
+  const message = await screen.findByText(
+    "This artifact is no longer available.",
+  );
+  const panel = screen.getByRole("complementary", { name: "Artifact" });
+  expect(panel).toContainElement(message);
+  click(getButtonByName("Close artifact", panel));
   await waitFor(() => {
-    expect(dialog).not.toBeInTheDocument();
+    expect(panel).not.toBeInTheDocument();
   });
 });
 

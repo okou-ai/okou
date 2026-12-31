@@ -227,7 +227,6 @@
       "markdownExportFailed": "Esportazione non riuscita. Seleziona un formato per riprovare.",
       "more": "Altre azioni sugli artefatti",
       "nextImage": "Artefatto dell'immagine successiva",
-      "openInSidebar": "Apri nella barra laterale",
       "openNewWindow": "Apri in una nuova finestra",
       "openSplitView": "Apri in vista divisa",
       "previousImage": "Artefatto dell'immagine precedente",
@@ -6540,7 +6539,7 @@
         },
         "description": "Scegli le impostazioni predefinite per le nuove chat e come inviare i messaggi.",
         "imagePreview": {
-          "description": "Se cambi la vista nella barra degli strumenti dell’immagine, si aggiorna anche questa impostazione.",
+          "description": "Scegli come aprire le immagini quando fai clic su di esse nei messaggi della chat.",
           "dialog": "Finestra di dialogo",
           "sidebar": "Barra laterale",
           "title": "Anteprima immagini"

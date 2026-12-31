@@ -226,7 +226,6 @@
       "markdownExportFailed": "내보내기에 실패했습니다. 형식을 선택해 다시 시도하세요.",
       "more": "추가 아티팩트 작업",
       "nextImage": "다음 이미지 아티팩트",
-      "openInSidebar": "사이드바에서 열기",
       "openNewWindow": "새 창에서 열기",
       "openSplitView": "분할 뷰로 열기",
       "previousImage": "이전 이미지 아티팩트",
@@ -6465,7 +6464,7 @@
         },
         "description": "새 채팅의 기본값과 메시지 전송 방식을 선택하세요.",
         "imagePreview": {
-          "description": "이미지 도구 모음에서 보기 방식을 바꾸면 이 설정도 변경됩니다.",
+          "description": "채팅 메시지에서 이미지를 클릭할 때 표시할 방식을 선택하세요.",
           "dialog": "대화 상자",
           "sidebar": "사이드바",
           "title": "이미지 미리보기 방식"

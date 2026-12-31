@@ -226,7 +226,6 @@
       "markdownExportFailed": "匯出失敗。選擇一種格式即可重試。",
       "more": "更多成果操作",
       "nextImage": "下一張圖片成果",
-      "openInSidebar": "在側邊欄中開啟",
       "openNewWindow": "在新視窗開啟",
       "openSplitView": "在分屏中開啟",
       "previousImage": "上一張圖片成果",
@@ -6465,7 +6464,7 @@
         },
         "description": "設定新聊天的預設項和訊息傳送方式。",
         "imagePreview": {
-          "description": "在圖片工具列切換預覽方式後，這裡的設定也會更新。",
+          "description": "點選聊天訊息中的圖片時，在彈出視窗或側邊欄中預覽。",
           "dialog": "彈出視窗",
           "sidebar": "側邊欄",
           "title": "圖片預覽方式"
