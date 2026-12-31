@@ -230,7 +230,6 @@ function terminalFeatures(
   capabilities: readonly string[],
   agentGuard: SQL | undefined,
   dialer = false,
-  personal = false,
 ) {
   return (!agentGuard ||
     (dialer && capabilities.includes(NODE_AGENT_PTY_CAPABILITY))) &&
@@ -239,7 +238,6 @@ function terminalFeatures(
     ? {
         supportsTerminal: true,
         supportsAgent: true,
-        ...(personal && !agentGuard ? { supportsAgentCatalog: true } : {}),
       }
     : {};
 }
@@ -381,7 +379,7 @@ function directoryDevice(
       {
         ...connection,
         supportsRemoteDesktop,
-        ...terminalFeatures(row.capabilities, agentGuard, dialer, !share),
+        ...terminalFeatures(row.capabilities, agentGuard, dialer),
         ...(dialer
           ? {
               supportsBrowser:

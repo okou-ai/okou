@@ -180,7 +180,6 @@ function SessionRows({
               <button
                 type="button"
                 key={row.key}
-                disabled={row.renewing}
                 className="group flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-hidden"
                 onClick={() => {
                   open(row);

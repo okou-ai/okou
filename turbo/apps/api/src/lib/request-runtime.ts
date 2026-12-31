@@ -31,7 +31,6 @@ export interface StorageBindings {
       };
     };
   };
-  readonly AGENT_CATALOG?: DurableObjectNamespace;
   readonly VOICE_UPLOADS?: DurableObjectNamespace;
   readonly USER_STORAGES_BUCKET?: R2Bucket;
   readonly PUBLIC_ARTIFACTS_BUCKET?: R2Bucket;

@@ -3,7 +3,7 @@ import { ApiError } from "../../lib/api-error.ts";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { AgentSessionMenu } from "./agent-session-pairing.tsx";
+import { AgentSessionMenu } from "./agent-session-menu.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
   computerRowRadius,

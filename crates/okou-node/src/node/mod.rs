@@ -30,7 +30,6 @@ pub mod services;
 pub mod session;
 pub mod shell;
 mod terminal;
-pub(crate) use terminal::agent::catalog;
-pub use terminal::agent::pairing::pair_agent_browser;
+pub(crate) use terminal::agent::presence as agent_presence;
 pub mod ticket;
 pub(crate) mod v3_presence;
