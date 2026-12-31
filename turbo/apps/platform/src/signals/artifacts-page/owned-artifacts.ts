@@ -28,6 +28,7 @@ import {
 } from "../utils.ts";
 
 interface Owner {
+  id: symbol;
   key: string;
   scope: { userId: string; orgId: string };
   cache: Awaited<ReturnType<typeof openArtifactCache>>;
@@ -45,9 +46,11 @@ const opening$ = state<{
   read: Promise<void>;
 } | null>(null);
 const initialRead$ = state<Promise<void> | null>(null);
-const artifactOwner$ = computed((get) => {
+const activeDirectoryId$ = computed((get) => {
   const current = get(current$);
-  return current?.key === get(authenticatedSessionKey$) ? current : null;
+  return current && current.key === get(authenticatedSessionKey$)
+    ? current.id
+    : null;
 });
 export function replayFavorites(
   current: FavoriteCheckpoint | null | undefined,
@@ -75,9 +78,9 @@ export function replayFavorites(
 }
 
 const refreshArtifactDirectory$ = command(
-  async ({ get, set }, key: string, signal: AbortSignal) => {
-    const owner = get(artifactOwner$);
-    if (!owner || owner.key !== key) {
+  async ({ get, set }, id: symbol, signal: AbortSignal) => {
+    const owner = get(current$);
+    if (!owner || get(activeDirectoryId$) !== id) {
       return;
     }
     const client = get(apiClient$)(artifactSyncContract);
@@ -98,7 +101,7 @@ const refreshArtifactDirectory$ = command(
         { showErrorToast: false },
       );
       signal.throwIfAborted();
-      if (owner !== get(artifactOwner$)) {
+      if (get(activeDirectoryId$) !== id) {
         return;
       }
       directory = replayArtifactPage(owner.scope, directory, body);
@@ -122,7 +125,7 @@ const refreshArtifactDirectory$ = command(
         ? await owner.cache.saveFavorites(owner.favorites, favorites)
         : favorites;
     signal.throwIfAborted();
-    if (get(artifactOwner$) === owner) {
+    if (get(activeDirectoryId$) === id) {
       set(current$, { ...owner, directory: saved, favorites: savedFavorites });
     }
   },
@@ -130,16 +133,16 @@ const refreshArtifactDirectory$ = command(
 
 // An invalidation during the first snapshot must not cancel readers waiting
 // on it. Collapse changes during a sync into a single follow-up delta.
-const syncDirectory$ = throttleCommand(refreshArtifactDirectory$, 0, (key) => {
-  return key;
+const syncDirectory$ = throttleCommand(refreshArtifactDirectory$, 0, (id) => {
+  return id;
 });
 
 export const reconcileDirectory$ = command(({ get, set }) => {
-  const owner = get(artifactOwner$);
-  if (!owner) {
+  const owner = get(current$);
+  if (!owner || owner.id !== get(activeDirectoryId$)) {
     return;
   }
-  const read = set(syncDirectory$, owner.key, owner.signal);
+  const read = set(syncDirectory$, owner.id, owner.signal);
   if (!owner.directory || owner.favorites === undefined) {
     set(initialRead$, read);
   }
@@ -191,7 +194,16 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     }),
     { once: true },
   );
-  set(current$, { scope, key, cache, signal, directory: stored, favorites });
+  set(current$, {
+    // A reopened directory must not join a trailing refresh from its previous lifetime.
+    id: Symbol(),
+    scope,
+    key,
+    cache,
+    signal,
+    directory: stored,
+    favorites,
+  });
   set(reconcileDirectory$);
 });
 
@@ -214,7 +226,7 @@ export const runArtifactDirectory$ = command(
     });
     await opening;
     signal.throwIfAborted();
-    if (!get(artifactOwner$)) {
+    if (!get(activeDirectoryId$)) {
       return;
     }
     // Reconcile also covers online and visibility changes before Ably attaches.
@@ -233,7 +245,7 @@ export const runArtifactDirectory$ = command(
 
 // A failed IndexedDB read never installed an owner for reconciliation.
 export const retryDirectory$ = command(({ get, set }) => {
-  if (get(artifactOwner$)) {
+  if (get(activeDirectoryId$)) {
     set(reconcileDirectory$);
     return;
   }
@@ -252,7 +264,7 @@ export const retryDirectory$ = command(({ get, set }) => {
 });
 
 const favorites$ = computed((get) => {
-  return get(artifactOwner$)?.favorites;
+  return get(activeDirectoryId$) ? get(current$)?.favorites : undefined;
 });
 export const localFavorites$ = computed(async (get) => {
   if (get(favorites$) === undefined) {
@@ -264,7 +276,7 @@ export const localFavorites$ = computed(async (get) => {
 
 // A relation-only delta updates stars without discarding loaded catalog pages.
 const directory$ = computed((get) => {
-  return get(artifactOwner$)?.directory;
+  return get(activeDirectoryId$) ? get(current$)?.directory : undefined;
 });
 export const localArtifactRows$ = computed(async (get) => {
   if (!get(directory$)) {

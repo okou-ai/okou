@@ -70,11 +70,11 @@ export const sidebarNavigationTarget$ = computed((get) => {
     : null;
 });
 
-// The hosted app ships separately. Only a Mac helper that can move the
-// native buttons may give the workspace sheet the top of the window.
+// The workspace shares the title bar with the Mac window controls.
+// Electron supplies their inset through env(titlebar-area-x).
 export const macWorkspaceTitlebar$ = computed((get) => {
   return (
-    !!window.okouDesktop?.setWorkspaceTitlebar &&
+    window.okouDesktop !== undefined &&
     get(desktopChatList$) &&
     get(desktopWorkspaceMode$)
   );

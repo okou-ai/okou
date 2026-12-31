@@ -91,7 +91,6 @@ test("the Mac window sends the selected workspace to its verified owner", async 
     return Promise.resolve();
   });
   const menu = await switchMenu();
-  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(false);
   expect(bridge.verify).toHaveBeenCalledWith("taylor", acme.id);
   click(await findFastControl("menuitem", design.name, menu));
   expect(bridge.manageAccount.mock.calls).toStrictEqual([
@@ -104,7 +103,7 @@ test("the Mac window sends the selected workspace to its verified owner", async 
   ).toBeInTheDocument();
 });
 
-test("the Mac workspace sidebar keeps the window buttons in place and switches workspaces from the account menu", async () => {
+test("the Mac workspace sidebar switches workspaces from the account menu after folding and reopening", async () => {
   const bridge = desktop();
   await directory(
     context,
@@ -114,13 +113,10 @@ test("the Mac workspace sidebar keeps the window buttons in place and switches w
     { workspaceMode: true },
   );
   const toggle = await findFastControl("button", "Hide sidebar");
-  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
   click(toggle);
   const reveal = await findFastControl("button", "Show sidebar");
-  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
   click(reveal);
   const account = await findFastControl("button", "Taylor");
-  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
   expect(screen.queryByLabelText("Switch workspace")).toBeNull();
   expect(
     within(account).getByTestId("pending-invitations-badge"),

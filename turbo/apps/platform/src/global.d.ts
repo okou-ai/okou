@@ -65,7 +65,6 @@ declare global {
 
   interface Window {
     readonly okouDesktop?: {
-      readonly setWorkspaceTitlebar?: (enabled: boolean) => void;
       readonly usePreviewGateway?: boolean;
       readonly onWindowVisibilityChange?: (
         listener: (visible: boolean) => void,
