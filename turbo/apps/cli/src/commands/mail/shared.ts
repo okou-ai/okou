@@ -11,6 +11,9 @@ export const MAIL_CONNECTOR_SLUG_BY_PROVIDER = {
   outlook: "outlook-mail",
 } as const;
 
+export const MAIL_REVIEW_URL_HELP =
+  "Return the exact /actions/ URL printed by the command on its own line.";
+
 export const GMAIL_CONNECTION_HELP =
   "Exact Gmail connectionId used to create the draft";
 
