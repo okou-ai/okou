@@ -2473,6 +2473,9 @@ internal class MailTestScope(
     val model: MailDraftModel
         get() = fixture.model
 
+    val currentTime: Long
+        get() = scope.testScheduler.currentTime
+
     fun runCurrent() = scope.runCurrent()
 
     fun advanceUntilIdle() = scope.advanceUntilIdle()

@@ -14,13 +14,20 @@ class MailReviewStreamingAndTimeoutModelTest {
         mailTest {
             fixture.readFailure = gmailTimeoutFailure()
 
-            idle { model.activate(listOf(firstMailId)) }
+            val ids = listOf(firstMailId)
+            idle {
+                model.activate(ids)
+                model.observeDraftsResumed(ids, refresh = false)
+            }
             assertEquals(listOf(firstMailId), fixture.reads)
             assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
             assertFalse(firstMailId in model.retrying.value)
 
-            // Opening review does not silently auto-retry Gmail read timeouts.
+            // A timeout waits for the user's retry across review entry and foreground resync.
             idle { model.refreshOnReviewEntry(firstMailId) }
+            model.pauseDrafts(ids)
+            idle { model.observeDraftsResumed(ids, refresh = true) }
+            idle { fixture.changes.emit(ChatChanges(resync = true)) }
             assertEquals(listOf(firstMailId), fixture.reads)
 
             // Repeated taps while a retry is in flight are deduplicated and share retrying state.

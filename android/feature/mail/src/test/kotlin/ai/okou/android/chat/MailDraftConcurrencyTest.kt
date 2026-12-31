@@ -18,6 +18,126 @@ class MailRefreshConcurrencyTest {
         fixture.changes.emit(ChatChanges(resync = true))
     }
 
+    private fun MailTestScope.resumeReads(refresh: Boolean) {
+        model.observeDraftsResumed(listOf(firstMailId), refresh)
+        model.observeBatchResumed(mailBatchId, refresh)
+    }
+
+    private fun MailTestScope.pauseReads() {
+        model.pauseDrafts(listOf(firstMailId))
+        model.pauseBatch(mailBatchId)
+    }
+
+    private suspend fun MailTestScope.observeReads() {
+        activateWithBatch(firstMailId)
+        resumeReads(refresh = false)
+    }
+
+    @Test
+    fun returningDuringEitherRetryWaitKeepsTheDeadlineAndRemainingAttempts() {
+        for (pauseAt in listOf(1_000L, 10_000L)) {
+            mailTest {
+                val draftTimes = mutableListOf<Long>()
+                val batchTimes = mutableListOf<Long>()
+                fun rateLimit(times: MutableList<Long>): Nothing {
+                    times += currentTime
+                    throw httpError(429, retryAfter = 9)
+                }
+                fixture.beforeRead = { rateLimit(draftTimes) }
+                fixture.beforeBatch = { rateLimit(batchTimes) }
+                observeReads()
+                advanceTimeBy(pauseAt)
+                pauseReads()
+                advanceTimeBy(1_000)
+                resumeReads(refresh = true)
+                resync()
+                advanceUntilIdle()
+
+                val expected = listOf(0L, 9_000L, 18_000L)
+                assertEquals("draft paused at $pauseAt", expected, draftTimes)
+                assertEquals("batch paused at $pauseAt", expected, batchTimes)
+                assertEquals(MailDraftModel.Error.RateLimited, errorOf(firstMailId))
+                assertTrue(model.batches.value.getValue(mailBatchId).failed)
+            }
+        }
+    }
+
+    @Test
+    fun anotherResumedObserverCanUseTheScheduledRetry() = mailTest {
+        beforeEachRead { if (it == 1) throw httpError(429, retryAfter = 9) }
+        observeReads()
+        observeReads()
+        advanceTimeBy(1_000)
+        pauseReads()
+        advanceTimeBy(8_000)
+        assertEquals(1 to 1, readCounts())
+        runCurrent()
+        assertEquals(2 to 2, readCounts())
+        assertEquals(fixture[firstMailId], entryOf(firstMailId).draft)
+        assertEquals(mailBatch(fixture.drafts), model.batches.value[mailBatchId]?.batch)
+    }
+
+    @Test
+    fun retryDueWhilePausedWaitsForANewForegroundRead() = mailTest {
+        beforeEachRead { if (it == 1) throw httpError(429, retryAfter = 9) }
+        observeReads()
+        advanceTimeBy(1_000)
+        pauseReads()
+        resync()
+        advanceTimeBy(9_000)
+        assertEquals(1 to 1, readCounts())
+        step { resumeReads(refresh = true) }
+        assertEquals(2 to 2, readCounts())
+    }
+
+    @Test
+    fun unmountRetiresThePausedWaitBeforeReopeningTheSameMail() = mailTest {
+        beforeEachRead { if (it == 1) throw httpError(429, retryAfter = 9) }
+        observeReads()
+        advanceTimeBy(1_000)
+        pauseReads()
+        deactivate(firstMailId)
+        model.deactivateBatch(mailBatchId)
+        observeReads()
+        assertEquals(2 to 2, readCounts())
+        advanceUntilIdle()
+        assertEquals(2 to 2, readCounts())
+    }
+
+    @Test
+    fun workspaceTeardownCancelsTheRetainedWait() = mailTest {
+        beforeEachRead { throw httpError(429, retryAfter = 9) }
+        observeReads()
+        pauseReads()
+        resumeReads(refresh = true)
+        fixture.close()
+        advanceUntilIdle()
+        assertEquals(1 to 1, readCounts())
+    }
+
+    @Test
+    fun deniedRetryAfterResumeClearsPreviouslyVisibleMail() = mailTest {
+        observeReads()
+        beforeEachRead { attempt ->
+            if (attempt == 2) throw httpError(429, retryAfter = 9)
+            throw httpError(403)
+        }
+        resync()
+        advanceTimeBy(1_000)
+        pauseReads()
+        advanceTimeBy(1_000)
+        resumeReads(refresh = true)
+        resync()
+        assertNotNull(entryOf(firstMailId).draft)
+        assertNotNull(model.batches.value[mailBatchId]?.batch)
+        advanceUntilIdle()
+        assertEquals(3 to 3, readCounts())
+        assertTrue(entryOf(firstMailId).unavailable)
+        assertNull(entryOf(firstMailId).draft)
+        assertTrue(model.isBatchUnavailable(mailBatchId))
+        assertNull(model.batches.value[mailBatchId]?.batch)
+    }
+
     @Test
     fun retryAbsorbsResyncAndMemberChangesDuringBackoff() = mailTest {
         beforeEachRead { if (it == 1) throw ApiFailure.Network(IOException()) }

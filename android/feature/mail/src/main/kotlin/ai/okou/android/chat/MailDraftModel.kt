@@ -631,9 +631,10 @@ class MailDraftModel(
         }
         // After Back the batch may be the only observer of a conflicting draft.
         for (id in drafts.visibleKeys + draftReads.keys) {
-            val provider = mutable.value[id]?.draft?.provider?.connectorSlug
+            val entry = mutable.value[id]
+            val provider = entry?.draft?.provider?.connectorSlug
             if (
-                changes.resync ||
+                changes.resync && entry.allowsPassiveRefresh ||
                     id in changes.mailDraftIds ||
                     provider != null && provider in changes.mailConnectorSlugs
             ) {
@@ -761,7 +762,7 @@ class MailDraftModel(
         resumedBatches.leave(id)
         if (id in resumedBatches) return
         if (id in visibleBatches) pausedBatches += id
-        batchReads[id]?.request?.cancel()
+        batchReads[id]?.request?.cancel(keepScheduledRetry = true)
         cancelBatchReviewStream(id)
     }
 
@@ -1887,7 +1888,7 @@ class MailDraftModel(
         for ((draftId, row) in mutableBatchMemberReviews.value[id].orEmpty()) {
             if (!row.rechecking) continue
             updateBatchMemberReview(id, draftId) { it.copy(recheck = null, failed = true) }
-            if (!observesDraft(draftId)) cancelRead(draftId, keepPending = false)
+            cancelUnobservedRead(draftId)
         }
         batchReviewStarted.remove(id)
         val stream = batchReviewStreams.remove(id) ?: return
@@ -1983,12 +1984,15 @@ class MailDraftModel(
         }
     }
 
+    private val Entry?.allowsPassiveRefresh: Boolean
+        get() = this?.error != Error.GmailReadTimeout
+
     internal fun refreshOnReviewEntry(id: String) {
         val entry = mutable.value[id] ?: return
         if (
             !entry.busy &&
                 id !in draftReads &&
-                entry.error != Error.GmailReadTimeout &&
+                entry.allowsPassiveRefresh &&
                 (entry.error == Error.ReadFailed ||
                     entry.error == Error.RateLimited ||
                     entry.error == Error.SendTemporarilyRejected ||
@@ -2002,7 +2006,13 @@ class MailDraftModel(
         for (id in ids) {
             resumedDrafts.enter(id)
             val wasPaused = pausedDrafts.remove(id)
-            if ((refresh || wasPaused) && id !in draftReads) refresh(id)
+            if (
+                (refresh || wasPaused) &&
+                    id !in draftReads &&
+                    mutable.value[id].allowsPassiveRefresh
+            ) {
+                refresh(id)
+            }
         }
     }
 
@@ -2011,7 +2021,7 @@ class MailDraftModel(
             resumedDrafts.leave(id)
             if (id in resumedDrafts) continue
             if (drafts.isVisible(id)) pausedDrafts += id
-            if (!needsBatchRecheck(id)) cancelRead(id, keepPending = false)
+            cancelUnobservedRead(id)
         }
     }
 
@@ -2019,7 +2029,7 @@ class MailDraftModel(
         for (id in ids) {
             if (!drafts.deactivate(id)) continue
             pausedDrafts.remove(id)
-            if (!needsBatchRecheck(id)) cancelRead(id, keepPending = false)
+            cancelUnobservedRead(id)
             cancelGmailRead(id)
             mutable.update { entries ->
                 if (entries[id]?.busy != true) entries - id else entries
@@ -2183,12 +2193,17 @@ class MailDraftModel(
                 }
     }
 
-    private fun cancelRead(id: String, keepPending: Boolean = true) {
-        val request = draftReads[id]?.request
-        // A write takes over queued invalidations until finishWrite. A retired observer drops them.
-        if (!keepPending) drafts.clearPending(id)
-        else if (request?.takePending() == true) drafts.requestPending(id)
-        request?.cancel()
+    private fun cancelUnobservedRead(id: String) {
+        if (observesDraft(id)) return
+        drafts.clearPending(id)
+        draftReads[id]?.request?.cancel(keepScheduledRetry = id in pausedDrafts)
+    }
+
+    private fun cancelRead(id: String) {
+        val request = draftReads[id]?.request ?: return
+        // A write takes over queued invalidations until finishWrite.
+        if (request.takePending()) drafts.requestPending(id)
+        request.cancel()
     }
 
     private fun clearChecking(id: String) {
