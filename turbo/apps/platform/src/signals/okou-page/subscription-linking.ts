@@ -15,6 +15,7 @@ import {
   grokSignInEnabled$,
   openGrokSignIn$,
 } from "./settings/grok-device-auth.ts";
+import type { PersonalDeviceAuthArgs } from "./settings/personal-device-dialog.ts";
 
 export type SubscriptionLinkingSource =
   "composer_model_slot" | "composer_model_panel" | "account_menu" | "me_page";
@@ -34,6 +35,18 @@ const signIn = Object.freeze({
 
 // The Grok preview supports sign-in without a runnable model provider.
 export type SubscriptionLinkingProvider = keyof typeof signIn;
+
+/** Each entry point decides when to offer sign-in. The provider owns the flow. */
+export const openPersonalSignIn$ = command(
+  async (
+    { set },
+    provider: SubscriptionLinkingProvider,
+    args: PersonalDeviceAuthArgs,
+    signal: AbortSignal,
+  ) => {
+    await set(signIn[provider], args, signal);
+  },
+);
 
 export const linkableSubscriptions$ = computed(
   async (get): Promise<readonly SubscriptionLinkingProvider[]> => {
@@ -81,7 +94,7 @@ export const connectSubscriptionLinkingProvider$ = command(
     }
     signal.throwIfAborted();
     captureSubscriptionLinkingEvent("provider_selected", source, provider);
-    await set(signIn[provider], { mode: "connect" }, signal);
+    await set(openPersonalSignIn$, provider, { mode: "connect" }, signal);
   },
 );
 

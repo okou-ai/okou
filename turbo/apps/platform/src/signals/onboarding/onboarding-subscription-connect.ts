@@ -6,14 +6,13 @@ import {
   claudeCodeDeviceAuthDialogStatePersonal$,
   claudeCodeDeviceAuthFlowStatePersonal$,
   claudeCodeDeviceAuthStartOperationPersonal$,
-  openClaudeCodeDeviceAuthDialogPersonal$,
 } from "../okou-page/settings/claude-code-device-auth.ts";
 import {
   codexDeviceAuthDialogStatePersonal$,
   codexDeviceAuthFlowStatePersonal$,
   codexDeviceAuthRunOperationPersonal$,
-  openCodexDeviceAuthDialogPersonal$,
 } from "../okou-page/settings/codex-device-auth.ts";
+import { openPersonalSignIn$ } from "../okou-page/subscription-linking.ts";
 import {
   sourcesFirstDraft$,
   sourcesFirstFlow$,
@@ -118,14 +117,14 @@ export const connectOnboardingSubscription$ = command(
 
     // Provider commands own account invalidation for start/run, close,
     // completion and owner cancellation, including retries outside onboarding.
-    const args = {
-      mode: "connect",
-      showPlanUsageNotice: get(sourcesFirstFlow$).developer,
-    } as const;
-    if (provider === "codex") {
-      await set(openCodexDeviceAuthDialogPersonal$, args, signal);
-    } else {
-      await set(openClaudeCodeDeviceAuthDialogPersonal$, args, signal);
-    }
+    await set(
+      openPersonalSignIn$,
+      PROVIDER_TYPES[provider],
+      {
+        mode: "connect",
+        showPlanUsageNotice: get(sourcesFirstFlow$).developer,
+      },
+      signal,
+    );
   },
 );

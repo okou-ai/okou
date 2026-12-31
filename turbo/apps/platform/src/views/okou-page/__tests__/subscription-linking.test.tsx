@@ -16,6 +16,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
 import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
+import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import {
   grokAccount,
@@ -48,14 +49,17 @@ async function accountMenu() {
   click(await findAction("button", "Test User"));
   return screen.findByRole("menu");
 }
-function linked(needsReconnect = false) {
-  const member = personalAccount("ChatGPT", 1, {
+function codexAccount(needsReconnect = false) {
+  return personalAccount("ChatGPT", 1, {
     needsReconnect,
     subscriptionUsage: {
       fiveHour: usageWindow(0, 18_000),
       weekly: usageWindow(70, 604_800),
     },
   });
+}
+function linked(needsReconnect = false) {
+  const member = codexAccount(needsReconnect);
   context.mocks.data.personalModelProviders([member]);
   context.mocks.data.availableRunModels([
     buildRunModel({ model: null }),
@@ -392,37 +396,57 @@ function servePendingGrokLogin() {
   });
 }
 
-test("after cancellation only Grok waits for the account refresh before offering sign-in again", async () => {
-  const refreshing = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  let holdRefresh = false;
-  context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
-    async ({ respond }) => {
-      if (holdRefresh) {
-        refreshing.resolve();
-        await release.promise;
-      }
-      return respond(200, { subscriptions: [] });
-    },
-  );
+async function cancelGrokAndHoldRefresh() {
   servePendingGrokLogin();
   await home({ [FeatureSwitchKey.GrokSubscription]: true });
   click(await within(await plans()).findByText("Grok"));
   const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
   await within(dialog).findByText(grokSession.verificationCode);
-  holdRefresh = true;
+
+  const refreshing = context.mocks.deferred<void>();
+  const refreshed = context.mocks.deferred<ModelProviderResponse[]>();
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      if (!refreshing.settled()) {
+        refreshing.resolve();
+      }
+      return respond(200, { subscriptions: await refreshed.promise });
+    },
+  );
   click(getAction("button", "Close", dialog));
   await refreshing.promise;
   const menu = within(await plans());
-  await menu.findByText("Claude");
+  const claude = await menu.findByText("Claude");
   expect(menu.queryByText("Grok")).toBeNull();
-  release.resolve();
+  return { menu, claude, refreshed };
+}
+
+test("after cancellation only Grok waits for the account refresh before offering sign-in again", async () => {
+  const { menu, refreshed } = await cancelGrokAndHoldRefresh();
+  refreshed.resolve([]);
   click(await menu.findByText("Grok"));
   const retry = await screen.findByRole("dialog", { name: "Connect Grok" });
   await expect(
     within(retry).findByText(grokSession.verificationCode),
   ).resolves.toBeInTheDocument();
+});
+
+test("choosing Claude while Grok cancellation refreshes accounts leaves only Claude open", async () => {
+  serveClaudeLogin(context);
+  const { claude, refreshed } = await cancelGrokAndHoldRefresh();
+  click(claude);
+  const dialog = await screen.findByRole("dialog", { name: "Connect Claude" });
+  await expect(
+    findAction("link", "Open Claude approval page", dialog),
+  ).resolves.toHaveAttribute("href", approvalUrl);
+
+  // The new usage indicator confirms the page applied the delayed response.
+  refreshed.resolve([codexAccount()]);
+  await screen.findByLabelText("Subscription usage", { selector: "button" });
+  expect(screen.getByRole("dialog", { hidden: true })).toHaveAccessibleName(
+    "Connect Claude",
+  );
 });
 
 test.each(["account menu", "Me"])(

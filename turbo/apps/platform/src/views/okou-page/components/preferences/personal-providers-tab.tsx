@@ -46,17 +46,11 @@ import {
   numberFormat$,
   twoDecimalMaxFormat$,
 } from "../../../../signals/locale-formatters.ts";
-import {
-  antigravitySignInEnabled$,
-  openAntigravitySignIn$,
-} from "../../../../signals/okou-page/settings/antigravity-device-auth.ts";
-import { openClaudeCodeDeviceAuthDialogPersonal$ } from "../../../../signals/okou-page/settings/claude-code-device-auth.ts";
+import { antigravitySignInEnabled$ } from "../../../../signals/okou-page/settings/antigravity-device-auth.ts";
 import {
   grokAccounts$,
   grokSignInEnabled$,
-  openGrokSignIn$,
 } from "../../../../signals/okou-page/settings/grok-device-auth.ts";
-import { openCodexDeviceAuthDialogPersonal$ } from "../../../../signals/okou-page/settings/codex-device-auth.ts";
 import {
   activatePersonalOAuthCredentialAccount$,
   confirmSettingsCodexUsageReset$,
@@ -69,8 +63,10 @@ import {
   settingsCodexResetDialog$,
 } from "../../../../signals/okou-page/settings/personal-model-providers.ts";
 import {
+  openPersonalSignIn$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
   SUBSCRIPTION_PROVIDERS,
+  type SubscriptionLinkingProvider,
 } from "../../../../signals/okou-page/subscription-linking.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
@@ -116,13 +112,11 @@ function PersonalModelsHeading() {
   );
 }
 
+type SignIn = (type: SubscriptionLinkingProvider, accountId?: string) => void;
+
 function OAuthAccountGroupsSection() {
   const providersLoadable = useLastLoadable(settingsProviders$);
-  const openClaudeCodeDeviceAuthDialog = useSet(
-    openClaudeCodeDeviceAuthDialogPersonal$,
-  );
-  const openCodexDeviceAuthDialog = useSet(openCodexDeviceAuthDialogPersonal$);
-  const openAntigravitySignIn = useSet(openAntigravitySignIn$);
+  const openSignIn = useSet(openPersonalSignIn$);
   const antigravityEnabled = useLastLoadable(antigravitySignInEnabled$);
   const canAddAntigravity =
     antigravityEnabled.state === "hasData" && antigravityEnabled.data;
@@ -146,22 +140,17 @@ function OAuthAccountGroupsSection() {
       ? PERSONAL_SUBSCRIPTION_PROVIDERS
       : SUBSCRIPTION_PROVIDERS;
 
-  const openAccountAuth = (
-    type: PersonalSubscriptionProviderType,
-    modelProviderId?: string,
-  ) => {
-    const args = modelProviderId
-      ? { mode: "reconnect" as const, modelProviderId }
-      : { mode: "connect" as const };
-    if (type === "antigravity") {
-      detach(openAntigravitySignIn(args, pageSignal), Reason.DomCallback);
-      return;
-    }
-    const request =
-      type === "codex-oauth-token"
-        ? openCodexDeviceAuthDialog(args, pageSignal)
-        : openClaudeCodeDeviceAuthDialog(args, pageSignal);
-    detach(request, Reason.DomCallback);
+  const signIn: SignIn = (type, accountId) => {
+    detach(
+      openSignIn(
+        type,
+        accountId === undefined
+          ? { mode: "connect" }
+          : { mode: "reconnect", modelProviderId: accountId },
+        pageSignal,
+      ),
+      Reason.DomCallback,
+    );
   };
 
   return (
@@ -188,7 +177,7 @@ function OAuthAccountGroupsSection() {
               canAdd={canAdd}
               globalResetAt={globalResetAt}
               onAdd={() => {
-                openAccountAuth(type);
+                signIn(type);
               }}
             >
               {accounts.map((account, index) => {
@@ -198,7 +187,7 @@ function OAuthAccountGroupsSection() {
                     account={account}
                     fallbackIndex={index + 1}
                     onReconnect={() => {
-                      openAccountAuth(type, account.id);
+                      signIn(type, account.id);
                     }}
                     onDisconnect={() => {
                       setDisconnectDialog({
@@ -219,7 +208,7 @@ function OAuthAccountGroupsSection() {
             </PersonalProviderCard>
           );
         })}
-        <GrokAccounts />
+        <GrokAccounts signIn={signIn} />
       </TooltipProvider>
       <PersonalAccountDisconnectDialogController />
       <CodexResetDialogController />
@@ -307,12 +296,11 @@ function ConnectPersonalAccountAction({
   );
 }
 
-function GrokAccounts() {
+function GrokAccounts({ signIn }: { readonly signIn: SignIn }) {
   const card = grokAccountsCard(
     useLastResolved(grokAccounts$),
     useLastResolved(grokSignInEnabled$) === true,
   );
-  const open = useSet(openGrokSignIn$);
   const setDisconnect = useSet(setPersonalAccountDisconnectDialog$);
   const [activation, activate] = useLoadableSet(
     activatePersonalOAuthCredentialAccount$,
@@ -330,7 +318,7 @@ function GrokAccounts() {
       canAdd={canAdd}
       pending={pending}
       onAdd={() => {
-        detach(open({ mode: "connect" }, pageSignal), Reason.DomCallback);
+        signIn("grok");
       }}
     >
       {accounts.map((account, index) => {
@@ -359,13 +347,7 @@ function GrokAccounts() {
               <OAuthAccountMenu
                 actionPending={pending}
                 onReconnect={() => {
-                  detach(
-                    open(
-                      { mode: "reconnect", modelProviderId: account.id },
-                      pageSignal,
-                    ),
-                    Reason.DomCallback,
-                  );
+                  signIn("grok", account.id);
                 }}
                 onDisconnect={() => {
                   setDisconnect({
@@ -393,7 +375,7 @@ function PersonalProviderCard({
   onAdd,
   children,
 }: {
-  readonly type: PersonalSubscriptionProviderType | "grok";
+  readonly type: SubscriptionLinkingProvider;
   readonly count: number;
   readonly canAdd: boolean;
   readonly pending?: boolean;
