@@ -294,7 +294,8 @@ final class ProjectFolderTests: XCTestCase {
       return .init(
         status: 404, body: #"{"error":{"code":"NOT_FOUND","message":"Project not found"}}"#)
     }
-    let workspace = fixture.workspace()
+    let cache = CacheTestDirectory(owner: self).cache(scope: fixture.memberScope)
+    let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL, cache: cache)
     defer { workspace.close() }
     let resources = workspace.settingsResources
     let computers = resources.remoteDevices.computers
