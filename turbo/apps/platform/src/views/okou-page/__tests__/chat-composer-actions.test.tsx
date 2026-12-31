@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -5,7 +6,6 @@ import {
   type ComposerDraftResponse,
 } from "@okouai/api-contracts/contracts/composer-draft";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import {
@@ -66,8 +66,8 @@ async function openComputersSidebar(mobile = false) {
     threadId: context.resourceId,
     chatEvents: [],
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: crypto.randomUUID(),
@@ -110,7 +110,7 @@ async function openComputersSidebar(mobile = false) {
           connections: [],
         },
       ],
-    });
+    };
   });
   await setupPage({
     context,
