@@ -65,7 +65,11 @@ export const revealViewTab$ = onRef(
   }),
 );
 
-export function focusAfterTabClose(id: string, trigger: HTMLElement) {
+export function focusAfterTabClose(
+  id: string,
+  trigger: HTMLElement,
+  current?: { count: number; neighborId?: string },
+) {
   // When the last pair becomes a single view the entire strip disappears.
   // Move keyboard focus before React removes its owner.
   const list = trigger.closest('[role="tablist"]');
@@ -74,9 +78,15 @@ export function focusAfterTabClose(id: string, trigger: HTMLElement) {
     const index = tabs.findIndex((item) => {
       return item.dataset.tabId === id;
     });
+    // A pending removal can leave a stale neighbor in the rendered strip.
+    const next = current
+      ? tabs.find((tab) => {
+          return tab.dataset.tabId === current.neighborId;
+        })
+      : (tabs[index + 1] ?? tabs[index - 1]);
     const target =
-      tabs.length > 2
-        ? (tabs[index + 1] ?? tabs[index - 1])
+      (current?.count ?? tabs.length) > 2 && next
+        ? next
         : (list
             .closest("[data-main-tabs]")
             ?.querySelector<HTMLElement>("[data-new-tab]") ??

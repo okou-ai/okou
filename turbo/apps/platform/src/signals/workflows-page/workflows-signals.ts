@@ -9,6 +9,7 @@ import {
   newGmailTrigger,
   authorizeGmail$,
   gmailEnableTarget$,
+  closeGmailEnable$,
   selectGmailEnable$,
   type GmailSelection,
 } from "./gmail-trigger.ts";
@@ -21,6 +22,7 @@ import {
   workflowAutomationsContract,
 } from "@okouai/api-contracts/client/workflows";
 import type {
+  GmailTriggerQuery,
   GoogleCalendarAutomationEventConfig,
   GithubPullRequestAction,
   WorkflowDetailResponse,
@@ -459,7 +461,7 @@ export const resetWorkflowMetadataForm$ = command(({ set }) => {
 });
 
 export const resetWorkflowDetailUiState$ = command(({ set }) => {
-  set(selectGmailEnable$, null);
+  set(closeGmailEnable$, "detail");
   set(internalWorkflowDemoteConfirmOpen$, false);
   set(internalWorkflowAutomationPickerOpen$, false);
   set(internalWorkflowAutomationPickerCategory$, "schedule");
@@ -705,8 +707,27 @@ export const reloadWorkflows$ = command(({ set }) => {
   set(reloadWorkflowData$);
 });
 
+// A directory retry should leave a successful sibling list and open detail alone.
+const workflowsRetry$ = state(0);
+const automationsRetry$ = state(0);
+export const retryWorkflowDirectory$ = command(
+  ({ set }, failed: { workflows: boolean; automations: boolean }) => {
+    if (failed.workflows) {
+      set(workflowsRetry$, (version) => {
+        return version + 1;
+      });
+    }
+    if (failed.automations) {
+      set(automationsRetry$, (version) => {
+        return version + 1;
+      });
+    }
+  },
+);
+
 export const allVisibleWorkflows$ = computed(
   async (get): Promise<readonly WorkflowSummary[]> => {
+    get(workflowsRetry$);
     get(workflowReloadVersion$);
     const locale = get(locale$);
     const client = get(apiClient$)(workflowsCollectionContract);
@@ -725,6 +746,7 @@ export const allVisibleWorkflows$ = computed(
 
 export const allWorkflowAutomationEntries$ = computed(
   async (get): Promise<readonly WorkflowAutomationEntry[]> => {
+    get(automationsRetry$);
     get(workflowReloadVersion$);
     const locale = get(locale$);
 
@@ -1041,17 +1063,42 @@ export const saveWorkflowAutomation$ = command(
   },
 );
 
-export const setWorkflowAutomationEnabled$ = command(
+interface AutomationChange {
+  automationId: string;
+  enabled: boolean;
+  selection?: GmailSelection;
+}
+
+const changing$ = state<ReadonlySet<string>>(new Set());
+export const changingAutomations$ = computed((get) => {
+  return get(changing$);
+});
+
+const writeAutomation$ = command(
   async (
-    { get, set },
-    input: {
-      automationId: string;
-      enabled: boolean;
-      selection?: GmailSelection;
-    },
+    { get },
+    input: AutomationChange,
+    query: GmailTriggerQuery | undefined,
     signal: AbortSignal,
   ) => {
     const client = get(apiClient$)(workflowAutomationsContract);
+    const request = input.enabled
+      ? client.enable({
+          params: { id: input.automationId },
+          query,
+          fetchOptions: { signal },
+        })
+      : client.disable({
+          params: { id: input.automationId },
+          fetchOptions: { signal },
+        });
+    return await accept(request, [200, 402], signal);
+  },
+);
+
+// The same automation can be visible in the directory and detail at once.
+export const setWorkflowAutomationEnabled$ = command(
+  async ({ get, set }, input: AutomationChange, signal: AbortSignal) => {
     const target = input.selection ? get(gmailEnableTarget$) : null;
     if (input.selection && target?.automationId !== input.automationId) {
       return;
@@ -1063,17 +1110,24 @@ export const setWorkflowAutomationEnabled$ = command(
     if (query === null || (target && get(gmailEnableTarget$) !== target)) {
       return;
     }
-    const request = input.enabled
-      ? client.enable({
-          params: { id: input.automationId },
-          query,
-          fetchOptions: { signal },
-        })
-      : client.disable({
-          params: { id: input.automationId },
-          fetchOptions: { signal },
+    // Authorizing a mailbox can outlive a dismissed confirmation. Only
+    // lock other surfaces once the current confirmation starts the write.
+    const id = input.automationId;
+    if (get(changing$).has(id)) {
+      return;
+    }
+    set(changing$, (ids) => {
+      return new Set(ids).add(id);
+    });
+    const result = await set(writeAutomation$, input, query, signal).finally(
+      () => {
+        set(changing$, (ids) => {
+          const remaining = new Set(ids);
+          remaining.delete(id);
+          return remaining;
         });
-    const result = await accept(request, [200, 402]);
+      },
+    );
     signal.throwIfAborted();
     if (result.status === 402) {
       if (result.body.error.code === "TEAM_REQUIRED") {
