@@ -216,6 +216,7 @@ data class CustomConnectorQueryInjection(
 enum class CustomConnectorOAuthProviderAdapter {
     Standard,
     Feishu,
+    Teams,
 }
 
 enum class CustomConnectorOAuthTokenEndpointAuthMethod {
@@ -1973,6 +1974,8 @@ private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
                         CustomConnectorOAuthProviderAdapter.Standard
                     WireCustomConnectorOauthProviderAdapter.FEISHU ->
                         CustomConnectorOAuthProviderAdapter.Feishu
+                    WireCustomConnectorOauthProviderAdapter.TEAMS ->
+                        CustomConnectorOAuthProviderAdapter.Teams
                 },
             clientId = wire.clientId,
             authorizationUrl = wire.authorizationUrl,
@@ -1996,7 +1999,8 @@ private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
         )
     }
     val integrationManaged =
-        domainOAuthConfig?.providerAdapter == CustomConnectorOAuthProviderAdapter.Feishu
+        domainOAuthConfig?.providerAdapter == CustomConnectorOAuthProviderAdapter.Feishu ||
+            domainOAuthConfig?.providerAdapter == CustomConnectorOAuthProviderAdapter.Teams
     val isConnected = connected
     val missing = missingRequiredFields
     val configured = configuredFieldKeys
@@ -2187,6 +2191,8 @@ private fun CustomConnectorOAuthWriteInput.toWireInput(): CustomConnectorOauthCo
                     CustomConnectorOauthProviderAdapterInput.STANDARD
                 CustomConnectorOAuthProviderAdapter.Feishu ->
                     CustomConnectorOauthProviderAdapterInput.FEISHU
+                CustomConnectorOAuthProviderAdapter.Teams ->
+                    CustomConnectorOauthProviderAdapterInput.TEAMS
             },
         clientId = clientId,
         authorizationUrl = authorizationUrl,

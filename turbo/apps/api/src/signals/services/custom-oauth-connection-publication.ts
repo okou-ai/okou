@@ -40,6 +40,7 @@ interface CustomOAuthPublication {
     | (typeof orgCustomConnectorOauthConfigs.$inferSelect)["providerAdapter"]
     | null;
   readonly account: TokenConnectionMetadataPublication | null;
+  readonly integrationLink?: SQL;
   readonly tokens: readonly (typeof secrets.$inferInsert)[];
   readonly binding: Omit<
     typeof customConnectorAccountOauthBindings.$inferInsert,
@@ -198,8 +199,15 @@ export function customOAuthConnectionPublicationSql(
     return sql`WITH ${sql.join(clauses, sql`,\n`)} SELECT NULL::uuid AS connection_id,
       1 / CASE WHEN ${definitionCurrent} THEN 1 ELSE 0 END AS complete`;
   }
+  // Only commit credentials when the owning integration also claimed its identity.
+  if (args.integrationLink) {
+    clauses.push(sql`integration_link AS (${args.integrationLink})`);
+  }
+  const admitted = args.integrationLink
+    ? and(definitionCurrent, exists(sql`(SELECT 1 FROM integration_link)`))
+    : definitionCurrent;
   clauses.push(
-    ...tokenConnectionMetadataClauses(args.account, definitionCurrent),
+    ...tokenConnectionMetadataClauses(args.account, admitted),
     ...customOAuthCredentialRemovals(),
     customOAuthTokenInsert(args.tokens),
     ...customOAuthBindingClauses(args),

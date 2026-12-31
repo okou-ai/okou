@@ -145,7 +145,6 @@ export type ConnectorAuthProviderRefreshArgs<
   AuthMethodId extends ConnectorAuthProviderAuthMethodId<ConnectorSlug>
     ? {
         readonly oauthSettings?: ConnectorOAuthSettings;
-        readonly requestedScopes?: readonly string[];
         readonly inputs: ConnectorAuthProviderRefreshInputValuesFor<
           ConnectorSlug,
           AuthMethodId

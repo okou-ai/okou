@@ -79,7 +79,9 @@ public struct ChatCustomConnector: Decodable, Sendable {
     public var id: String { key }
   }
   public var usesBrowserAuthorization: Bool { authMode == "oauth" || authMode == "automatic" }
-  public var managed: Bool { oauthConfig?.providerAdapter == "feishu" }
+  public var managed: Bool {
+    oauthConfig?.providerAdapter == "feishu" || oauthConfig?.providerAdapter == "teams"
+  }
 }
 
 public struct ChatConnectorStatus: Sendable {

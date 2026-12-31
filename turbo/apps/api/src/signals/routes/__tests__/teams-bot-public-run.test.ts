@@ -1,3 +1,4 @@
+import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/contracts/custom-connectors";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -33,8 +34,11 @@ import {
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
-import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
+import {
+  createConnectorBddApi,
+  mockOAuthProviderDns,
+} from "./helpers/api-bdd-connectors";
+import { createFirewallApi } from "./helpers/api-bdd-firewall";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -97,7 +101,8 @@ const reference = Object.freeze({
   contentType: "reference",
   contentUrl: sourceLink,
 });
-const fileToken = "fixture-microsoft-365-user-token";
+const fileToken = "fixture-teams-user-token";
+const standaloneToken = "fixture-microsoft-365-user-token";
 const outgoing = object({
   type: string().optional(),
   text: string().optional(),
@@ -206,6 +211,9 @@ function teamsInbox(fileConsent?: "connected" | "expiring") {
     ),
     replies: [] as ReturnType<typeof graphMessage>[],
   };
+  if (fileConsent) {
+    mockOAuthProviderDns(context, ["https://login.microsoftonline.com"]);
+  }
   function mockProvider() {
     setupTeamsConnectTestEnv();
     mockEnv("MICROSOFT_TEAMS_BOT_APP_PASSWORD", "fixture-bot-password");
@@ -460,7 +468,7 @@ function teamsInbox(fileConsent?: "connected" | "expiring") {
         if (fileConsent) {
           owner.ownsFeatureSwitches();
           await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-            [FeatureSwitchKey.TeamsMicrosoft365]: true,
+            [FeatureSwitchKey.TeamsFileConnector]: true,
           });
         }
         await owner.run(() => {
@@ -502,7 +510,7 @@ async function connectFileAccount(
       "https://login.microsoftonline.com/common/oauth2/v2.0/token",
       () => {
         return HttpResponse.json({
-          access_token: fileToken,
+          access_token: standaloneToken,
           refresh_token: "fixture-microsoft-365-refresh",
           expires_in: 3600,
         });
@@ -807,13 +815,42 @@ test.each(["Teams", "Microsoft 365"])(
     readable = false;
     const denied = await accept(download(), [404]);
     expect(denied.headers.get("location")).toBeNull();
-    await createChatConnectorAccessApi(context).applyPermissions(inbox.actor, {
-      target: { kind: "builtin", connectorSlug: "microsoft-365" },
+    const [custom] = await createConnectorBddApi(context).listCustomConnectors(
+      inbox.actor,
+    );
+    const managed = consent === "Teams";
+    const access = createChatConnectorAccessApi(context);
+    if (managed) {
+      if (
+        !custom ||
+        !isIntegrationManagedCustomConnector(custom) ||
+        !custom.connectedAccountId
+      ) {
+        throw new Error("Missing managed Teams account");
+      }
+      expect(custom).toMatchObject({ slug: "_teams-files", connected: true });
+      const selection = {
+        target: { kind: "custom" as const, customConnectorId: custom.id },
+        connectionId: custom.connectedAccountId,
+      };
+      await access.setPolicy(inbox.actor, selection, false);
+      await accept(download(), [404]);
+      await access.setPolicy(inbox.actor, selection, true);
+    }
+    await access.applyPermissions(inbox.actor, {
+      target: managed
+        ? { kind: "custom", customConnectorId: custom?.id ?? "" }
+        : { kind: "builtin", connectorSlug: "microsoft-365" },
       mode: "replace",
-      grants: [{ permission: "Files.ReadWrite.All", action: "deny" }],
+      grants: [
+        {
+          permission: managed ? "Files.Read.All" : "Files.ReadWrite.All",
+          action: "deny",
+        },
+      ],
     });
     await accept(download(), [404]);
-    const expected = consent === "Teams" ? "renewed-file-token" : fileToken;
+    const expected = managed ? "renewed-file-token" : standaloneToken;
     expect(requests).toStrictEqual([
       `Bearer ${expected}`,
       `Bearer ${expected}`,
@@ -826,19 +863,74 @@ test.each(["Teams", "Microsoft 365"])(
   },
 );
 
-test("keeps the Teams file grant read-only when a run refreshes Microsoft 365", async () => {
+test.each(["User.Read", "User.Read Files.Read.All Files.ReadWrite.All"])(
+  "requires new Teams consent when refresh returns %s even with a separate Microsoft 365 account",
+  async (scope) => {
+    const inbox = teamsInbox("expiring");
+    const earlier = inbox.graphMessage("previous", "Review this file", 1, [
+      reference,
+    ]);
+    earlier.from.user.id = "another-channel-member";
+    inbox.history.channel.push(earlier);
+    const fixture = await inbox.entitled();
+    await connectFileAccount(inbox);
+    const requests: string[] = [];
+    server.use(
+      http.post(
+        "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+        () => {
+          return HttpResponse.json({
+            access_token: "unusable-file-token",
+            expires_in: 3600,
+            scope,
+          });
+        },
+      ),
+      http.get(`${graph}/shares/:share/driveItem/content`, ({ request }) => {
+        requests.push(request.url);
+        return HttpResponse.redirect(downloadUrl, 302);
+      }),
+    );
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(inbox.installation, { replyToId: null }),
+    );
+    const download = referencedFile(execution);
+    await accept(download(), [404]);
+    expect(requests).toStrictEqual([]);
+    const status = await inbox.ready();
+    expect(status.isConnected).toBeTruthy();
+    expect(status.connectUrl).toBeTruthy();
+  },
+);
+
+test("uses the managed Teams firewall for a run refresh without a Microsoft 365 credential", async () => {
   const inbox = teamsInbox("connected");
   const fixture = await inbox.entitled();
   const execution = await fixture.receive(
     teamsMessageActivityForTest(inbox.installation, { replyToId: null }),
   );
-  const key = "MICROSOFT_365_TOKEN";
-  const account = await createConnectorBddApi(
-    context,
-  ).readDefaultBuiltinAccount(inbox.actor, "microsoft-365");
-  expect(execution.secretConnectorMetadataMap?.[key]?.sourceId).toBe(
-    account.id,
+  expect(
+    execution.secretConnectorMetadataMap?.MICROSOFT_365_TOKEN,
+  ).toBeUndefined();
+  const [custom] = await createConnectorBddApi(context).listCustomConnectors(
+    inbox.actor,
   );
+  const entry = execution.firewalls?.find((item) => {
+    return item.kind === "inline" && item.customConnectorId === custom?.id;
+  });
+  if (!custom || entry?.kind !== "inline") {
+    throw new Error("Expected a managed Teams file firewall");
+  }
+  const [api] = entry.firewall.apis;
+  if (!api?.id) {
+    throw new Error("Missing Teams file API");
+  }
+  expect(api).toMatchObject({
+    base: "https://graph.microsoft.com/v1.0/shares/",
+    permissions: [
+      { name: "Files.Read.All", rules: ["GET /{shareId}/driveItem/content"] },
+    ],
+  });
   const refreshes: (string | null)[] = [];
   server.use(
     http.post(
@@ -858,11 +950,15 @@ test("keeps the Teams file grant read-only when a run refreshes Microsoft 365", 
   const response = await createFirewallApi(context).requestFirewallAuth(
     { authorization: `Bearer ${execution.firewallToken}` },
     {
-      authHeaders: { Authorization: `Bearer ${secretTemplate(key)}` },
-      secretConnectorMap: { [key]: "microsoft-365" },
-      secretConnectorMetadataMap: {
-        [key]: { sourceType: "connector", sourceId: account.id },
+      authHeaders: api.auth.headers ?? {},
+      matchedFirewall: {
+        name: entry.firewall.name,
+        apiId: api.id,
+        customConnectorId: custom.id,
+        ...(entry.sourceId ? { sourceId: entry.sourceId } : {}),
+        routingVariables: {},
       },
+      ...(api.networkIntent ? { networkIntent: api.networkIntent } : {}),
       forceRefresh: true,
     },
     [200],

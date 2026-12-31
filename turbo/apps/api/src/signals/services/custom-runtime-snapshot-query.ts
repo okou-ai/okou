@@ -25,6 +25,7 @@ import {
 } from "./connector-catalog-columns";
 import { customConnectorDefinitionSelection } from "./custom-connector-definition-selection";
 import { customConnectorRuntimeStorageReadPlan } from "./custom-connector-credential-access.service";
+import { TEAMS_FILES_BUNDLE } from "./teams-file-connector";
 import { FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF } from "./feishu-custom-connector-permissions";
 
 const sectionDecoder = zodEnumDriverValueDecoder(
@@ -38,7 +39,7 @@ const automaticAuthTypeDecoder = zodEnumDriverValueDecoder(
   zEnum(["none", "oauth"]),
 );
 const providerAdapterDecoder = zodEnumDriverValueDecoder(
-  zEnum(["standard", "feishu"]),
+  zEnum(["standard", "feishu", "teams"]),
 );
 const tokenAuthMethodDecoder = zodEnumDriverValueDecoder(
   zEnum(["none", "client_secret_basic", "client_secret_post"]),
@@ -353,6 +354,7 @@ function customRuntimeSnapshotReadPlan(args: CustomRuntimeSnapshotInput) {
       .from(definitions)
       .where(
         and(
+          ne(definitions.permissionBundleRef, TEAMS_FILES_BUNDLE),
           ne(
             definitions.permissionBundleRef,
             FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF,
@@ -635,16 +637,17 @@ function customRuntimeDefinitionFromRow(row: SnapshotRow) {
             const tokenEndpointAuthMethod = requiredSlot(
               row.oauth_tokenEndpointAuthMethod,
             );
+            const platformClient = row.oauth_providerAdapter === "teams";
             const encryptedClientSecret =
-              tokenEndpointAuthMethod === "none"
+              tokenEndpointAuthMethod === "none" || platformClient
                 ? null
                 : requiredSlot(row.oauth_encryptedClientSecret);
             if (
-              tokenEndpointAuthMethod === "none" &&
+              (tokenEndpointAuthMethod === "none" || platformClient) &&
               row.oauth_encryptedClientSecret !== null
             ) {
               throw new Error(
-                "Public custom OAuth connector unexpectedly stored a client secret",
+                "Custom OAuth connector unexpectedly stored a client secret",
               );
             }
             return {

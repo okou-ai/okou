@@ -45,7 +45,7 @@ export enum FeatureSwitchKey {
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
   FeishuIntegration = "_feishuIntegration",
-  TeamsMicrosoft365 = "_teamsMicrosoft365",
+  TeamsFileConnector = "_teamsFileConnector",
   LarkIntegration = "larkIntegration",
   WechatIntegration = "wechatIntegration",
   GeminiAntigravity = "geminiAntigravity",

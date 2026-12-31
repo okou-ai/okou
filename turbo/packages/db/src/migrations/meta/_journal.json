@@ -5405,6 +5405,13 @@
       "when": 1798683592607,
       "tag": "1850_builtin_connector_events",
       "breakpoints": true
+    },
+    {
+      "idx": 1851,
+      "version": "7",
+      "when": 1798686223415,
+      "tag": "1851_teams_managed_connector",
+      "breakpoints": true
     }
   ]
 }

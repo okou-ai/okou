@@ -6,7 +6,6 @@ import {
   exchangeConnectorAuthCodeWithMethod,
   refreshConnectorAuthProviderAccessTokenWithMethod,
 } from "../connector-auth";
-import { TEAMS_FILE_SCOPES } from "../oauth/microsoft";
 import { ProviderResponseError } from "../provider-error";
 import { server } from "./test-server";
 
@@ -163,35 +162,6 @@ function selection(provider: ProviderCase) {
     ...(provider.clientEnv ? { authClient: AUTH_CLIENT } : {}),
   };
 }
-
-it.each([
-  undefined,
-  "User.Read",
-  "User.Read Files.Read.All Files.ReadWrite.All",
-])(
-  "rejects a Teams file refresh with missing or broader permissions (%s)",
-  async (scope) => {
-    const provider = {
-      slug: "microsoft-365",
-      methodId: "oauth",
-      url: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-      inputs: { refreshToken: "refresh-token" },
-      rotates: true,
-      clientEnv: "MICROSOFT",
-    };
-    server.use(
-      http.post(provider.url, () => {
-        return HttpResponse.json({ access_token: "renewed-token", scope });
-      }),
-    );
-    await expect(
-      refreshConnectorAuthProviderAccessTokenWithMethod(
-        { ...selection(provider), requestedScopes: TEAMS_FILE_SCOPES },
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow("Microsoft did not renew the read-only Teams file grant");
-  },
-);
 
 const INVALID_RESPONSES = [
   { label: "malformed JSON", body: "PRIVATE123" },

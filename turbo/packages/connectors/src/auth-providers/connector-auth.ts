@@ -1193,7 +1193,6 @@ interface RuntimeDeviceAuthorizationPollArgs {
 }
 
 interface RuntimeRefreshTokenAccessArgs {
-  readonly requestedScopes?: readonly string[];
   readonly oauthSettings?: ConnectorOAuthSettings;
   readonly authClient?: ConnectorAuthClient;
   readonly inputs: Readonly<Record<string, string>>;
@@ -1530,7 +1529,6 @@ export async function pollConnectorDeviceAuthorizationWithMethod(
 
 export async function refreshConnectorAuthProviderAccessTokenWithMethod(
   args: ConnectorAuthProviderMethodSelection & {
-    readonly requestedScopes?: readonly string[];
     readonly oauthSettings?: ConnectorOAuthSettings;
     readonly authClient?: ConnectorAuthClient;
     readonly inputs: Readonly<Record<string, string>>;
@@ -1560,7 +1558,6 @@ export async function refreshConnectorAuthProviderAccessTokenWithMethod(
   >(
     access.refresh,
     {
-      requestedScopes: args.requestedScopes,
       oauthSettings: args.oauthSettings,
       ...(args.authClient === undefined ? {} : { authClient: args.authClient }),
       inputs: args.inputs,

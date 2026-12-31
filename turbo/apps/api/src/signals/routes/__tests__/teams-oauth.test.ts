@@ -1,5 +1,10 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { cronChatActionReceiptsContract } from "@okouai/api-contracts/contracts/cron";
+import { chatActionsRoutes } from "../chat-actions";
+import { cronChatActionReceiptsRoutes } from "../cron-chat-action-receipts";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { teamsOauthContract } from "@okouai/api-contracts/contracts/teams-oauth";
+import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/contracts/custom-connectors";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
@@ -13,7 +18,10 @@ import { server } from "../../../mocks/server";
 import { teamsConnectRoutes } from "../teams-connect";
 import { teamsOauthRoutes } from "../teams-oauth";
 import { createBddApi } from "./helpers/api-bdd";
-import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
+import {
+  createConnectorBddApi,
+  manualHttpCustomConnectorCreateBody,
+} from "./helpers/api-bdd-connectors";
 import {
   deleteOrgMembership$,
   seedOrgMembership$,
@@ -184,13 +192,22 @@ describe("Teams OAuth API routes", () => {
     });
     await seedMember(fixture.orgId, fixture.userId);
     await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.TeamsMicrosoft365]: true,
+      [FeatureSwitchKey.TeamsFileConnector]: true,
     });
     return {
       fixture,
       actor,
-      accounts: () => {
-        return connectors.listBuiltinConnectorAccounts(actor, "microsoft-365");
+      accounts: async () => {
+        const definitions = await connectors.listCustomConnectors(actor);
+        return definitions
+          .filter((entry) => {
+            return isIntegrationManagedCustomConnector(entry);
+          })
+          .filter((entry) => {
+            return (
+              entry.oauthConfig.providerAdapter === "teams" && entry.connected
+            );
+          });
       },
       start: () => {
         return startConnect(fixture.userId, fixture.orgId);
@@ -198,7 +215,7 @@ describe("Teams OAuth API routes", () => {
     };
   }
 
-  it("uses one personal consent for Teams and read-only Microsoft 365 files, independently of installation", async () => {
+  it("creates only a managed Teams connector with one personal consent, independently of installation", async () => {
     const { fixture, actor, accounts, start } = await fileConnection();
     const exchanges = serveMicrosoft(profileOf(fixture), fileGrant);
     const install = await accept(
@@ -252,31 +269,47 @@ describe("Teams OAuth API routes", () => {
       isInstalled: false,
       connectUrl: null,
     });
-    const saved = await accounts();
-    expect(saved).toMatchObject([
-      {
-        externalId: fixture.teamsAadObjectId,
-        externalEmail: fixture.teamsUserPrincipalName,
-        connectionStatus: "connected",
-        oauthScopes: ["User.Read", "Files.Read.All"],
-      },
-    ]);
     await expect(
-      connectors.readBuiltinConnectorAccount(
-        actor,
-        "microsoft-365",
-        saved[0]?.id ?? "",
-      ),
-    ).resolves.toMatchObject({
-      scopeMismatch: false,
+      connectors.listBuiltinConnectorAccounts(actor, "microsoft-365"),
+    ).resolves.toStrictEqual([]);
+    const [saved] = await accounts();
+    expect(saved).toMatchObject({
+      slug: "_teams-files",
+      connectedAccountId: expect.any(String),
+      prefixTemplates: ["https://graph.microsoft.com/v1.0/shares/"],
+      permissionBundleRef: "builtin:teams-files@1",
+      oauthConfig: {
+        providerAdapter: "teams",
+        clientId: "teams-client",
+        scopes: [
+          "openid",
+          "profile",
+          "email",
+          "User.Read",
+          "offline_access",
+          "Files.Read.All",
+        ],
+      },
     });
+    expect(JSON.stringify(saved)).not.toContain("teams-secret");
+    const id = saved?.id ?? "";
+    await connectors.requestDeleteCustomConnector(actor, id, [403]);
+    await connectors.requestUpdateCustomConnector(
+      actor,
+      id,
+      manualHttpCustomConnectorCreateBody({
+        displayName: "Other",
+        prefixTemplates: ["https://example.org/"],
+      }),
+      [403],
+    );
     const again = await callback({ state: await start(), code: "repeat" });
     expect(locationOf(again).searchParams.get("status")).toBe("connected");
     expect(
-      (await accounts()).map(({ id }) => {
-        return id;
+      (await accounts()).map(({ connectedAccountId }) => {
+        return connectedAccountId;
       }),
-    ).toStrictEqual([saved[0]?.id]);
+    ).toStrictEqual([saved?.connectedAccountId]);
   });
 
   it("offers a signed permissions update for an existing Teams-only account without changing the linked identity", async () => {
@@ -336,7 +369,7 @@ describe("Teams OAuth API routes", () => {
     },
   );
 
-  it("does not link Microsoft 365 for someone else's Teams identity", async () => {
+  it("does not link a file account for someone else's Teams identity", async () => {
     const { fixture, start } = await fileConnection();
     serveMicrosoft(profileOf(fixture), fileGrant);
     await callback({ state: await start(), code: "original" });
@@ -383,29 +416,160 @@ describe("Teams OAuth API routes", () => {
         },
       );
       expect(result.body.status).toBe("success");
-      const before = await accounts();
+      const before = await connectors.listBuiltinConnectorAccounts(
+        actor,
+        "microsoft-365",
+      );
       expect(before).toHaveLength(1);
       serveMicrosoft(profileOf(fixture), { ...fileGrant, scope });
       const response = await callback({ state: await start(), code: "teams" });
+      await expect(
+        connectors.listBuiltinConnectorAccounts(actor, "microsoft-365"),
+      ).resolves.toStrictEqual(before);
+      if (scope.includes("Files.ReadWrite.All")) {
+        expect(locationOf(response).searchParams.get("error")).toBeTruthy();
+        await expect(accounts()).resolves.toHaveLength(0);
+        await expectDisconnected(fixture.userId, fixture.orgId);
+        return;
+      }
       expect(locationOf(response).searchParams.get("status")).toBe("connected");
-      const saved = await accounts();
-      expect(saved).toContainEqual(before[0]);
-      expect(saved).toHaveLength(identity === "same" ? 1 : 2);
-      expect(saved).toContainEqual(
-        expect.objectContaining({
-          externalId: fixture.teamsAadObjectId,
-          isDefault: identity === "same",
-        }),
+      await expect(accounts()).resolves.toHaveLength(1);
+      signIn(fixture.userId, fixture.orgId);
+      await accept(
+        setupApp({ context, routes: teamsConnectRoutes })(
+          teamsConnectContract,
+        ).disconnect({ headers: SESSION, query: {} }),
+        [200],
       );
+      await expect(accounts()).resolves.toHaveLength(0);
+      await expect(
+        connectors.listBuiltinConnectorAccounts(actor, "microsoft-365"),
+      ).resolves.toStrictEqual(before);
     },
   );
+
+  it("routes chat setup to Teams and resumes only after a matching file grant", async () => {
+    const { fixture, start, accounts } = await fileConnection();
+    const state = await start();
+    const actions = setupApp({ context, routes: chatActionsRoutes })(
+      chatActionsContract,
+    );
+    const cron = setupApp({ context, routes: cronChatActionReceiptsRoutes })(
+      cronChatActionReceiptsContract,
+    );
+    mockEnv("CRON_SECRET", "receipts-operator-test");
+    const reconcile = async () => {
+      return (
+        await accept(
+          cron.reconcile({
+            headers: { authorization: "Bearer receipts-operator-test" },
+          }),
+          [200],
+        )
+      ).body.completed;
+    };
+    async function open(connectorSlug: string, connectionId?: string) {
+      signIn(fixture.userId, fixture.orgId);
+      const created = await accept(
+        actions.create({
+          headers: SESSION,
+          body: {
+            schemaVersion: 1,
+            request: {
+              actionType: "connector.connect",
+              arguments: { connectorSlug, connectionId },
+            },
+          },
+        }),
+        [201],
+      );
+      const params = { actionId: created.body.actionId };
+      const view = await accept(
+        actions.get({ headers: SESSION, params }),
+        [200],
+      );
+      expect(view.body.request).toStrictEqual({
+        actionType: "channel.connect",
+        arguments: { channel: "teams" },
+      });
+      const target = await accept(
+        actions.decide({ headers: SESSION, params, body: { choice: "open" } }),
+        [202],
+      );
+      expect(new URL(target.body.url).pathname).toBe("/settings/teams");
+    }
+    await open("_teams-files");
+    await expect(reconcile()).resolves.toBe(0);
+    serveMicrosoft(profileOf(fixture), fileGrant);
+    signIn(fixture.userId, fixture.orgId);
+    const linked = await callback({ state, code: "bind" });
+    expect(locationOf(linked).searchParams.get("status")).toBe("connected");
+    await expect(reconcile()).resolves.toBe(1);
+    await expect(reconcile()).resolves.toBe(0);
+    const [saved] = await accounts();
+    await open("custom:" + saved?.id, saved?.connectedAccountId);
+    await expect(reconcile()).resolves.toBe(1);
+  });
+
+  it("does not authorize a manually created connector with the Teams slug", async () => {
+    const { fixture, actor, accounts } = await fileConnection();
+    const existing = await connectors.createCustomConnector(
+      actor,
+      manualHttpCustomConnectorCreateBody({
+        slug: "_teams-files",
+        displayName: "Other",
+        prefixTemplates: ["https://example.org/"],
+      }),
+    );
+    signIn(fixture.userId, fixture.orgId);
+    const response = await accept(
+      oauthClient().connect({ query: {}, extraHeaders: SESSION }),
+      [307],
+    );
+    expect(locationOf(response).searchParams.get("error")).toBeTruthy();
+    await expect(accounts()).resolves.toHaveLength(0);
+    await expect(connectors.listCustomConnectors(actor)).resolves.toStrictEqual(
+      [existing],
+    );
+    await expectDisconnected(fixture.userId, fixture.orgId);
+  });
+
+  it("shares a managed definition but keeps accounts and disconnects personal", async () => {
+    const first = await fileConnection();
+    const second = await fileConnection(
+      teamsConnectFixture({ orgId: first.fixture.orgId }),
+    );
+    for (const member of [first, second]) {
+      serveMicrosoft(profileOf(member.fixture), fileGrant);
+      const linked = await callback({
+        state: await member.start(),
+        code: "bind",
+      });
+      expect(locationOf(linked).searchParams.get("status")).toBe("connected");
+    }
+    const [one] = await first.accounts();
+    const [two] = await second.accounts();
+    expect(one?.connectedAccountId).toBeTruthy();
+    expect(two?.connectedAccountId).toBeTruthy();
+    expect(one?.id).toBe(two?.id);
+    expect(one?.connectedAccountId).not.toBe(two?.connectedAccountId);
+    signIn(first.fixture.userId, first.fixture.orgId);
+    await accept(
+      setupApp({ context, routes: teamsConnectRoutes })(
+        teamsConnectContract,
+      ).disconnect({ headers: SESSION, query: {} }),
+      [200],
+    );
+    await expect(first.accounts()).resolves.toHaveLength(0);
+    await expect(second.accounts()).resolves.toStrictEqual([two]);
+  });
 
   it("does not consume the file grant if rollout stops mid-consent", async () => {
     const { fixture, actor, accounts, start } = await fileConnection();
     const exchanges = serveMicrosoft(profileOf(fixture), fileGrant);
     const state = await start();
     await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.TeamsMicrosoft365]: false,
+      [FeatureSwitchKey.TeamsFileConnector]: false,
     });
     const response = await callback({ state, code: "disabled" });
     expect(locationOf(response).searchParams.get("error")).toBeTruthy();

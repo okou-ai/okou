@@ -1,15 +1,17 @@
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { connectors } from "@okouai/db/runtime/connector";
-import { isTeamsFileGrant } from "@okouai/connectors/auth-providers/oauth/microsoft";
+import {
+  teamsFileAccount,
+  publishTeamsFileConnectorChange$,
+} from "./teams-custom-connector.service";
 import type { TeamsConnectStatus } from "@okouai/api-contracts/contracts/teams-connect";
 import { command, computed, type Computed } from "ccstate";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation";
 import type { TeamsInboundActivity } from "@okouai/api-contracts/contracts/teams-bot";
-import { and, eq, inArray, isNull, sql, or } from "drizzle-orm";
+import { and, eq, isNull, sql, or } from "drizzle-orm";
 
 import { env } from "../../lib/env";
 import { apiBackendUrl } from "../../lib/api-backend-url";
@@ -25,16 +27,14 @@ import { isUniqueViolation } from "../../lib/pg-errors";
 import { settle } from "../utils";
 import { nowDate } from "../../lib/time";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
-import { resolveOAuthRequestedScopeSnapshot } from "./connector-oauth-scope-snapshot.service";
 import {
   createPendingConnectWelcomeDeliverer,
   publishOrgAdminSignal$,
 } from "./integration-oauth-callback";
 
 import {
-  type TeamsAccountOwner,
+  deleteTeamsOwnerAccounts$,
   teamsAccountConnection,
-  teamsAccountOwnerCondition,
   removeTeamsInstallation$,
 } from "./teams-workspace-identity.service";
 
@@ -254,39 +254,6 @@ function independentTeamsStatus(
   };
 }
 
-function activeTeamsFileAccount(owner: TeamsAccountOwner, objectId: string) {
-  return and(
-    eq(connectors.orgId, owner.orgId),
-    eq(connectors.userId, owner.userId),
-    eq(connectors.connectorSlug, "microsoft-365"),
-    eq(connectors.authMethod, "oauth"),
-    eq(connectors.externalId, objectId),
-    eq(connectors.needsReconnect, false),
-  );
-}
-
-// Microsoft can return previously consented scopes on a personal sign-in.
-// Only the existing standalone connection can supply file access in that case.
-export const hasStandaloneMicrosoft365$ = command(
-  async (
-    { get },
-    owner: TeamsAccountOwner,
-    objectId: string,
-    signal: AbortSignal,
-  ) => {
-    const [account] = await get(db$)
-      .select({ scopes: connectors.oauthScopes })
-      .from(connectors)
-      .where(activeTeamsFileAccount(owner, objectId))
-      .limit(1);
-    signal.throwIfAborted();
-    return (
-      account &&
-      !isTeamsFileGrant(resolveOAuthRequestedScopeSnapshot(account.scopes, []))
-    );
-  },
-);
-
 export function teamsConnectStatus(
   args$: Computed<{
     readonly orgId: string;
@@ -311,16 +278,15 @@ export function teamsConnectStatus(
     if (
       !objectId ||
       !isFeatureEnabled(
-        FeatureSwitchKey.TeamsMicrosoft365,
+        FeatureSwitchKey.TeamsFileConnector,
         await get(features$),
       )
     ) {
       return status;
     }
     const [files] = await db
-      .select({ id: connectors.id })
-      .from(connectors)
-      .where(activeTeamsFileAccount(args, objectId))
+      .select()
+      .from(teamsFileAccount(args, objectId))
       .limit(1);
     return files
       ? status
@@ -596,24 +562,20 @@ export const disconnectTeamsConnection$ = command(
     },
     signal: AbortSignal,
   ): Promise<TeamsDisconnectResult> => {
-    const writeDb = set(writeDb$);
-    const targetAccount = writeDb
-      .select({ id: teamsOrgConnections.id })
-      .from(teamsOrgConnections)
-      .leftJoin(
-        teamsOrgInstallations,
-        eq(
-          teamsOrgInstallations.teamsTenantId,
-          teamsOrgConnections.teamsTenantId,
-        ),
-      )
-      .where(teamsAccountOwnerCondition(args))
-      .limit(1);
-    const { rowCount } = await writeDb
-      .delete(teamsOrgConnections)
-      .where(inArray(teamsOrgConnections.id, targetAccount));
-    signal.throwIfAborted();
-    if ((rowCount ?? 0) > 0) {
+    const removed = await set(
+      deleteTeamsOwnerAccounts$,
+      { kind: "owner", ...args },
+      signal,
+    );
+    if (removed) {
+      if (removed.customConnectorId) {
+        await set(
+          publishTeamsFileConnectorChange$,
+          args,
+          removed.customConnectorId,
+          signal,
+        );
+      }
       return { kind: "ok", orgId: args.orgId, userId: args.userId };
     }
 

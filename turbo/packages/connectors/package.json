@@ -104,10 +104,6 @@
     "./auth-providers/oauth/google": {
       "import": "./src/auth-providers/oauth/google.ts",
       "types": "./src/auth-providers/oauth/google.ts"
-    },
-    "./auth-providers/oauth/microsoft": {
-      "import": "./src/auth-providers/oauth/microsoft.ts",
-      "types": "./src/auth-providers/oauth/microsoft.ts"
     }
   },
   "scripts": {

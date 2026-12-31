@@ -12,44 +12,6 @@ const MICROSOFT_AUTHORIZATION_URL =
 
 const MICROSOFT_USERINFO_URL = "https://graph.microsoft.com/v1.0/me";
 
-export const TEAMS_IDENTITY_SCOPES = [
-  "openid",
-  "profile",
-  "email",
-  "User.Read",
-] as const;
-// Shared channel files can belong to another user's drive or a SharePoint library.
-export const TEAMS_FILE_SCOPES = [
-  ...TEAMS_IDENTITY_SCOPES,
-  "offline_access",
-  "Files.Read.All",
-] as const;
-
-export function isTeamsFileGrant(scopes: readonly string[] | null | undefined) {
-  return (
-    scopes?.length === TEAMS_FILE_SCOPES.length &&
-    TEAMS_FILE_SCOPES.every((scope) => {
-      return scopes.includes(scope);
-    })
-  );
-}
-
-/** Microsoft may report Graph permissions as resource-qualified scopes. */
-export function teamsFileGrantedScopes(
-  scope: string | undefined,
-): string[] | null {
-  const granted = reportedOAuthScopes(scope, /\s+/u)?.map((value) => {
-    return value.replace(/^https:\/\/graph\.microsoft\.com\//iu, "");
-  });
-  const allowed: readonly string[] = TEAMS_FILE_SCOPES;
-  return granted?.includes("Files.Read.All") &&
-    granted.every((value) => {
-      return allowed.includes(value);
-    })
-    ? granted
-    : null;
-}
-
 type MicrosoftOAuthConnectorSlug =
   "microsoft-365" | "outlook-calendar" | "outlook-mail";
 
@@ -167,10 +129,7 @@ export async function refreshMicrosoftToken(
   clientSecret: string,
   refreshToken: string,
   signal: AbortSignal,
-  requestedScopes?: readonly string[],
 ): Promise<MicrosoftRefreshResult> {
-  const teamsFiles =
-    connectorSlug === "microsoft-365" && isTeamsFileGrant(requestedScopes);
   const response = await fetch(MICROSOFT_TOKEN_URL, {
     signal,
     method: "POST",
@@ -182,7 +141,6 @@ export async function refreshMicrosoftToken(
       client_secret: clientSecret,
       grant_type: "refresh_token",
       refresh_token: refreshToken,
-      ...(teamsFiles ? { scope: TEAMS_FILE_SCOPES.join(" ") } : {}),
     }),
   });
 
@@ -207,17 +165,11 @@ export async function refreshMicrosoftToken(
     throw new Error(`No access token in ${connectorSlug} refresh response`);
   }
 
-  const scopes = teamsFiles
-    ? teamsFileGrantedScopes(data.scope)
-    : reportedOAuthScopes(data.scope, " ");
-  if (teamsFiles && !scopes) {
-    throw new Error("Microsoft did not renew the read-only Teams file grant");
-  }
   return {
     accessToken: data.access_token,
     refreshToken: data.refresh_token ?? null,
     expiresIn: data.expires_in,
-    scopes,
+    scopes: reportedOAuthScopes(data.scope, " "),
   };
 }
 

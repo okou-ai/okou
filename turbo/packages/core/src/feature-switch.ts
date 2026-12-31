@@ -412,10 +412,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: [...STAFF_ORG_ID_HASHES, "3043664c"],
   },
-  [FeatureSwitchKey.TeamsMicrosoft365]: {
+  [FeatureSwitchKey.TeamsFileConnector]: {
     maintainer: "yuma@okou.ai",
     description:
-      "Connect Microsoft 365 for read-only file access when linking a Teams account.",
+      "Link a managed custom connector for read-only attachments during Teams consent.",
     enabled: false,
   },
   [FeatureSwitchKey.FeishuIntegration]: {

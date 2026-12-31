@@ -57,7 +57,6 @@ import {
 } from "@okouai/api-contracts/contracts/model-providers";
 import type { SecretConnectorMetadata } from "@okouai/api-contracts/contracts/runners";
 import { refreshConnectorAuthProviderAccessTokenWithMethod } from "@okouai/connectors/auth-providers";
-import { resolveOAuthRequestedScopeSnapshot } from "./connector-oauth-scope-snapshot.service";
 import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
 import { isGoogleOAuthConnectorSlug } from "@okouai/connectors/auth-providers/oauth/google";
 import {
@@ -754,7 +753,6 @@ interface RefreshState extends RefreshStateRow {
 }
 
 interface RefreshStateRow {
-  readonly oauthScopes: string | null;
   readonly oauthClientId: string | null;
   readonly stateRevision: string | null;
   readonly authMethod: string | null;
@@ -1392,7 +1390,6 @@ const loadBuiltinFirewallRefreshState$ = command(
         account: {
           authMethod: connectors.authMethod,
           oauthClientId: connectors.oauthClientId,
-          oauthScopes: connectors.oauthScopes,
           connectorId: connectors.id,
           storageVersion: connectors.storageVersion,
           stateRevision: sql`${connectors.updatedAt}::text`.mapWith(
@@ -1620,7 +1617,6 @@ function refreshFailureUpdate(
 }
 
 interface ProviderRefreshArgs {
-  readonly requestedScopes?: readonly string[];
   readonly prepared: PreparedRefreshTokenContext;
   readonly authClient: ConnectorAuthClient | undefined;
   readonly inputs: Readonly<Record<string, string>>;
@@ -1633,7 +1629,6 @@ function refreshPreparedConnectorAccessToken(
   return refreshConnectorAuthProviderAccessTokenWithMethod(
     {
       oauthSettings: connectorOAuthSettings(),
-      requestedScopes: args.requestedScopes,
       connectorSlug: args.prepared.connectorSlug,
       authMethodId: args.prepared.authMethodId,
       method: args.prepared.runtimeMethod.method,
@@ -1899,15 +1894,7 @@ const refreshPreparedStoredAccessToken$ = command(
     });
     const { refreshResult, retryAttempted, attemptCount, firstProviderStatus } =
       await refreshPreparedAccessTokenWithRecovery(
-        {
-          prepared,
-          authClient,
-          inputs,
-          requestedScopes:
-            prepared.connectorSlug === "microsoft-365"
-              ? resolveOAuthRequestedScopeSnapshot(state.oauthScopes, [])
-              : undefined,
-        },
+        { prepared, authClient, inputs },
         refreshSignal,
       );
     if (!refreshResult.ok) {

@@ -1,58 +1,18 @@
 import { command } from "ccstate";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
-import { and, eq, exists, isNotNull, or, sql, type SQL } from "drizzle-orm";
-import { literal, object } from "zod";
-
+import { and, eq, isNotNull, or } from "drizzle-orm";
 import { writeDb$ } from "../external/db";
 import {
   type TeamsAccountOwner,
   teamsAccountOwnerCondition,
 } from "./teams-workspace-identity.service";
 import { isUniqueViolation, safeSqlStateCode } from "../../lib/pg-errors";
-import { parseRawRows } from "../../lib/db-raw-rows";
-import { builtinTokenConnectionPublicationClauses } from "./builtin-token-connection-publication";
-import { connectorConnectionSelection } from "./connector-connection-write.service";
-import { contextProjectionSchema } from "./context-rowset";
 import {
-  type PreparedBuiltinTokenPublication,
-  committedBuiltinTokenConnection,
-} from "./connector-data.service";
+  type CustomConnectorOAuthTokenResult,
+  storeCustomConnectorOAuth2Connection$,
+} from "./custom-connector-oauth2.service";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { settle } from "../utils";
-
-const teamsPublicationRow = object({
-  connector: contextProjectionSchema(connectorConnectionSelection()).nullable(),
-  complete: literal(1),
-}).strict();
-
-/** Both identities must commit together, even if an account changes during consent. */
-function teamsPublicationSql(
-  link: SQL,
-  files: PreparedBuiltinTokenPublication,
-) {
-  const { metadata } = files.publication;
-  const { resolution } = metadata;
-  // A concurrent full Microsoft 365 grant must never be overwritten by a
-  // file-only grant. Update the observed revision or insert a new account.
-  const linked = exists(sql`(SELECT 1 FROM teams_link)`);
-  const { clauses, complete } = builtinTokenConnectionPublicationClauses(
-    {
-      ...files.publication,
-      metadata: {
-        ...metadata,
-        resolution:
-          resolution.kind === "update"
-            ? { ...resolution, insertIfMissing: null }
-            : { ...resolution, matchExternalId: null },
-      },
-    },
-    linked,
-  );
-  return sql`WITH teams_link AS (${link}), ${sql.join(clauses, sql`,\n`)}
-    SELECT (SELECT payload FROM token_connection) AS connector,
-      1 / CASE WHEN NOT (${linked}) OR (
-        EXISTS (SELECT 1 FROM token_connection) AND (${complete})
-      ) THEN 1 ELSE 0 END AS complete`;
-}
 
 /** Only call with the tenant and object ID verified by Microsoft OAuth. */
 export const connectTeamsAccount$ = command(
@@ -63,7 +23,13 @@ export const connectTeamsAccount$ = command(
       readonly aadObjectId: string;
       readonly displayName: string | null;
       readonly principalName: string | null;
-      readonly files?: PreparedBuiltinTokenPublication;
+      readonly files?: {
+        readonly featureContext: FeatureSwitchContext;
+        readonly connectorId: string;
+        readonly storageVersion: number;
+        readonly definitionUpdatedAt: Date;
+        readonly token: CustomConnectorOAuthTokenResult;
+      };
     },
     signal: AbortSignal,
   ) => {
@@ -126,22 +92,19 @@ export const connectTeamsAccount$ = command(
           const [connection] = await link;
           return connection ? ({ kind: "ok", files: null } as const) : null;
         }
-        const [row] = parseRawRows(
-          teamsPublicationRow,
-          await db.execute(teamsPublicationSql(link.getSQL(), files)),
+        const result = await set(
+          storeCustomConnectorOAuth2Connection$,
+          {
+            ...files,
+            orgId: args.orgId,
+            userId: args.userId,
+            account: { intent: "add" },
+            teamsLink: link.getSQL(),
+          },
+          signal,
         );
-        if (!row) {
-          throw new Error("Invalid Teams connection result");
-        }
-        return row.connector
-          ? ({
-              kind: "ok",
-              files: committedBuiltinTokenConnection(
-                row.connector,
-                files.existing,
-                files.cleanup,
-              ),
-            } as const)
+        return result.kind === "stored"
+          ? { kind: "ok" as const, files: result }
           : null;
       })(),
       signal,
@@ -155,16 +118,17 @@ export const connectTeamsAccount$ = command(
         (safeSqlStateCode(written.error) === "22012" ||
           isUniqueViolation(
             written.error,
-            "idx_connectors_builtin_external_identity",
+            "idx_connectors_custom_external_identity",
           ) ||
           isUniqueViolation(
             written.error,
-            "idx_connectors_org_user_slug_default",
+            "idx_connectors_org_user_custom_connector_default",
           ))
       ) {
         return {
           kind: "changed",
-          message: "Microsoft 365 changed while connecting. Please try again.",
+          message:
+            "Teams file access changed while connecting. Please try again.",
         } as const;
       }
       throw written.error;
