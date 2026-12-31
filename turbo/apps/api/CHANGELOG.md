@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.141.0](https://github.com/okou-ai/okou/compare/api-v3.140.0...api-v3.141.0) (2026-12-31)
+
+
+### Features
+
+* gate google calendar and contacts agent access on official mcp ([#61735](https://github.com/okou-ai/okou/issues/61735)) ([8aeabe1](https://github.com/okou-ai/okou/commit/8aeabe122e82aa32ebbd5dc917229cc155d0ba63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.137.0
+    * @okouai/connectors bumped to 3.41.0
+    * @okouai/core bumped to 8.1076.0
+    * @okouai/db bumped to 3.66.1
+    * @okouai/pi-agent-runtime bumped to 1.59.119
+
 ## [3.140.0](https://github.com/okou-ai/okou/compare/api-v3.139.0...api-v3.140.0) (2026-12-31)
 
 

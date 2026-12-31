@@ -22,6 +22,8 @@ export function googleAgentRequirements() {
     slidesMcpOnly: okouEnvironmentValue("GOOGLE_SLIDES_MCP_ONLY") === "1",
     docsMcpOnly: okouEnvironmentValue("GOOGLE_DOCS_MCP_ONLY") === "1",
     sheetsMcpOnly: okouEnvironmentValue("GOOGLE_SHEETS_MCP_ONLY") === "1",
+    calendarMcpOnly: okouEnvironmentValue("GOOGLE_CALENDAR_MCP_ONLY") === "1",
+    contactsMcpOnly: okouEnvironmentValue("GOOGLE_CONTACTS_MCP_ONLY") === "1",
   };
 }
 

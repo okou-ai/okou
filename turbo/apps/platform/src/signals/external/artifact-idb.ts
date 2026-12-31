@@ -52,37 +52,42 @@ export function artifactCache(
       ["metadata", "artifacts"],
       "readwrite",
     );
-    const meta = tx.objectStore("metadata");
-    const rows = tx.objectStore("artifacts");
-    const seq = await meta.get("seq");
-    if (seq !== previous?.throughSeq) {
-      // Another tab may already have advanced part or all of this suffix.
-      if (typeof seq !== "number" || seq >= next.throughSeq) {
-        await tx.done;
-        return read();
+    // An abort can reject both the initial get and the transaction.
+    const [saved] = await Promise.all([writeDirectory(), tx.done]);
+    return saved;
+
+    async function writeDirectory() {
+      const meta = tx.objectStore("metadata");
+      const rows = tx.objectStore("artifacts");
+      const seq = await meta.get("seq");
+      if (seq !== previous?.throughSeq) {
+        // Another tab may already have advanced part or all of this suffix.
+        if (typeof seq !== "number" || seq >= next.throughSeq) {
+          return read();
+        }
+        previous = { ...scope, throughSeq: seq, rows: await rows.getAll() };
       }
-      previous = { ...scope, throughSeq: seq, rows: await rows.getAll() };
-    }
-    const before = new Map(
-      previous?.rows.map((row) => {
-        return [row.artifact.id, row];
-      }),
-    );
-    const writes: Promise<unknown>[] = [];
-    if (!previous) {
-      writes.push(rows.clear());
-    }
-    for (const row of next.rows) {
-      if (before.get(row.artifact.id) !== row) {
-        writes.push(rows.put(row));
+      const before = new Map(
+        previous?.rows.map((row) => {
+          return [row.artifact.id, row];
+        }),
+      );
+      const writes: Promise<unknown>[] = [];
+      if (!previous) {
+        writes.push(rows.clear());
       }
-      before.delete(row.artifact.id);
+      for (const row of next.rows) {
+        if (before.get(row.artifact.id) !== row) {
+          writes.push(rows.put(row));
+        }
+        before.delete(row.artifact.id);
+      }
+      for (const id of before.keys()) {
+        writes.push(rows.delete(id));
+      }
+      await Promise.all([...writes, meta.put(next.throughSeq, "seq")]);
+      return next;
     }
-    for (const id of before.keys()) {
-      writes.push(rows.delete(id));
-    }
-    await Promise.all([...writes, meta.put(next.throughSeq, "seq"), tx.done]);
-    return next;
   }
   async function readFavorites() {
     const tx = (await open()).transaction("metadata");
@@ -94,21 +99,26 @@ export function artifactCache(
     next: FavoriteCheckpoint | null,
   ) {
     const tx = (await open()).transaction("metadata", "readwrite");
-    const saved = await tx.store.get("favorites");
-    const latest = typeof saved === "object" ? saved : undefined;
-    if (
-      latest?.throughSeq !== previous?.throughSeq &&
-      (!latest || !next || latest.throughSeq >= next.throughSeq)
-    ) {
-      await tx.done;
-      return latest;
+    const [result] = await Promise.all([writeFavorites(), tx.done]);
+    return result;
+
+    async function writeFavorites() {
+      const saved = await tx.store.get("favorites");
+      const latest = typeof saved === "object" ? saved : undefined;
+      if (
+        latest?.throughSeq !== previous?.throughSeq &&
+        (!latest || !next || latest.throughSeq >= next.throughSeq)
+      ) {
+        return latest;
+      }
+      // A pre-stream server cannot maintain a saved cursor across rollback.
+      if (next) {
+        await tx.store.put(next, "favorites");
+      } else {
+        await tx.store.delete("favorites");
+      }
+      return next;
     }
-    // A pre-stream server cannot maintain a saved cursor across rollback.
-    const write = next
-      ? tx.store.put(next, "favorites")
-      : tx.store.delete("favorites");
-    await Promise.all([write, tx.done]);
-    return next;
   }
   async function retire() {
     const db = await database;

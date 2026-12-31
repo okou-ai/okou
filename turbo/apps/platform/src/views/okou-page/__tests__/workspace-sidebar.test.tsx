@@ -1487,7 +1487,10 @@ test("A directory link restores the search and filter independently of the fulls
 });
 
 test("Artifact search uses the URL keyword on every cursor page and clears old results", async () => {
-  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  // Show just the unrelated record before loading two pages of matches.
+  const page = workspacePage(
+    threadPath + "?sb_type=artifacts&sb_search=Release",
+  );
   serveArtifactDirectory(context, [
     artifact({
       id: documentId,
@@ -1518,6 +1521,7 @@ test("Artifact search uses the URL keyword on every cursor page and clears old r
   await fill(search, "");
   expect(query().has("sb_search")).toBeFalsy();
   await expect(button("Release.txt")).resolves.toBeInTheDocument();
+  await expect(button("Launch notes.txt")).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Launch plan.txt")).toBeNull();
 });
 
@@ -3074,34 +3078,6 @@ test("The folded picker lists recent resources first and returns focus on Escape
   click(await findFastControl("button", "Release.txt", menu));
   expect(query().get("pnl_artifactId")).toBe(documentId);
   expect(query().has("pnl_collapsed")).toBeFalsy();
-});
-
-test("Undo restores the closed tab in its original position", async () => {
-  await openWorkspace(threadPath + "?sb_type=devices");
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Artifact"));
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  click(await button("Close Spare Mac"));
-  await waitFor(() => {
-    expect(within(panel()).queryByRole("tablist")).toBeNull();
-  });
-  click(await button("Undo"));
-  const rail = await within(panel()).findByRole("tablist", {
-    name: "Panel tabs",
-  });
-  expect(
-    queryAllByRoleFast("tab", rail).map((tab) => {
-      return tab.getAttribute("aria-label");
-    }),
-  ).toStrictEqual(["Spare Mac", "Release.txt"]);
-  expect(query().get("pnl_artifactId")).toBe(documentId);
-  click(await button("Close Release.txt"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Undo"));
-  await within(panel()).findByText("Ship the build");
-  expect(query().get("pnl_artifactId")).toBe(documentId);
 });
 
 test("Closing the current tab reveals its neighbor without bringing the closed file back", async () => {

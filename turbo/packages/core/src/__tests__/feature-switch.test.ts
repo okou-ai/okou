@@ -23,6 +23,28 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.GoogleCalendarOAuthRemediation,
+    FeatureSwitchKey.GoogleContactsOAuthRemediation,
+  ])("keeps %s off for staff until explicitly enabled", (key) => {
+    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
+    expect(
+      isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, staff),
+    ).toBe(true);
+    expect(isFeatureEnabled(key, staff)).toBe(false);
+    expect(isFeatureEnabled(key, {})).toBe(false);
+    const states = getAllFeatureStates({
+      ...staff,
+      overrides: { [key]: true },
+    });
+    expect(states[FeatureSwitchKey.GoogleCalendarOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleCalendarOAuthRemediation,
+    );
+    expect(states[FeatureSwitchKey.GoogleContactsOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleContactsOAuthRemediation,
+    );
+  });
+
+  it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
     FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GoogleOAuthRemediation,
@@ -39,7 +61,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.RemoteDeviceLocalSync,
-    FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ArtifactMentionRanking,
     FeatureSwitchKey.ImageModelGuidance,
@@ -72,6 +93,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.QwenImage35, "released"],
     [FeatureSwitchKey.ChallengeTemplates, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.ArtifactUploadFormat, "internal"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);

@@ -77,6 +77,8 @@ export function createPublicFirewallConnections(context: TestContext) {
     slug:
       | "test-oauth"
       | "gmail"
+      | "google-calendar"
+      | "google-contacts"
       | "google-ads"
       | "google-docs"
       | "google-sheets"
@@ -121,7 +123,13 @@ export function createPublicFirewallConnections(context: TestContext) {
   async function googleOAuth(
     actor: ApiTestUser,
     slug:
-      "gmail" | "google-ads" | "google-docs" | "google-sheets" | "google-drive",
+      | "gmail"
+      | "google-calendar"
+      | "google-contacts"
+      | "google-ads"
+      | "google-docs"
+      | "google-sheets"
+      | "google-drive",
     token: ProviderToken,
   ) {
     mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");

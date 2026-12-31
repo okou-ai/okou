@@ -29,6 +29,8 @@ const slug = "google-workspace-drive-mcp";
 const slides = "google-workspace-slides-mcp";
 const docs = "google-workspace-docs-mcp";
 const sheets = "google-workspace-sheets-mcp";
+const calendar = "google-workspace-calendar-mcp";
+const people = "google-workspace-people-mcp";
 const connectors = createConnectorBddApi(context);
 const mcp = setupApp({ context, routes: mcpConnectorsRoutes })(
   mcpConnectorsContract,
@@ -39,7 +41,7 @@ async function driveAccount() {
   await connectors.updateFeatureSwitches(actor, {
     _googleOAuthRemediation: true,
   });
-  const connectionId = await connectFiles(actor, slug);
+  const connectionId = await connectWorkspace(actor, slug);
   const { id: threadId } = await createChatFilesBddApi(context).createThread(
     actor,
     { model: null },
@@ -47,22 +49,40 @@ async function driveAccount() {
   return { actor, connectionId, threadId };
 }
 
-async function connectFiles(
+async function connectWorkspace(
   actor: ApiTestUser,
-  connector: typeof slug | typeof slides | typeof docs | typeof sheets,
+  connector:
+    | typeof slug
+    | typeof slides
+    | typeof docs
+    | typeof sheets
+    | typeof calendar
+    | typeof people,
 ) {
   const services = {
     [slug]: ["drive", "drive"],
     [slides]: ["slides", "presentations"],
     [docs]: ["docs", "documents"],
     [sheets]: ["sheets", "spreadsheets"],
+    [calendar]: [
+      "calendar",
+      "calendar.calendarlist.readonly",
+      "calendar.events",
+    ],
+    [people]: [
+      "people",
+      "contacts.readonly",
+      "directory.readonly",
+      "userinfo.profile",
+    ],
   } as const;
-  const [code, scope] = services[connector];
+  const [code, ...scopes] = services[connector];
   mockGoogleDriveConnectorOAuth({
-    grantedScope:
-      "https://www.googleapis.com/auth/" +
-      scope +
-      " https://www.googleapis.com/auth/userinfo.email",
+    grantedScope: [...scopes, "userinfo.email"]
+      .map((scope) => {
+        return "https://www.googleapis.com/auth/" + scope;
+      })
+      .join(" "),
   });
   const started = await connectors.startOauth(actor, connector, "oauth");
   const state = new URL(started.authorizationUrl).searchParams.get("state");
@@ -86,7 +106,7 @@ async function connectFiles(
 
 test("drive and Slides isolate same-user credentials, permissions and endpoints and stop an active Run on rollback", async () => {
   const { actor, connectionId, threadId } = await driveAccount();
-  const slidesId = await connectFiles(actor, slides);
+  const slidesId = await connectWorkspace(actor, slides);
   expect(slidesId).not.toBe(connectionId);
   await createRunConnectorSelectionHelper(context).withThreadRun(
     actor,
@@ -226,8 +246,8 @@ test("isolates editor accounts and blocks both services and pending approvals on
   await connectors.updateFeatureSwitches(actor, {
     _googleOAuthRemediation: true,
   });
-  const docsId = await connectFiles(actor, docs);
-  const sheetsId = await connectFiles(actor, sheets);
+  const docsId = await connectWorkspace(actor, docs);
+  const sheetsId = await connectWorkspace(actor, sheets);
   expect(docsId).not.toBe(sheetsId);
   const { id } = await createChatFilesBddApi(context).createThread(actor, {
     model: null,
@@ -323,6 +343,177 @@ test("isolates editor accounts and blocks both services and pending approvals on
         }),
         [404],
       );
+    },
+  );
+});
+
+test("calendar and Contacts enforce separate tool, credential and live rollback boundaries", async () => {
+  const actor = createBddApi(context).user();
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: false,
+    _googleCalendarOAuthRemediation: true,
+    _googleContactsOAuthRemediation: true,
+  });
+  const calendarId = await connectWorkspace(actor, calendar);
+  const peopleId = await connectWorkspace(actor, people);
+  const { id: threadId } = await createChatFilesBddApi(context).createThread(
+    actor,
+    { model: null },
+  );
+  await createRunConnectorSelectionHelper(context).withThreadRun(
+    actor,
+    threadId,
+    async ({ headers, execution }) => {
+      const schedule = "https://calendarmcp.googleapis.com/mcp/v1";
+      const directory = "https://people.googleapis.com/mcp/v1";
+      const calendarReads = [
+        "get_event",
+        "list_calendars",
+        "list_events",
+        "search_events",
+        "suggest_time",
+      ];
+      const contactReads = [
+        "get_user_profile",
+        "search_contacts",
+        "search_directory_people",
+      ];
+      expect(execution.networkPolicies?.[calendar]?.mcpTools).toStrictEqual({
+        [schedule]: calendarReads,
+      });
+      expect(execution.networkPolicies?.[people]?.mcpTools).toStrictEqual({
+        [directory]: contactReads,
+      });
+      const list = await accept(mcp.list({ headers }), [200]);
+      expect(list.body.connectors).toContainEqual(
+        expect.objectContaining({
+          slug: people,
+          connectionId: peopleId,
+          endpoint: directory,
+          toolPermissions: { allowed: contactReads, presets: contactReads },
+        }),
+      );
+      const firewall = createFirewallApi(context);
+      const host = { authorization: "Bearer " + execution.firewallToken };
+      const access = (endpoint: string) => {
+        return {
+          authHeaders: {
+            Authorization:
+              "Bearer " + secretTemplate("GOOGLE_PEOPLE_MCP_TOKEN"),
+          },
+          matchedFirewall: {
+            name: people,
+            connectorSlug: people,
+            sourceId: peopleId,
+            apiId: people + ":0",
+            base: directory,
+            routingVariables: {},
+          },
+          mcpRequest: { endpoint },
+        };
+      };
+      const authorized = await firewall.requestFirewallAuth(
+        host,
+        access(directory),
+        [200],
+      );
+      expect(authorized.body).toMatchObject({
+        headers: { Authorization: "Bearer drive-access-people" },
+      });
+      await firewall.requestFirewallAuth(
+        host,
+        access("https://people.googleapis.com/v1/people:searchContacts"),
+        [424],
+      );
+      await firewall.requestFirewallAuth(host, access(schedule), [424]);
+      const contact = {
+        slug: people,
+        connectionId: peopleId,
+        server: "people",
+        action: "call" as const,
+        arguments: { query: "Alice" },
+      };
+      for (const toolName of [
+        "create_contact",
+        "list_contacts",
+        "list_contact_groups",
+      ]) {
+        await accept(
+          mcp.tools({ headers, body: { ...contact, toolName } }),
+          [404],
+        );
+      }
+      const invite = {
+        slug: calendar,
+        connectionId: calendarId,
+        server: "calendar",
+        action: "call" as const,
+        toolName: "create_event",
+        arguments: { summary: "Planning" },
+      };
+      await accept(
+        mcp.tools({
+          headers,
+          body: { ...invite, toolName: "create_calendar" },
+        }),
+        [404],
+      );
+      await accept(
+        mcp.tools({ headers, body: { ...invite, connectionId: peopleId } }),
+        [404],
+      );
+      const pending = await accept(mcp.tools({ headers, body: invite }), [200]);
+      if (pending.body.kind !== "approval") {
+        throw new Error("Expected Calendar grant");
+      }
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        actor.orgRole,
+      );
+      const member = { authorization: "Bearer clerk-session" };
+      const params = {
+        actionId: new URL(pending.body.actionUrl).pathname.slice(9),
+      };
+      const form = await accept(
+        actions.toolConfirmation({ headers: member, params }),
+        [200],
+      );
+      await connectors.updateFeatureSwitches(actor, {
+        _googleCalendarOAuthRemediation: false,
+      });
+      await accept(
+        actions.toolConfirmation({ headers: member, params }),
+        [404],
+      );
+      await accept(
+        actions.decide({
+          headers: member,
+          params,
+          body: {
+            choice: "respond",
+            token: form.body.token,
+            answer: { action: "accept", content: { duration: "1h" } },
+          },
+        }),
+        [409],
+      );
+      await accept(mcp.tools({ headers, body: invite }), [404]);
+      const remaining = await accept(mcp.list({ headers }), [200]);
+      expect(remaining.body.connectors).toStrictEqual([
+        expect.objectContaining({ slug: people, connectionId: peopleId }),
+      ]);
+      const lookup = { ...contact, toolName: "search_contacts" };
+      const found = await accept(mcp.tools({ headers, body: lookup }), [200]);
+      expect(found.body).toMatchObject({
+        kind: "ready",
+        arguments: lookup.arguments,
+      });
+      await connectors.updateFeatureSwitches(actor, {
+        _googleContactsOAuthRemediation: false,
+      });
+      await accept(mcp.tools({ headers, body: lookup }), [404]);
+      await firewall.requestFirewallAuth(host, access(directory), [424]);
     },
   );
 });
@@ -481,7 +672,7 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
 
 const editorChanges: readonly {
   server: string;
-  editor: typeof slides | typeof docs | typeof sheets;
+  editor: typeof slides | typeof docs | typeof sheets | typeof calendar;
   toolName: string;
   args: Extract<ToolRequest, { action: "call" }>["arguments"];
 }[] = [
@@ -531,6 +722,40 @@ const editorChanges: readonly {
       ranges: ["Data!A2:B2", "Data!D4"],
     },
   },
+  {
+    server: "calendar",
+    editor: calendar,
+    toolName: "create_event",
+    args: {
+      calendarId: "primary",
+      summary: "Planning",
+      startTime: "2027-02-02T09:00:00Z",
+      endTime: "2027-02-02T09:30:00Z",
+      attendeeEmails: ["guest@example.test"],
+    },
+  },
+  {
+    server: "calendar",
+    editor: calendar,
+    toolName: "update_event",
+    args: { calendarId: "primary", eventId: "planning", summary: "Review" },
+  },
+  {
+    server: "calendar",
+    editor: calendar,
+    toolName: "delete_event",
+    args: { calendarId: "primary", eventId: "planning" },
+  },
+  {
+    server: "calendar",
+    editor: calendar,
+    toolName: "respond_to_event",
+    args: {
+      calendarId: "primary",
+      eventId: "planning",
+      responseStatus: "ACCEPTED",
+    },
+  },
 ];
 
 test.each(editorChanges)(
@@ -538,9 +763,10 @@ test.each(editorChanges)(
   async ({ server, editor, toolName, args }) => {
     const actor = createBddApi(context).user();
     await connectors.updateFeatureSwitches(actor, {
-      _googleOAuthRemediation: true,
+      _googleOAuthRemediation: editor !== calendar,
+      _googleCalendarOAuthRemediation: editor === calendar,
     });
-    const connectionId = await connectFiles(actor, editor);
+    const connectionId = await connectWorkspace(actor, editor);
     const { id: threadId } = await createChatFilesBddApi(context).createThread(
       actor,
       { model: null },

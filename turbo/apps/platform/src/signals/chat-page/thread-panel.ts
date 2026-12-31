@@ -1,6 +1,5 @@
 import { createAttachmentPanel } from "./attachment-panel.ts";
-import { panelSession$ } from "./panel-location.ts";
-import { panelSearchParams$, navigatePanel$ } from "../route.ts";
+import { panelRouter, panelSearchParams$, navigatePanel$ } from "../route.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 
@@ -265,9 +264,9 @@ export function createThreadPanelSignals(
 
   return {
     target$: tool$,
-    readArtifactOwner$: command(({ get }) => {
+    readArtifactOwner$: command(({ get, set }) => {
       return get(tool$)?.type === "artifact"
-        ? get(panelSession$)?.signal
+        ? set(panelRouter.readSignal$)
         : undefined;
     }),
 

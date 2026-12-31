@@ -195,8 +195,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Include file format and run identifiers in request logs for newly uploaded agent artifacts.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.DesktopWebChat]: {
     maintainer: "lancy@okou.ai",
@@ -365,6 +364,18 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Use the new Google connections and agent policy for Gmail, Drive, Slides, Docs and Sheets.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.GoogleCalendarOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Calendar connection and Calendar agent policy.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleContactsOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Contacts connection and Contacts agent policy.",
+    enabled: false,
   },
   [FeatureSwitchKey.RealAgentInPreview]: {
     maintainer: "ethan@okou.ai",

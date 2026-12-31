@@ -1,8 +1,9 @@
 import { command, computed, state, type Computed } from "ccstate";
+import { useGet } from "ccstate-react";
 import { onRef, resetSignal } from "./utils.ts";
 
-interface ViewSession {
-  readonly key: string;
+interface ViewLifetime {
+  readonly session: { readonly key: string };
   readonly signal: AbortSignal;
 }
 
@@ -15,11 +16,19 @@ export function createViewRouter<Type, Params, Navigate, Update>(route: {
   navigate$: Navigate;
   update$: Update;
 }) {
-  const current$ = state<ViewSession | null>(null);
+  const current$ = state<ViewLifetime | null>(null);
   const reset$ = resetSignal();
+  // Keep a distinct identity even when reloading the same path. Only commands
+  // and the React lifetime provider need the region's cancellation signal.
   const session$ = computed((get) => {
-    return get(current$);
+    return get(current$)?.session ?? null;
   });
+  const readSignal$ = command(({ get }) => {
+    return get(current$)?.signal;
+  });
+  function useSignal() {
+    return useGet(current$)?.signal;
+  }
   const stop$ = command(({ get, set }) => {
     if (get(current$)) {
       set(reset$);
@@ -31,15 +40,19 @@ export function createViewRouter<Type, Params, Navigate, Update>(route: {
       parent.throwIfAborted();
       const key = JSON.stringify([get(route.type$), get(route.pathParams$)]);
       const previous = get(current$);
-      if (!reload && previous?.key === key && !previous.signal.aborted) {
+      if (
+        !reload &&
+        previous?.session.key === key &&
+        !previous.signal.aborted
+      ) {
         return { signal: previous.signal, changed: false };
       }
       const signal = set(reset$, parent);
-      set(current$, { key, signal });
+      set(current$, { session: { key }, signal });
       return { signal, changed: true };
     },
   );
-  return { ...route, session$, setup$, stop$ };
+  return { ...route, session$, readSignal$, useSignal, setup$, stop$ };
 }
 
 export const revealViewTab$ = onRef(

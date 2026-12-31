@@ -337,6 +337,8 @@ const builtinConnectorSearchResponseSchema = object({
   slidesMcpOnly: literal(true).optional(),
   docsMcpOnly: literal(true).optional(),
   sheetsMcpOnly: literal(true).optional(),
+  calendarMcpOnly: literal(true).optional(),
+  contactsMcpOnly: literal(true).optional(),
 });
 
 export type BuiltinConnectorSearchItem = zInfer<

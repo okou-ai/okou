@@ -207,7 +207,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     signal.addEventListener(
       "abort",
       () => {
-        if (get(panelSession$)?.signal !== signal) {
+        if (set(panelRouter.readSignal$) !== signal) {
           return;
         }
 

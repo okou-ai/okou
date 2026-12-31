@@ -19,6 +19,14 @@ export const workspaceServices = {
     label: "Google Sheets",
     endpoint: "https://sheetsmcp.googleapis.com/mcp/v1",
   },
+  "google-workspace-calendar-mcp": {
+    label: "Google Calendar",
+    endpoint: "https://calendarmcp.googleapis.com/mcp/v1",
+  },
+  "google-workspace-people-mcp": {
+    label: "Google Contacts",
+    endpoint: "https://people.googleapis.com/mcp/v1",
+  },
 } as const;
 
 export type WorkspaceMcpSlug = keyof typeof workspaceServices;
@@ -34,4 +42,6 @@ export const workspaceReplacements: ReadonlyMap<string, WorkspaceMcpSlug> =
     ["google-drive", "google-workspace-drive-mcp"],
     ["google-docs", "google-workspace-docs-mcp"],
     ["google-sheets", "google-workspace-sheets-mcp"],
+    ["google-calendar", "google-workspace-calendar-mcp"],
+    ["google-contacts", "google-workspace-people-mcp"],
   ]);

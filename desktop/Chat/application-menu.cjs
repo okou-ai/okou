@@ -1,5 +1,12 @@
 "use strict";
-const { app, BrowserWindow, clipboard, dialog, Menu } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  Menu,
+  MenuItem,
+} = require("electron");
 const {
   chatCloseAction,
   commandWAction,
@@ -12,7 +19,7 @@ const {
 function installApplicationMenu(
   win,
   origin,
-  { ready, settings, canRetry, retry, updates, quit },
+  { ready, settings, canRetry, retry, updates, quit, onZoom },
 ) {
   const contents = win.webContents;
   let subscribed = false;
@@ -44,6 +51,17 @@ function installApplicationMenu(
       }
     },
   });
+  // Electron's zoom-changed event covers the mouse wheel only. Keep the
+  // built-in menu actions and follow the zoom of the chat window alone.
+  function zoomItem(role) {
+    const item = new MenuItem({ id: role, role });
+    const zoom = item.click;
+    item.click = (event, focused, target) => {
+      zoom(event, focused, target);
+      if (target === contents && internal(contents.getURL(), origin)) onZoom();
+    };
+    return item;
+  }
   function performClose(action) {
     if (action === "home") contents.send("chat:home");
     if (action === "close") win.close();
@@ -133,9 +151,9 @@ function installApplicationMenu(
           },
         },
         separator,
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        zoomItem("resetZoom"),
+        zoomItem("zoomIn"),
+        zoomItem("zoomOut"),
         separator,
         { role: "togglefullscreen", id: "fullscreen" },
       ],

@@ -383,24 +383,37 @@ describe("Android Google AuthorizationClient native OAuth", () => {
 
   it.each([
     ["google-gmail-mcp", undefined],
-    ["google-workspace-drive-mcp", "drive"],
-    ["google-workspace-slides-mcp", "presentations"],
-    ["google-workspace-docs-mcp", "documents"],
-    ["google-workspace-sheets-mcp", "spreadsheets"],
+    ["google-workspace-drive-mcp", ["drive"]],
+    ["google-workspace-slides-mcp", ["presentations"]],
+    ["google-workspace-docs-mcp", ["documents"]],
+    ["google-workspace-sheets-mcp", ["spreadsheets"]],
+    [
+      "google-workspace-calendar-mcp",
+      ["calendar.calendarlist.readonly", "calendar.events"],
+      FeatureSwitchKey.GoogleCalendarOAuthRemediation,
+    ],
+    [
+      "google-workspace-people-mcp",
+      ["contacts.readonly", "directory.readonly", "userinfo.profile"],
+      FeatureSwitchKey.GoogleContactsOAuthRemediation,
+    ],
   ] as const)(
     "negotiates the correct OAuth route and scopes for eligible %s members",
-    async (slug, scope) => {
+    async (slug, scopes, separate?: FeatureSwitchKey) => {
+      const rollout = separate ?? FeatureSwitchKey.GoogleOAuthRemediation;
       mockGoogleEnv();
       const member = newMember();
       await updateFeatureSwitchesForUser(context, member, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [rollout]: true,
       });
       const started = await startAndroidGoogleOAuth(member, slug);
-      if (scope) {
+      if (scopes) {
         expect(started.nativeAppAuthorization).toMatchObject({
           provider: "google",
           scopes: [
-            "https://www.googleapis.com/auth/" + scope,
+            ...scopes.map((scope) => {
+              return "https://www.googleapis.com/auth/" + scope;
+            }),
             "https://www.googleapis.com/auth/userinfo.email",
           ],
         });

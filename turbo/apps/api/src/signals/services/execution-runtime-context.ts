@@ -90,6 +90,8 @@ function executionPlatform({ run, facts }: ExecutionInput) {
             OKOU_GOOGLE_SHEETS_MCP_ONLY: "1",
           }
         : {}),
+      ...(facts.calendarMcpOnly ? { OKOU_GOOGLE_CALENDAR_MCP_ONLY: "1" } : {}),
+      ...(facts.contactsMcpOnly ? { OKOU_GOOGLE_CONTACTS_MCP_ONLY: "1" } : {}),
       ...(facts.nodeAccess &&
       run.triggerSource &&
       sandboxNodeSources.includes(run.triggerSource)
