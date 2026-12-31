@@ -8,7 +8,6 @@ import ai.okou.android.designsystem.components.content.ChatCardActions
 import ai.okou.android.designsystem.components.content.ChatCardDefaults
 import ai.okou.android.designsystem.components.content.ChatCardDetails
 import ai.okou.android.designsystem.components.content.ChatCardHeader
-import ai.okou.android.designsystem.components.content.ChatCardSummary
 import ai.okou.android.designsystem.components.content.ChatCardSurface
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouSpace
@@ -22,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -130,14 +131,23 @@ fun ConversationActionCard(
 
 @Composable
 fun ConversationUnavailableActionCard(modifier: Modifier = Modifier) {
-    ChatCardSummary(
-        title = stringResource(R.string.conversation_action_unavailable_title),
-        modifier = modifier.conversationFrame().testTag("conversation_unavailable_action_card"),
-        subtitle = null,
-        status = stringResource(R.string.conversation_action_unavailable_description),
-        icon = UiR.drawable.okou_ic_circle_alert,
-        showsDisclosure = false,
-    )
+    ChatCardSurface(
+        modifier
+            .fillMaxWidth()
+            .conversationFrame()
+            .height(ChatCardDefaults.summaryHeight())
+            .testTag("conversation_unavailable_action_card"),
+    ) {
+        ChatCardHeader(
+            title = stringResource(R.string.conversation_action_unavailable_title),
+            icon = UiR.drawable.okou_ic_circle_alert,
+            modifier =
+                Modifier.verticalScroll(rememberScrollState())
+                    .padding(ChatCardDefaults.contentPadding),
+        ) {
+            Text(stringResource(R.string.conversation_action_unavailable_description))
+        }
+    }
 }
 
 @Composable

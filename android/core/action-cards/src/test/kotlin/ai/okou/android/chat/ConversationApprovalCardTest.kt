@@ -12,15 +12,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
@@ -71,6 +75,34 @@ class ConversationApprovalCardTest {
             compose.runOnIdle { phase = step }
             assertEquals(position, next.getUnclippedBoundsInRoot().top)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theUnavailableReasonScrollsWithoutMovingTheNextMessage() {
+        var preparing by mutableStateOf(true)
+        setOkouContent {
+            CompositionLocalProvider(LocalConversationCardModelsPending provides preparing) {
+                Column {
+                    ConversationActionWithoutModel(Modifier)
+                    Spacer(Modifier.size(8.dp).testTag("after"))
+                }
+            }
+        }
+        val next = compose.onNodeWithTag("after")
+        val before = next.getUnclippedBoundsInRoot().top
+        compose.runOnIdle { preparing = false }
+        compose.onNodeWithTag("conversation_unavailable_action_card").assertHasNoClickAction()
+        val reason = "This action doesn’t belong to this chat or is no longer valid."
+        compose.onNodeWithText(reason).assertExists()
+        val scroller = compose.onNode(hasScrollAction(), useUnmergedTree = true)
+        val range =
+            scroller.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue(range.maxValue() > 0f)
+        scroller.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, range.maxValue()) }
+        compose.runOnIdle { assertEquals(range.maxValue(), range.value(), 1f) }
+        assertEquals(before, next.getUnclippedBoundsInRoot().top)
     }
 
     @Test

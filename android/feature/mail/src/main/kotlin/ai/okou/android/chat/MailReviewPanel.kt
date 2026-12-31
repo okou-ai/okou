@@ -60,6 +60,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -99,7 +100,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -376,16 +376,19 @@ fun MailReviewCard(
                     modifier = Modifier.testTag("mail-review-timeout-retry"),
                 )
             batch != null -> MailBatchCardStatus(batch)
-            batchLink == null ->
-                Text(
-                    stringResource(mailDraftStatusLabel(entry)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            batchLink == null -> MailCardStatus(stringResource(mailDraftStatusLabel(entry)))
         }
     }
+}
+
+@Composable
+private fun MailCardStatus(text: String) {
+    Text(
+        text,
+        modifier = Modifier.verticalScroll(key(text) { rememberScrollState() }),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -394,13 +397,7 @@ private fun MailBatchCardStatus(batch: MailDraftBatch) {
     val allDrafts =
         count > 0 && batch.drafts.all { it.status == MailDraftStatus.DRAFT && it.bounced != true }
     if (allDrafts) {
-        Text(
-            pluralStringResource(MailR.plurals.mail_review_drafts_action, count, count),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        MailCardStatus(pluralStringResource(MailR.plurals.mail_review_drafts_action, count, count))
     } else {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             MailBatchProgress(batch, MaterialTheme.typography.bodyMedium, onCard = true)

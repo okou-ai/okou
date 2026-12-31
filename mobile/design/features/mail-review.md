@@ -26,7 +26,9 @@ iOS also promotes links in ordinary prose, leaving code and tables intact.
   drafts. Then show sent, queued and [bounced](#delivery-failures) counts.
   On Android put the email count below the title and keep progress on a
   horizontally scrollable line in the [action row](conversation-cards.md#conversation-action-cards).
-  Use that row for single-draft status or a timeout retry. Show `X of Y sent` and
+  Use that row for single-draft status or a timeout retry. Wrap long status
+  messages and let them scroll within the row, including instructions for
+  uncertain outcomes. Show `X of Y sent` and
   `Queued to send` when all are queued. Otherwise show `N queued` for
   queued mail. On iOS let progress wrap under the title and join nonzero `N sent`, `M queued` and `K not sent`
   counts, adding the total when those counts leave messages unaccounted for.

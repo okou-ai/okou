@@ -47,8 +47,9 @@ as ordinary links, including in tables. On Android leave unsupported bare
 relative paths as plain text.
 
 Keep malformed, wrong-chat and wrong-member requests read-only. On Android
-show `Action unavailable` for standalone unavailable cards. Omit empty
-wrappers and quote rules around cards.
+show `Action unavailable` for standalone unavailable cards. Let the full
+explanation scroll inside the reserved space when it does not fit, without
+opening a review. Omit empty wrappers and quote rules around cards.
 Distinguish `Permission request unavailable` (`shield-alert`) from `Action
 unavailable` for connectors (`link`) and forms (`circle-alert`). A Cloud
 Browser validation failure offers `Check request status`.

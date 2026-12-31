@@ -95,17 +95,11 @@ fun ConversationApprovalCard(
             } else null,
     )
     if (showsDetails && sheet != null) {
-        // A reply that keeps growing scrolls the card away; its open sheet stays.
-        val container = LocalPinnableContainer.current
-        DisposableEffect(container) {
-            val pin = container?.pin()
-            onDispose { pin?.release() }
-        }
         sheet { showsDetails = false }
     }
 }
 
-/** The detail sheet of a [ConversationApprovalCard]: grouped facts over the pinned [footer]. */
+/** A transcript request's detail sheet with grouped facts above the pinned [footer]. */
 @Composable
 fun ConversationApprovalSheet(
     title: String,
@@ -116,6 +110,12 @@ fun ConversationApprovalSheet(
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // A growing reply can move the source card offscreen while its review is open.
+    val container = LocalPinnableContainer.current
+    DisposableEffect(container) {
+        val pin = container?.pin()
+        onDispose { pin?.release() }
+    }
     OkouApprovalSheet(
         title = title,
         closeLabel = stringResource(UiR.string.updates_close),

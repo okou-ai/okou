@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import org.junit.Assert.*
@@ -166,6 +167,32 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
                 assertTrue(fixture.sends.isEmpty())
                 assertEquals(0, fixture.deletes)
             }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theEntireGmailTrashWarningIsReachableWithoutOpeningReview() {
+        val draft =
+            mailDraft().copy(gmailReview = GmailReviewState.TRASHING, detailAvailable = false)
+        withMailFixture(standalone = true, draft = draft) { fixture ->
+            val warning = "Check Gmail to see whether this draft moved to Trash. Do not retry."
+            waitText(warning)
+            val frame = compose.onNodeWithTag("single-review-frame")
+            val size = frame.getUnclippedBoundsInRoot()
+            val scroller = compose.onNode(hasScrollAction(), useUnmergedTree = true)
+            val range =
+                scroller.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue(range.maxValue() > 0f)
+            scroller.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, range.maxValue()) }
+            onIdle {
+                assertEquals(range.maxValue(), range.value(), 1f)
+                assertEquals(0, fixture.deletes)
+                assertTrue(fixture.sends.isEmpty())
+            }
+            assertPanelClosed()
+            assertEquals(size, frame.getUnclippedBoundsInRoot())
         }
     }
 

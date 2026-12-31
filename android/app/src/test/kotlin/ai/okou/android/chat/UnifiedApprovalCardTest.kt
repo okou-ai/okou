@@ -5,8 +5,11 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.connectors.ConnectorService
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -79,20 +82,20 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         compose.waitForCardText("Only this account")
     }
 
-    private val quickReset =
-        view("subscription.reset", """[{"id":"approve"},{"id":"deny"}]""")
+    private val quickApproval =
+        view("browser.authorize", """[{"id":"approve","durations":[]},{"id":"deny"}]""")
             .replace(""""reviewRequired":true""", """"reviewRequired":false""")
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun inlineResetAndReceiptLeaveTheNextMessageInPlace() =
+    fun inlineApprovalAndReceiptLeaveTheNextMessageInPlace() =
         withMockApiTransport { server, transport ->
-            server.enqueueJson(quickReset, view("subscription.reset", "[]", "completed"))
+            server.enqueueJson(quickApproval, view("browser.authorize", "[]", "approved"))
             render(transport)
             val next = compose.onNodeWithTag("after-request")
             val before = next.getUnclippedBoundsInRoot().top
-            compose.onNodeWithText("Use 1 reset credit").performClick()
-            compose.waitForCardText("Completed")
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitForCardText("Approved")
             assertEquals(before, next.getUnclippedBoundsInRoot().top)
             assertEquals(2, server.requestCount)
         }
@@ -101,16 +104,31 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun truncatedScopeRequiresReviewBeforeApproval() = withMockApiTransport { server, transport ->
         val scope = "Check before continuing".repeat(12)
-        server.enqueueJson(quickReset.replace("Check before continuing", scope))
-        render(transport)
+        server.enqueueJson(quickApproval.replace("Check before continuing", scope))
+        val list = LazyListState()
+        compose.renderConversationCard(
+            content = {
+                LazyColumn(Modifier.height(240.dp), state = list) {
+                    item { ActionCardMarkdown("/actions/$id", ConversationActionContext(thread)) }
+                    items(20) { Spacer(Modifier.height(80.dp)) }
+                }
+            },
+        ) {
+            ConversationActionCardStores(
+                approvals = ApprovalService(transport) { error("Unexpected verification") },
+            )
+        }
+        compose.waitForCardText("Verified request")
         val summary = compose.onNodeWithText(scope, useUnmergedTree = true).textLayoutResult()
         assertTrue(summary.isLineEllipsized(0))
-        compose.onNodeWithText("Use 1 reset credit").assertDoesNotExist()
+        compose.onNodeWithText("Allow").assertDoesNotExist()
         compose.onNodeWithTag("chat-action-card").performClick()
         compose.waitForCardText("Only this account")
+        compose.runOnIdle { list.requestScrollToItem(20) }
+        compose.runOnIdle { assertTrue(list.firstVisibleItemIndex > 0) }
         val fullScope = compose.onApprovalText(scope).textLayoutResult()
         assertFalse(fullScope.hasVisualOverflow)
-        compose.onApprovalText("Use 1 reset credit").assertIsEnabled()
+        compose.onApprovalText("Allow").assertIsDisplayed().assertIsEnabled()
         assertEquals(1, server.requestCount)
     }
 
@@ -120,7 +138,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
     fun onePixelOfTruncationRequiresReviewAtFractionalDensity() =
         withMockApiTransport { server, transport ->
             val scope = "Check the account before use"
-            server.enqueueJson(quickReset.replace("Check before continuing", scope))
+            server.enqueueJson(quickApproval.replace("Check before continuing", scope))
             val width = mutableStateOf(320.dp)
             val action = ExternalConversationActionBlock.Approval("/actions/$id", id, thread)
             val service = ApprovalService(transport) { error("Unexpected verification") }
@@ -131,7 +149,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             ) {
                 ConversationActionCardStores()
             }
-            compose.waitForCardText("Use 1 reset credit")
+            compose.waitForCardText("Allow")
             val summary = compose.onNodeWithText(scope, useUnmergedTree = true)
             val full = summary.textLayoutResult()
             assertFalse(full.isLineEllipsized(0))
@@ -145,9 +163,9 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             }
 
             assertTrue(summary.textLayoutResult().isLineEllipsized(0))
-            compose.onNodeWithText("Use 1 reset credit").assertDoesNotExist()
+            compose.onNodeWithText("Allow").assertDoesNotExist()
             compose.onNodeWithTag("chat-action-card").performClick()
-            compose.onApprovalText("Use 1 reset credit").assertIsEnabled()
+            compose.onApprovalText("Allow").assertIsEnabled()
             assertEquals(1, server.requestCount)
         }
 
