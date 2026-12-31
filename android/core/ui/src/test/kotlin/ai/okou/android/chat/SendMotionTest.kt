@@ -187,6 +187,15 @@ internal class SendMotionTest : CoreUiContentFixture() {
 
     @Test
     fun farGlideDoesNotTreatNewRowsAsCopiesOfAMeasuredTallReply() {
+        checkGlidePastMeasuredReply(firstBatch = 3)
+    }
+
+    @Test
+    fun farGlideKeepsItsPaceWhenMoreRowsArriveInASecondBatch() {
+        checkGlidePastMeasuredReply(firstBatch = 1)
+    }
+
+    private fun checkGlidePastMeasuredReply(firstBatch: Int) {
         var added by mutableIntStateOf(0)
         showListWithArrivals({ added }) { if (it == 0) 410.dp else 40.dp }
         val (end, reply) = compose.runOnIdle { state.layoutInfo.visibleItemsInfo.take(2) }
@@ -204,8 +213,10 @@ internal class SendMotionTest : CoreUiContentFixture() {
                 }
             }
             compose.drawFrame()
+            compose.runOnIdle { added = firstBatch }
+            compose.mainClock.advanceTimeBy(32)
             compose.runOnIdle { added = 3 }
-            compose.mainClock.advanceTimeBy(112)
+            compose.mainClock.advanceTimeBy(80)
             // Halfway through the glide the old reply should still cross the reading edge.
             assertEquals(4, state.firstVisibleItemIndex)
             assertTrue(state.firstVisibleItemScrollOffset > reply.size / 4)
@@ -220,7 +231,12 @@ internal class SendMotionTest : CoreUiContentFixture() {
             state = rememberLazyListState()
             scope = rememberCoroutineScope()
             val extra = added()
-            LazyColumn(Modifier.size(320.dp, 480.dp), state = state, reverseLayout = true) {
+            LazyColumn(
+                Modifier.size(320.dp, 480.dp),
+                state = state,
+                reverseLayout = true,
+                contentPadding = PaddingValues(bottom = 32.dp),
+            ) {
                 item(key = "end") { Box(Modifier.fillMaxWidth().height(16.dp)) }
                 items(40 + extra, key = { it - extra }) {
                     Box(Modifier.fillMaxWidth().height(rowHeight(it - extra)))
@@ -229,12 +245,17 @@ internal class SendMotionTest : CoreUiContentFixture() {
         }
     }
 
-    private fun checkGlideWithNewRows(replyHeight: Dp) {
+    @Test
+    fun farGlideDoesNotUseTheEndSpacerToEstimateAnArrivingReply() {
+        checkGlideWithNewRows(replyHeight = 320.dp, tallRow = 0)
+    }
+
+    private fun checkGlideWithNewRows(replyHeight: Dp, tallRow: Int = 12) {
         var added by mutableIntStateOf(0)
         showListWithArrivals({ added }) {
             when (it) {
                 -1 -> replyHeight
-                12 -> 1300.dp
+                tallRow -> 1300.dp
                 else -> 36.dp
             }
         }
@@ -254,10 +275,9 @@ internal class SendMotionTest : CoreUiContentFixture() {
             assertEquals(44, state.layoutInfo.totalItemsCount)
             val first = state.firstVisibleItemIndex
             assertTrue("First visible row during deceleration: $first", first in 1..3)
-            // The first arriving reply should have scrolled past before the final frame.
+            // Only the end spacer should be left to traverse on the final frame.
             compose.mainClock.advanceTimeBy(48)
-            val last = state.firstVisibleItemIndex
-            assertTrue("First visible row before the final frame: $last", last < 3)
+            assertEquals(0, state.firstVisibleItemIndex)
         }
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)

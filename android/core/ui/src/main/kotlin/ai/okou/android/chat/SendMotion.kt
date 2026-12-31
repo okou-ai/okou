@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -683,30 +684,30 @@ suspend fun LazyListState.glideTo(index: Int, itemHeight: (Int) -> Int? = { null
         var previous = 0f
         var carry = 0f
         animate(0f, 1f, animationSpec = OkouMotion.transition()) { value, _ ->
+            val info = layoutInfo
+            val first = info.visibleItemsInfo.firstOrNull()
             val prior = anchor
             val budget = jumpRemaining
-            if (prior != null && budget != null) {
-                val first = layoutInfo.visibleItemsInfo.firstOrNull()
-                if (first != null && first.index != prior.index && first.key == prior.key) {
+            if (first != null && first.index > index) {
+                if (
+                    budget != null &&
+                        prior != null &&
+                        first.index != prior.index &&
+                        first.key == prior.key
+                ) {
+                    val stride = prior.hiddenStride(index, itemHeight(index), info, budget)
                     // Growth can already have consumed the gap before the row moved.
-                    val stride =
-                        prior.hiddenStride(
-                            index,
-                            itemHeight(index),
-                            layoutInfo.mainAxisItemSpacing,
-                            budget,
-                        )
-                    val rows = first.index - index
-                    if (rows > 0 && stride > 0f) {
-                        // A single tall reply can fill the old gap. Share at most one screen
-                        // across the new gap when estimating heights we haven't measured.
-                        hiddenStride =
-                            minOf(stride, layoutInfo.viewportSize.height.toFloat() / rows)
+                    if (stride > 0f) {
+                        hiddenStride = stride
                         jumpRemaining = null
                     }
                 }
-                anchor = first
+                // Later arrivals can widen the gap again. Tighten the estimate as it grows,
+                // without raising it when rows scroll into view.
+                val rows = first.index - index
+                hiddenStride = hiddenStride?.coerceAtMost(info.viewportSize.height.toFloat() / rows)
             }
+            anchor = first
             val remaining = estimateScrollTo(index, itemHeight, jumpRemaining, hiddenStride)
             val step = progressStep(remaining, previous, value)
             previous = value
@@ -742,17 +743,22 @@ private const val GlidingRows = 8
 private fun LazyListItemInfo.hiddenStride(
     target: Int,
     targetHeight: Int?,
-    spacing: Int,
+    info: LazyListLayoutInfo,
     remaining: Float,
 ): Float {
     val rows = index - target
     val pixels = offset - remaining.roundToInt()
     return when {
         rows <= 0 -> 0f
-        targetHeight != null && rows > 1 -> (pixels - targetHeight - spacing).toFloat() / (rows - 1)
-        else -> pixels.toFloat() / rows
+        targetHeight == null -> pixels.toFloat() / rows
+        // The end spacer alone says nothing about the height of incoming messages.
+        rows == 1 -> info.viewportStride(target)
+        else -> (pixels - targetHeight - info.mainAxisItemSpacing).toFloat() / (rows - 1)
     }
 }
+
+private fun LazyListLayoutInfo.viewportStride(target: Int): Float =
+    viewportSize.height.toFloat() / (visibleItemsInfo.last().index - target + 1)
 
 /**
  * Estimates the signed pixel distance to bring the row at [index] to the lower viewport edge
@@ -785,8 +791,7 @@ internal fun LazyListState.estimateScrollTo(
             // A reply can grow beyond the original screen of travel. Share one screen
             // across the rows from the target through the viewport so its full height
             // cannot also become the estimate for every unseen row.
-            jumpRemaining != null && index < first.index ->
-                info.viewportSize.height.toFloat() / (visible.last().index - index + 1)
+            jumpRemaining != null && index < first.index -> info.viewportStride(index)
             else -> visible.sumOf { it.size }.toFloat() / visible.size + spacing
         }
     if (index < first.index) {
