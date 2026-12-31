@@ -141,7 +141,6 @@ export async function connectorSearchActionLinks(args: {
       }
       const setup = action.supportsCallback
         ? await connectorSetupLink(
-            args.origin,
             action.selector,
             action.connectionId,
             args.callbackPrompt,

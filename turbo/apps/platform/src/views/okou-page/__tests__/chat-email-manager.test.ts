@@ -62,7 +62,7 @@ function mailbox() {
     const e = envelope(n);
     return {
       mailDraftId: e.mailDraftId,
-      mailDraftUrl: "https://app.okou.ai/mail/drafts/" + e.mailDraftId,
+      mailDraftUrl: "https://app.okou.ai/actions/" + e.mailDraftId,
       mailDraft: {
         provider: "gmail" as const,
         version: 3 as const,

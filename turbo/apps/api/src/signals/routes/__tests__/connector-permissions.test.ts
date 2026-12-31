@@ -238,15 +238,14 @@ describe("member connector permissions", () => {
       },
     ]);
 
-    const missingRead = await accept(
+    await accept(
       permissionsClient().get({
         headers: sessionHeaders(unconnected),
         query: openaiTarget,
       }),
       [404],
     );
-    expect(missingRead.status).toBe(404);
-    const missingWrite = await accept(
+    await accept(
       permissionsClient().apply({
         headers: sessionHeaders(unconnected),
         body: {
@@ -257,7 +256,6 @@ describe("member connector permissions", () => {
       }),
       [404],
     );
-    expect(missingWrite.status).toBe(404);
   });
 
   it("connector-permissions-003 keeps custom connector rules editable when every account is unavailable", async () => {
@@ -343,7 +341,7 @@ describe("member connector permissions", () => {
       grants: [{ permission: "conversations:read", action: "allow" }],
     });
     expect(replaced.grants).toStrictEqual(allow);
-    const rejected = await accept(
+    await accept(
       permissionsClient().apply({
         headers: sessionHeaders(member),
         body: {
@@ -354,7 +352,6 @@ describe("member connector permissions", () => {
       }),
       [400],
     );
-    expect(rejected.status).toBe(400);
     await expect(readGrants(member, target)).resolves.toStrictEqual(allow);
     const policies = await readAccountPolicies(member, target);
     expect(

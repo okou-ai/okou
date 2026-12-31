@@ -277,7 +277,6 @@ describe("current member", () => {
     );
     const out = await text(...byName);
     expect(out).toContain("account status unavailable");
-    expect(out).not.toContain("/slack/connect");
   });
   it("identifies the healthy default rather than the first entry", async () => {
     const current = account();
@@ -297,7 +296,6 @@ describe("current member", () => {
     const res = await check(...byName);
     expect(res.code).toBe(1);
     expect(res.stderr).toContain("Inventory offline");
-    expect(res.stdout).not.toContain("/slack/connect");
   });
   it("does not print another connector's default as the selected account", async () => {
     const foreign = {
@@ -629,7 +627,6 @@ describe("Run identity and Chat allowance", () => {
     const out = await text(...byName);
     expect(out).toContain(selected);
     expect(out).toContain("connected and active");
-    expect(out).not.toContain("/reconnect/");
     expect(requests).toEqual([]);
   });
   it.each([
@@ -649,7 +646,7 @@ describe("Run identity and Chat allowance", () => {
       expect(out).toContain(message);
       if (state === "deleted") expect(out).toContain(selected);
       else expect(inspections).toEqual([]);
-      expect(out).not.toMatch(/connected and active|\/reconnect\//);
+      expect(out).not.toContain("connected and active");
       expect(requests).toEqual([]);
     },
   );
@@ -686,7 +683,6 @@ describe("Run identity and Chat allowance", () => {
     expect(out).toContain(
       "okou connector search slack --limit 1 --callback-prompt",
     );
-    expect(out).not.toContain("/slack/reconnect/");
   });
 });
 

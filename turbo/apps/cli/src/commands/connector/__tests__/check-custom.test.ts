@@ -777,9 +777,7 @@ describe("custom connector URL diagnostics", () => {
           "Network policies are unavailable for this run",
         );
       }
-      expect(output()).not.toMatch(
-        /permission-request|connectorSlug=|callback-prompt/,
-      );
+      expect(output()).not.toMatch(/permission-request|callback-prompt/);
 
       log.mockClear();
       await check("--json");
@@ -812,7 +810,7 @@ describe("custom connector URL diagnostics", () => {
         });
         expect(output()).not.toContain("administrator");
       }
-      expect(output()).not.toMatch(/permission-request|connectorSlug=/);
+      expect(output()).not.toContain("permission-request");
     },
   );
 
@@ -875,7 +873,6 @@ describe("custom connector URL diagnostics", () => {
           "The account selected for this run needs to be reconnected.",
         );
         expect(output()).toContain(command);
-        expect(output()).not.toContain("/reconnect/");
       } else {
         await check("--connector", `custom:${CUSTOM_ID}`, "--json");
         const json: unknown = JSON.parse(output());
@@ -1075,7 +1072,7 @@ describe("custom connector URL diagnostics", () => {
       /Earlier display name|Default sibling|new-default|secrets\.apiKey|Bearer|_mutable-new-slug/,
     );
     expect(output()).not.toMatch(
-      /permission-request|connectorSlug=|callback-prompt|connected, active, and authorized/,
+      /permission-request|callback-prompt|connected, active, and authorized/,
     );
   });
 
@@ -1226,9 +1223,7 @@ describe("custom connector URL diagnostics", () => {
       expect(output()).toContain("Run-selected account");
       expect(output()).toContain("https://api.acme.test/pinned");
       expect(output()).toContain("review Permissions");
-      expect(output()).not.toMatch(
-        /Default sibling|permission-request|connectorSlug=/,
-      );
+      expect(output()).not.toMatch(/Default sibling|permission-request/);
     },
   );
 
@@ -1347,9 +1342,7 @@ describe("custom connector URL diagnostics", () => {
     expect(output()).toContain(
       "Current account metadata is unavailable or deleted",
     );
-    expect(output()).not.toMatch(
-      /Default sibling|\/connectors\/[^\s]+\/connect|is connected/,
-    );
+    expect(output()).not.toMatch(/Default sibling|is connected/);
   });
 
   it("does not infer an account when run account context is missing", async () => {
@@ -1471,7 +1464,6 @@ describe("custom connector URL diagnostics", () => {
       `--connector 'custom:${CUSTOM_ID}' --method 'POST'`,
     );
     expect(message).toContain("--connector 'github' --method 'POST'");
-    expect(message).not.toContain("connectorSlug=");
   });
 
   it("resolves a unique builtin name beginning with an underscore", async () => {

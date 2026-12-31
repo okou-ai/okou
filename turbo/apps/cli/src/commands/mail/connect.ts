@@ -2,7 +2,6 @@ import chalk from "chalk";
 import { Command } from "commander";
 
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { getPlatformOrigin } from "../../lib/platform-url";
 import {
   connectorSetupLink,
   printConnectorSetup,
@@ -50,10 +49,7 @@ async function printRunConnect(
   connectorSlug: (typeof MAIL_CONNECTOR_SLUG_BY_PROVIDER)[MailProvider],
   options: ConnectOptions,
 ): Promise<void> {
-  const [view, origin] = await Promise.all([
-    resolveRunConnectorAccountView(),
-    getPlatformOrigin(),
-  ]);
+  const view = await resolveRunConnectorAccountView();
   if (view.state === "unavailable") {
     printRunUnavailable(
       provider,
@@ -78,7 +74,7 @@ async function printRunConnect(
   const account = connector.account;
   const reconnect = account.metadata.connectionStatus === "reconnect-required";
   const setup = reconnect
-    ? await connectorSetupLink(origin, connectorSlug, account.connectionId)
+    ? await connectorSetupLink(connectorSlug, account.connectionId)
     : null;
   if (options.json) {
     console.log(

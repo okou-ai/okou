@@ -218,30 +218,31 @@ final class ApprovalCardRegistry {
       activate: { $0.activate() }, close: { $0.close() })
   }
 
-  func mailDraftBatchLink(_ action: ChatMailDraftBatchAction) -> MailDraftBatchLinkStore {
+  func mailDraftBatchLink(_ batchID: String) -> MailDraftBatchLinkStore {
     mailDraftBatchLinks.resolve(
-      action.batchID, state: lifecycleState,
+      batchID, state: lifecycleState,
       make: {
-        MailDraftBatchLinkStore(action: action, client: client, graph: graph, didFail: didFail)
+        MailDraftBatchLinkStore(batchID: batchID, client: client, graph: graph, didFail: didFail)
       },
       activate: { $0.activate() }, close: { $0.close() })
   }
 
   /// A stored batch's members never change, so its first confirmed read builds the review.
   func mailDraftBatch(
-    _ action: ChatMailDraftBatchAction, batch: ChatMailDraftBatch
+    _ batchID: String, batch: ChatMailDraftBatch
   ) -> MailDraftBatchStore {
-    let key = action.batchID
     let memberIDs = Set(batch.drafts.map { $0.mailDraftId.lowercased() })
     let cards = batch.drafts.map { mailDraft($0.mailDraftId) }
     return mailDraftBatches.resolve(
-      key, state: lifecycleState,
+      batchID, state: lifecycleState,
       make: {
         MailDraftBatchStore(
-          action: action, title: batch.title, cards: cards, client: client, graph: graph,
+          batchID: batchID, title: batch.title, cards: cards, client: client, graph: graph,
           didFail: didFail,
-          didBeginOperation: { [weak self] card in self?.mailDraftBatches.retain(card, for: key) },
-          didEndOperation: { [weak self] in self?.mailDraftBatches.release(key) },
+          didBeginOperation: { [weak self] card in
+            self?.mailDraftBatches.retain(card, for: batchID)
+          },
+          didEndOperation: { [weak self] in self?.mailDraftBatches.release(batchID) },
           didChangeBatch: { [weak self] in self?.invalidateMailBatchLinks(ids: memberIDs) })
       },
       activate: { $0.activate() }, close: { $0.close() })

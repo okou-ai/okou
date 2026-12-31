@@ -187,7 +187,7 @@ async function toCurrentCandidate(params: {
         }
       : {
           label: `Connect ${connector.label}`,
-          setup: await connectorSetupLink(platformOrigin, connector.slug),
+          setup: await connectorSetupLink(connector.slug),
         },
   };
 }
@@ -211,9 +211,8 @@ function runUnavailableReason(lookup: RunUnavailableAccountLookup): string {
 async function toRunCandidate(params: {
   connector: ConnectorCatalogItem;
   lookup: RunConnectorAccountLookup;
-  platformOrigin: string;
 }): Promise<GenerationCandidate> {
-  const { connector, lookup, platformOrigin } = params;
+  const { connector, lookup } = params;
   if (lookup.state !== "available") {
     return {
       connectorSlug: connector.slug,
@@ -232,11 +231,7 @@ async function toRunCandidate(params: {
   const action = needsReconnect
     ? {
         label: `Reconnect ${connector.label}`,
-        setup: await connectorSetupLink(
-          platformOrigin,
-          connector.slug,
-          lookup.connectionId,
-        ),
+        setup: await connectorSetupLink(connector.slug, lookup.connectionId),
       }
     : undefined;
   return {
@@ -418,10 +413,10 @@ export async function runLister(
 ): Promise<void> {
   const connectorGenerationType = getConnectorGenerationType(generationType);
   const runBound = isRunBoundConnectorContext();
-  const [catalog, platformOrigin] = await Promise.all([
-    loadGenerationCatalog(connectorGenerationType, runBound),
-    getPlatformOrigin(),
-  ]);
+  const catalog = await loadGenerationCatalog(
+    connectorGenerationType,
+    runBound,
+  );
   const candidates: GenerationCandidate[] = [];
   if (connectorGenerationType && catalog.kind === "run") {
     const connectors = getGenerationConnectors(
@@ -442,7 +437,6 @@ export async function runLister(
         await toRunCandidate({
           connector,
           lookup,
-          platformOrigin,
         }),
       );
     }
@@ -451,8 +445,10 @@ export async function runLister(
       connectorGenerationType,
       catalog.connectors,
     );
-    const directory =
-      connectors.length > 0 ? await listConnectedConnectors() : null;
+    const [directory, platformOrigin] = await Promise.all([
+      connectors.length > 0 ? listConnectedConnectors() : null,
+      getPlatformOrigin(),
+    ]);
     const savedSlugs = new Set(
       directory?.builtinConnectors.map((connector) => {
         return connector.slug;

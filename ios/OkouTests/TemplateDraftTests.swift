@@ -92,7 +92,7 @@ final class TemplateDraftTests: XCTestCase {
       }
     }
     let models = ChatModelStore(
-      client: api.client, webURL: api.baseURL, didFail: { XCTFail("\($0)") })
+      client: api.client, didFail: { XCTFail("\($0)") })
     let selection = ChatModelSelectionStore(models: models)
     let commands = ChatCommands(client: api.client, sync: ChatSync(client: api.client))
     let draft = ComposerDraftStore(

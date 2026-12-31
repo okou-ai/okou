@@ -460,17 +460,9 @@ test("Untrusted or malformed batch links remain ordinary links without partially
     ["Untrusted batch", `https://mail.example.org${path}`],
     ["Lookalike host", `https://app.okou.ai.example.org${path}`],
     ["Credential URL", `https://viewer@app.okou.ai${path}`],
-    [
-      "Malformed batch",
-      "https://app.okou.ai/mail/drafts/batch?batch=not-a-uuid",
-    ],
-    ["Repeated batch", `${url}&batch=${ids[1]}`],
-    ["Extra query", `${url}&title=External`],
-    ["Fragment", `${url}#mailBatchIds=1,${ids[0]}`],
-    [
-      "Member list link",
-      `https://app.okou.ai/mail/drafts/batch?ids=${ids.join(",")}&title=Legacy`,
-    ],
+    ["Batch query", `${url}?batch=${ids[1]}`],
+    ["Extra query", `${url}?title=External`],
+    ["Fragment", `${url}#review`],
   ] as const;
   installCapabilityChat({
     events: completedConversation(

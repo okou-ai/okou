@@ -114,19 +114,25 @@ struct ComposerConnectorDetail: View {
           .textSelection(.enabled)
       }
       HStack(spacing: OkouSpace.sm) {
-        Button {
-          store.connect(connector)
-        } label: {
-          if added {
-            OkouCompactButtonLabel("Add account", icon: "plus", isBusy: isAuthorizing)
-          } else {
-            OkouCompactButtonLabel("Connect", icon: "plug", isBusy: isAuthorizing)
+        if let target = connector.configurationTarget {
+          Button {
+            store.connect(target: target)
+          } label: {
+            if added {
+              OkouCompactButtonLabel("Add account", icon: "plus", isBusy: isAuthorizing)
+            } else {
+              OkouCompactButtonLabel("Connect", icon: "plug", isBusy: isAuthorizing)
+            }
           }
+          .buttonStyle(OkouButtonStyle(isPrimary: !added, isCompact: true))
+          .disabled(authorization.active != nil)
+          .accessibilityValue(isAuthorizing ? Text("Connecting…") : Text(""))
+          .accessibilityIdentifier("connector-connect")
+        } else {
+          Text("Connector unavailable")
+            .font(.okou(.footnote))
+            .foregroundStyle(OkouColor.mutedForeground)
         }
-        .buttonStyle(OkouButtonStyle(isPrimary: !added, isCompact: true))
-        .disabled(authorization.active != nil)
-        .accessibilityValue(isAuthorizing ? Text("Connecting…") : Text(""))
-        .accessibilityIdentifier("connector-connect")
         if connector.permissionSummary.hasPermissions
           && store.canConfigurePermissions(slug: connector.slug, in: snapshot)
         {

@@ -31,7 +31,6 @@ final class ChatModelStore {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.revision == rhs.revision }
   }
 
-  let webURL: URL
   let service: ChatModelService
   let connectorAccess: ChatComposerAccess
   let connectorAuthorization: ChatConnectorService
@@ -56,14 +55,13 @@ final class ChatModelStore {
   private let didFail: @MainActor (Error) -> Void
 
   init(
-    client: APIClient, webURL: URL, resources: WorkspaceResources? = nil,
+    client: APIClient, resources: WorkspaceResources? = nil,
     readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
       try await Task.sleep(for: $0)
     },
     didFail: @escaping @MainActor (Error) -> Void
   ) {
     self.readRetrySleep = readRetrySleep
-    self.webURL = webURL
     let service = ChatModelService(client: client)
     self.service = service
     self.resources =
@@ -312,7 +310,7 @@ final class ChatModelSelectionStore {
     let snapshot = models.snapshotValue
     connectors = ComposerConnectorStore(
       service: models.connectorAccess, authorizationService: models.connectorAuthorization,
-      webURL: models.webURL, graph: models.stateStore, threadID: threadID,
+      graph: models.stateStore, threadID: threadID,
       remoteDevices: models.remoteDevices,
       readRetrySleep: models.readRetrySleep,
       didFail: models.report)

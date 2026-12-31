@@ -100,7 +100,7 @@ final class LiveWorkspaceTests: XCTestCase {
       return response
     }
     let models = ChatModelStore(
-      client: server.client, webURL: server.baseURL, didFail: { XCTFail("\($0)") })
+      client: server.client, didFail: { XCTFail("\($0)") })
     defer { models.close() }
     await models.load()
     XCTAssertEqual(models.configuration?.defaultSelection.model, "codex-model")

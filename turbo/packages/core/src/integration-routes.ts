@@ -12,11 +12,6 @@ export function isDomainConnectReturn(url: URL): boolean {
   );
 }
 
-export const CONNECTOR_PERMISSION_PATHS = {
-  single: "/connectors/permissions",
-  batch: "/connectors/permissions/batch",
-} as const;
-
 export const INTEGRATION_SETTINGS_PATHS = {
   email: "/settings/email",
   agentphone: "/settings/agentphone",

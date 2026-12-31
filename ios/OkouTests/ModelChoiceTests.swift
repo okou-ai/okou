@@ -12,7 +12,7 @@ final class ModelChoiceTests: XCTestCase {
   private func picker(_ id: String? = nil) async -> ChatModelSelectionStore {
     let http = ChatHTTPFixture.api { try ModelHTTPFixtures.response($0) }
     let catalog = ChatModelStore(
-      client: http.client, webURL: http.baseURL, didFail: { XCTFail("\($0)") })
+      client: http.client, didFail: { XCTFail("\($0)") })
     let menu = ChatModelSelectionStore(models: catalog, threadID: id)
     addTeardownBlock { @MainActor in
       menu.close()

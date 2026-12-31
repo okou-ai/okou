@@ -102,11 +102,10 @@ public struct ChatRemoteDevices: Sendable {
     let service: String
     let action: String
     var expiresIn: String?
-    var threadId: UUID?
   }
 
   private func change(_ body: ServiceChange, deviceID: UUID) async throws {
-    if body.action == "allow" || body.action == "approve" { try await client.reverify() }
+    if body.action == "allow" { try await client.reverify() }
     try await client.data(
       "/api/remote-devices/\(deviceID.uuidString.lowercased())/service-access", method: "PUT",
       body: JSONEncoder().encode(body))
