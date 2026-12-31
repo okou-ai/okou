@@ -787,9 +787,13 @@ describe("chat event snapshots", () => {
     owner: ApiTestUser,
     compact: () => Promise<unknown>,
   ) {
-    await updateFeatureSwitchesForUser(context, owner, {
-      remoteDeviceLocalSync: true,
-    });
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...owner, orgId: requireOrgId(owner) },
+      {
+        remoteDeviceLocalSync: true,
+      },
+    );
     const devices = createComputerUseBddApi(context);
     const client = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDeviceSyncContract,

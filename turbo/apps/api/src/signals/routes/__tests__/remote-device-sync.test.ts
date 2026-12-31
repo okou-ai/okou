@@ -1,3 +1,4 @@
+import { requireOrgId } from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -41,9 +42,13 @@ describe("Personal remote device directory", () => {
       remoteDeviceSyncContract,
     );
     await accept(sync.read({ headers: headers(owner), query: {} }), [404]);
-    await updateFeatureSwitchesForUser(context, owner, {
-      remoteDeviceLocalSync: true,
-    });
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...owner, orgId: requireOrgId(owner) },
+      {
+        remoteDeviceLocalSync: true,
+      },
+    );
     const api = createComputerUseBddApi(context);
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -99,9 +104,13 @@ describe("Personal remote device directory", () => {
   it("isolates membership and returns the same directory on a cursor reset as after device software changes", async () => {
     const bdd = createBddApi(context);
     const owner = bdd.user();
-    await updateFeatureSwitchesForUser(context, owner, {
-      remoteDeviceLocalSync: true,
-    });
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...owner, orgId: requireOrgId(owner) },
+      {
+        remoteDeviceLocalSync: true,
+      },
+    );
     const api = createComputerUseBddApi(context);
     const { connection, hostId } = await api.startComputerUseHost(owner);
     const initial = await read(owner);
@@ -118,9 +127,13 @@ describe("Personal remote device directory", () => {
       bdd.user({ orgId: owner.orgId }),
       bdd.user({ userId: owner.userId }),
     ]) {
-      await updateFeatureSwitchesForUser(context, other, {
-        remoteDeviceLocalSync: true,
-      });
+      await updateFeatureSwitchesForUser(
+        context,
+        { ...other, orgId: requireOrgId(other) },
+        {
+          remoteDeviceLocalSync: true,
+        },
+      );
       await expect(read(other)).resolves.toMatchObject({
         throughSeq: 0,
         upserts: [],
