@@ -138,6 +138,31 @@ internal class SendMotionTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun farGlideDoesNotUseATallReplyAsTheHeightOfAnUnmeasuredRow() {
+        // Only the first five heights are cached. Row five sits between them and a long reply.
+        showReverseList(count = 40) { if (it == 6) 16_000.dp else 48.dp }
+        val recent = compose.runOnIdle { measured.filterKeys { it <= 4 } }
+        compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
+        compose.withManualClock {
+            compose.runOnIdle {
+                measured.clear()
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { state.glideTo(0, recent::get) }
+                assertEquals(6, state.firstVisibleItemIndex)
+                assertFalse("Initial layout measured ${measured.keys}", 3 in measured)
+                measured.clear()
+            }
+            compose.mainClock.advanceTimeUntil { state.firstVisibleItemIndex < 6 }
+            compose.runOnIdle {
+                assertFalse("First movement measured ${measured.keys}", 3 in measured)
+                assertEquals(5, state.firstVisibleItemIndex)
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(0, state.firstVisibleItemIndex)
+        assertEquals(0, state.firstVisibleItemScrollOffset)
+    }
+
+    @Test
     fun farGlideUsesTheRemeasuredCardHeightForMotionBesideATallReply() {
         showReverseList(count = 40) { if (it == 2) 4000.dp else 40.dp }
         compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }

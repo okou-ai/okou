@@ -694,6 +694,7 @@ suspend fun LazyListState.glideTo(
     startHeight: (Int) -> Int? = { null },
     itemHeight: (Int) -> Int? = startHeight,
 ) {
+    var jumpRemaining = 0f
     if (abs(firstVisibleItemIndex - index) > GlidingRows) {
         // Skip hidden rows but let LazyColumn measure the one nearest the viewport.
         // Otherwise that row can need composition and layout on the first moving frame.
@@ -711,18 +712,21 @@ suspend fun LazyListState.glideTo(
             start++
         }
         scrollToItem(start, offset)
+        // After skipping rows we still start one screen away, unless the list hit its far edge.
+        if (start > index && canScrollForward) jumpRemaining = -info.viewportSize.height.toFloat()
     }
     scroll {
         if (estimateScrollTo(index, itemHeight) == 0f) return@scroll
         var previous = 0f
         var carry = 0f
         animate(0f, 1f, animationSpec = OkouMotion.transition()) { value, _ ->
-            val remaining = estimateScrollTo(index, itemHeight)
+            val remaining = estimateScrollTo(index, itemHeight, jumpRemaining)
             val step = progressStep(remaining, previous, value)
             previous = value
             val desired = step + carry
             if (desired == 0f) return@animate
             val moved = scrollBy(desired)
+            if (jumpRemaining < 0f) jumpRemaining -= moved
             val after = estimateScrollTo(index, itemHeight)
             carry =
                 if (after == 0f || after * desired < 0f || (moved == 0f && abs(desired) >= 1f)) {
@@ -751,6 +755,7 @@ private const val GlidingRows = 8
 internal fun LazyListState.estimateScrollTo(
     index: Int,
     itemHeight: (Int) -> Int? = { null },
+    jumpRemaining: Float = 0f,
 ): Float {
     val info = layoutInfo
     val visible = info.visibleItemsInfo
@@ -771,7 +776,12 @@ internal fun LazyListState.estimateScrollTo(
         if (!canScrollBackward) return 0f
         var distance = first.offset.toFloat()
         for (item in index until first.index) {
-            distance -= itemHeight(item)?.let { it + spacing } ?: averageStride
+            val height = itemHeight(item)
+            // A hidden row in a one-screen jump cannot span several screens. Using a long
+            // visible reply as its size can pull skipped rows into the first moving frame.
+            if (height == null && jumpRemaining < 0f && averageStride > info.viewportSize.height)
+                return jumpRemaining
+            distance -= height?.let { it + spacing } ?: averageStride
         }
         return distance
     }
