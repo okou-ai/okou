@@ -22,13 +22,14 @@ when there is no native destination.
   gallery if the surrounding link is unavailable.
 - In tables keep artifact and valid action links inline. Include previewable
   links in [reading order](artifacts.md#continuous-browsing). Keep examples
-  and invalid actions out of the approval flow. Never route device or Gmail
-  requests as ordinary chat jumps.
+  and invalid actions out of the approval flow.
 
 ### Streaming and navigation
 
-Open chat and run links in the app. Restore the source draft, reading position
-and focus on return. On Android use a transparent `OnSurface` chip with a
+Open chat and run links in the app. A chat link can select a message.
+Device and Gmail approvals require a separate verified request. Restore
+the source draft, reading position and focus on return.
+On Android use a transparent `OnSurface` chip with a
 `16dp` `message-circle` and `4dp` gap. Allow wrapping, accept message anchors
 and explain unavailable targets in the source. On iOS use an ordinary inline
 link and `Unable to open chat` on failure.
@@ -41,11 +42,13 @@ attachment requests.
 
 ### Unavailable actions
 
-Keep malformed, retired, wrong-chat and wrong-member actions read-only.
-Retired Desktop Shell and Computer Use links never open a browser, even in
-tables. On Android use plain text inside tables and `Action unavailable`
-for standalone requests. Omit empty wrappers and quote rules around cards.
-On iOS keep the original Desktop Shell label or bare address as plain text.
+Retired links never offer approval. Handle their absolute web addresses
+as ordinary links, including in tables. On Android leave unsupported bare
+relative paths as plain text.
+
+Keep malformed, wrong-chat and wrong-member requests read-only. On Android
+show `Action unavailable` for standalone unavailable cards. Omit empty
+wrappers and quote rules around cards.
 Distinguish `Permission request unavailable` (`shield-alert`) from `Action
 unavailable` for connectors (`link`) and forms (`circle-alert`). A Cloud
 Browser validation failure offers `Check request status`.
@@ -229,7 +232,7 @@ Never resend a recorded input.
 ## Verification
 
 - Check streamed addresses, code, tables, quoted examples and links during a
-  first send. Keep retired links inert beside working links. Select text
+  first send. Compare a retired link with a verified approval. Select text
   across a link without opening it.
 - Return from chat and file links to the original draft, position and focus.
 - Open a result before its cover loads and after preview failure.
