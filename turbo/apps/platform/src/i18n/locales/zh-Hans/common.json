@@ -3485,7 +3485,6 @@
     "noneShared": "还没有人分享设备给你",
     "okou": "Okou 云电脑",
     "one": "每个运行中的任务需要一台 Okou 云电脑。已结束的任务不计入上限。",
-    "other": "其他人",
     "others": "其他成员",
     "plan": "最多可同时使用 {{slots}} 台 Okou 云电脑",
     "purchase": "提高工作区可同时运行的任务数，按月计费。",
@@ -6103,6 +6102,7 @@
         "personal": "个人",
         "workspace": "工作区"
       },
+      "search": "搜索设置",
       "sectionNavigation": "设置栏目",
       "sections": {
         "billing": {
@@ -6446,7 +6446,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "让明亮而克制的配色贯穿界面的每一层。",
+          "description": "同时用于界面和网页终端。",
           "options": {
             "berryBlush": "莓果粉",
             "blueHorizon": "蓝色地平线",
@@ -6459,7 +6459,6 @@
           },
           "title": "配色主题"
         },
-        "description": "选择界面的外观。",
         "sectionTitle": "外观",
         "theme": {
           "dark": "深色",
@@ -6567,6 +6566,7 @@
         "preparing": "正在准备每小时建议，你可以随时关闭。",
         "title": "建议"
       },
+      "regionTitle": "语言和时间",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "按⌘/Ctrl+Enter 发送，按 Enter 换行",
@@ -6575,10 +6575,8 @@
         "title": "发送消息的按键"
       },
       "timezone": {
-        "description": "用于界面显示时间和自动化运行时间。",
         "rowDescription": "Okou 运行时使用这个时区。",
         "rowTitle": "时区",
-        "sectionTitle": "时区",
         "zones": {
           "alaska": "阿拉斯加时间（AKT）",
           "auckland": "新西兰时间（NZST）",
@@ -7026,7 +7024,6 @@
       "myUsage": "我的用量",
       "teamLoadError": "无法加载团队用量。",
       "teamUsage": "团队用量",
-      "thread": "对话",
       "unavailableThread": "对话不可用",
       "untitled": "（未命名）"
     },

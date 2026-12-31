@@ -3533,7 +3533,6 @@
     "noneShared": "Nessun dispositivo condiviso con te",
     "okou": "Computer Okou",
     "one": "Ogni attività in corso richiede un computer Okou. Le attività concluse non contano ai fini del limite.",
-    "other": "Altri",
     "others": "Altri membri",
     "plan": "Fino a {{slots}} computer Okou attivi",
     "purchase": "Esegui più attività in parallelo in questo spazio di lavoro. Fatturazione mensile.",
@@ -4157,7 +4156,7 @@
         "authorizedSender": "Mittente autorizzato",
         "codeExpiry": "Scade tra 10 minuti",
         "codeLabel": "Codice",
-        "connectAria": "Collega il telefono",
+        "connectAria": "Connettiti al telefono",
         "connectDescription": "Scansiona con la fotocamera, quindi invia il codice precompilato.",
         "connectTitle": "Scrivi a {{assistantName}} dal tuo iPhone",
         "copyAria": "Copia {{phone}}",
@@ -6175,6 +6174,7 @@
         "personal": "Personale",
         "workspace": "Area di lavoro"
       },
+      "search": "Cerca impostazioni",
       "sectionNavigation": "Sezione delle impostazioni",
       "sections": {
         "billing": {
@@ -6521,7 +6521,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Applica una palette luminosa e delicata a ogni livello dell'interfaccia.",
+          "description": "Si applica all’app e al terminale web.",
           "options": {
             "berryBlush": "Rosa lampone",
             "blueHorizon": "Orizzonte blu",
@@ -6534,7 +6534,6 @@
           },
           "title": "Tema colore"
         },
-        "description": "Scegli l'aspetto dell'interfaccia.",
         "sectionTitle": "Aspetto",
         "theme": {
           "dark": "Scuro",
@@ -6642,6 +6641,7 @@
         "preparing": "Preparazione dei suggerimenti orari. Puoi disattivarli in qualsiasi momento.",
         "title": "Suggerimenti"
       },
+      "regionTitle": "Lingua e ora",
       "send": {
         "cmdEnter": "⌘ Invio",
         "cmdEnterDescription": "Premi ⌘/Ctrl+Invio per inviare, Invio per una nuova riga",
@@ -6650,10 +6650,8 @@
         "title": "Invia messaggio con"
       },
       "timezone": {
-        "description": "Orari mostrati e usati per le esecuzioni delle automazioni.",
         "rowDescription": "Okou usa questo fuso orario durante le esecuzioni.",
         "rowTitle": "Fuso orario",
-        "sectionTitle": "Fuso orario",
         "zones": {
           "alaska": "Orario dell'Alaska (AKT)",
           "auckland": "Ora della Nuova Zelanda (NZST)",
@@ -7103,7 +7101,6 @@
       "myUsage": "Il mio utilizzo",
       "teamLoadError": "Impossibile caricare l'utilizzo del team.",
       "teamUsage": "Utilizzo del team",
-      "thread": "Conversazione",
       "unavailableThread": "Conversazione non disponibile",
       "untitled": "(senza titolo)"
     },
@@ -8131,7 +8128,7 @@
     },
     "whatsapp": {
       "codeError": "Impossibile creare il codice di connessione. Riprova.",
-      "connect": "Collega WhatsApp",
+      "connect": "Connettiti a WhatsApp",
       "connectDescription": "Collega il tuo account WhatsApp a {{brandName}} per chattare con Okou.",
       "connected": "WhatsApp collegato",
       "description": "Chatta con Okou direttamente su WhatsApp",

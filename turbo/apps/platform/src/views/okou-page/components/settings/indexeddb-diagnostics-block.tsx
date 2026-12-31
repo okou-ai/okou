@@ -1,13 +1,13 @@
 import {
-  preventActivationOnSelection,
+  selectsControlText,
   startControlSelection,
 } from "../../../components/selects-control-text.ts";
 import { LoadingSkeleton } from "../../../components/loading-skeleton.tsx";
 import { Button } from "@okouai/ui/components/ui/button";
-import { Badge } from "@okouai/ui";
+import { Collapsible } from "@base-ui/react/collapsible";
 import { useGet, useLastResolved, useLoadableState } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ChevronDown, ChevronUp, Database } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -23,6 +23,9 @@ import {
 } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
+import { cn, listRowDividerClassName } from "@okouai/ui";
+import { SettingLanding } from "./setting-landing.tsx";
+import { SettingsRow } from "./settings-list.tsx";
 
 interface SizeFormats {
   readonly ungrouped: Intl.NumberFormat;
@@ -53,16 +56,39 @@ function IndexedDbDiagnosticsSummary({
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
 
+  const facts = [
+    {
+      label: t(($) => {
+        return $.settings.preferences.debug.indexedDb.schema;
+      }),
+      value: diagnostics.version,
+    },
+    {
+      label: t(($) => {
+        return $.settings.preferences.debug.indexedDb.stores;
+      }),
+      value: numberFormat.format(diagnostics.stores.length),
+    },
+    {
+      label: t(($) => {
+        return $.settings.preferences.debug.indexedDb.records;
+      }),
+      value: numberFormat.format(totalRecords(diagnostics)),
+    },
+  ];
+
   return (
-    <summary
+    <Collapsible.Trigger
       onPointerDown={startControlSelection}
-      onClick={preventActivationOnSelection}
-      className="flex w-full cursor-default list-none items-start gap-4 p-4 text-left transition-colors hover:bg-state-hover [&::-webkit-details-marker]:hidden"
+      onClick={(event) => {
+        // A drag across the counts selects them instead of folding the row.
+        if (selectsControlText(event)) {
+          event.preventBaseUIHandler();
+        }
+      }}
+      className="group -mx-5 flex w-[calc(100%+--spacing(10))] cursor-default items-center gap-6 px-5 py-3.5 text-left outline-none transition-colors hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center">
-        <Database size={22} className="text-muted-foreground" />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-2">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span
           id="indexeddb-diagnostics-title"
           className="text-sm font-medium text-foreground"
@@ -71,35 +97,26 @@ function IndexedDbDiagnosticsSummary({
             return $.settings.preferences.debug.indexedDb.title;
           })}
         </span>
-        <span className="text-sm text-muted-foreground">
+        <span className="text-[13px] text-muted-foreground">
           {t(($) => {
             return $.settings.preferences.debug.indexedDb.description;
           })}
         </span>
-        <span className="flex flex-wrap gap-1.5 font-mono text-[11px] text-foreground mac-window:select-text">
-          <Badge>
-            {t(($) => {
-              return $.settings.preferences.debug.indexedDb.schema;
-            })}
-            : {diagnostics.version}
-          </Badge>
-          <Badge>
-            {t(($) => {
-              return $.settings.preferences.debug.indexedDb.stores;
-            })}
-            : {numberFormat.format(diagnostics.stores.length)}
-          </Badge>
-          <Badge>
-            {t(($) => {
-              return $.settings.preferences.debug.indexedDb.records;
-            })}
-            : {numberFormat.format(totalRecords(diagnostics))}
-          </Badge>
+        <span className="flex flex-wrap gap-x-3 text-[13px] text-muted-foreground tabular-nums mac-window:select-text">
+          {facts.map(({ label, value }) => {
+            return (
+              <span key={label}>
+                {label}: <span className="text-foreground">{value}</span>
+              </span>
+            );
+          })}
         </span>
       </span>
-      <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-muted-foreground group-open:hidden" />
-      <ChevronUp className="mt-1 hidden h-4 w-4 shrink-0 text-muted-foreground group-open:block" />
-    </summary>
+      <ChevronDown
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground group-data-panel-open:rotate-180 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"
+      />
+    </Collapsible.Trigger>
   );
 }
 
@@ -129,7 +146,7 @@ function SnapshotMeasurement() {
               return $.settings.preferences.debug.indexedDb.snapshotTitle;
             })}
           </h3>
-          <p className="text-xs leading-5 text-muted-foreground">
+          <p className="max-w-prose text-[13px] text-muted-foreground">
             {t(($) => {
               return $.settings.preferences.debug.indexedDb.snapshotDescription;
             })}
@@ -137,9 +154,8 @@ function SnapshotMeasurement() {
         </div>
         <Button
           type="button"
-          variant="outline"
+          variant="neutral"
           size="sm"
-          className="h-8 px-2.5 text-xs"
           disabled={loading}
           onClick={() => {
             detach(measure(pageSignal), Reason.DomCallback);
@@ -157,7 +173,7 @@ function SnapshotMeasurement() {
       {measurement.state === "hasError" && (
         <p
           role="status"
-          className="text-xs text-destructive mac-window:select-text"
+          className="text-[13px] text-destructive mac-window:select-text"
         >
           {t(($) => {
             return $.settings.preferences.debug.indexedDb
@@ -166,21 +182,21 @@ function SnapshotMeasurement() {
         </p>
       )}
       {result === null && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p role="status" className="text-[13px] text-muted-foreground">
           {t(($) => {
             return $.settings.preferences.debug.indexedDb.snapshotEmpty;
           })}
         </p>
       )}
       {result && (
-        <dl className="grid gap-3 rounded-md bg-muted/30 p-3 sm:grid-cols-3 mac-window:select-text">
+        <dl className="grid gap-3 rounded-surface-compact bg-muted/40 p-3 sm:grid-cols-3 mac-window:select-text">
           <div>
             <dt className="text-xs text-muted-foreground">
               {t(($) => {
                 return $.settings.preferences.debug.indexedDb.snapshotThreads;
               })}
             </dt>
-            <dd className="mt-1 font-mono text-sm text-foreground">
+            <dd className="mt-0.5 text-sm font-medium text-foreground tabular-nums">
               {numberFormat.format(result.threadCount)}
             </dd>
           </div>
@@ -190,7 +206,7 @@ function SnapshotMeasurement() {
                 return $.settings.preferences.debug.indexedDb.snapshotPayload;
               })}
             </dt>
-            <dd className="mt-1 font-mono text-sm text-foreground">
+            <dd className="mt-0.5 text-sm font-medium text-foreground tabular-nums">
               {formatSize(result.payloadBytes, {
                 ungrouped: ungroupedNumberFormat,
                 oneDecimal: oneDecimalFormat,
@@ -204,7 +220,7 @@ function SnapshotMeasurement() {
                   .snapshotReadDuration;
               })}
             </dt>
-            <dd className="mt-1 font-mono text-sm text-foreground">
+            <dd className="mt-0.5 text-sm font-medium text-foreground tabular-nums">
               {millisecondFormat.format(result.readDurationMs)}
             </dd>
           </div>
@@ -225,35 +241,33 @@ function IndexedDbDiagnosticsContent({
   const numberFormat = useGet(numberFormat$);
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="max-w-2xl text-xs leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.settings.preferences.debug.indexedDb.countExplanation;
-          })}
-        </div>
-      </div>
+    <div className="flex flex-col gap-4 pb-4">
+      <p className="max-w-prose text-[13px] text-muted-foreground">
+        {t(($) => {
+          return $.settings.preferences.debug.indexedDb.countExplanation;
+        })}
+      </p>
       {failed && (
         <p
           role="status"
-          className="text-xs text-destructive mac-window:select-text"
+          className="text-[13px] text-destructive mac-window:select-text"
         >
           {t(($) => {
             return $.settings.preferences.debug.indexedDb.unavailable;
           })}
         </p>
       )}
-      <dl className="overflow-hidden rounded-md bg-muted/30 font-mono text-[11px] mac-window:select-text">
+      <dl className="rounded-surface-compact bg-muted/40 px-3 text-xs mac-window:select-text">
         {diagnostics.stores.map((store) => {
           return (
             <div
               key={store.name}
-              className="flex items-center justify-between gap-4 border-b border-border/60 px-3 py-2.5 last:border-b-0"
+              className="flex items-center justify-between gap-4 border-t border-t-divider py-2 first:border-t-0"
             >
-              <dt className="min-w-0 break-all text-foreground">
+              <dt className="min-w-0 font-mono break-all text-foreground">
                 {store.name}
               </dt>
-              <dd className="shrink-0 text-muted-foreground">
+              <dd className="shrink-0 text-muted-foreground tabular-nums">
                 {numberFormat.format(store.recordCount)}
               </dd>
             </div>
@@ -274,51 +288,45 @@ export function IndexedDbDiagnosticsBlock() {
   return (
     <section
       aria-labelledby="indexeddb-diagnostics-title"
-      className="overflow-hidden rounded-xl bg-card border border-surface-border"
+      tabIndex={-1}
+      className={cn(listRowDividerClassName, "relative outline-none")}
     >
       {diagnostics ? (
-        <details className="group">
+        <Collapsible.Root>
           <IndexedDbDiagnosticsSummary diagnostics={diagnostics} />
-          <div className="border-t border-border/60 p-4">
+          <Collapsible.Panel
+            keepMounted
+            className="h-[var(--collapsible-panel-height)] overflow-hidden data-ending-style:h-0 data-starting-style:h-0 motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out"
+          >
             <IndexedDbDiagnosticsContent
               diagnostics={diagnostics}
               failed={loadableState === "hasError"}
             />
-          </div>
-        </details>
+          </Collapsible.Panel>
+        </Collapsible.Root>
       ) : (
-        <div className="flex items-start gap-4 p-4">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center">
-            <Database size={22} className="text-muted-foreground" />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <div
-              id="indexeddb-diagnostics-title"
-              className="text-sm font-medium text-foreground"
-            >
-              {t(($) => {
-                return $.settings.preferences.debug.indexedDb.title;
-              })}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm text-muted-foreground">
-                {loading ? (
-                  <LoadingSkeleton
-                    variant="text"
-                    label={t(($) => {
-                      return $.settings.preferences.debug.indexedDb.loading;
-                    })}
-                  />
-                ) : (
-                  t(($) => {
-                    return $.settings.preferences.debug.indexedDb.unavailable;
-                  })
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <SettingsRow
+          titleId="indexeddb-diagnostics-title"
+          title={t(($) => {
+            return $.settings.preferences.debug.indexedDb.title;
+          })}
+          description={
+            loading ? (
+              <LoadingSkeleton
+                variant="text"
+                label={t(($) => {
+                  return $.settings.preferences.debug.indexedDb.loading;
+                })}
+              />
+            ) : (
+              t(($) => {
+                return $.settings.preferences.debug.indexedDb.unavailable;
+              })
+            )
+          }
+        />
       )}
+      <SettingLanding id="indexed-db" />
     </section>
   );
 }

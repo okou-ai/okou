@@ -3485,7 +3485,6 @@
     "noneShared": "Tidak ada perangkat yang dibagikan kepada Anda",
     "okou": "Komputer Okou",
     "one": "Setiap tugas aktif memerlukan satu Komputer Okou. Tugas yang sudah selesai tidak dihitung dalam batas ini.",
-    "other": "Lainnya",
     "others": "Anggota lain",
     "plan": "Hingga {{slots}} komputer Okou aktif",
     "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",
@@ -6103,6 +6102,7 @@
         "personal": "Pribadi",
         "workspace": "Ruang kerja"
       },
+      "search": "Cari setelan",
       "sectionNavigation": "Bagian setelan",
       "sections": {
         "billing": {
@@ -6446,7 +6446,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Terapkan palet yang cerah dan lembut ke setiap lapisan antarmuka.",
+          "description": "Digunakan di aplikasi dan terminal web.",
           "options": {
             "berryBlush": "Merah muda beri",
             "blueHorizon": "Cakrawala biru",
@@ -6459,7 +6459,6 @@
           },
           "title": "Tema warna"
         },
-        "description": "Pilih tampilan antarmuka.",
         "sectionTitle": "Tampilan",
         "theme": {
           "dark": "Gelap",
@@ -6567,6 +6566,7 @@
         "preparing": "Menyiapkan saran per jam. Anda dapat menonaktifkannya kapan saja.",
         "title": "Saran"
       },
+      "regionTitle": "Bahasa dan waktu",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Tekan ⌘/Ctrl+Enter untuk mengirim, Enter untuk baris baru",
@@ -6575,10 +6575,8 @@
         "title": "Kirim pesan dengan"
       },
       "timezone": {
-        "description": "Waktu ditampilkan kepada Anda dan digunakan untuk eksekusi otomatis.",
         "rowDescription": "Okou menggunakan zona waktu ini saat menjalankan tugas.",
         "rowTitle": "Zona waktu",
-        "sectionTitle": "Zona Waktu",
         "zones": {
           "alaska": "Waktu Alaska (AKT)",
           "auckland": "Waktu Selandia Baru (NZST)",
@@ -7026,7 +7024,6 @@
       "myUsage": "Penggunaan saya",
       "teamLoadError": "Tidak dapat memuat penggunaan tim.",
       "teamUsage": "Penggunaan tim",
-      "thread": "Utas",
       "unavailableThread": "Utas tidak tersedia",
       "untitled": "(tanpa judul)"
     },

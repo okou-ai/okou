@@ -19,17 +19,22 @@ export function ConnectedIndicator({
     <span
       data-testid={testId}
       className={cn(
-        "inline-flex min-w-0 items-center gap-1.5 text-xs",
+        "inline-flex min-w-0",
         variant === "text"
-          ? "text-muted-foreground"
-          : "rounded-lg border border-border bg-background px-1.5 py-1 font-medium text-secondary-foreground",
-        wrap ? "flex-1" : "max-w-52 shrink-0",
+          ? "items-start gap-3 text-[13px] leading-5 text-foreground"
+          : "items-center gap-1.5 rounded-lg border border-border bg-background px-1.5 py-1 text-xs font-medium text-secondary-foreground",
+        wrap && "flex-1",
+        !wrap && variant === "badge" && "max-w-52 shrink-0",
       )}
     >
-      {variant === "badge" ? (
-        <CircleCheck className="h-3 w-3 shrink-0 text-green-600" />
-      ) : null}
-      <span className={cn("min-w-0", wrap ? "break-all" : "truncate")}>
+      <CircleCheck
+        className={cn(
+          "shrink-0 text-green-600",
+          variant === "text" ? "m-0.5 size-4" : "size-3",
+        )}
+        aria-hidden="true"
+      />
+      <span className={cn("min-w-0", wrap ? "wrap-anywhere" : "truncate")}>
         {connectedDetail
           ? t(
               ($) => {

@@ -1,5 +1,5 @@
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
-import { cn, surfaceVariants } from "@okouai/ui";
+import { cn, surfaceVariants, ListGroupHeading } from "@okouai/ui";
 import { nowDate } from "../../lib/time.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 import { groupEventsByDay } from "../../signals/audit-page/audit-page-model.ts";
@@ -23,19 +23,23 @@ export function AuditResourceView({
   });
 
   return (
-    <div data-audit-layout="resource" className="flex flex-col gap-6">
+    <div data-audit-layout="resource" className="flex flex-col gap-8">
       {sections.map((section) => {
         return (
-          <section key={section.dayKey}>
-            {/* The artifact library's day heading and the workflow list's
-              inset rows, divided by hairlines that stop short of the edge. Each row
-              draws its own hairline, so an open row can hide the two that touch it. */}
-            <h3 className="mb-3 text-sm font-medium text-muted-foreground">
-              {formatAuditDayHeading(section.sampleDate, current, formatters)}
-            </h3>
+          <section key={section.dayKey} className="flex flex-col gap-3">
+            {/* A day reads as any other settings group. Its rows are inset and
+              divided by hairlines that stop short of the edge. Each row draws
+              its own hairline, so an open row can hide the two that touch it. */}
+            <ListGroupHeading
+              title={formatAuditDayHeading(
+                section.sampleDate,
+                current,
+                formatters,
+              )}
+            />
             <div
               className={surfaceVariants({
-                className: "overflow-hidden p-2 max-sm:p-1",
+                className: "overflow-hidden p-2",
               })}
             >
               {section.events.map((event) => {
@@ -57,9 +61,9 @@ export function AuditResourceView({
                     return (
                       <div
                         key={width}
-                        className="flex items-center gap-3 border-t border-divider/40 px-4 py-3"
+                        className="flex items-center gap-3 mx-3 border-t border-t-divider py-3"
                       >
-                        <div className="size-6 rounded-md bg-muted-foreground/20" />
+                        <div className="size-8 rounded-lg bg-muted-foreground/20" />
                         <div
                           className={cn(
                             "h-2.5 rounded-full bg-muted-foreground/20",

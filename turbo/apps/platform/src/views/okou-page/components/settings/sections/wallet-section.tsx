@@ -2,14 +2,11 @@ import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
 import type { WalletConnectionStatus } from "@okouai/api-contracts/contracts/wallet";
 import {
   Button,
-  Card,
-  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   LoadErrorRow,
-  surfaceVariants,
 } from "@okouai/ui";
 import { useGet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -24,7 +21,7 @@ import {
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { ConnectedIndicator } from "../../connected-indicator.tsx";
 import { ConnectorEntryStatus } from "../connector-entry-card.tsx";
-import { PreferenceCardRow } from "../preference-card-row.tsx";
+import { SettingsGroup, SettingsRow } from "../settings-list.tsx";
 import { WalletTransactions } from "../wallet-transactions.tsx";
 import { WalletCards } from "../wallet-cards.tsx";
 
@@ -74,6 +71,20 @@ function WalletConnectionNotice({
   );
 }
 
+function walletActionState(
+  status: WalletConnectionStatus,
+  disconnectOnly: boolean,
+) {
+  return {
+    hasConnection:
+      status.connectionStatus !== "not-connected" || disconnectOnly,
+    showConnected:
+      status.connected &&
+      status.connectionStatus === "connected" &&
+      !disconnectOnly,
+  };
+}
+
 function WalletActions({
   status,
   disabled,
@@ -90,23 +101,12 @@ function WalletActions({
   readonly onDisconnect: () => void;
 }) {
   const { t } = useTranslation();
-  const hasConnection =
-    status.connectionStatus !== "not-connected" || disconnectOnly;
-  const showConnected =
-    status.connected &&
-    status.connectionStatus === "connected" &&
-    !disconnectOnly;
+  const { hasConnection, showConnected } = walletActionState(
+    status,
+    disconnectOnly,
+  );
   return (
-    // Below `sm` the row stacks. A badge or button starts on the title's text
-    // line; a menu on its own sits on the title line instead of taking a row.
-    <div
-      className={cn(
-        "flex shrink-0 flex-wrap items-center gap-2",
-        showConnected || !hasConnection
-          ? "max-sm:pl-11"
-          : "max-sm:absolute max-sm:top-3 max-sm:right-4",
-      )}
-    >
+    <>
       {showConnected && <ConnectedIndicator />}
       {busy && (
         <Loader2
@@ -118,7 +118,12 @@ function WalletActions({
         />
       )}
       {!hasConnection && (
-        <Button disabled={disabled} pending={busy} onClick={onReconnect}>
+        <Button
+          size="sm"
+          disabled={disabled}
+          pending={busy}
+          onClick={onReconnect}
+        >
           {t(($) => {
             return $.settings.wallet.connect;
           })}
@@ -129,10 +134,10 @@ function WalletActions({
           <DropdownMenuTrigger
             render={
               <Button
-                showTooltip
-                type="button"
                 variant="quiet"
-                size="icon-xs"
+                size="icon-sm"
+                showTooltip
+                className="-mr-2"
                 disabled={disabled}
                 aria-label={t(($) => {
                   return $.settings.shared.moreOptions;
@@ -162,8 +167,31 @@ function WalletActions({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-    </div>
+    </>
   );
+}
+
+function WalletProblem({
+  loadFailed,
+  actionFailed,
+}: {
+  readonly loadFailed: boolean;
+  readonly actionFailed: boolean;
+}) {
+  const { t } = useTranslation();
+  return loadFailed ? (
+    <LoadErrorRow
+      message={t(($) => {
+        return $.settings.wallet.loadError;
+      })}
+    />
+  ) : actionFailed ? (
+    <p role="alert" className="text-[13px] text-destructive">
+      {t(($) => {
+        return $.settings.wallet.actionError;
+      })}
+    </p>
+  ) : null;
 }
 
 export function WalletSection() {
@@ -178,6 +206,9 @@ export function WalletSection() {
   const disconnectOnly = Boolean(
     status?.revocationPending || (failed && requested === "disconnect"),
   );
+  const actions = status && walletActionState(status, disconnectOnly);
+  // A menu on its own fits beside the text on any frame.
+  const menuOnly = actions?.hasConnection && !actions.showConnected;
   const disabled = busy || !signal || signal.aborted;
   const handleReconnect = () => {
     if (signal) {
@@ -186,17 +217,14 @@ export function WalletSection() {
   };
   return (
     <div className="flex flex-col gap-8">
-      <Card
-        role="region"
-        aria-label={t(($) => {
+      <SettingsGroup
+        label={t(($) => {
           return $.connectors.callback.linkLabel;
         })}
-        className={surfaceVariants({
-          className: "relative shrink-0 overflow-hidden",
-        })}
       >
-        <PreferenceCardRow
-          grouped
+        <SettingsRow
+          setting="wallet-connection"
+          below={!menuOnly}
           icon={Wallet}
           title={
             <h3>
@@ -215,19 +243,10 @@ export function WalletSection() {
                 disabled={disabled || disconnectOnly}
                 onReconnect={handleReconnect}
               />
-              {connection.state === "hasError" ? (
-                <LoadErrorRow
-                  message={t(($) => {
-                    return $.settings.wallet.loadError;
-                  })}
-                />
-              ) : failed ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {t(($) => {
-                    return $.settings.wallet.actionError;
-                  })}
-                </p>
-              ) : null}
+              <WalletProblem
+                loadFailed={connection.state === "hasError"}
+                actionFailed={failed}
+              />
             </>
           }
         >
@@ -252,8 +271,8 @@ export function WalletSection() {
               })}
             />
           ) : null}
-        </PreferenceCardRow>
-      </Card>
+        </SettingsRow>
+      </SettingsGroup>
       {status?.connected &&
         !status.revocationPending &&
         status.authorization?.capabilities.paymentMethods && <WalletCards />}

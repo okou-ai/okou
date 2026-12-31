@@ -33,7 +33,7 @@ test("platform-direct-bridge-001 The Debug panel measures the UTF-8 bytes of the
   const settings = within(await screen.findByRole("dialog"));
   click(
     await settings.findByText("IndexedDB storage", {
-      selector: "summary span",
+      selector: "button span",
     }),
   );
   const view = within(

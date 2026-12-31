@@ -1,9 +1,8 @@
 import { useGet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ITheme } from "ghostty-web";
-import { Check, SwatchBook } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Card, cn } from "@okouai/ui";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@okouai/ui";
 
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { terminalThemes } from "../../../../signals/terminal-themes.ts";
@@ -13,6 +12,7 @@ import {
   updateColorThemePreference$,
 } from "../../../../signals/theme.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
+import { SettingsRow } from "./settings-list.tsx";
 
 interface ColorThemeOption {
   readonly value: ColorTheme;
@@ -74,7 +74,7 @@ function useColorThemeOptions(): readonly ColorThemeOption[] {
   ];
 }
 
-// Keep the same shell output in both windows so only the palette changes.
+// The same shell output in both halves, so only the palette changes.
 const sample = Object.freeze({
   directory: "~/okou",
   branch: "main",
@@ -84,73 +84,43 @@ const sample = Object.freeze({
   added: "+port = 8080",
 });
 
+/** One half of the sample: the web terminal as it looks in light or in dark. */
 function TerminalPreview({
   palette,
   mode,
 }: {
-  palette: Required<ITheme>;
-  mode: string;
+  readonly palette: Required<ITheme>;
+  readonly mode: string;
 }) {
   const { t } = useTranslation();
   const terminal = t(($) => {
     return $.webTerminal.title;
   });
   return (
-    <Card
+    <div
       role="img"
       aria-label={`${terminal} · ${mode}`}
-      className="@container min-w-0 rounded-lg"
+      dir="ltr"
+      className="@container min-w-0 px-4 py-2.5 font-mono text-xs leading-4.5"
       style={{ backgroundColor: palette.background, color: palette.foreground }}
     >
-      <div className="relative flex h-8 items-center justify-center border-b border-current/10 bg-current/5 text-xs font-medium">
-        <span className="absolute left-3 hidden gap-1 @[156px]:flex">
-          {[palette.red, palette.yellow, palette.green].map((color) => {
-            return (
-              <span
-                key={color}
-                className="size-2 rounded-full"
-                style={{ backgroundColor: color }}
-              />
-            );
-          })}
+      <div className="truncate">
+        <span className="hidden @[240px]:inline">
+          <span style={{ color: palette.cyan }}>{sample.directory}</span>{" "}
+          <span style={{ color: palette.magenta }}>{sample.branch}</span>{" "}
         </span>
-        <span className="hidden whitespace-pre @[240px]:inline">
-          {terminal} ·{" "}
+        $ {sample.command}
+        <span
+          className="hidden @[240px]:inline"
+          style={{ color: palette.yellow }}
+        >
+          {" "}
+          {sample.file}
         </span>
-        {mode}
       </div>
-      <div
-        dir="ltr"
-        className="p-2 font-mono text-xs leading-5 @[240px]:px-4 @[240px]:py-3 @[260px]:text-sm"
-      >
-        <div>
-          <span className="hidden @[240px]:inline">
-            <span style={{ color: palette.cyan }}>{sample.directory}</span>{" "}
-            <span style={{ color: palette.magenta }}>{sample.branch}</span>{" "}
-          </span>
-          $ {sample.command}
-        </div>
-        <div>
-          <span style={{ color: palette.blue }}>@@ -1 +1 @@</span>
-          <span
-            className="hidden @[240px]:inline"
-            style={{ color: palette.yellow }}
-          >
-            {" "}
-            {sample.file}
-          </span>
-        </div>
-        <div style={{ color: palette.red }}>{sample.removed}</div>
-        <div style={{ color: palette.green }}>{sample.added}</div>
-        <div className="flex items-center gap-[1ch]">
-          $
-          <span
-            className="h-[1.1em] w-[1ch]"
-            style={{ backgroundColor: palette.cursor }}
-          />
-        </div>
-      </div>
-    </Card>
+      <div style={{ color: palette.red }}>{sample.removed}</div>
+      <div style={{ color: palette.green }}>{sample.added}</div>
+    </div>
   );
 }
 
@@ -163,85 +133,75 @@ export function ColorThemeSettings() {
   );
   const saving = updateLoadable.state === "loading";
   const options = useColorThemeOptions();
+  const title = t(($) => {
+    return $.settings.preferences.appearance.colorTheme.title;
+  });
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl bg-card p-4 border border-surface-border">
-      <div className="flex items-center gap-4">
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center">
-          <SwatchBook size={22} className="text-muted-foreground" />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.settings.preferences.appearance.colorTheme.title;
+    <SettingsRow
+      setting="color-theme"
+      below
+      title={title}
+      description={t(($) => {
+        return $.settings.preferences.appearance.colorTheme.description;
+      })}
+      extra={
+        <div className="mt-3 grid grid-cols-2 overflow-hidden rounded-surface-compact border border-surface-border">
+          <TerminalPreview
+            palette={terminalThemes[colorTheme].light}
+            mode={t(($) => {
+              return $.settings.preferences.appearance.theme.light;
             })}
-          </div>
-          <div className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.settings.preferences.appearance.colorTheme.description;
+          />
+          <TerminalPreview
+            palette={terminalThemes[colorTheme].dark}
+            mode={t(($) => {
+              return $.settings.preferences.appearance.theme.dark;
             })}
-          </div>
+          />
         </div>
-      </div>
+      }
+    >
+      <span className="text-[13px] text-muted-foreground @md/list-group:mr-1">
+        {
+          options.find((option) => {
+            return option.value === colorTheme;
+          })?.label
+        }
+      </span>
       <div
-        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+        className="flex flex-wrap items-center gap-2 @md/list-group:gap-3"
         role="group"
-        aria-label={t(($) => {
-          return $.settings.preferences.appearance.colorTheme.title;
-        })}
+        aria-label={title}
       >
         {options.map(({ value, label }) => {
-          const selected = colorTheme === value;
           return (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={selected}
-              disabled={saving}
-              onClick={() => {
-                detach(updateColorTheme(value, pageSignal), Reason.DomCallback);
-              }}
-              className={cn(
-                "flex min-w-0 items-center gap-2 rounded-lg border bg-background/80 p-2 text-left transition-[border-color,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                selected
-                  ? "border-[hsl(var(--ring))]"
-                  : "border-border hover:border-[hsl(var(--gray-500))] hover:bg-accent",
-              )}
-            >
-              {/* Resolve each palette on its own preview, independently of the selected theme. */}
-              <span
-                aria-hidden="true"
-                data-color-theme={value}
-                className="bg-palette-anchor bg-palette-gradient h-8 w-8 shrink-0 rounded-full border border-foreground/5 bg-origin-border"
+            <Tooltip key={value}>
+              <TooltipTrigger
+                render={
+                  // Each swatch resolves its own palette, whatever theme the
+                  // app is using.
+                  <button
+                    type="button"
+                    data-color-theme={value}
+                    aria-label={label}
+                    aria-pressed={colorTheme === value}
+                    disabled={saving}
+                    onClick={() => {
+                      detach(
+                        updateColorTheme(value, pageSignal),
+                        Reason.DomCallback,
+                      );
+                    }}
+                    className="relative size-6 shrink-0 rounded-full border border-foreground/10 bg-palette-anchor bg-palette-gradient bg-origin-border outline-2 outline-offset-2 outline-transparent transition-[outline-color,scale] duration-150 ease-out after:absolute after:-inset-1.5 hover:outline-border focus-visible:outline-ring motion-safe:active:scale-95 aria-pressed:outline-foreground"
+                  />
+                }
               />
-              <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                {label}
-              </span>
-              {selected && (
-                <Check
-                  size={14}
-                  aria-hidden="true"
-                  className="shrink-0 text-foreground"
-                />
-              )}
-            </button>
+              <TooltipContent>{label}</TooltipContent>
+            </Tooltip>
           );
         })}
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <TerminalPreview
-          palette={terminalThemes[colorTheme].light}
-          mode={t(($) => {
-            return $.settings.preferences.appearance.theme.light;
-          })}
-        />
-        <TerminalPreview
-          palette={terminalThemes[colorTheme].dark}
-          mode={t(($) => {
-            return $.settings.preferences.appearance.theme.dark;
-          })}
-        />
-      </div>
-    </div>
+    </SettingsRow>
   );
 }

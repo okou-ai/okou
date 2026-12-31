@@ -3485,7 +3485,6 @@
     "noneShared": "目前沒有人與你共享裝置",
     "okou": "Okou 雲電腦",
     "one": "每個執行中的任務都需要一台 Okou 雲電腦。已結束的任務不計入上限。",
-    "other": "其他人",
     "others": "其他成員",
     "plan": "最多可同時使用 {{slots}} 台 Okou 雲電腦",
     "purchase": "提高工作區可同時執行的任務數，按月計費。",
@@ -6103,6 +6102,7 @@
         "personal": "個人",
         "workspace": "工作區"
       },
+      "search": "搜尋設定",
       "sectionNavigation": "設定欄目",
       "sections": {
         "billing": {
@@ -6446,7 +6446,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "讓明亮而剋制的配色貫穿介面的每一層。",
+          "description": "同時用於介面和網頁終端機。",
           "options": {
             "berryBlush": "莓果粉",
             "blueHorizon": "藍色地平線",
@@ -6459,7 +6459,6 @@
           },
           "title": "配色主題"
         },
-        "description": "選擇介面的外觀。",
         "sectionTitle": "外觀",
         "theme": {
           "dark": "深色",
@@ -6567,6 +6566,7 @@
         "preparing": "正在準備每小時建議，你可以隨時關閉。",
         "title": "建議"
       },
+      "regionTitle": "語言和時間",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "按⌘/Ctrl+Enter 傳送，按 Enter 換行",
@@ -6575,10 +6575,8 @@
         "title": "傳送訊息的按鍵"
       },
       "timezone": {
-        "description": "用於介面顯示時間和自動化執行時間。",
         "rowDescription": "Okou 執行時會使用這個時區。",
         "rowTitle": "時區",
-        "sectionTitle": "時區",
         "zones": {
           "alaska": "阿拉斯加時間（AKT）",
           "auckland": "紐西蘭時間（NZST）",
@@ -7026,7 +7024,6 @@
       "myUsage": "我的用量",
       "teamLoadError": "無法載入團隊用量。",
       "teamUsage": "團隊用量",
-      "thread": "對話",
       "unavailableThread": "對話無法使用",
       "untitled": "（未命名）"
     },
@@ -8049,7 +8046,7 @@
     },
     "whatsapp": {
       "codeError": "無法產生連接碼，請重試。",
-      "connect": "連接 WhatsApp",
+      "connect": "連線 WhatsApp",
       "connectDescription": "將 WhatsApp 帳號連結至 {{brandName}}，即可與 Okou 聊天。",
       "connected": "WhatsApp 已連接",
       "description": "在 WhatsApp 中直接與 Okou 對話",

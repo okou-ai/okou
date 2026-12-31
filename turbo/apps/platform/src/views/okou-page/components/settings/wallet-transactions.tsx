@@ -2,7 +2,7 @@ import type {
   WalletPurchaseHistoryEntry,
   WalletTransaction,
 } from "@okouai/api-contracts/contracts/wallet";
-import { LoadErrorRow } from "@okouai/ui";
+import { LoadErrorRow, surfaceVariants } from "@okouai/ui";
 import { useGet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../../../i18n/index.ts";
@@ -12,7 +12,7 @@ import {
 } from "../../../../signals/locale-formatters.ts";
 import { walletTransactions$ } from "../../../../signals/okou-page/settings/wallet.ts";
 import { RecordRow, RecordTable, RecordTableState } from "./record-table.tsx";
-import { SettingsSectionHeading } from "./settings-section-heading.tsx";
+import { SettingsGroupHeading } from "./settings-list.tsx";
 
 function useRequestStatus(status: WalletPurchaseHistoryEntry["status"]) {
   const { t } = useTranslation();
@@ -160,7 +160,8 @@ export function WalletTransactions() {
       });
   return (
     <section aria-label={title} className="flex flex-col gap-3">
-      <SettingsSectionHeading
+      <SettingsGroupHeading
+        setting="wallet-transactions"
         title={title}
         description={
           requests
@@ -173,11 +174,13 @@ export function WalletTransactions() {
         }
       />
       {transactions.state === "hasError" ? (
-        <LoadErrorRow
-          message={t(($) => {
-            return $.settings.wallet.transactions.loadError;
-          })}
-        />
+        <div className={surfaceVariants({ className: "px-5 py-3.5" })}>
+          <LoadErrorRow
+            message={t(($) => {
+              return $.settings.wallet.transactions.loadError;
+            })}
+          />
+        </div>
       ) : !loading && !data?.transactions.length ? (
         <RecordTableState>
           {requests

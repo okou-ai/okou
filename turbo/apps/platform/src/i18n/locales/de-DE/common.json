@@ -3500,7 +3500,6 @@
     "noneShared": "Keine Geräte für dich freigegeben",
     "okou": "Okou-Computer",
     "one": "Jede aktive Aufgabe benötigt einen Okou-Computer. Abgeschlossene Aufgaben zählen nicht zum Limit.",
-    "other": "Andere",
     "others": "Andere Mitglieder",
     "plan": "Bis zu {{slots}} aktive Okou-Computer",
     "purchase": "Mehr Aufgaben gleichzeitig in diesem Arbeitsbereich ausführen. Monatliche Abrechnung.",
@@ -4118,7 +4117,7 @@
         "authorizedSender": "Autorisierter Absender",
         "codeExpiry": "Läuft in 10 Minuten ab",
         "codeLabel": "Code",
-        "connectAria": "Telefon anschließen",
+        "connectAria": "Telefon verbinden",
         "connectDescription": "Scannen Sie mit Ihrer Kamera und senden Sie dann den vorausgefüllten Code.",
         "connectTitle": "Schreiben Sie {{assistantName}} von Ihrem iPhone",
         "copyAria": "Kopieren Sie {{phone}}",
@@ -6127,6 +6126,7 @@
         "personal": "Persönlich",
         "workspace": "Arbeitsbereich"
       },
+      "search": "Einstellungen suchen",
       "sectionNavigation": "Einstellungsbereich",
       "sections": {
         "billing": {
@@ -6471,7 +6471,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Übertragen Sie eine helle, dezente Farbpalette auf alle Ebenen der Benutzeroberfläche.",
+          "description": "Gilt für die App und das Web-Terminal.",
           "options": {
             "berryBlush": "Beerenrosa",
             "blueHorizon": "Blauer Horizont",
@@ -6484,7 +6484,6 @@
           },
           "title": "Farbthema"
         },
-        "description": "Wählen Sie, wie die Benutzeroberfläche aussehen soll.",
         "sectionTitle": "Aussehen",
         "theme": {
           "dark": "Dunkel",
@@ -6592,6 +6591,7 @@
         "preparing": "Stündliche Vorschläge werden vorbereitet. Du kannst sie jederzeit deaktivieren.",
         "title": "Vorschläge"
       },
+      "regionTitle": "Sprache und Zeit",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Drücken Sie zum Senden ⌘/Strg+Eingabetaste und für eine neue Zeile die Eingabetaste",
@@ -6600,10 +6600,8 @@
         "title": "Nachricht senden mit"
       },
       "timezone": {
-        "description": "Zeiten, die Ihnen angezeigt und für Automatisierungsausführungen verwendet werden.",
         "rowDescription": "Okou verwendet diese Zeitzone bei der Ausführung.",
         "rowTitle": "Zeitzone",
-        "sectionTitle": "Zeitzone",
         "zones": {
           "alaska": "Alaska-Zeit (AKT)",
           "auckland": "Neuseeländische Zeit (NZST)",
@@ -7052,7 +7050,6 @@
       "myUsage": "Meine Nutzung",
       "teamLoadError": "Die Teamnutzung konnte nicht geladen werden.",
       "teamUsage": "Teamnutzung",
-      "thread": "Thread",
       "unavailableThread": "Nicht verfügbarer Thread",
       "untitled": "(ohne Titel)"
     },

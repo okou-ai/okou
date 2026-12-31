@@ -1,7 +1,7 @@
+import { listRowDividerClassName } from "@okouai/ui";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import { useGet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Globe } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Select,
@@ -23,7 +23,7 @@ import {
   updateLocalePreference$,
 } from "../../../../signals/locale.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { PreferenceCardRow } from "./preference-card-row.tsx";
+import { SettingsRow } from "./settings-list.tsx";
 
 interface LanguageSelectItem {
   readonly label: string;
@@ -178,9 +178,10 @@ export function LanguageSettings() {
   };
 
   return (
-    <div data-slot="language-setting" className="flex flex-col gap-3">
-      <PreferenceCardRow
-        icon={Globe}
+    <div data-slot="language-setting" className={listRowDividerClassName}>
+      <SettingsRow
+        setting="language"
+        below
         title={t(($) => {
           return $.settings.preferences.language.title;
         })}
@@ -191,7 +192,7 @@ export function LanguageSettings() {
           { brandName },
         )}
       >
-        <div className="w-full shrink-0 sm:w-40">
+        <div className="min-w-0">
           <Select
             items={languageItems}
             value={locale}
@@ -203,13 +204,14 @@ export function LanguageSettings() {
                 return $.settings.preferences.language.label;
               })}
               variant="neutral"
+              size="sm"
             >
               <SelectValue />
             </SelectTrigger>
             <LanguageSelectContent items={languageItems} />
           </Select>
         </div>
-      </PreferenceCardRow>
+      </SettingsRow>
     </div>
   );
 }

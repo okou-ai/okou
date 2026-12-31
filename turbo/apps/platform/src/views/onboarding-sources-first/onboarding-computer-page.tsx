@@ -1,29 +1,34 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Check, Laptop } from "lucide-react";
-import { cn, surfaceVariants } from "@okouai/ui";
+import { cn, surfaceVariants, ListGroup, ListRow } from "@okouai/ui";
 import type { DesktopComputer } from "../../lib/desktop-chat.ts";
 import { captureDeveloperSetup$ } from "../../signals/bootstrap/source-onboarding-telemetry.ts";
 import { thisMac$ } from "../../signals/desktop-computer.ts";
 import { onboardingComputer$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { onboardingSubscriptionStatus$ } from "../../signals/onboarding/onboarding-subscription-connect.ts";
 import { ComputerInstallOptions } from "../okou-page/computer-use-download-dialog.tsx";
-import { PreferenceCardRow } from "../okou-page/components/settings/preference-card-row.tsx";
-import { useMacStatus } from "../okou-page/components/settings/sections/this-mac-section.tsx";
+import { MacStatusText } from "../okou-page/components/settings/sections/this-mac-section.tsx";
 import { MacSetupButton } from "../okou-page/mac-setup-button.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
 import { useSourcesFirstFlow } from "./use-sources-first-flow.ts";
 
 function MacSetup({ mac }: { readonly mac: DesktopComputer }) {
-  const status = useMacStatus(mac);
   return (
-    <PreferenceCardRow
-      icon={Laptop}
-      title={<span className="wrap-anywhere">{mac.name}</span>}
-      description={<span role="status">{status}</span>}
-    >
-      <MacSetupButton />
-    </PreferenceCardRow>
+    <ListGroup>
+      <ListRow
+        below
+        icon={Laptop}
+        title={<span className="wrap-anywhere">{mac.name}</span>}
+        description={
+          <span role="status">
+            <MacStatusText mac={mac} />
+          </span>
+        }
+      >
+        <MacSetupButton />
+      </ListRow>
+    </ListGroup>
   );
 }
 

@@ -3533,7 +3533,6 @@
     "noneShared": "No se han compartido dispositivos contigo",
     "okou": "Ordenadores Okou",
     "one": "Cada tarea activa requiere un ordenador Okou. Las tareas finalizadas no cuentan para el límite.",
-    "other": "Otros",
     "others": "Otros miembros",
     "plan": "Hasta {{slots}} ordenadores Okou activos",
     "purchase": "Ejecuta más tareas a la vez en este espacio de trabajo. Facturación mensual.",
@@ -6175,6 +6174,7 @@
         "personal": "Personal",
         "workspace": "Espacio de trabajo"
       },
+      "search": "Buscar configuración",
       "sectionNavigation": "Sección de configuración",
       "sections": {
         "billing": {
@@ -6521,7 +6521,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Aplica una paleta luminosa y sutil a todas las capas de la interfaz.",
+          "description": "Se usa en la app y en la terminal web.",
           "options": {
             "berryBlush": "Rosa frambuesa",
             "blueHorizon": "Horizonte azul",
@@ -6534,7 +6534,6 @@
           },
           "title": "Tema de color"
         },
-        "description": "Elige el aspecto de la interfaz.",
         "sectionTitle": "Apariencia",
         "theme": {
           "dark": "Oscuro",
@@ -6642,6 +6641,7 @@
         "preparing": "Preparando las sugerencias por hora. Puedes desactivarlas en cualquier momento.",
         "title": "Sugerencias"
       },
+      "regionTitle": "Idioma y hora",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Pulsa ⌘/Ctrl+Enter para enviar, Enter para nueva línea",
@@ -6650,10 +6650,8 @@
         "title": "Enviar mensaje con"
       },
       "timezone": {
-        "description": "Las horas que se muestran y se usan en las ejecuciones de automatización.",
         "rowDescription": "Okou usa esta zona horaria durante las ejecuciones.",
         "rowTitle": "Zona horaria",
-        "sectionTitle": "Zona horaria",
         "zones": {
           "alaska": "Hora de Alaska (AKT)",
           "auckland": "Hora de Nueva Zelanda (NZST)",
@@ -7103,7 +7101,6 @@
       "myUsage": "Mi uso",
       "teamLoadError": "No se pudo cargar el uso del equipo.",
       "teamUsage": "Uso del equipo",
-      "thread": "Hilo",
       "unavailableThread": "Hilo no disponible",
       "untitled": "(sin título)"
     },
