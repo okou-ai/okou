@@ -1,9 +1,9 @@
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
+import { developerPanel$ } from "./developer-guide.ts";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
 import { command, computed, state } from "ccstate";
-import { developerTasksEnabled$ } from "./developer-guide.ts";
 import { queueDeveloperGuide$ } from "./onboarding-computer.ts";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
@@ -126,14 +126,23 @@ export const completeOnboarding$ = command(
   },
 );
 
-// /computers is guarded on initial load. Keep this page mounted after
-// completion so the QR code can open the directory on the second device.
-export const finishPhoneOnboarding$ = command(
-  async ({ set }, signal: AbortSignal) => {
+/** Finish the task guide and open what the person set up beside a new chat. */
+export const finishDeveloperGuide$ = command(
+  async (
+    { get, set },
+    openPanel: boolean,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const panel = openPanel ? await get(developerPanel$) : null;
+    signal.throwIfAborted();
     await set(completeOnboarding$, signal);
     signal.throwIfAborted();
     set(captureSourceOnboardingCompleted$);
     set(clearSourcesFirstDraft$);
+    set(detachedNavigateTo$, ROUTES.home, {
+      searchParams: panel ?? new URLSearchParams(),
+      replace: true,
+    });
   },
 );
 
@@ -160,21 +169,15 @@ const completeAutomaticOnboarding$ = command(
     signal.throwIfAborted();
     const params = get(searchParams$);
     if (status.needsOnboarding) {
-      const taskGuide =
-        params.get("devStage") === "finish" &&
-        (await get(developerTasksEnabled$));
-      signal.throwIfAborted();
       await set(completeOnboarding$, signal);
       const draft = get(sourcesFirstDraft$);
       if (
         params.get("flow") === "developer" &&
         draft.flow === "developer" &&
-        (taskGuide || draft.experienced !== null)
+        draft.experienced !== null
       ) {
         set(captureSourceOnboardingCompleted$);
-        if (!taskGuide) {
-          set(queueDeveloperGuide$);
-        }
+        set(queueDeveloperGuide$);
       }
       set(clearSourcesFirstDraft$);
     }

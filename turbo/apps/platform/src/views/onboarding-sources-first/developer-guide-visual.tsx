@@ -1,22 +1,20 @@
 import type { ReactNode } from "react";
-import { useGet, useSet } from "ccstate-react";
+import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import {
-  cn,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContent,
-  surfaceVariants,
-} from "@okouai/ui";
-import { Blocks, Laptop, Smartphone } from "lucide-react";
+import { cn, surfaceVariants } from "@okouai/ui";
+import { Blocks, Laptop, SquareTerminal } from "lucide-react";
 import {
   developerGuide$,
-  selectDeveloperClient$,
   type DeveloperClient,
 } from "../../signals/onboarding/developer-guide.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { ProviderIcon } from "../okou-page/components/settings/provider-icons.tsx";
+import {
+  channelIosAppIllustrationImg,
+  computerUseInstallIllustrationImg,
+  emptyWorkflowImg,
+  noConnectorImg,
+} from "../okou-page/platform-assets.ts";
 
 export function ClientMark({
   client,
@@ -25,6 +23,9 @@ export function ClientMark({
   readonly client: DeveloperClient;
   readonly className: string;
 }) {
+  if (client === "t3") {
+    return <SquareTerminal aria-hidden className={className} />;
+  }
   if (client === "cursor") {
     return (
       <svg
@@ -48,61 +49,7 @@ export function ClientMark({
   );
 }
 
-export function ClientTabs({
-  client,
-  panelClassName,
-  children,
-}: {
-  readonly client: DeveloperClient;
-  readonly panelClassName?: string;
-  readonly children: ReactNode;
-}) {
-  const { t } = useTranslation();
-  const select = useSet(selectDeveloperClient$);
-  return (
-    <Tabs
-      className="@container min-w-0"
-      value={client}
-      onValueChange={(value) => {
-        if (value === "codex" || value === "claude" || value === "cursor") {
-          select(value);
-        }
-      }}
-    >
-      <TabsList
-        className="h-auto w-full flex-wrap"
-        aria-label={t(($) => {
-          return $.onboarding.developer.agentTitle;
-        })}
-      >
-        {(["codex", "claude", "cursor"] as const).map((key) => {
-          return (
-            <TabsTrigger
-              key={key}
-              value={key}
-              className="h-auto min-h-8 grow px-1 @[260px]:px-2 sm:px-3"
-            >
-              <ClientMark
-                client={key}
-                className="hidden size-4 @[304px]:inline-flex"
-              />
-              {t(($) => {
-                return $.onboarding.developer.clients[key];
-              })}
-            </TabsTrigger>
-          );
-        })}
-      </TabsList>
-      <TabsContent
-        value={client}
-        className={cn("mt-4 min-w-0 sm:mt-6", panelClassName)}
-      >
-        {children}
-      </TabsContent>
-    </Tabs>
-  );
-}
-
+/** Illustrations share one height, so the picture stays put between steps. */
 export function GuideScene({ src }: { readonly src: string }) {
   return (
     <img
@@ -113,25 +60,53 @@ export function GuideScene({ src }: { readonly src: string }) {
   );
 }
 
-function RouteArcs() {
+const scenes = {
+  computer: computerUseInstallIllustrationImg,
+  goals: emptyWorkflowImg,
+  phone: channelIosAppIllustrationImg,
+  apps: noConnectorImg,
+} as const;
+
+/** One picture per task. Connecting an agent shows the connection instead. */
+export function TaskScene() {
+  const { goal, stage } = useGet(developerGuide$);
+  return (
+    <GuideScene
+      src={
+        scenes[
+          stage === "goals"
+            ? "goals"
+            : stage === "mcp" || goal === "apps"
+              ? "apps"
+              : goal === "phone"
+                ? "phone"
+                : "computer"
+        ]
+      }
+    />
+  );
+}
+
+function Arc({
+  flip = false,
+  className,
+}: {
+  readonly flip?: boolean;
+  readonly className?: string;
+}) {
   return (
     <svg
-      viewBox="0 0 384 40"
+      viewBox="0 0 100 24"
       fill="none"
       aria-hidden="true"
       preserveAspectRatio="none"
-      className="pointer-events-none absolute inset-x-0 top-1/2 h-10 w-full -translate-y-1/2 text-muted-foreground/45"
+      className={cn(
+        "h-5 min-w-0 flex-1 text-muted-foreground/45 rtl:-scale-x-100",
+        className,
+      )}
     >
       <path
-        d="M 104 23 Q 128 10, 152 18"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeDasharray="0.5 7.5"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
-      <path
-        d="M 232 18 Q 256 28, 280 20"
+        d={flip ? "M4 10Q50 24 96 12" : "M4 14Q50 0 96 12"}
         stroke="currentColor"
         strokeWidth={2}
         strokeDasharray="0.5 7.5"
@@ -142,66 +117,152 @@ function RouteArcs() {
   );
 }
 
-/** A route diagram, independent of whether the client has signed in. */
-export function GuidePath({ scene }: { readonly scene: string }) {
+/** Marks joined by a dotted line: who works on what, and through what. */
+export function GuideRoute({
+  ends,
+  via,
+}: {
+  readonly ends: readonly [ReactNode, ReactNode];
+  readonly via?: ReactNode;
+}) {
+  const mark = "grid size-10 shrink-0 place-items-center";
+  return (
+    <span
+      aria-hidden
+      className="mx-auto flex w-full max-w-60 items-center gap-2"
+    >
+      <span className={mark}>{ends[0]}</span>
+      <Arc />
+      {via && (
+        <>
+          <span className={mark}>{via}</span>
+          <Arc flip />
+        </>
+      )}
+      <span className={mark}>{ends[1]}</span>
+    </span>
+  );
+}
+
+/** The route Okou MCP opens, whether or not the client has signed in yet. */
+export function GuidePath() {
   const { t } = useTranslation();
   const { goal, client } = useGet(developerGuide$);
-  const phone = goal === "phone";
   const apps = goal === "apps";
-  const origin = t(($) => {
-    return phone
-      ? $.onboarding.developer.phoneLabel
-      : $.onboarding.developer.clients[client];
-  });
   const tile = surfaceVariants({
-    className:
-      "relative z-10 grid size-[min(3rem,22cqw)] place-items-center sm:size-[min(4rem,22cqw)]",
+    className: "relative z-10 grid size-14 place-items-center",
   });
+  const nodes = [
+    {
+      mark: <ClientMark client={client} className="size-7" />,
+      label: t(($) => {
+        return $.onboarding.developer.clients[client];
+      }),
+    },
+    {
+      mark: <OkouLogomark className="size-7 text-primary-300" />,
+      label: t(($) => {
+        return $.onboarding.developer.mcp;
+      }),
+    },
+    {
+      mark: apps ? (
+        <Blocks className="size-7" />
+      ) : (
+        <Laptop className="size-7" />
+      ),
+      label: t(($) => {
+        return apps
+          ? $.onboarding.developer.appsLabel
+          : $.remoteDevices.usage.computer;
+      }),
+    },
+  ];
   return (
-    <div className="@container">
-      <GuideScene src={scene} />
-      <div
-        aria-hidden
-        className="mx-auto mt-6 grid max-w-sm gap-y-2.5 text-center text-xs font-medium wrap-anywhere sm:text-sm lg:mt-9"
-      >
-        <div className="relative grid grid-cols-3 items-center justify-items-center">
-          <RouteArcs />
-          <span aria-hidden className={tile}>
-            {phone ? (
-              <Smartphone className="size-6 sm:size-8" />
-            ) : (
-              <ClientMark client={client} className="size-6 sm:size-8" />
+    <div
+      aria-hidden
+      className="mx-auto mt-6 hidden max-w-sm grid-cols-3 justify-items-center gap-y-2.5 text-center text-sm font-medium lg:grid"
+    >
+      {nodes.map((node, index) => {
+        return (
+          <span
+            key={node.label}
+            className="relative grid w-full justify-items-center gap-2.5"
+          >
+            {index > 0 && (
+              <span className="absolute top-[18px] right-[calc(50%+2.25rem)] left-[calc(-50%+2.25rem)] flex">
+                <Arc flip={index === 2} />
+              </span>
             )}
+            <span className={tile}>{node.mark}</span>
+            {node.label}
           </span>
-          <span aria-hidden className={cn(tile, "-translate-y-0.5")}>
-            <OkouLogomark className="size-6 text-primary-300 sm:size-8" />
-          </span>
-          <span aria-hidden className={tile}>
-            {apps ? (
-              <Blocks className="size-6 sm:size-8" />
-            ) : (
-              <Laptop className="size-6 sm:size-8" />
-            )}
-          </span>
-        </div>
-        <div className="grid grid-cols-3 items-start justify-items-center gap-2">
-          <span>{origin}</span>
-          <span>
-            {t(($) => {
-              return phone
-                ? $.onboarding.developer.okou
-                : $.onboarding.developer.mcp;
-            })}
-          </span>
-          <span>
-            {t(($) => {
-              return apps
-                ? $.onboarding.developer.appsLabel
-                : $.remoteDevices.usage.computer;
-            })}
-          </span>
-        </div>
-      </div>
+        );
+      })}
     </div>
+  );
+}
+
+function Line({ className }: { readonly className: string }) {
+  return (
+    <span
+      className={cn("block h-1 rounded-full bg-current opacity-20", className)}
+    />
+  );
+}
+
+/** A miniature of what opens. It carries no real content. */
+export function GuidePreview({
+  kind,
+  className,
+}: {
+  readonly kind: "terminal" | "desktop" | "agent";
+  readonly className?: string;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex aspect-[8/5] flex-col overflow-hidden rounded-lg border border-border text-foreground",
+        kind === "agent" ? "bg-card" : "bg-nested-fill",
+        className,
+      )}
+    >
+      <span className="flex h-[18%] shrink-0 items-center gap-1 border-b border-border px-2">
+        {[0, 1, 2].map((dot) => {
+          return (
+            <i
+              key={dot}
+              className="size-1 rounded-full bg-current opacity-25"
+            />
+          );
+        })}
+      </span>
+      {kind === "terminal" && (
+        <span className="grid min-h-0 flex-1 content-evenly px-[8%]">
+          <Line className="w-[46%] opacity-60" />
+          <Line className="w-[72%]" />
+          <Line className="w-[12%] opacity-60" />
+        </span>
+      )}
+      {kind === "desktop" && (
+        <span className="relative block min-h-0 flex-1">
+          <span className="absolute top-[16%] left-[14%] grid h-[52%] w-1/2 content-start gap-1 rounded-sm bg-card p-1.5">
+            <Line className="w-3/5" />
+            <Line className="w-[85%]" />
+          </span>
+          <span className="absolute top-[30%] left-[48%] h-[42%] w-[36%] rounded-sm border border-border bg-card" />
+        </span>
+      )}
+      {kind === "agent" && (
+        <span className="grid min-h-0 flex-1 content-evenly px-[8%]">
+          <span className="ml-auto grid w-[52%] rounded-sm bg-nested-fill p-1">
+            <Line className="w-4/5" />
+          </span>
+          <Line className="w-[88%]" />
+          <Line className="w-3/5" />
+        </span>
+      )}
+    </span>
   );
 }

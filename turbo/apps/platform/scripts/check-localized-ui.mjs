@@ -103,14 +103,6 @@ function isUserVisibleFunctionName(value) {
 function getInternalAllowedLiterals() {
   return [
     [
-      "src/views/onboarding-sources-first/developer-examples.tsx\u0000connector_search",
-      "MCP tool identifier shown in the sample activity for app queries.",
-    ],
-    [
-      "src/views/onboarding-sources-first/developer-examples.tsx\u0000remote_list",
-      "MCP tool identifier shown in the sample activity for remote devices.",
-    ],
-    [
       "src/views/onboarding-sources-first/developer-guide-page.tsx\u0000mcp.json",
       "Cursor's configuration file name.",
     ],

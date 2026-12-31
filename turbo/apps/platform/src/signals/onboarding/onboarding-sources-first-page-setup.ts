@@ -220,10 +220,10 @@ function createSourcesFirstPageSetup(
         route_path: window.location.pathname,
       });
     } else if (page.Page === DeveloperGuidePage) {
-      const { step, goal } = get(developerGuide$);
+      const { stage, goal } = get(developerGuide$);
       captureOnboardingEvent("StepViewed", {
         flow: "developer",
-        step_key: step,
+        step_key: stage,
         goal: goal ?? "none",
         route_path: window.location.pathname,
       });
@@ -378,7 +378,8 @@ const resolveOnboardingPage$ = command(
     }
     signal.throwIfAborted();
     if (guide) {
-      set(enterDeveloperGuide$, signal);
+      await set(enterDeveloperGuide$, signal);
+      signal.throwIfAborted();
     }
     return {
       step: config.step,

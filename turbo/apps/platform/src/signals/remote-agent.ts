@@ -80,6 +80,24 @@ function createSelection(standalone: boolean, catalog$: State<Catalog>) {
 
   return { session$, select$, reference$ };
 }
+
+const noReference$ = computed((): string | null => {
+  return null;
+});
+
+/** Setup keeps its choice in memory. It never puts a session name in the URL. */
+function createLocalSelection() {
+  const selected$ = state<string | undefined>(undefined);
+  return {
+    session$: computed((get) => {
+      return get(selected$);
+    }),
+    select$: command(({ set }, name: string | undefined) => {
+      set(selected$, name);
+    }),
+    reference$: noReference$,
+  };
+}
 type Catalog = AgentCatalog & { latency?: number };
 
 const maxSessionNameLength = 32;
@@ -252,14 +270,14 @@ function createAgentCatalog(
 }
 
 export function createAgentPanel(
-  location: "sidebar" | "standalone",
+  location: "sidebar" | "standalone" | "setup",
   projectCwd$?: Computed<string | undefined>,
 ) {
   const catalog$ = state<Catalog>({ sessions: [], agents: [] });
-  const { session$, select$, reference$ } = createSelection(
-    location === "standalone",
-    catalog$,
-  );
+  const { session$, select$, reference$ } =
+    location === "setup"
+      ? createLocalSelection()
+      : createSelection(location === "standalone", catalog$);
   const phase$ = state<Phase>("connecting");
   const input = createTerminalInput<AgentAction>();
   const screen$ = state<ReturnType<typeof createScreen> | null>(null);
@@ -280,8 +298,12 @@ export function createAgentPanel(
       set(phase$, "unavailable");
       return;
     }
-    if (location === "sidebar" && !requested) {
+    if (location !== "standalone" && !requested) {
       set(phase$, "empty");
+      // Setup asks for a new session straight away when an agent is ready.
+      if (location === "setup" && get(catalog.view$).agents.length > 0) {
+        set(dialog.showDialog$, "new");
+      }
       return;
     }
     const session = sessions.find((s) => {
@@ -336,8 +358,14 @@ export function createAgentPanel(
     phase$,
     attach$,
     clearSelection$,
+    headless: location === "setup",
   });
-  const connection = createTerminalStream("agent", location, run$, resetView$);
+  const connection = createTerminalStream(
+    "agent",
+    location === "standalone" ? "standalone" : "sidebar",
+    run$,
+    resetView$,
+  );
   return Object.freeze({
     mount$: connection.mount$,
     link$: connection.link$,
@@ -360,6 +388,9 @@ export function createAgentPanel(
     ...dialog,
     sync$: agentSync(connection, phase$, session$, reference$, attach$),
     action$,
+    clearSelection$: command(({ set }) => {
+      set(select$, undefined);
+    }),
   });
 }
 
@@ -449,6 +480,8 @@ interface AgentReaderSignals {
   phase$: State<Phase>;
   attach$: Command<void, []>;
   clearSelection$: Command<void, ["empty" | "unavailable"]>;
+  /** Setup only starts a session. It has no screen to draw one on. */
+  headless: boolean;
 }
 
 function createAgentReader({
@@ -459,6 +492,7 @@ function createAgentReader({
   phase$,
   attach$,
   clearSelection$,
+  headless,
 }: AgentReaderSignals) {
   const resetScreen$ = resetSignal();
   return command(
@@ -482,6 +516,10 @@ function createAgentReader({
       });
       async function snapshot(frame: Snapshot) {
         if (requests.name !== frame.name) {
+          return;
+        }
+        if (headless) {
+          set(phase$, "ready");
           return;
         }
         // A resized Ghostty buffer can expose cells from a disposed

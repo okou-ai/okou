@@ -94,8 +94,13 @@ export default defineConfig({
       // Developer setup selects instructions by MCP client and examples by app.
       "onboarding.developer.clients.*",
       "onboarding.developer.instructions.*",
+      "onboarding.developer.agentHints.*",
+      "onboarding.developer.cloud.*",
       "onboarding.developer.tasks.*",
-      "onboarding.developer.prompts.*",
+      "onboarding.developer.access.*",
+      "onboarding.developer.prompt.*",
+      "onboarding.developer.computer.*",
+      "onboarding.developer.session.*",
       // The task switcher uses one sample ID for the label, prompt and response.
       "onboarding.developer.labels.*",
       "onboarding.developer.questions.*",

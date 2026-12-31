@@ -311,7 +311,7 @@ interface AgentPanelProps {
   readonly connectionId: string;
 }
 
-function WorkingFolder({ panel, connectionId }: AgentPanelProps) {
+export function WorkingFolder({ panel, connectionId }: AgentPanelProps) {
   const { t } = useTranslation();
   const signal = useViewSignal();
   const cwd = useGet(panel.cwd$);
