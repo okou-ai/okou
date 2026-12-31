@@ -836,7 +836,6 @@
       }
     },
     "permissionBatch": {
-      "continueFailed": "Permissions allowed, but could not continue.",
       "details": "View permission details",
       "review": "Review permissions"
     }
@@ -1854,8 +1853,6 @@
       "cancelRequest": "Cancel request",
       "clear": "Clear answer",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "I approved this request.",
-      "decisionDeclined": "I declined this request.",
       "decline": "Decline",
       "declineAnswer": "Decline to answer",
       "gmail": {
@@ -1896,8 +1893,6 @@
         "trashEmail": "Move an email to Trash"
       },
       "grantAnswered": "Request answered",
-      "grantDetailsUnavailable": "Request details unavailable",
-      "grantHistory": "Tool permission",
       "grantScope": "This covers every action with this name across all your accounts and chats in this workspace.",
       "grantScopeSummary": "All your accounts and chats",
       "loadFailed": "Could not load this request.",
@@ -1906,9 +1901,6 @@
       "multi": "Select all that apply",
       "nextQuestion": "Next",
       "no": "No",
-      "notifyApproval": "Tell Okou I approved",
-      "notifyRefusal": "Tell Okou I declined",
-      "notifyRefusalFailed": "Could not send the saved refusal to chat.",
       "openConversation": "Open conversation",
       "previous": "Back",
       "savedApprovalNote": "Expires after 90 days. You can revoke it in Google at any time.",
@@ -2039,7 +2031,6 @@
     },
     "gmailAttachment": {
       "approve": "Allow once and continue",
-      "closed": "This request is closed.",
       "connect": "Connect Gmail for {{email}}. The account stays connected. Only the next run can access these files, for up to 24 hours.",
       "failed": "Couldn’t confirm submission. Check this chat before trying again.",
       "review": "One-time access lets Okou download only these attachments from Gmail. Private copies are available only to the next run in this chat, for up to 24 hours.",

@@ -16,7 +16,6 @@
     <string name="conversation_action_done">完成</string>
     <string name="conversation_approval_waiting">等待你确认</string>
     <string name="conversation_approval_loading">正在加载请求…</string>
-    <string name="conversation_approval_continues">确认后聊天将继续。</string>
     <string name="conversation_action_cancel_request">取消请求</string>
     <string name="approval_service">服务</string>
 </resources>

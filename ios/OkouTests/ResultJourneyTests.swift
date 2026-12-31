@@ -234,7 +234,7 @@ final class ResultJourneyTests: XCTestCase {
       context: .init(
         webURL: url,
         action: .init(threadID: storeThreadID, isStreaming: streaming),
-        permissionMember: nil, artifacts: nil))
+        artifacts: nil))
     func leaves(_ unit: MessageRenderPlan.Unit) -> [MessageRenderPlan.Unit] {
       if case .group(let parts, _) = unit { return parts.flatMap { leaves($0) } }
       return [unit]

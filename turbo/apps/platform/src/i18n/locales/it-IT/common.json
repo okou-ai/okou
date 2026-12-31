@@ -841,7 +841,6 @@
       }
     },
     "permissionBatch": {
-      "continueFailed": "Le autorizzazioni sono state concesse, ma non è stato possibile riprendere la conversazione.",
       "details": "Visualizza i dettagli delle autorizzazioni",
       "review": "Esamina autorizzazioni"
     }
@@ -1865,8 +1864,6 @@
       "cancelRequest": "Annulla richiesta",
       "clear": "Cancella risposta",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "Ho approvato questa richiesta.",
-      "decisionDeclined": "Ho rifiutato questa richiesta.",
       "decline": "Rifiuta",
       "declineAnswer": "Rifiuta di rispondere",
       "gmail": {
@@ -1907,8 +1904,6 @@
         "trashEmail": "Sposta un’email nel cestino"
       },
       "grantAnswered": "Richiesta elaborata",
-      "grantDetailsUnavailable": "Dettagli della richiesta non disponibili",
-      "grantHistory": "Autorizzazione dello strumento",
       "grantScope": "Si applica a tutte le azioni con questo nome in tutti i tuoi account e le tue chat di questo spazio di lavoro.",
       "grantScopeSummary": "Tutti i tuoi account e le tue chat",
       "loadFailed": "Impossibile caricare questa richiesta.",
@@ -1917,9 +1912,6 @@
       "multi": "Puoi scegliere più risposte",
       "nextQuestion": "Avanti",
       "no": "No",
-      "notifyApproval": "Comunica a Okou la mia approvazione",
-      "notifyRefusal": "Comunica a Okou il mio rifiuto",
-      "notifyRefusalFailed": "Il rifiuto è stato salvato, ma non inviato alla chat.",
       "openConversation": "Apri conversazione",
       "previous": "Indietro",
       "savedApprovalNote": "Scade dopo 90 giorni. Puoi revocarla in Google in qualsiasi momento.",
@@ -2053,7 +2045,6 @@
     },
     "gmailAttachment": {
       "approve": "Consenti una volta e continua",
-      "closed": "Richiesta chiusa.",
       "connect": "Collega Gmail per {{email}}. L’account resterà collegato. Solo la prossima esecuzione potrà accedere a questi file, per un massimo di 24 ore.",
       "failed": "Invio non confermato. Controlla la chat prima di riprovare.",
       "review": "L’autorizzazione una tantum consente a Okou di scaricare da Gmail solo questi allegati. Le copie private sono disponibili solo per la prossima esecuzione in questa chat, per un massimo di 24 ore.",

@@ -1,11 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import { registeredEndpointSql } from "../services/computer-use-endpoint";
-import {
-  requestRemoteBatch$,
-  approveRemoteBatch$,
-  standaloneRequest,
-  readStandaloneRequest$,
-} from "../services/remote-batch-approval";
+import { activeAgentRun$, sandboxActivity$ } from "../auth/remote";
 
 import {
   checkReverification$,
@@ -38,12 +33,8 @@ import {
   remoteDevicesContract,
   REMOTE_UPDATE_CAPABILITY,
   type RemoteDirectoryDevice,
-  type RemoteBatchRequest,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { remoteApprovalRequests as requests } from "@okouai/db/schema/remote-approval-request";
-import { activeAgentRun$, sandboxActivity$ } from "../auth/remote";
 
-import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { catalogAdmission } from "../../lib/agent-catalog-relay";
@@ -74,10 +65,7 @@ import {
   publishMemberSignal$,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
-import {
-  type RemoteDeviceOwner,
-  remoteDeviceStatementTime,
-} from "../services/remote-device-access";
+import type { RemoteDeviceOwner } from "../services/remote-device-access";
 import { computerAccessPolicy$ } from "../services/computer-access-limit";
 
 const missing = notFound("Remote device not found");
@@ -390,144 +378,6 @@ const applyServiceChange$ = command(
   },
 );
 
-const requestBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(bodyResultOf(remoteDevicesContract.requestBatch));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const activity = await get(sandboxActivity$);
-  signal.throwIfAborted();
-  if (activity?.threadId !== body.data.threadId) {
-    return badRequestMessage("Invalid remote approval request");
-  }
-  const owner = get(organizationAuthContext$);
-  const active = get(activeAgentRun$);
-  if (
-    !active ||
-    owner.tokenType !== "agent" ||
-    !owner.capabilities.includes("computer-use:write")
-  ) {
-    return missing;
-  }
-  const saved = await set(
-    requestRemoteBatch$,
-    owner,
-    active,
-    body.data,
-    signal,
-  );
-  signal.throwIfAborted();
-  return saved
-    ? { status: 204 as const, body: undefined }
-    : badRequestMessage("Invalid remote approval request");
-});
-
-const accessRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const { actionId } = get(pathParamsOf(remoteDevicesContract.accessRequest));
-  const request = await set(
-    readStandaloneRequest$,
-    get(organizationAuthContext$),
-    actionId,
-    undefined,
-    signal,
-  );
-  return request ? { status: 200 as const, body: request } : missing;
-});
-
-const approveRequest$ = command(
-  async (
-    { get, set },
-    request: RemoteBatchRequest & { expiresIn: ComputerAccessDuration },
-    signal: AbortSignal,
-  ) => {
-    const owner = get(organizationAuthContext$);
-    const denied = await set(checkReverification$, "serviceAccess");
-    signal.throwIfAborted();
-    if (denied) {
-      return denied;
-    }
-    const { durations } = await get(computerAccessPolicy$);
-    signal.throwIfAborted();
-    if (!durations.includes(request.expiresIn)) {
-      return conflict("Review the current computer access duration limit.");
-    }
-    const devices = await set(approveRemoteBatch$, owner, request, signal);
-    signal.throwIfAborted();
-    if (!devices) {
-      return conflict(
-        "Refresh the remote device permissions before approving.",
-      );
-    }
-    for (const device of devices) {
-      await set(
-        notifyDesktopHostsAccessChanged$,
-        {
-          owner: { orgId: owner.orgId, userId: device.ownerId },
-          deviceId: device.id,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-    }
-    signal.throwIfAborted();
-    await set(publishRemoteDevicesChangedSafely$, owner);
-    signal.throwIfAborted();
-    if ("threadId" in request) {
-      await set(publishChatThreadDetailChangedSafely$, owner, request.threadId);
-    }
-    signal.throwIfAborted();
-    return { status: 204 as const, body: undefined };
-  },
-);
-
-const approveBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(bodyResultOf(remoteDevicesContract.approveBatch));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  return set(approveRequest$, body.data, signal);
-});
-
-const decideAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(bodyResultOf(remoteDevicesContract.decideAccess));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const { actionId } = get(pathParamsOf(remoteDevicesContract.decideAccess));
-  const pending = and(
-    standaloneRequest(get(organizationAuthContext$), actionId),
-    isNull(requests.approvedAt),
-    isNull(requests.deniedAt),
-  );
-  if (body.data.action === "deny") {
-    const [row] = await set(writeDb$)
-      .update(requests)
-      .set({ deniedAt: remoteDeviceStatementTime() })
-      .where(pending)
-      .returning({ id: requests.id });
-    signal.throwIfAborted();
-    return row ? { status: 204 as const, body: undefined } : missing;
-  }
-  const [row] = await get(db$)
-    .select({ items: requests.payload })
-    .from(requests)
-    .where(pending)
-    .limit(1);
-  signal.throwIfAborted();
-  if (!row) {
-    return missing;
-  }
-  return set(
-    approveRequest$,
-    { actionId, items: row.items, expiresIn: body.data.expiresIn },
-    signal,
-  );
-});
-
 const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(
@@ -626,44 +476,6 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   await set(publishRemoteDevicesChangedSafely$, owner);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
-});
-
-const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const owner = get(organizationAuthContext$);
-  const { threadId } = get(
-    pathParamsOf(remoteDevicesContract.approveConnection),
-  );
-  const body = await get(bodyResultOf(remoteDevicesContract.approveConnection));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  // Old iOS -> new API. Remove when the iOS floors require service-aware approvals (#56083).
-  if (get(request$).header(CLIENT_TYPE_HEADER) !== CLIENT_TYPE_IOS) {
-    return badRequestMessage(
-      "Request approval for a specific computer service",
-    );
-  }
-  const result = await set(
-    applyServiceChange$,
-    owner,
-    body.data.deviceId,
-    { service: "ios-connection", action: "approve", threadId },
-    signal,
-  );
-  if (result.status === 404) {
-    return result;
-  }
-  const { id, displayName, expiresAt } = result.body;
-  return {
-    status: 200 as const,
-    body: {
-      id,
-      displayName,
-      accessAllowed: true,
-      accessExpiresAt: expiresAt?.toISOString() ?? null,
-    },
-  };
 });
 
 const updateBody$ = bodyResultOf(remoteDevicesContract.update);
@@ -843,22 +655,6 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     handler: authRoute(ownerAuth, setSharing$),
   },
   {
-    route: remoteDevicesContract.accessRequest,
-    handler: authRoute(ownerAuth, accessRequest$),
-  },
-  {
-    route: remoteDevicesContract.decideAccess,
-    handler: authRoute(ownerAuth, decideAccess$),
-  },
-  {
-    route: remoteDevicesContract.requestBatch,
-    handler: authRoute(runAuth, requestBatch$),
-  },
-  {
-    route: remoteDevicesContract.approveBatch,
-    handler: authRoute(ownerAuth, approveBatch$),
-  },
-  {
     route: remoteDevicesContract.setServiceAccess,
     handler: authRoute(ownerAuth, setServiceAccess$),
   },
@@ -869,12 +665,5 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.delete,
     handler: authRoute(manageAuth, deleteDevice$),
-  },
-  {
-    route: remoteDevicesContract.approveConnection,
-    handler: authRoute(
-      { ...ownerAuth, reverify: "connectionApproval" },
-      approve$,
-    ),
   },
 ];

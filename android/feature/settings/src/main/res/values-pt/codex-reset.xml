@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_reset_title">Redefinir o uso do Codex</string>
-    <string name="conversation_reset_reconnect">Reconecte esta conta do Codex para redefinir o uso.</string>
-    <string name="conversation_reset_unsupported">A redefinição de uso não está disponível para esta conta.</string>
-    <string name="conversation_reset_credits_unknown">O saldo de créditos de redefinição não está disponível.</string>
-    <string name="conversation_reset_no_credit">Não há créditos de redefinição disponíveis.</string>
-    <string name="conversation_reset_applying">Redefinindo o uso do Codex…</string>
-    <string name="conversation_reset_done">Uso do Codex redefinido</string>
-    <string name="conversation_reset_nothing">Não havia uso para redefinir.</string>
-    <string name="conversation_reset_already_redeemed">Esta solicitação de redefinição já foi resgatada.</string>
     <string name="recovery_reset_unknown">O resultado da redefinição original ainda não foi confirmado.</string>
     <string name="recovery_reset_retry">Verificar a redefinição original</string>
     <string name="recovery_checking_reset">Verificando a solicitação original…</string>

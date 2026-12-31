@@ -6,7 +6,7 @@ export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android
 
 core_test_checks=(
   :checks:test :core:action-cards:testDebugUnitTest
-  :core:api:test :core:api-artifacts:test :core:api-banking:test
+  :core:api:test :core:api-artifacts:test
   :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test
   :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test
   :core:auth:testDebugUnitTest :core:chat:test :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest
@@ -21,7 +21,7 @@ feature_modules_shard_1=(
   composer connectors settings updates sign-in
 )
 feature_modules_shard_2=(
-  remote-devices workflows chat-list play-updates banking for-you
+  remote-devices workflows chat-list play-updates for-you
 )
 
 feature_test_checks=()

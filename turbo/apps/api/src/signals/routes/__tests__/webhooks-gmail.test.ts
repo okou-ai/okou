@@ -1,7 +1,6 @@
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatActionsRoutes } from "../chat-actions";
 import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
-import { gmailTriggerUrl } from "@okouai/api-contracts/validators/gmail-trigger";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
@@ -61,7 +60,6 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import {
   createChatEventsFixture,
-  eventBackedContents,
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
@@ -956,14 +954,9 @@ describe("confirmed Gmail trigger accounts", () => {
     expect(gmail.watchTokens).toStrictEqual([oauth.token]);
   });
 
-  it.each([
-    ["new_message", false],
-    ["label_applied", false],
-    ["new_message", true],
-    ["label_applied", true],
-  ] as const)(
-    "creates %s from an owned chat only once after matching Gmail consent (action %s)",
-    async (event, unified) => {
+  it.each(["new_message", "label_applied"] as const)(
+    "creates %s from an owned chat only once after matching Gmail consent",
+    async (event) => {
       const asSkills = event === "new_message";
       configureGmailPubSub();
       const { actor } = await chat.entitledNativeChatActor();
@@ -1016,33 +1009,29 @@ describe("confirmed Gmail trigger accounts", () => {
       );
       expect(attempt.body.error.code).toBe("GMAIL_MAILBOX_REQUIRED");
       const mailboxHint = event === "new_message" ? mailbox : undefined;
-      const issued = unified
-        ? (
-            await accept(
-              setupApp({ context, routes: chatActionsRoutes })(
-                chatActionsContract,
-              ).create({
-                headers: agent,
-                body: {
-                  schemaVersion: 1,
-                  request: {
-                    actionType: "gmail.trigger",
-                    arguments: {
-                      workflowId,
-                      eventConfig,
-                      mailbox: mailboxHint,
-                    },
-                  },
-                  resumePrompt: "Resume with the confirmed Gmail trigger",
+      const issued = (
+        await accept(
+          setupApp({ context, routes: chatActionsRoutes })(
+            chatActionsContract,
+          ).create({
+            headers: agent,
+            body: {
+              schemaVersion: 1,
+              request: {
+                actionType: "gmail.trigger",
+                arguments: {
+                  workflowId,
+                  eventConfig,
+                  mailbox: mailboxHint,
                 },
-              }),
-              [201],
-            )
-          ).body
-        : undefined;
-      const sourceUrl =
-        issued?.url ??
-        gmailTriggerUrl(threadId, workflowId, eventConfig, mailboxHint);
+              },
+              resumePrompt: "Resume with the confirmed Gmail trigger",
+            },
+          }),
+          [201],
+        )
+      ).body;
+      const sourceUrl = issued.url;
       await chat.webhooks.requestAgentEvents(
         {
           runId,
@@ -1064,9 +1053,7 @@ describe("confirmed Gmail trigger accounts", () => {
         original.sandboxHeaders,
         [200],
       );
-      const page = await chat.chat.listThreadEvents(actor, threadId);
-      const sourceEventId =
-        issued?.actionId ?? eventBackedContents(page.events, runId)[0]!.id;
+      const sourceEventId = issued.actionId;
       const params = { threadId, sourceEventId };
       const body = {
         sourceUrl,
@@ -1158,29 +1145,27 @@ describe("confirmed Gmail trigger accounts", () => {
         mailbox,
       });
       expect((await accept(confirm(), [201])).body).toStrictEqual(created.body);
-      if (issued) {
-        const history = await readProjectedChatEvents(context, {
-          threadId,
-          headers: fixture.as(actor),
-        });
-        // The admitted run replaces its queued event. Only one admission
-        // may consume this receipt, including after a repeated confirmation.
-        const prompts = history.filter((entry) => {
-          return (
-            entry.eventType === "input.prompt" &&
-            JSON.stringify(entry.userMessage).includes(
-              "automation show " + created.body.id,
-            )
-          );
-        });
-        expect(prompts).toMatchObject([
-          { id: created.body.id },
-          { revokesEventId: created.body.id, runId: expect.any(String) },
-        ]);
-        expect(JSON.stringify(prompts[1])).toContain(
-          `okou ${asSkills ? "skill" : "workflow"} automation show ${created.body.id}`,
+      const history = await readProjectedChatEvents(context, {
+        threadId,
+        headers: fixture.as(actor),
+      });
+      // The admitted run replaces its queued event. Only one admission
+      // may consume this receipt, including after a repeated confirmation.
+      const prompts = history.filter((entry) => {
+        return (
+          entry.eventType === "input.prompt" &&
+          JSON.stringify(entry.userMessage).includes(
+            "automation show " + created.body.id,
+          )
         );
-      }
+      });
+      expect(prompts).toMatchObject([
+        { id: created.body.id },
+        { revokesEventId: created.body.id, runId: expect.any(String) },
+      ]);
+      expect(JSON.stringify(prompts[1])).toContain(
+        `okou ${asSkills ? "skill" : "workflow"} automation show ${created.body.id}`,
+      );
       const saved = await list();
       expect(saved.body).toHaveLength(1);
       expect(saved.body[0]).toMatchObject({

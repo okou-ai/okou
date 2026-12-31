@@ -39,9 +39,6 @@ const hostNameSchema = string().trim().min(1).max(253);
 const hostInstallationIdSchema = string().trim().check(uuid());
 const hostVersionSchema = string().trim().min(1).max(64);
 const hostOsVersionSchema = string().trim().min(1).max(128);
-const authorizationRequestTokenPathParamsSchema = object({
-  requestToken: string().min(1),
-});
 const supportedCapabilitiesSchema = array(string().trim().min(1).max(128)).max(
   50,
 );
@@ -126,32 +123,6 @@ export const computerUseHostListResponseSchema = object({
   hosts: array(computerUseHostSchema),
 });
 
-export const computerUseAuthorizationSourceSchema = zEnum([
-  "chat",
-  "slack",
-  "teams",
-]);
-
-export const computerUseAuthorizationRequestResponseSchema = object({
-  id: uuid(),
-  source: computerUseAuthorizationSourceSchema,
-  chatThreadId: uuid().nullable(),
-  expiresAt: string(),
-  completedAt: string().nullable(),
-  computerUseHostId: uuid().nullable(),
-  hosts: array(computerUseHostSchema),
-});
-
-const computerUseAuthorizationRequestApplyBodySchema = object({
-  computerUseHostId: uuid(),
-});
-
-export const computerUseAuthorizationRequestApplyResponseSchema = object({
-  ok: literal(true),
-  source: computerUseAuthorizationSourceSchema,
-  computerUseHostId: uuid(),
-});
-
 const hostPathParamsSchema = object({ hostId: uuid() });
 
 export const computerUseHostsContract = c.router({
@@ -187,56 +158,10 @@ export const computerUseHostsContract = c.router({
   },
 });
 
-export const computerUseAuthorizationRequestsContract = c.router({
-  get: {
-    method: "GET",
-    path: "/api/computer-use/authorization-requests/:requestToken",
-    headers: authHeadersSchema,
-    pathParams: authorizationRequestTokenPathParamsSchema,
-    responses: {
-      503: apiErrorSchema,
-      200: computerUseAuthorizationRequestResponseSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      410: apiErrorSchema,
-    },
-    summary: "Read a Computer Use authorization request",
-  },
-  apply: {
-    method: "POST",
-    path: "/api/computer-use/authorization-requests/:requestToken/apply",
-    headers: authHeadersSchema,
-    pathParams: authorizationRequestTokenPathParamsSchema,
-    body: computerUseAuthorizationRequestApplyBodySchema,
-    responses: {
-      503: apiErrorSchema,
-      200: computerUseAuthorizationRequestApplyResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      410: apiErrorSchema,
-    },
-    summary: "Bind a Computer Use host for a delegated authorization request",
-  },
-});
-
 export type ComputerUseHost = zInfer<typeof computerUseHostSchema>;
 export type ComputerUseHostListResponse = zInfer<
   typeof computerUseHostListResponseSchema
 >;
-export type ComputerUseAuthorizationRequestResponse = zInfer<
-  typeof computerUseAuthorizationRequestResponseSchema
->;
-export type ComputerUseAuthorizationRequestApplyResponse = zInfer<
-  typeof computerUseAuthorizationRequestApplyResponseSchema
->;
-export type ComputerUseAuthorizationSource = zInfer<
-  typeof computerUseAuthorizationSourceSchema
->;
-export type ComputerUseAuthorizationRequestsContract =
-  typeof computerUseAuthorizationRequestsContract;
 export type ComputerUseHostsContract = typeof computerUseHostsContract;
 
 const sessionHostPathParamsSchema = object({ hostId: uuid() });

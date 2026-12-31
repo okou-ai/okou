@@ -797,8 +797,6 @@ dependencies {
     implementation(project(":core:realtime"))
     implementation(project(":core:ui"))
     implementation(project(":feature:artifacts"))
-    debugImplementation(project(":feature:banking"))
-    releaseImplementation(project(":feature:banking"))
     implementation(project(":feature:browser"))
     implementation(project(":feature:chat-list"))
     implementation(project(":feature:composer"))

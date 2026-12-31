@@ -2636,6 +2636,22 @@ assert.equal(
 
 for (const method of ["GET", "HEAD"]) {
   for (const path of [
+    "/actions/" + formId,
+    "/connectors?scope=remote-control&remoteDevice=" + formId,
+    "/settings/slack?w=team&u=user&c=channel&t=123",
+    "/settings/teams?tenantId=tenant&teamsUserId=user",
+    "/settings/telegram?tgUser=42&ts=123&sig=signature",
+    "/connectors/gmail/callback?state=state&code=code",
+    "/chats/" + formId + "?eventId=" + formId,
+    question,
+  ]) {
+    const response = await worker.fetch(
+      new Request("https://app.okou.ai" + path, { method }),
+      {},
+    );
+    assert.equal(response.status, 200, path);
+  }
+  for (const path of [
     chatFormUrl({ confirmation: "member" }),
     chatFormUrl({
       source: "gmail",
@@ -2658,7 +2674,25 @@ for (const method of ["GET", "HEAD"]) {
     "/subscriptions/a/reset",
     "/chats/id?remoteConnectionApproval=old",
     "/settings/slack?threadId=x&callbackPrompt=approve",
+    "/actions",
     "/actions/invalid",
+    "/elicitation",
+    "/elicitation/" + formId + "?threadId=" + formId + "&payload=invalid",
+    "/connectors/accounts/" + formId + "/member-approval",
+    "/connectors/gmail/connect",
+    "/connectors?scope=custom&callbackPrompt=legacy",
+    "/settings/slack?w=one&w=two&u=U",
+    "/settings/telegram?callbackPrompt=ask",
+    "/settings/github?threadId=old",
+    "/settings/teams?w=T&u=U",
+    "/settings/agentphone?threadId=old",
+    "/settings/email?threadId=old",
+    "/settings/discord?threadId=old",
+    "/settings/wechat?threadId=old",
+    "/settings/whatsapp?threadId=old",
+    "/settings/feishu?threadId=old",
+    "/settings/lark?threadId=old",
+    "/chats/" + formId + "?connectorAccountApproval=old",
     "/actions/12345678-aaaa-4444-bbbb-123456789abc?duration=always",
   ]) {
     for (const headers of [{}, { cookie: "__session=test" }]) {

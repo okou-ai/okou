@@ -49,6 +49,46 @@ import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-de
 
 const context = testContext();
 
+test("retired approval endpoints are absent from the Worker router", async () => {
+  const id = randomUUID();
+  const host = workerHost();
+  const routes = [
+    ["POST", "/api/browser/authorization-requests"],
+    ["GET", `/api/browser/authorization-requests/${id}`],
+    ["POST", `/api/browser/authorization-requests/${id}/apply`],
+    ["POST", `/api/connector-account-access/${id}/approve`],
+    ["GET", `/api/computer-use/authorization-requests/${id}`],
+    ["POST", `/api/computer-use/authorization-requests/${id}/apply`],
+    ["GET", `/api/computer-use/shell/authorizations/${id}`],
+    ["POST", `/api/computer-use/shell/authorizations/${id}/approve`],
+    ["POST", `/api/computer-use/shell/authorizations/${id}/deny`],
+    ["POST", `/api/computer-use/shell/authorizations/${id}/revoke`],
+    ["GET", "/api/mcp-connectors/tools/form"],
+    ["POST", "/api/mcp-connectors/tools/answer"],
+    ["GET", `/api/remote-devices/approval-requests/${id}`],
+    ["POST", `/api/remote-devices/approval-requests/${id}`],
+    ["POST", "/api/run/remote-devices/approval-requests"],
+    ["POST", "/api/remote-devices/batch-approval"],
+    ["POST", `/api/chat-threads/${id}/remote-connection-approval`],
+    ["POST", `/api/chat-threads/${id}/connector-account-approval`],
+    ["POST", `/api/chat-threads/${id}/member-connector-account-approval`],
+    ["GET", `/api/ssh/authorizations/${id}`],
+    ["POST", `/api/ssh/authorizations/${id}/approve`],
+    ["POST", `/api/ssh/authorizations/${id}/revoke`],
+    ["GET", `/api/vnc/authorizations/${id}`],
+    ["POST", `/api/vnc/authorizations/${id}/approve`],
+    ["POST", `/api/vnc/authorizations/${id}/revoke`],
+    ["POST", "/api/wallet/spend/status"],
+    ["POST", "/api/wallet/connect/status"],
+  ] as const;
+  for (const [method, path] of routes) {
+    const response = await host.request(path, { method });
+    const body: unknown = await response.json();
+    expect(response.status, method + " " + path).toBe(404);
+    expect(body).toStrictEqual({ error: "Not found" });
+  }
+});
+
 test("worker-lifecycle-001 serves DB-backed foreground writes through response EOF and a subsequent Worker request", async () => {
   const member = {
     userId: `user_${randomUUID()}`,
@@ -389,19 +429,14 @@ test("the API Worker signs badge pushes through its private APNs binding and ret
   expect(directRequests).toStrictEqual([]);
 });
 
-// Chat delivery invalidates indicators. Settlement refreshes authorization cards.
+// Chat delivery invalidates indicators.
 function captureTerminalSignals(onDelivery?: () => Promise<void>) {
   const signals: string[] = [];
   captureAblyPublications(context, {
     onPublish({ name }) {
-      if (
-        name === "chatIndicatorsChanged" ||
-        name === "desktopShellAuthorizationChanged"
-      ) {
+      if (name === "chatIndicatorsChanged") {
         signals.push(name);
-        if (name === "chatIndicatorsChanged") {
-          return onDelivery?.();
-        }
+        return onDelivery?.();
       }
     },
   });
@@ -674,10 +709,7 @@ test("worker-lifecycle-009 holds the completion response until delivery and sett
   run.trackedEntry.done = true;
   expect(first).toBe("delivery");
   expect(receipt.status).toBe(200);
-  expect(signals).toStrictEqual([
-    "chatIndicatorsChanged",
-    "desktopShellAuthorizationChanged",
-  ]);
+  expect(signals).toStrictEqual(["chatIndicatorsChanged"]);
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,
@@ -711,10 +743,7 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
     }),
   );
   run.trackedEntry.done = true;
-  expect(signals).toStrictEqual([
-    "chatIndicatorsChanged",
-    "desktopShellAuthorizationChanged",
-  ]);
+  expect(signals).toStrictEqual(["chatIndicatorsChanged"]);
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,

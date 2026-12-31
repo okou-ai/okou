@@ -16,7 +16,6 @@
     <string name="conversation_action_done">Fatto</string>
     <string name="conversation_approval_waiting">In attesa della tua conferma</string>
     <string name="conversation_approval_loading">Caricamento richiesta…</string>
-    <string name="conversation_approval_continues">La chat continuerà dopo la conferma.</string>
     <string name="conversation_action_cancel_request">Annulla richiesta</string>
     <string name="approval_service">Servizio</string>
 </resources>

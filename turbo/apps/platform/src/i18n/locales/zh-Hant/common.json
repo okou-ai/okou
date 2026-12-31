@@ -836,7 +836,6 @@
       }
     },
     "permissionBatch": {
-      "continueFailed": "權限已允許，但無法繼續對話。",
       "details": "查看權限詳情",
       "review": "檢視並授權"
     }
@@ -1852,8 +1851,6 @@
       "cancelRequest": "取消請求",
       "clear": "清空本題",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "我已允許這項要求。",
-      "decisionDeclined": "我已拒絕這項要求。",
       "decline": "拒絕",
       "declineAnswer": "拒絕回答",
       "gmail": {
@@ -1894,8 +1891,6 @@
         "trashEmail": "將郵件移至垃圾桶"
       },
       "grantAnswered": "已處理要求",
-      "grantDetailsUnavailable": "無法查看原始請求詳情",
-      "grantHistory": "工具授權",
       "grantScope": "此權限適用於你在這個工作區的所有帳號和對話，涵蓋所有同名操作。",
       "grantScopeSummary": "你的所有帳號和聊天",
       "loadFailed": "無法載入此請求。",
@@ -1904,9 +1899,6 @@
       "multi": "可複選",
       "nextQuestion": "下一題",
       "no": "否",
-      "notifyApproval": "告知 Okou 我已允許",
-      "notifyRefusal": "告知 Okou 我已拒絕",
-      "notifyRefusalFailed": "拒絕已儲存，未能通知聊天。",
       "openConversation": "開啟對話",
       "previous": "上一題",
       "savedApprovalNote": "90 天後失效，也可以隨時在 Google 裡撤銷。",
@@ -2037,7 +2029,6 @@
     },
     "gmailAttachment": {
       "approve": "允許一次並繼續",
-      "closed": "請求已關閉",
       "connect": "請連接 {{email}} 的 Gmail。帳號會保持連接，僅下一次執行可讀取這些附件，最長 24 小時。",
       "failed": "無法確認是否已提交。請先查看對話再重試。",
       "review": "單次授權僅允許 Okou 從 Gmail 下載上述附件。私人副本僅供目前對話的下一輪任務讀取，最長 24 小時。",

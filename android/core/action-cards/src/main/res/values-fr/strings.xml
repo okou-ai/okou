@@ -16,7 +16,6 @@
     <string name="conversation_action_done">Terminé</string>
     <string name="conversation_approval_waiting">En attente de votre confirmation</string>
     <string name="conversation_approval_loading">Chargement de la demande…</string>
-    <string name="conversation_approval_continues">La discussion reprendra après confirmation.</string>
     <string name="conversation_action_cancel_request">Annuler la demande</string>
     <string name="approval_service">Service</string>
 </resources>

@@ -16,7 +16,6 @@
     <string name="conversation_action_done">완료</string>
     <string name="conversation_approval_waiting">확인 대기 중</string>
     <string name="conversation_approval_loading">요청 불러오는 중…</string>
-    <string name="conversation_approval_continues">확인 후 채팅이 계속됩니다.</string>
     <string name="conversation_action_cancel_request">요청 취소</string>
     <string name="approval_service">서비스</string>
 </resources>

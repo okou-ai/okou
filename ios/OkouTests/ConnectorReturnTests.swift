@@ -21,7 +21,7 @@ final class ConnectorReturnTests: XCTestCase {
     let content = await markdown.content(
       for: "[Choose **Drive** account second@example.invalid](\(url))")
     let blocks = MessageActionBody.blocks(
-      content, webURL: origin, threadID: storeThreadID, permissionMember: nil)
+      content, webURL: origin, threadID: storeThreadID)
     guard case .markdown(let hint) = blocks.first,
       case .chatAction(let actionID, let destination) = blocks.last
     else { return XCTFail("Expected an account hint followed by a browser confirmation") }
@@ -42,7 +42,7 @@ final class ConnectorReturnTests: XCTestCase {
         for: source,
         context: .init(
           webURL: origin, action: .init(threadID: storeThreadID, isStreaming: streaming),
-          permissionMember: nil, artifacts: nil))
+          artifacts: nil))
       guard case .group(let parts, _) = try XCTUnwrap(plan).root else {
         XCTFail("Expected a rendered reply")
         return nil

@@ -199,13 +199,16 @@ internal fun ApprovalCard(
                     ConnectorTarget.Custom(verified.customConnectorId)
                 null -> null
             }
-        val stores = LocalConversationActionCards.current?.connectors
+        val loadVisual = LocalConversationActionCards.current?.confirmationVisual
         val visual =
             if (
-                pending && target != null && stores != null && LocalDestinationInteractive.current
+                pending &&
+                    target != null &&
+                    loadVisual != null &&
+                    LocalDestinationInteractive.current
             ) {
-                key(stores, action, target) {
-                    val source = remember { stores.confirmationVisual(target) }
+                key(loadVisual, action, target) {
+                    val source = remember { loadVisual(target) }
                     source.collectAsStateWithLifecycle(initialValue = null).value
                 }
             } else null

@@ -1182,6 +1182,31 @@ async function handleRequest(
   );
 }
 
+const SHARED_PAGE_KEYS = new Map([
+  [
+    "connectors",
+    [
+      "scope",
+      "keywords",
+      "category",
+      "terminal",
+      "desktop",
+      "localAgent",
+      "remoteDevice",
+      "remoteResource",
+    ],
+  ],
+  ["slack", ["w", "u", "c", "t", "prompt"]],
+  ["discord", ["discord", "discord_error", "guild_id"]],
+  ["telegram", ["bot", "tgUser", "ts", "sig", "tgUserName", "tgDisplayName"]],
+  ["github", ["installation", "ghUser", "ghLogin", "ts", "sig"]],
+  ["teams", ["tenantId", "teamsUserId", "teamsAadObjectId", "teamId"]],
+  ["agentphone", ["handle", "agent", "ts", "sig", "channel"]],
+  ["wechat", ["token"]],
+  ["feishu", ["connect", "installationId", "openId", "chatId", "ts", "sig"]],
+  ["lark", ["connect", "installationId", "openId", "chatId", "ts", "sig"]],
+]);
+
 // Check document routes before auth redirects and the SPA fallback. Keep
 // provider returns, encrypted browser input and ordinary settings available.
 function ordinaryChatForm(url) {
@@ -1206,7 +1231,13 @@ function ordinaryChatForm(url) {
       /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
     return (
       form?.v === 1 &&
-      !Object.hasOwn(form, "confirmation") &&
+      typeof form.message === "string" &&
+      form.message.trim().length > 0 &&
+      form.requestedSchema?.type === "object" &&
+      Object.keys(form).every((key) =>
+        ["v", "title", "source", "message", "requestedSchema"].includes(key),
+      ) &&
+      !Array.isArray(fields) &&
       fields &&
       typeof fields === "object" &&
       Object.keys(fields).length > 0 &&
@@ -1222,10 +1253,12 @@ function ordinaryChatForm(url) {
 
 function validActionDocument(url) {
   const path = url.pathname;
+  if (path === "/actions" || path === "/elicitation") return false;
   if (path.startsWith("/elicitation/")) return ordinaryChatForm(url);
   if (path.startsWith("/actions/")) {
     return (
       !url.search &&
+      !url.hash &&
       /^\/actions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
         path,
       )
@@ -1241,20 +1274,30 @@ function validActionDocument(url) {
     return /^\/browser\/actions\/[^/]+$/u.test(path);
   if (path.startsWith("/banking/"))
     return /^\/banking\/connect\/return(?:\/[^/]+)?$/u.test(path);
-  if (path.startsWith("/connectors/")) {
+  if (path.startsWith("/connectors/") && path !== "/connectors/") {
     return /^\/connectors\/(?:oauth\/return|[^/]+\/(?:callback(?:\/[^/]+)?|metadata\.json|redirecting))$/u.test(
       path,
     );
   }
   if (
+    /^\/connectors\/?$/u.test(path) ||
     /^\/(?:github|telegram)\/connect\/?$/u.test(path) ||
     /^\/chats\/[^/]+\/?$/u.test(path) ||
     /^\/settings\/(?:slack|telegram|discord|lark|wechat|whatsapp|feishu|teams|email|agentphone|github)\/?$/u.test(
       path,
     )
   ) {
+    // Only the provider that owns a shared page may supply its linking
+    // parameters. The provider still checks signatures and account identity.
+    const channel =
+      path.split("/")[1] === "settings"
+        ? path.split("/")[2]
+        : path.split("/")[1];
+    const keys = SHARED_PAGE_KEYS.get(channel);
     return Array.from(url.searchParams.keys()).every((key) => {
+      if (url.searchParams.getAll(key).length !== 1) return false;
       return (
+        keys?.includes(key) ||
         /^(?:pnl_|utm_|__clerk)/u.test(key) ||
         [
           "settings",

@@ -51,10 +51,6 @@
     <string name="settings_account_reconnect">需要重新連接</string>
     <string name="settings_timezone">時區</string>
     <string name="access_duration_hour">1 小時</string>
-    <string name="access_duration_day">24 小時</string>
-    <string name="access_duration_week">7 天</string>
-    <string name="access_duration_month">30 天</string>
-    <string name="access_duration_always">永久</string>
     <string name="access_allow">允許</string>
     <string name="access_deny">拒絕</string>
     <string name="okou_action_edit">編輯</string>

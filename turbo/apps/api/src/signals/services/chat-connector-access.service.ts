@@ -1,4 +1,3 @@
-import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { command, computed, type Computed } from "ccstate";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -12,7 +11,6 @@ import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import {
-  approvalExpirySql,
   saveChatConnectorCurrentSql,
   type ChatConnectorAccessOwner,
 } from "./chat-connector-access-sql";
@@ -130,35 +128,6 @@ const applyConnectorAccountPolicy$ = command(
     }
     await set(synchronizeChatConnectorAutomationAccounts$, args.owner, signal);
     return accountPolicy(row, args.at);
-  },
-);
-
-export const grantMemberConnectorAccount$ = command(
-  async (
-    { set },
-    owner: ConnectorAccessOwner,
-    connectionId: string,
-    duration: UserPermissionGrantExpiresIn,
-    signal: AbortSignal,
-  ) => {
-    const at = nowDate();
-    const hours = policyDurationHours[`allow-${duration}`];
-    const expiresAt =
-      hours === null
-        ? sql`NULL::timestamp`
-        : approvalExpirySql(new Date(at.getTime() + hours * 3_600_000));
-    return await set(
-      applyConnectorAccountPolicy$,
-      {
-        owner,
-        connectionId,
-        allowed: true,
-        expiresAt,
-        expiresDistinct: sql`${connectors.chatAccessExpiresAt} IS DISTINCT FROM ${expiresAt}`,
-        at,
-      },
-      signal,
-    );
   },
 );
 

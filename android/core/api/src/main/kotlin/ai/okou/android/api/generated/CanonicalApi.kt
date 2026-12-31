@@ -140,18 +140,6 @@ interface CanonicalApi {
         @Path("id") `pathId`: String,
     ): Response<ChatThreadMetadata>
 
-    @POST("/api/wallet/connect/status")
-    suspend fun `walletConnectStatus`(
-        @Header("Authorization") token: String,
-        @Body body: WalletConnectStatusRequest,
-    ): Response<WalletConnectStatus>
-
-    @POST("/api/wallet/spend/status")
-    suspend fun `walletSpendStatus`(
-        @Header("Authorization") token: String,
-        @Body body: WalletSpendStatusRequest,
-    ): Response<WalletSpendStatus>
-
     @GET("/api/android/updates") suspend fun `androidUpdates`(): Response<AndroidUpdates>
 
     @POST("/api/chat-threads")

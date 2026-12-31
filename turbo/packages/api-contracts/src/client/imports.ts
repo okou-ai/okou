@@ -174,7 +174,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "browser",
-    contracts: ["browserAuthorizationRequestsContract", "browserContract"],
+    contracts: ["browserContract"],
     bindings: [
       {
         name: "BROWSER_IDLE_LEASE_MINUTES",
@@ -529,7 +529,6 @@ export const clientContractImportManifest = [
   {
     module: "computer-use",
     contracts: [
-      "computerUseAuthorizationRequestsContract",
       "computerUseHostsContract",
       "computerUseSessionHostsContract",
       "deviceNodeContract",
@@ -845,11 +844,6 @@ export const clientContractImportManifest = [
   {
     module: "data-router",
     contracts: ["dataRouterHistoryContract", "runDataRouterRequestContract"],
-    bindings: [],
-  },
-  {
-    module: "desktop-shell-authorization",
-    contracts: ["desktopShellAuthorizationContract"],
     bindings: [],
   },
   {
@@ -1768,11 +1762,6 @@ export const clientContractImportManifest = [
     ],
   },
   {
-    module: "ssh-authorization",
-    contracts: ["sshAuthorizationContract"],
-    bindings: [],
-  },
-  {
     module: "teams-bot",
     contracts: ["teamsBotContract"],
     bindings: [],
@@ -1871,11 +1860,6 @@ export const clientContractImportManifest = [
   {
     module: "user-templates",
     contracts: ["userTemplatesContract"],
-    bindings: [],
-  },
-  {
-    module: "vnc-authorization",
-    contracts: ["vncAuthorizationContract"],
     bindings: [],
   },
   {

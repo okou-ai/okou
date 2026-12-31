@@ -179,7 +179,7 @@ describe("createApp", () => {
       "/api/feature-switches/enabled",
       "/api/audit-events",
     ])(
-      "app-factory-034 force-upgrades App 0.1371.0 before matching %s",
+      "app-factory-034 force-upgrades App 1.5.0 before matching %s",
       async (path) => {
         const request = setupRawAppRequest({
           context,
@@ -188,7 +188,7 @@ describe("createApp", () => {
 
         const response = await request(path, {
           method: "GET",
-          headers: { "x-client-type": "App", "x-client-version": "0.1371.0" },
+          headers: { "x-client-type": "App", "x-client-version": "1.5.0" },
         });
 
         expect(response.status).toBe(426);
@@ -213,6 +213,25 @@ describe("createApp", () => {
         checkHealth({ "x-client-type": "CLI", "x-client-version": "0.599.18" }),
       ).resolves.toMatchObject({ status: 200 });
     });
+  });
+
+  it("enforces the published Android boundary before route dispatch", async () => {
+    const request = setupRawAppRequest({ context, routes: healthRoutes });
+    const previous = await request("/health", {
+      headers: { "x-client-type": "Android", "x-client-version": "0.234.0" },
+    });
+    expect(previous.status).toBe(426);
+    expect(previous.headers.get("cache-control")).toBe("no-store");
+    expect(previous.body).toMatchObject({
+      error: { code: "ANDROID_UPDATE_REQUIRED" },
+      minimumSupportedVersion: "0.235.0",
+    });
+    await expect(
+      checkHealth({
+        "x-client-type": "Android",
+        "x-client-version": "0.235.0",
+      }),
+    ).resolves.toMatchObject({ status: 200 });
   });
 
   describe("iOS client compatibility", () => {

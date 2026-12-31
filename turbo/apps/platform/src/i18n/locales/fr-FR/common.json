@@ -841,7 +841,6 @@
       }
     },
     "permissionBatch": {
-      "continueFailed": "Les autorisations ont été accordées, mais la conversation n’a pas pu reprendre.",
       "details": "Voir le détail des autorisations",
       "review": "Examiner les autorisations"
     }
@@ -1865,8 +1864,6 @@
       "cancelRequest": "Annuler la demande",
       "clear": "Effacer la réponse",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "J’ai approuvé cette demande.",
-      "decisionDeclined": "J’ai refusé cette demande.",
       "decline": "Refuser",
       "declineAnswer": "Refuser de répondre",
       "gmail": {
@@ -1907,8 +1904,6 @@
         "trashEmail": "Placer un e-mail dans la corbeille"
       },
       "grantAnswered": "Demande traitée",
-      "grantDetailsUnavailable": "Détails de la demande indisponibles",
-      "grantHistory": "Autorisation de l’outil",
       "grantScope": "Cela couvre toutes les actions portant ce nom dans tous vos comptes et toutes vos conversations de cet espace de travail.",
       "grantScopeSummary": "Tous vos comptes et chats",
       "loadFailed": "Impossible de charger cette demande.",
@@ -1917,9 +1912,6 @@
       "multi": "Plusieurs choix possibles",
       "nextQuestion": "Suivant",
       "no": "Non",
-      "notifyApproval": "Informer Okou de mon accord",
-      "notifyRefusal": "Informer Okou de mon refus",
-      "notifyRefusalFailed": "Le refus a été enregistré, mais pas envoyé au chat.",
       "openConversation": "Ouvrir la conversation",
       "previous": "Retour",
       "savedApprovalNote": "Expire après 90 jours. Vous pouvez la révoquer à tout moment dans Google.",
@@ -2053,7 +2045,6 @@
     },
     "gmailAttachment": {
       "approve": "Autoriser une fois et continuer",
-      "closed": "Cette demande est close.",
       "connect": "Connectez Gmail pour {{email}}. Le compte restera connecté. Seule la prochaine exécution pourra accéder à ces fichiers, pendant 24 h maximum.",
       "failed": "Envoi non confirmé. Vérifiez cette discussion avant de réessayer.",
       "review": "Cette autorisation unique permet à Okou de télécharger uniquement ces pièces jointes depuis Gmail. Les copies privées ne sont accessibles que lors de la prochaine exécution dans cette discussion, pendant 24 heures maximum.",

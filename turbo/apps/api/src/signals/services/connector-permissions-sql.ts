@@ -66,7 +66,7 @@ interface ToolApproval {
   catalogHash: string;
   connectionId: string;
   binding: string;
-  write?: ActionWrite;
+  write: ActionWrite;
   answerable: ReturnType<typeof and>;
   encryptedInvocation: string;
 }
@@ -104,9 +104,6 @@ function permissionWriteGuard(
       AND ${currentBinding({ ...owner, slug })}=${approval.binding})`;
   const write = approval.write;
   const update = sql`UPDATE ${mcpElicitations} SET encrypted_invocation=${approval.encryptedInvocation} WHERE ${guard}`;
-  if (!write) {
-    return sql`${update} RETURNING id`;
-  }
   return sql`${write.claim(sql`EXISTS (SELECT 1 FROM ${mcpElicitations} WHERE ${guard})`)})${write.continuation},
    owned_connector AS MATERIALIZED (${update} AND EXISTS (SELECT 1 FROM claimed) RETURNING id`;
 }
@@ -203,7 +200,7 @@ export function connectorPermissionMutationSql(
         expires_at = ${savedExpiry}
       WHERE ${changed}
       RETURNING id, ${auditPermission(undefined)} AS audit_event_id`;
-  return sql`WITH ${approval?.write ? sql`claimed` : sql`owned_connector`} AS MATERIALIZED (
+  return sql`WITH ${approval ? sql`claimed` : sql`owned_connector`} AS MATERIALIZED (
     ${permissionWriteGuard(owner, [...(apply.personal ?? [])], approval)}
   ), removed_connector_grants AS (
     DELETE FROM ${connectorPermissionGrants} WHERE ${connectorPermissionGrantOwner(owner)}

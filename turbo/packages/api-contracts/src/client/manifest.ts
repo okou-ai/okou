@@ -109,7 +109,7 @@ export const clientDescriptorManifest = [
   },
   {
     module: "browser",
-    contracts: ["browserAuthorizationRequestsContract", "browserContract"],
+    contracts: ["browserContract"],
   },
   {
     module: "build-info",
@@ -213,7 +213,6 @@ export const clientDescriptorManifest = [
   {
     module: "computer-use",
     contracts: [
-      "computerUseAuthorizationRequestsContract",
       "computerUseHostsContract",
       "computerUseSessionHostsContract",
       "deviceNodeContract",
@@ -317,10 +316,6 @@ export const clientDescriptorManifest = [
   {
     module: "data-router",
     contracts: ["dataRouterHistoryContract", "runDataRouterRequestContract"],
-  },
-  {
-    module: "desktop-shell-authorization",
-    contracts: ["desktopShellAuthorizationContract"],
   },
   {
     module: "desktop-updates",
@@ -758,10 +753,6 @@ export const clientDescriptorManifest = [
     contracts: ["slackOauthContract"],
   },
   {
-    module: "ssh-authorization",
-    contracts: ["sshAuthorizationContract"],
-  },
-  {
     module: "teams-bot",
     contracts: ["teamsBotContract"],
   },
@@ -820,10 +811,6 @@ export const clientDescriptorManifest = [
   {
     module: "user-templates",
     contracts: ["userTemplatesContract"],
-  },
-  {
-    module: "vnc-authorization",
-    contracts: ["vncAuthorizationContract"],
   },
   {
     module: "vnc-connections",

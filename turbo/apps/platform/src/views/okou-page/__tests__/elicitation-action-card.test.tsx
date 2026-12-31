@@ -12,7 +12,7 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
-import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
+
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import {
   buildElicitationActionUrl,
@@ -1038,7 +1038,7 @@ test("chat renders only the issued review link and never loads the protected too
     grantTarget(),
   );
   let reads = 0;
-  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+  context.mocks.api(chatActionsContract.toolConfirmation, ({ respond }) => {
     reads++;
     return respond(200, {
       source: "okou",
@@ -1062,7 +1062,7 @@ test.each(["missing", "mismatch"] as const)(
       RUN_THREAD_ID,
       grantTarget(),
     );
-    context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    context.mocks.api(chatActionsContract.toolConfirmation, ({ respond }) => {
       if (scenario === "missing") {
         return respond(404, {
           error: { code: "NOT_FOUND", message: "Private details" },
@@ -1092,7 +1092,7 @@ test("dismissing verification leaves a grant unanswered and explicit retry uses 
     grantTarget(),
   );
   const token = crypto.randomUUID();
-  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+  context.mocks.api(chatActionsContract.toolConfirmation, ({ respond }) => {
     return respond(200, { source: "okou", token, payload: grantPayload() });
   });
   context.mocks.api(orgContract.reverification, ({ respond }) => {

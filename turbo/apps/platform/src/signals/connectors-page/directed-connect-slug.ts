@@ -19,7 +19,7 @@ import { pathname$ } from "../route.ts";
 import {
   createCustomReconnectConnectorSignals,
   customReconnectConnectorId,
-} from "../chat-page/connector-action-block.ts";
+} from "./directed-custom-reconnect.ts";
 import {
   resetBuiltinManualGrantForm$,
   connectBuiltinDirectly$,
@@ -203,8 +203,6 @@ export const directedCustomReconnect$ = computed((get) => {
       customConnectorId,
       connectionId: target.connectionId.toLowerCase(),
       originalUrl: get(pathname$),
-      threadId: null,
-      callbackPrompt: null,
     },
     shared,
   );

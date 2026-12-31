@@ -836,7 +836,6 @@
       }
     },
     "permissionBatch": {
-      "continueFailed": "Izin telah diberikan, tetapi percakapan tidak dapat dilanjutkan.",
       "details": "Lihat detail izin",
       "review": "Tinjau izin"
     }
@@ -1852,8 +1851,6 @@
       "cancelRequest": "Batalkan permintaan",
       "clear": "Hapus jawaban",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "Saya menyetujui permintaan ini.",
-      "decisionDeclined": "Saya menolak permintaan ini.",
       "decline": "Tolak",
       "declineAnswer": "Tolak menjawab",
       "gmail": {
@@ -1894,8 +1891,6 @@
         "trashEmail": "Pindahkan email ke sampah"
       },
       "grantAnswered": "Permintaan dijawab",
-      "grantDetailsUnavailable": "Detail permintaan tidak tersedia",
-      "grantHistory": "Izin alat",
       "grantScope": "Izin ini berlaku untuk semua tindakan dengan nama ini di semua akun dan chat Anda di ruang kerja ini.",
       "grantScopeSummary": "Semua akun dan obrolan Anda",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
@@ -1904,9 +1899,6 @@
       "multi": "Bisa pilih lebih dari satu",
       "nextQuestion": "Lanjut",
       "no": "Tidak",
-      "notifyApproval": "Beri tahu Okou saya menyetujui",
-      "notifyRefusal": "Beri tahu Okou saya menolak",
-      "notifyRefusalFailed": "Penolakan tersimpan, tetapi gagal dikirim ke chat.",
       "openConversation": "Buka percakapan",
       "previous": "Kembali",
       "savedApprovalNote": "Kedaluwarsa setelah 90 hari. Anda dapat mencabutnya di Google kapan saja.",
@@ -2037,7 +2029,6 @@
     },
     "gmailAttachment": {
       "approve": "Izinkan sekali dan lanjutkan",
-      "closed": "Permintaan ini sudah ditutup.",
       "connect": "Hubungkan Gmail untuk {{email}}. Akun akan tetap terhubung. Hanya proses berikutnya yang dapat mengakses file ini, hingga 24 jam.",
       "failed": "Pengiriman belum terkonfirmasi. Periksa chat ini sebelum mencoba lagi.",
       "review": "Izin sekali pakai memungkinkan Okou mengunduh hanya lampiran ini dari Gmail. Salinan pribadi hanya tersedia untuk proses berikutnya dalam obrolan ini, selama maksimal 24 jam.",

@@ -17,7 +17,6 @@ import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import { LinkWalletError } from "../services/link-wallet-provider.service";
 import { walletTransactions$ } from "../services/link-wallet-transactions.service";
-import { walletApprovalStatus$ } from "../services/link-wallet-approval-status.service";
 import {
   completeWalletOAuth$,
   createWalletSpend$,
@@ -28,7 +27,6 @@ import {
   walletRunOwner$,
   walletStatus$,
   walletSettingsStatus$,
-  walletConnectStatus$,
   listWalletSpends$,
   readWallet$,
   type WalletOwner,
@@ -132,41 +130,6 @@ const cancelParams$ = pathParamsOf(walletContract.cancelSpend);
 const credentialsParams$ = pathParamsOf(walletContract.spendCredentials);
 const callbackQuery$ = queryOf(walletCallbackContract.callback);
 const userConnectBody$ = bodyResultOf(walletUserContract.connect);
-const connectStatusBody$ = bodyResultOf(walletUserContract.connectStatus);
-const spendStatusBody$ = bodyResultOf(walletUserContract.spendStatus);
-
-const spendStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const input = await get(spendStatusBody$);
-  signal.throwIfAborted();
-  if (!input.ok) {
-    return input.response;
-  }
-  const body = await set(
-    walletApprovalStatus$,
-    get(organizationAuthContext$),
-    input.data,
-    signal,
-  );
-  signal.throwIfAborted();
-  return { status: 200 as const, body };
-});
-
-const connectStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const input = await get(connectStatusBody$);
-  signal.throwIfAborted();
-  if (!input.ok) {
-    return input.response;
-  }
-  const body = await set(
-    walletConnectStatus$,
-    get(userOwner$),
-    input.data.state,
-  );
-  signal.throwIfAborted();
-  return { status: 200 as const, body };
-});
-
 const status$ = walletRoute(
   { owner$: walletRunOwner$, noStore: true },
   command(async ({ get }) => {
@@ -487,10 +450,6 @@ export const walletRoutes: readonly RouteEntry[] = [
     handler: authRoute(userAuth, userPaymentMethods$),
   },
   {
-    route: walletUserContract.spendStatus,
-    handler: authRoute(userAuth, spendStatus$),
-  },
-  {
     route: walletUserContract.activity,
     handler: authRoute(userAuth, userActivity$),
   },
@@ -527,10 +486,6 @@ export const walletRoutes: readonly RouteEntry[] = [
     handler: authRoute(agentAuth, paymentMethod$),
   },
   { route: walletContract.userInfo, handler: authRoute(agentAuth, userInfo$) },
-  {
-    route: walletUserContract.connectStatus,
-    handler: authRoute(userAuth, connectStatus$),
-  },
   { route: walletContract.status, handler: authRoute(agentAuth, status$) },
   { route: walletContract.connect, handler: authRoute(agentAuth, connect$) },
   {

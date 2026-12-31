@@ -1,3 +1,7 @@
+import { toolConfirmation } from "./helpers/tool-confirmation";
+import { v5 as uuidv5 } from "uuid";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { artifactCatalogRoutes } from "../artifact-catalog";
@@ -2783,19 +2787,21 @@ describe("Connector tool catalog promotion", () => {
       threadId: reviewed.threadId,
       requestId: secondCall.body.requestId,
     };
-    const form = await accept(api.toolForm({ headers, query }), [200]);
-    if (!("token" in form.body)) {
-      throw new Error("Missing pending Gmail grant");
-    }
+    const form = await accept(
+      toolConfirmation(context, headers, query.requestId),
+      [200],
+    );
     setup.restoreBaseline();
     expect((await setup.sync()).body.outcome).toBe("accepted");
     await accept(
-      api.answerToolForm({
+      setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
+      ).decide({
         headers,
+        params: { actionId: uuidv5("mcp.elicitation", query.requestId) },
         body: {
-          ...query,
+          choice: "respond",
           token: form.body.token,
-          grant: form.body.payload.grant,
           answer: { action: "accept", content: { duration: "1h" } },
         },
       }),

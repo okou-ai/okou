@@ -67,12 +67,6 @@ interface RemoteDevicesApi {
         @Body body: SetRemoteDeviceSharingRequest,
     ): Response<Unit>
 
-    @POST("/api/remote-devices/batch-approval")
-    suspend fun `approveRemoteBatch`(
-        @Header("Authorization") token: String,
-        @Body body: ApproveRemoteBatchRequest,
-    ): Response<Unit>
-
     @PUT("/api/remote-devices/{deviceId}/service-access")
     suspend fun `setRemoteDeviceServiceAccess`(
         @Header("Authorization") token: String,

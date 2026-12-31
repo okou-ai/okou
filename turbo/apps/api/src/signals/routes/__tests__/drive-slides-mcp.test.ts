@@ -1,3 +1,5 @@
+import { toolConfirmation } from "./helpers/tool-confirmation";
+import { v5 as uuidv5 } from "uuid";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatActionsRoutes } from "../chat-actions";
 import {
@@ -182,12 +184,9 @@ test("drive and Slides isolate same-user credentials, permissions and endpoints 
       );
       const query = { requestId: pending.body.requestId, threadId };
       const form = await accept(
-        mcp.toolForm({ headers: member, query }),
+        toolConfirmation(context, member, query.requestId),
         [200],
       );
-      if (!("token" in form.body)) {
-        throw new Error("Expected pending share grant");
-      }
       expect(form.body.payload.message).toContain(
         "Allow Google Drive to use share_file",
       );
@@ -195,18 +194,20 @@ test("drive and Slides isolate same-user credentials, permissions and endpoints 
         _googleOAuthRemediation: true,
         _googleDriveOAuthRemediation: false,
       });
-      await accept(mcp.toolForm({ headers: member, query }), [404]);
+      await accept(toolConfirmation(context, member, query.requestId), [404]);
       await accept(
-        mcp.answerToolForm({
+        setupApp({ context, routes: chatActionsRoutes })(
+          chatActionsContract,
+        ).decide({
           headers: member,
+          params: { actionId: uuidv5("mcp.elicitation", query.requestId) },
           body: {
-            ...query,
+            choice: "respond",
             token: form.body.token,
-            grant: { slug, toolName: "share_file" },
             answer: { action: "accept", content: { duration: "1h" } },
           },
         }),
-        [404],
+        [409],
       );
       await expect(routes()).resolves.toMatchObject([
         { slug: slides, connectionId: slidesId },
@@ -289,12 +290,12 @@ test("keeps Sheets read access when a pending Docs edit is blocked on rollback",
         actor.orgRole,
       );
       const query = { requestId: pending.body.requestId, threadId: id };
-      await accept(mcp.toolForm({ headers: member, query }), [200]);
+      await accept(toolConfirmation(context, member, query.requestId), [200]);
       await connectors.updateFeatureSwitches(actor, {
         _googleDocsOAuthRemediation: false,
         _googleOAuthRemediation: true,
       });
-      await accept(mcp.toolForm({ headers: member, query }), [404]);
+      await accept(toolConfirmation(context, member, query.requestId), [404]);
       const remaining = await accept(mcp.list({ headers }), [200]);
       expect(remaining.body.connectors).toMatchObject([
         {
@@ -341,12 +342,9 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
       ) => {
         const query = { requestId, threadId };
         const form = await accept(
-          mcp.toolForm({ headers: member, query }),
+          toolConfirmation(context, member, query.requestId),
           [200],
         );
-        if (!("token" in form.body)) {
-          throw new Error("Missing pending Drive approval");
-        }
         const decision = provider
           ? answer
           : { action: "accept" as const, content: { duration: "1h" } };
@@ -567,12 +565,9 @@ test.each(editorChanges)(
         );
         const query = { requestId: pending.body.requestId, threadId };
         const form = await accept(
-          mcp.toolForm({ headers: member, query }),
+          toolConfirmation(context, member, query.requestId),
           [200],
         );
-        if (!("token" in form.body)) {
-          throw new Error("Missing editor form");
-        }
         expect(form.body.payload.message).toContain(
           "Allow Google " +
             server[0]!.toUpperCase() +

@@ -614,8 +614,6 @@ class ConnectorService(
 ) {
     private val service = transport.createService<ConnectorsApi>()
     internal val firewall = ConnectorPermissionService(transport, service, reverify)
-    val conversation = ConnectorConversationService(transport, service, firewall, reverify)
-    val memberConfirmations = ConnectorMemberConfirmationService(transport, service, reverify)
 
     suspend fun discover(keyword: String?, category: String?): ConnectorBrowse {
         val response = transport.read(service) { connectorDiscovery(it, keyword, category) }
@@ -736,13 +734,12 @@ class ConnectorService(
     }
 
     /** The authenticated chat action already names the target. Never select a saved account. */
-    internal suspend fun confirmationVisual(target: ConnectorTarget): ConnectorVisual? =
+    suspend fun confirmationVisual(target: ConnectorTarget): ConnectorVisual? =
         when (target) {
             is ConnectorTarget.Builtin ->
                 detail(target.slug).entry.icon?.let { ConnectorVisual.Brand(it) }
             is ConnectorTarget.Custom ->
-                conversation
-                    .customConnectorBranding(target.id)
+                readCustomConnectorByIdOrNull(transport, service, target.id)
                     ?.takeIf { it.id == target.id }
                     ?.let {
                         ConnectorVisual.Custom(it.id, it.displayName, it.iconDataUrl)

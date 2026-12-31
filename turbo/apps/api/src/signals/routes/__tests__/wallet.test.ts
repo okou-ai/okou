@@ -497,32 +497,6 @@ describe("Link wallet Run flows", () => {
       expect(consentUrl.searchParams.get("client_secret")).toBeNull();
 
       const state = extractOAuthState(consentUrl.href);
-      const pendingStatus = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state },
-        }),
-        [200],
-      );
-      expect(pendingStatus.body).toStrictEqual({ status: "pending" });
-
-      await accept(
-        clients.user.connectStatus({
-          headers: member.runHeaders,
-          body: { state },
-        }),
-        [403],
-      );
-
-      const peerStatus = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(peer),
-          body: { state },
-        }),
-        [200],
-      );
-      expect(peerStatus.body).toStrictEqual({ status: "unavailable" });
-
       const changedBeforeCallback = walletChangedCalls().length;
       await accept(
         clients.callback.callback({
@@ -566,23 +540,6 @@ describe("Link wallet Run flows", () => {
           );
         }),
       ).toBeTruthy();
-
-      const firstAuthorized = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state },
-        }),
-        [200],
-      );
-      const secondAuthorized = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state },
-        }),
-        [200],
-      );
-      expect(firstAuthorized.body.status).toBe("authorized");
-      expect(secondAuthorized.body).toStrictEqual(firstAuthorized.body);
 
       await accept(
         clients.callback.callback({
@@ -636,14 +593,6 @@ describe("Link wallet Run flows", () => {
         }),
         [403],
       );
-      const firstStatus = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: firstState },
-        }),
-        [200],
-      );
-      expect(firstStatus.body).toStrictEqual({ status: "failed" });
 
       const second = await accept(
         clients.wallet.connect({ headers: member.runHeaders, body: {} }),
@@ -663,14 +612,6 @@ describe("Link wallet Run flows", () => {
         [200],
       );
       expect(declined.body.status).toBe("error");
-      const secondStatus = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: secondState },
-        }),
-        [200],
-      );
-      expect(secondStatus.body).toStrictEqual({ status: "failed" });
 
       expect(walletChangedCalls().slice(baselineChanges)).toHaveLength(2);
 
@@ -682,14 +623,6 @@ describe("Link wallet Run flows", () => {
         await openWalletAction(sessionHeadersFor(member.actor), third.body.url),
       );
       mockNow(startTime + 31 * 60_000);
-      const expiredStatus = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: thirdState },
-        }),
-        [200],
-      );
-      expect(expiredStatus.body).toStrictEqual({ status: "expired" });
       await accept(
         clients.callback.callback({
           headers: sessionHeadersFor(member.actor),
@@ -709,11 +642,7 @@ describe("Link wallet Run flows", () => {
       const clients = walletClients();
       const baselineChanges = walletChangedCalls().length;
 
-      const first = await connectWalletViaRun(
-        member.runHeaders,
-        member.actor,
-        clients,
-      );
+      await connectWalletViaRun(member.runHeaders, member.actor, clients);
       const secondStart = await accept(
         clients.wallet.connect({ headers: member.runHeaders, body: {} }),
         [200],
@@ -725,23 +654,6 @@ describe("Link wallet Run flows", () => {
         ),
       );
 
-      const firstBeforeReplace = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: first.state },
-        }),
-        [200],
-      );
-      const secondPending = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: secondState },
-        }),
-        [200],
-      );
-      expect(firstBeforeReplace.body.status).toBe("authorized");
-      expect(secondPending.body).toStrictEqual({ status: "pending" });
-
       await accept(
         clients.callback.callback({
           headers: sessionHeadersFor(member.actor),
@@ -749,41 +661,10 @@ describe("Link wallet Run flows", () => {
         }),
         [200],
       );
-      const firstAfterReplace = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: first.state },
-        }),
-        [200],
-      );
-      const secondAuthorized = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: secondState },
-        }),
-        [200],
-      );
-      expect(firstAfterReplace.body).toStrictEqual({ status: "unavailable" });
-      expect(secondAuthorized.body.status).toBe("authorized");
-      if (secondAuthorized.body.status === "authorized") {
-        expect(secondAuthorized.body.authorizationId).toBeTruthy();
-      }
-
       await accept(
         clients.wallet.disconnect({ headers: member.runHeaders, body: {} }),
         [200],
       );
-      const secondAfterDisconnect = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: secondState },
-        }),
-        [200],
-      );
-      expect(secondAfterDisconnect.body).toStrictEqual({
-        status: "unavailable",
-      });
-
       expect(walletChangedCalls().slice(baselineChanges)).toHaveLength(4);
     },
   );

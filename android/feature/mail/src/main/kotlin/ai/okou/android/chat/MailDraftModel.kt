@@ -727,11 +727,6 @@ class MailDraftModel(
         else null
     }
 
-    fun reviewLink(url: String, webOrigin: String, apiOrigin: String): MailReviewLink? =
-        mailReviewLink(url, webOrigin, apiOrigin)?.takeUnless {
-            it is MailReviewLink.Batch && isBatchUnavailable(it.id)
-        }
-
     fun activateBatch(id: String, reviewing: Boolean = false) {
         if (reviewing) {
             val saved = interruptedReview

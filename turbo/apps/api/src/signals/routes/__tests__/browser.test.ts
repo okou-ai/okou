@@ -1,10 +1,7 @@
 import { chatActionsRoutes } from "../chat-actions";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { randomUUID } from "node:crypto";
-import {
-  browserAuthorizationRequestsContract,
-  browserContract,
-} from "@okouai/api-contracts/contracts/browser";
+import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { browserUserActionsContract } from "@okouai/api-contracts/contracts/browser-user-actions";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { HttpResponse, http } from "msw";
@@ -20,7 +17,7 @@ import { env, mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { browserRoutes } from "../browser";
-import { browserAuthorizationRoutes } from "../browser-authorization";
+
 import { browserUserActionRoutes } from "../browser-user-actions";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -64,9 +61,9 @@ function userActionsClient() {
 function authorizationClient(baseUrl?: string) {
   return setupApp({
     context,
-    routes: browserAuthorizationRoutes,
+    routes: chatActionsRoutes,
     ...(baseUrl === undefined ? {} : { baseUrl }),
-  })(browserAuthorizationRequestsContract);
+  })(chatActionsContract);
 }
 
 function userPreferencesClient() {
@@ -743,12 +740,22 @@ async function setupBrowserAuthorizationScenario() {
   const created = await accept(
     authorizationClient().create({
       headers: bearerHeaders(launched.execution.sandboxToken),
-      body: {},
+      body: {
+        schemaVersion: 1,
+        request: { actionType: "browser.authorize", arguments: {} },
+      },
+    }),
+    [201],
+  );
+  const requestToken = extractAuthorizationToken(created.body.url);
+  const current = await accept(
+    authorizationClient().get({
+      headers: signIn(owned.actor),
+      params: { actionId: requestToken },
     }),
     [200],
   );
-  const requestToken = extractAuthorizationToken(created.body.authorizationUrl);
-  return { owned, launched, created: created.body, requestToken };
+  return { owned, launched, created: current.body, requestToken };
 }
 
 async function assertForeignAuthorizationIsolation(
@@ -1494,29 +1501,33 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       const sandboxCreated = await accept(
         authorizationClient().create({
           headers: bearerHeaders(launched.execution.sandboxToken),
-          body: {},
+          body: {
+            schemaVersion: 1,
+            request: { actionType: "browser.authorize", arguments: {} },
+          },
         }),
-        [200],
+        [201],
       );
       const okouCreated = await accept(
         authorizationClient("https://api.okou.ai").create({
           headers: bearerHeaders(okouTokenFromExecution(launched.execution)),
-          body: {},
+          body: {
+            schemaVersion: 1,
+            request: { actionType: "browser.authorize", arguments: {} },
+          },
         }),
-        [200],
+        [201],
       );
 
       for (const created of [sandboxCreated.body, okouCreated.body]) {
-        const url = new URL(created.authorizationUrl);
+        const url = new URL(created.url);
         expect(url.origin).toBe("https://app.okou.ai");
-        expect(extractAuthorizationToken(created.authorizationUrl)).toMatch(
+        expect(extractAuthorizationToken(created.url)).toMatch(
           /^[0-9a-f-]{36}$/u,
         );
       }
 
-      const requestToken = extractAuthorizationToken(
-        sandboxCreated.body.authorizationUrl,
-      );
+      const requestToken = extractAuthorizationToken(sandboxCreated.body.url);
       const ownerHeaders = signIn(owned.actor);
       const beforeApply = await accept(
         approvalClient().get({

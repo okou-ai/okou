@@ -421,25 +421,6 @@ object SetRemoteDeviceSharingRequestSerializer : KSerializer<SetRemoteDeviceShar
     }
 }
 
-@Serializable
-enum class ApproveRemoteBatchRequestExpiresIn {
-    @SerialName("1h") VALUE_1H,
-    @SerialName("24h") VALUE_24H,
-    @SerialName("7d") VALUE_7D,
-    @SerialName("14d") VALUE_14D,
-    @SerialName("30d") VALUE_30D,
-    @SerialName("always") ALWAYS,
-}
-
-@Serializable
-data class ApproveRemoteBatchRequest(
-    val `actionId`: String,
-    val `threadId`: String,
-    val `items`: String,
-    val `callbackPrompt`: String,
-    val `expiresIn`: ApproveRemoteBatchRequestExpiresIn,
-)
-
 @Serializable(with = SetRemoteDeviceServiceAccessRequestSerializer::class)
 sealed interface SetRemoteDeviceServiceAccessRequest
 
