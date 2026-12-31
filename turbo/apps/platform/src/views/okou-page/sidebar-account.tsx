@@ -134,7 +134,7 @@ function renderAccountTrigger(
       shape="square"
     />
   ) : (
-    <ThumbnailPlaceholder size={size} shape="square" />
+    <ThumbnailPlaceholder size={size} />
   );
   return (
     <Button

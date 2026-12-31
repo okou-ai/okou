@@ -56,10 +56,7 @@ function slideIdForElement(slide: Element, index: number): string {
     : `slide-${index + 1}`;
 }
 
-function editIdForElement(editable: Element, index: number): string | null {
-  if (!(editable instanceof HTMLElement)) {
-    return `text-${index + 1}`;
-  }
+function editIdForElement(editable: HTMLElement, index: number): string {
   return (
     editable.dataset.okouEditId ??
     editable.dataset.editId ??
@@ -813,8 +810,10 @@ function annotatePresentationEditableElements(
   ).entries()) {
     if (editable instanceof HTMLElement) {
       editable.dataset.okouEditorSlideId = slideId;
-      editable.dataset.okouEditorEditId =
-        editIdForElement(editable, editableIndex) ?? "";
+      editable.dataset.okouEditorEditId = editIdForElement(
+        editable,
+        editableIndex,
+      );
     }
   }
 }

@@ -161,13 +161,7 @@ interface MemberUsageDowngrade {
 }
 
 type PlanSelectionAction =
-  | "convert"
-  | "disabled"
-  | "downgrade"
-  | "manage"
-  | "select"
-  | "unavailable"
-  | "upgrade";
+  "convert" | "disabled" | "downgrade" | "manage" | "select" | "upgrade";
 
 function useUsagePackPlans(): readonly [
   UsagePackPlanDisplay,
@@ -1136,32 +1130,28 @@ function PlanSelectionCard({
 }) {
   const name = planName(plan.tier);
   const actionLabel =
-    action === "unavailable"
+    action === "convert"
       ? i18n.t(($) => {
-          return $.billing.common.unavailable;
+          return $.billing.plans.usagePacks.migration.convertPlan;
         })
-      : action === "convert"
+      : action === "manage"
         ? i18n.t(($) => {
-            return $.billing.plans.usagePacks.migration.convertPlan;
+            return $.billing.common.manage;
           })
-        : action === "manage"
+        : action === "upgrade"
           ? i18n.t(($) => {
-              return $.billing.common.manage;
+              return $.billing.plans.upgrade;
             })
-          : action === "upgrade"
+          : action === "downgrade"
             ? i18n.t(($) => {
-                return $.billing.plans.upgrade;
+                return $.billing.plans.downgrade;
               })
-            : action === "downgrade"
-              ? i18n.t(($) => {
-                  return $.billing.plans.downgrade;
-                })
-              : i18n.t(
-                  ($) => {
-                    return $.billing.plans.usagePacks.selectPlan;
-                  },
-                  { plan: name },
-                );
+            : i18n.t(
+                ($) => {
+                  return $.billing.plans.usagePacks.selectPlan;
+                },
+                { plan: name },
+              );
   return (
     <article
       aria-label={i18n.t(
@@ -1221,7 +1211,7 @@ function PlanSelectionCard({
             type="button"
             variant={primary ? "default" : "outline"}
             className="h-10 w-full text-sm font-medium"
-            disabled={action === "disabled" || action === "unavailable"}
+            disabled={action === "disabled"}
             onClick={onAction}
           >
             {actionLabel}
@@ -3429,7 +3419,7 @@ export function UsagePackPricingContent({
       showEnterprise
       catalog={catalog}
       onAction={(plan, action) => {
-        if (action === "disabled" || action === "unavailable") {
+        if (action === "disabled") {
           return;
         }
         if (

@@ -36,7 +36,6 @@ export function NewCustomConnectorButton() {
 }
 
 function DirectoryLoadError({ message }: { readonly message: string }) {
-  useTranslation();
   return <LoadErrorRow message={message} />;
 }
 

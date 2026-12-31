@@ -759,7 +759,7 @@ function MailDraftBatchEmailActions({
   row,
   signals,
   state,
-}: BatchEmailViewProps) {
+}: Omit<BatchEmailViewProps, "batchTitle">) {
   const { t } = useTranslation();
   const pending = useGet(signals.pending$);
   const prepare = useSet(signals.prepareRow$);
@@ -955,7 +955,6 @@ function MailDraftBatchEmail({ row, signals, batchTitle }: BatchEmailProps) {
             <MailDraftBatchEmailActions
               row={row}
               signals={signals}
-              batchTitle={batchTitle}
               state={state}
             />
           ) : null}

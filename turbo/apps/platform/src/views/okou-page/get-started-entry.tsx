@@ -125,8 +125,8 @@ interface QuestCopy {
   readonly description?: string;
   /** The trailing unit on a reward that is paid more than once, if any. */
   readonly unit: string | null;
-  /** The verb on the row's affordance, or null when the quest opens nothing. */
-  readonly action: string | null;
+  /** The verb on the row's affordance. */
+  readonly action: string;
 }
 
 function useQuestCopy(
@@ -438,7 +438,7 @@ function QuestRowBody({
             })}
           </span>
         )}
-        {(actionable || pending) && copy.action !== null && (
+        {(actionable || pending) && (
           <QuestAction label={copy.action} pending={pending} />
         )}
       </span>

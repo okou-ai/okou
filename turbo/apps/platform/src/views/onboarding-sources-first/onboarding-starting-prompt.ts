@@ -136,8 +136,6 @@ export function pickStartingPromptSource(
 interface StartingPrompt {
   /** Editable first request shown in the welcome dialog. */
   readonly text: string;
-  /** The question Okou asks back once the prompt is sent. */
-  readonly question: string;
   /** Outcome headline above the prompt. */
   readonly outcome: string;
 }
@@ -157,10 +155,6 @@ export function startingPromptFor(
         return $.onboarding.sourcesFirst.startingPrompt.profile[industry]
           .firstTaskPrompt;
       }),
-      question: t(($) => {
-        return $.onboarding.sourcesFirst.startingPrompt.fallback.noSource
-          .question;
-      }),
       outcome: t(($) => {
         return $.onboarding.sourcesFirst.startingPrompt.profile[industry]
           .firstTaskTitle;
@@ -177,10 +171,6 @@ export function startingPromptFor(
         },
         { source: source.name },
       ),
-      question: t(($) => {
-        return $.onboarding.sourcesFirst.startingPrompt.exact[exactKey]
-          .question;
-      }),
       outcome: t(($) => {
         return $.onboarding.sourcesFirst.startingPrompt.exact[exactKey].outcome;
       }),
@@ -198,10 +188,6 @@ export function startingPromptFor(
         },
         { source: source.name },
       ),
-      question: t(($) => {
-        return $.onboarding.sourcesFirst.startingPrompt.family[familyKey]
-          .question;
-      }),
       outcome: t(($) => {
         return $.onboarding.sourcesFirst.startingPrompt.family[familyKey]
           .outcome;
@@ -217,10 +203,6 @@ export function startingPromptFor(
         },
         { source: source.name, short },
       ),
-      question: t(($) => {
-        return $.onboarding.sourcesFirst.startingPrompt.fallback[family]
-          .question;
-      }),
       outcome: t(($) => {
         return $.onboarding.sourcesFirst.startingPrompt.fallback[family]
           .outcome;
@@ -235,9 +217,6 @@ export function startingPromptFor(
       },
       { source: source.name, short },
     ),
-    question: t(($) => {
-      return $.onboarding.sourcesFirst.startingPrompt.fallback.generic.question;
-    }),
     outcome: t(
       ($) => {
         return $.onboarding.sourcesFirst.startingPrompt.fallback.generic
