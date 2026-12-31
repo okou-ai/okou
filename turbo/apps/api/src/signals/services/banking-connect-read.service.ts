@@ -6,10 +6,20 @@ import {
   bankingConnectSessions,
 } from "@okouai/db/schema/banking";
 import { command } from "ccstate";
-import { and, desc, eq, isNull, or, type InferSelectModel } from "drizzle-orm";
+import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
+import {
+  and,
+  exists,
+  lte,
+  desc,
+  eq,
+  isNull,
+  or,
+  type InferSelectModel,
+} from "drizzle-orm";
 
 import { nowDate } from "../../lib/time";
-import { db$ } from "../external/db";
+import { db$, type ReadonlyDb } from "../external/db";
 
 export interface BankingOwner {
   readonly orgId: string;
@@ -62,10 +72,34 @@ export const findBankingConnection$ = command(
   },
 );
 
+function matchingAction(
+  db: ReadonlyDb,
+  owner: BankingOwner,
+  actionId?: string,
+) {
+  return actionId
+    ? exists(
+        db
+          .select({ id: actions.id })
+          .from(actions)
+          .where(
+            and(
+              eq(actions.id, actionId),
+              eq(actions.orgId, owner.orgId),
+              eq(actions.userId, owner.userId),
+              eq(actions.actionType, "bank.access"),
+              lte(actions.createdAt, bankingAgentEnablements.updatedAt),
+            ),
+          ),
+      )
+    : undefined;
+}
+
 export const bankingManagementStatusBody$ = command(
   async (
     { get, set },
     owner: BankingOwner,
+    actionId?: string,
   ): Promise<BankingWorkspaceStatus> => {
     const db = get(db$);
 
@@ -106,6 +140,7 @@ export const bankingManagementStatusBody$ = command(
             eq(bankingAgentEnablements.orgId, owner.orgId),
             eq(bankingAgentEnablements.userId, owner.userId),
             eq(bankingAgentEnablements.connectionId, connection.id),
+            matchingAction(db, owner, actionId),
           ),
         )
         .limit(1),

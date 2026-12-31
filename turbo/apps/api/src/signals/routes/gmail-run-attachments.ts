@@ -198,8 +198,13 @@ const continueWithAttachments$ = command(
       const ok = await set(
         completeGmailAction$,
         request.action,
-        inputEventId,
-        { version: 1, parts: [{ type: "text", text }, ...runAttachments] },
+        {
+          id: inputEventId,
+          message: {
+            version: 1,
+            parts: [{ type: "text", text }, ...runAttachments],
+          },
+        },
         signal,
       );
       return ok

@@ -85,6 +85,46 @@ test("a duration selection changes only the label and the primary button submits
   });
   await card.findByText(/Task queued/);
 });
+test.each([409, 403] as const)(
+  "a %i re-reads the decision and preserves a denial without resubmitting",
+  async (status) => {
+    const user = userEvent.setup();
+    const view = request();
+    let writes = 0;
+    context.mocks.api(chatActionsContract.get, ({ respond }) => {
+      return respond(
+        200,
+        writes === 0
+          ? view
+          : {
+              ...view,
+              status: "denied",
+              continued: true,
+              dialog: { ...view.dialog, actions: [] },
+            },
+      );
+    });
+    context.mocks.api(chatActionsContract.decide, ({ respond }) => {
+      writes++;
+      return status === 409
+        ? respond(409, {
+            error: { code: "CONFLICT", message: "Already decided" },
+          })
+        : respond(403, {
+            error: { code: "FORBIDDEN", message: "Access changed" },
+          });
+    });
+    await chat(url);
+    const card = within(await screen.findByTestId("chat-action-card"));
+    await user.click(await card.findByText(/Allow for 1 hour/i));
+    await card.findByText("Denied · Task queued");
+    await user.click(card.getByText("Details"));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Denied · Task queued")).toBeInTheDocument();
+    expect(dialog.queryByText(/Allow|options changed|unconfirmed/i)).toBeNull();
+    expect(writes).toBe(1);
+  },
+);
 test("a single-duration batch requires opening details on the standalone page", async () => {
   const user = userEvent.setup();
   const view = request();

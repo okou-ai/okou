@@ -119,11 +119,14 @@ test("only an explicit retry can resubmit an uncertain grant, with the same acti
   await user.click(card.getByLabelText(/more/i));
   await user.click(await screen.findByText(/24 hours/i));
   await user.click(card.getByText(/24 hours/i));
-  await card.findByText("Could not submit. Try again.");
+  await card.findByText("Decision unconfirmed. Check the request status.");
   expect(writes).toHaveLength(1);
   expect(card.queryByText(/Private refusal/u)).toBeNull();
   expect(card.queryByText(/Task queued/u)).toBeNull();
-  await user.click(card.getByText(/24 hours/i));
+  expect(card.queryByText(/24 hours/i)).toBeNull();
+  await user.click(card.getByText("Review"));
+  const review = within(await screen.findByRole("dialog"));
+  await user.click(review.getByText(/24 hours/i));
   await card.findByText("Approved");
   const expected = {
     actionId: reviewId,

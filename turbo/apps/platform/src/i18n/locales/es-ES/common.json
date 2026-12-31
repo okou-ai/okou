@@ -1399,19 +1399,27 @@
     "approval": {
       "allow": "Permitir",
       "approved": "Aprobada",
+      "backToChat": "Volver al chat",
       "cancelled": "Cancelada",
       "changed": "Las opciones han cambiado. Revísalas.",
+      "checkStatus": "Ver estado",
       "completed": "Completada",
+      "deferred": "No se solicitaron archivos. Puedes volver a abrir este enlace.",
       "denied": "Denegada",
       "deny": "Denegar",
       "details": "Detalles",
       "expired": "Caducada",
       "failed": "No se pudo enviar. Inténtalo de nuevo.",
+      "linkReview": "Revisar en Link",
       "loading": "Cargando…",
+      "notNow": "Ahora no",
       "queued": "Tarea en cola",
+      "resetCredit": "Usar 1 reinicio",
       "review": "Revisar",
+      "settings": "Abrir ajustes",
       "title": "Solicitud de aprobación",
-      "unavailable": "Solicitud no disponible."
+      "unavailable": "Solicitud no disponible.",
+      "uncertain": "Decisión sin confirmar. Consulta el estado."
     },
     "attachments": {
       "attach": "Adjuntar",
@@ -2415,7 +2423,7 @@
       "refreshDraft": "Actualizar borrador",
       "refreshStatus": "Actualizar estado",
       "reviewUnavailable": "Esta revisión no está disponible en este espacio de trabajo.",
-      "sendingDescription": "No se pudo confirmar el envío. Comprueba Outlook antes de intentarlo de nuevo.",
+      "sendingDescription": "No se pudo confirmar el envío. Comprueba {{provider}} antes de intentarlo de nuevo.",
       "sentToast": "Correo electrónico enviado",
       "status": {
         "bounced": "Devuelto",

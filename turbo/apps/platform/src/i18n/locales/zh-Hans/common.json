@@ -1393,19 +1393,27 @@
     "approval": {
       "allow": "允许",
       "approved": "已允许",
+      "backToChat": "返回聊天",
       "cancelled": "已取消",
       "changed": "可选项已更新，请重新核对。",
+      "checkStatus": "查看状态",
       "completed": "已完成",
+      "deferred": "没有申请文件。可重新打开此链接。",
       "denied": "已拒绝",
       "deny": "拒绝",
       "details": "详情",
       "expired": "已过期",
       "failed": "提交失败，请重试。",
+      "linkReview": "前往 Link 核对",
       "loading": "正在加载…",
+      "notNow": "暂不处理",
       "queued": "任务已排队",
+      "resetCredit": "使用 1 次重置额度",
       "review": "核对",
+      "settings": "前往设置",
       "title": "审批请求",
-      "unavailable": "无法加载此请求。"
+      "unavailable": "无法加载此请求。",
+      "uncertain": "暂时无法确认结果，请查看请求状态。"
     },
     "attachments": {
       "attach": "添加附件",
@@ -2377,7 +2385,7 @@
       "refreshDraft": "刷新草稿",
       "refreshStatus": "刷新状态",
       "reviewUnavailable": "当前工作区无法打开这条审核链接。",
-      "sendingDescription": "无法确认是否已发送，请先在 Outlook 中核实。",
+      "sendingDescription": "无法确认是否已发送，请先在 {{provider}} 中核实。",
       "sentToast": "邮件已发送",
       "status": {
         "bounced": "已退信",

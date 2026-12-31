@@ -7,11 +7,13 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.Query
 
 interface BankingApi {
     @GET("/api/banking/access-requests/current")
     suspend fun `bankingStatus`(
         @Header("Authorization") token: String,
+        @Query("actionId") `queryActionId`: String? = null,
     ): Response<BankingWorkspaceStatus>
 
     @POST("/api/banking/workspace/connect-sessions")

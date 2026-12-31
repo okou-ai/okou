@@ -1160,6 +1160,17 @@ describe("confirmed Gmail trigger accounts", () => {
       });
       expect((await accept(confirm(), [201])).body).toStrictEqual(created.body);
       if (issued) {
+        const approval = await accept(
+          setupApp({ context, routes: chatActionsRoutes })(
+            chatActionsContract,
+          ).get({
+            headers: fixture.as(actor),
+            params: { actionId: issued.actionId },
+          }),
+          [200],
+        );
+        expect(approval.body.dialog.title).toContain(review.workflowName);
+        expect(approval.body.dialog.description).toContain(mailbox);
         const history = await readProjectedChatEvents(context, {
           threadId,
           headers: fixture.as(actor),

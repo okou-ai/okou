@@ -139,10 +139,8 @@ test.each(["single", "batch"])(
     await waitFor(() => {
       expect(send).toBeEnabled();
     });
-    if (kind === "batch") {
-      click(send);
-      await screen.findByRole("dialog", { name: "Send 1 email?" });
-    }
+    click(send);
+    await screen.findByRole("dialog", { name: "Send 1 email?" });
     expect(mailbox.sends).toStrictEqual([]);
     expect(mailbox.discards).toStrictEqual([]);
   },

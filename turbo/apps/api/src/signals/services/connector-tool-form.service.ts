@@ -54,6 +54,7 @@ import {
 } from "./connector-tool-access.service";
 import { checkReverification$ } from "../auth/reverification";
 import { writeDb$ } from "../external/db";
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { createChatAction$ } from "./chat-actions";
 import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
 import { decisionWrite$, type ActionRow } from "./chat-action-continuation";
@@ -162,6 +163,7 @@ export const saveToolForm$ = command(
     owner: Owner,
     pending: PendingToolCall,
     signal: AbortSignal,
+    presentation?: ApprovalPresentation,
   ) => {
     // Keep native forward forms in the same UUIDv5 space as their receipts
     // so neither can displace a pending draft in restoreApproval$.
@@ -198,6 +200,7 @@ export const saveToolForm$ = command(
       createChatAction$,
       {
         schemaVersion: 1,
+        presentation,
         request: {
           actionType: "mcp.elicitation",
           arguments: {
@@ -359,6 +362,22 @@ const validateToolAnswer$ = command(
   },
 );
 
+function providerScope(value: unknown) {
+  if (typeof value !== "string") {
+    return;
+  }
+  const choice: string = value;
+  return [
+    "ALLOW_ONCE",
+    "ALLOW_TOOL_ALWAYS",
+    "ALLOW_RESOURCE_ALWAYS",
+    "ALLOW_AUDIENCE_ALWAYS",
+    "ALLOW_OWNER_ALWAYS",
+  ].includes(choice)
+    ? sql`jsonb_build_object('providerScope',${choice}::text)`
+    : undefined;
+}
+
 // Only a member session can obtain the token and submit this answer. Agents
 // receive a reference, never a bearer capability or the provider requestState.
 export const answerToolForm$ = command(
@@ -394,7 +413,17 @@ export const answerToolForm$ = command(
       ? await set(
           decisionWrite$,
           { ...action, resumePrompt: receipt.message },
-          { choice: receipt.refused ? "deny" : "approve" },
+          receipt.refused
+            ? { choice: "deny" }
+            : {
+                choice: "approve",
+                duration:
+                  state.prompt.kind === "okou" && answer.action === "accept"
+                    ? userPermissionGrantExpiresInSchema.parse(
+                        answer.content.duration,
+                      )
+                    : undefined,
+              },
           signal,
         )
       : undefined;
@@ -446,10 +475,15 @@ export const answerToolForm$ = command(
       }
       await set(publishConnectorPermissionChanges$, grantOwner, signal);
     } else {
+      // Only known scope codes belong on the receipt. The rest of the
+      // provider response stays in the encrypted invocation.
+      const choice =
+        answer.action === "accept" ? answer.content.approval_choice : undefined;
+      const scope = providerScope(choice);
       const [saved] = write
         ? parseRawRows(
             idRowSchema,
-            await db.execute(sql`WITH claimed AS (${write.claim(sql`EXISTS (SELECT 1 FROM ${forms} WHERE ${answerable})`)}),
+            await db.execute(sql`WITH claimed AS (${write.claim(sql`EXISTS (SELECT 1 FROM ${forms} WHERE ${answerable})`, scope)}),
       answered AS (UPDATE ${forms} SET encrypted_invocation=${encryptedInvocation} WHERE ${answerable} AND EXISTS (SELECT 1 FROM claimed) RETURNING id)
       ${write.continuation} SELECT id FROM answered`),
           )

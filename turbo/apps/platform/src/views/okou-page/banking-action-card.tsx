@@ -86,7 +86,12 @@ function useBankingCardController(
 ): BankingCardController {
   const viewSignal = useViewSignal();
   const ui = useGet(signals.uiState$);
-  const receipt = useCardReceipt(signals);
+  const previous = useCardReceipt(signals);
+  const receipt = useGet(signals.queued$)
+    ? i18n.t(($) => {
+        return $.chat.approval.queued;
+      })
+    : previous;
   const updateUi = useSet(signals.updateUiState$);
   const [action, runAction] = useLoadableSet(signals.runAction$);
   const [followup, sendFollowup] = useLoadableSet(signals.continue$);
@@ -106,7 +111,9 @@ function useBankingCardController(
       return healthyAccountIds.has(accountId);
     }) ?? [];
   const hasMatchingGrant =
-    activeGrant?.purpose === signals.reason && activeGrantAccountIds.length > 0;
+    status.connection?.status === "active" &&
+    activeGrant?.purpose === signals.reason &&
+    activeGrantAccountIds.length > 0;
   const selectedAccountIds = new Set(
     (ui.selectedAccountIds ?? activeGrantAccountIds).filter((accountId) => {
       return healthyAccountIds.has(accountId);

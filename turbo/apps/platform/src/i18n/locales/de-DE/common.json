@@ -1393,19 +1393,27 @@
     "approval": {
       "allow": "Erlauben",
       "approved": "Erlaubt",
+      "backToChat": "Zurück zum Chat",
       "cancelled": "Abgebrochen",
       "changed": "Optionen geändert. Bitte erneut prüfen.",
+      "checkStatus": "Status prüfen",
       "completed": "Abgeschlossen",
+      "deferred": "Keine Dateien angefordert. Du kannst diesen Link erneut öffnen.",
       "denied": "Abgelehnt",
       "deny": "Ablehnen",
       "details": "Details",
       "expired": "Abgelaufen",
       "failed": "Erneut versuchen.",
+      "linkReview": "Auf Link prüfen",
       "loading": "Wird geladen…",
+      "notNow": "Später",
       "queued": "Aufgabe eingereiht",
+      "resetCredit": "1 Zurücksetzung nutzen",
       "review": "Prüfen",
+      "settings": "Einstellungen öffnen",
       "title": "Anfrage",
-      "unavailable": "Anfrage nicht verfügbar."
+      "unavailable": "Anfrage nicht verfügbar.",
+      "uncertain": "Entscheidung unbestätigt. Prüfe den Status."
     },
     "attachments": {
       "attach": "Anhängen",
@@ -2390,7 +2398,7 @@
       "refreshDraft": "Entwurf aktualisieren",
       "refreshStatus": "Status aktualisieren",
       "reviewUnavailable": "Diese Überprüfung ist in diesem Arbeitsbereich nicht verfügbar.",
-      "sendingDescription": "Der Versand konnte nicht bestätigt werden. Prüfen Sie Outlook, bevor Sie es erneut versuchen.",
+      "sendingDescription": "Der Versand konnte nicht bestätigt werden. Prüfen Sie {{provider}}, bevor Sie es erneut versuchen.",
       "sentToast": "E-Mail gesendet",
       "status": {
         "bounced": "Unzustellbar",

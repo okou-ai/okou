@@ -1393,19 +1393,27 @@
     "approval": {
       "allow": "허용",
       "approved": "허용됨",
+      "backToChat": "채팅으로 돌아가기",
       "cancelled": "취소됨",
       "changed": "옵션이 변경되었습니다. 다시 검토하세요.",
+      "checkStatus": "상태 확인",
       "completed": "완료됨",
+      "deferred": "요청한 파일이 없습니다. 이 링크를 다시 열 수 있습니다.",
       "denied": "거부됨",
       "deny": "거부",
       "details": "세부 정보",
       "expired": "만료됨",
       "failed": "제출하지 못했습니다. 다시 시도하세요.",
+      "linkReview": "Link에서 확인",
       "loading": "불러오는 중…",
+      "notNow": "나중에",
       "queued": "작업 대기 중",
+      "resetCredit": "재설정 1회 사용",
       "review": "검토",
+      "settings": "설정 열기",
       "title": "승인 요청",
-      "unavailable": "요청을 불러올 수 없습니다."
+      "unavailable": "요청을 불러올 수 없습니다.",
+      "uncertain": "결과가 확인되지 않았습니다. 상태를 확인하세요."
     },
     "attachments": {
       "attach": "첨부",
@@ -2377,7 +2385,7 @@
       "refreshDraft": "임시보관 메일 새로고침",
       "refreshStatus": "상태 새로 고침",
       "reviewUnavailable": "이 워크스페이스에서는 이메일을 검토할 수 없습니다.",
-      "sendingDescription": "전송 여부를 확인하지 못했습니다. 다시 시도하기 전에 Outlook을 확인하세요.",
+      "sendingDescription": "전송 여부를 확인하지 못했습니다. 다시 시도하기 전에 {{provider}}을 확인하세요.",
       "sentToast": "이메일이 전송되었습니다",
       "status": {
         "bounced": "반송됨",

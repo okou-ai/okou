@@ -223,7 +223,10 @@ function batchWrite(
         AND ${computerGrantAllowed(owner.orgId, "allow", hours)}`;
   const claim =
     "write" in request
-      ? request.write.claim(resource)
+      ? request.write.claim(
+          resource,
+          sql`jsonb_build_object('grantUntil',to_char(${expiry},'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`,
+        )
       : sql`
       UPDATE ${requests} SET approved_at = ${start}
       WHERE id = ${request.actionId}
@@ -315,7 +318,7 @@ function remoteReceipt(request: ChatBatch, devices: Target[]) {
   });
   const text = [
     request.row.resumePrompt,
-    "Device access results. Use only granted devices. Report offline devices without requesting access again.",
+    "Device access results. Offline devices received no access from this decision.",
     JSON.stringify({
       actionId: request.row.id,
       duration: request.decision.duration,
@@ -327,6 +330,31 @@ function remoteReceipt(request: ChatBatch, devices: Target[]) {
       version: 1 as const,
       parts: [{ type: "additional_info" as const, text }],
     },
+  };
+}
+
+function deviceIds(items: RemoteBatchItem[]) {
+  return [
+    ...new Set(
+      items.map((item) => {
+        return item.deviceId;
+      }),
+    ),
+  ];
+}
+
+function remoteClaim(write: ActionWrite, ids: string[], devices: Target[]) {
+  const onlineIds = new Set(
+    devices.map((device) => {
+      return device.id;
+    }),
+  );
+  const offlineDeviceIds = ids.filter((id) => {
+    return !onlineIds.has(id);
+  });
+  const receipt = sql`${JSON.stringify({ offlineDeviceIds })}::jsonb`;
+  return (guard: SQL, facts?: SQL) => {
+    return write.claim(guard, facts ? sql`${receipt} || ${facts}` : receipt);
   };
 }
 
@@ -347,13 +375,7 @@ export const approveRemoteBatch$ = command(
       return;
     }
     const chat = "row" in request && request.row.chatThreadId !== null;
-    const ids = [
-      ...new Set(
-        items.map((item) => {
-          return item.deviceId;
-        }),
-      ),
-    ];
+    const ids = deviceIds(items);
     const rows = await get(db$)
       .select({ host: hostAvailabilityFields })
       .from(hosts)
@@ -431,6 +453,7 @@ export const approveRemoteBatch$ = command(
       if (!write) {
         return;
       }
+      const claim = remoteClaim(write, ids, devices);
       // Even a wholly offline batch has a decision and exactly one receipt.
       if (!devices.length) {
         const guard = computerGrantAllowed(
@@ -441,13 +464,16 @@ export const approveRemoteBatch$ = command(
         const [claimed] = parseRawRows(
           object({ id: uuid() }),
           await set(writeDb$).execute(
-            sql`WITH claimed AS (${write.claim(guard)})${write.continuation} SELECT id FROM claimed`,
+            sql`WITH claimed AS (${claim(guard)})${write.continuation} SELECT id FROM claimed`,
           ),
         );
         signal.throwIfAborted();
         return claimed ? devices : undefined;
       }
-      batch = { write, threadId: request.row.chatThreadId };
+      batch = {
+        write: { ...write, claim },
+        threadId: request.row.chatThreadId,
+      };
     } else {
       batch = request;
     }

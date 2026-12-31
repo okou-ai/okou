@@ -1393,19 +1393,27 @@
     "approval": {
       "allow": "Izinkan",
       "approved": "Disetujui",
+      "backToChat": "Kembali ke chat",
       "cancelled": "Dibatalkan",
       "changed": "Opsi berubah. Tinjau kembali.",
+      "checkStatus": "Periksa status",
       "completed": "Selesai",
+      "deferred": "Tidak ada file yang diminta. Anda dapat membuka tautan ini lagi.",
       "denied": "Ditolak",
       "deny": "Tolak",
       "details": "Detail",
       "expired": "Kedaluwarsa",
       "failed": "Gagal mengirim. Coba lagi.",
+      "linkReview": "Tinjau di Link",
       "loading": "Memuat…",
+      "notNow": "Nanti saja",
       "queued": "Tugas dalam antrean",
+      "resetCredit": "Gunakan 1 kredit reset",
       "review": "Tinjau",
+      "settings": "Buka pengaturan",
       "title": "Permintaan persetujuan",
-      "unavailable": "Permintaan tidak tersedia."
+      "unavailable": "Permintaan tidak tersedia.",
+      "uncertain": "Keputusan belum dikonfirmasi. Periksa status."
     },
     "attachments": {
       "attach": "Lampirkan",
@@ -2377,7 +2385,7 @@
       "refreshDraft": "Muat ulang draf",
       "refreshStatus": "Perbarui status",
       "reviewUnavailable": "Tinjauan ini tidak tersedia di ruang kerja ini.",
-      "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa Outlook sebelum mencoba lagi.",
+      "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa {{provider}} sebelum mencoba lagi.",
       "sentToast": "Email terkirim",
       "status": {
         "bounced": "Dikembalikan",

@@ -19,6 +19,7 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { approvalPresentationSchema } from "../validators/chat-actions";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import {
@@ -118,6 +119,7 @@ export const toolRequestSchema = discriminatedUnion("action", [
   // A permission probe from an older CLI must never trigger a delivery.
   strictObject({
     ...account,
+    presentation: approvalPresentationSchema.optional(),
     action: literal("forward"),
     server: serverId,
     toolName: literal("forward"),
@@ -125,6 +127,7 @@ export const toolRequestSchema = discriminatedUnion("action", [
   }),
   strictObject({
     ...account,
+    presentation: approvalPresentationSchema.optional(),
     action: literal("call"),
     server: serverId.optional(),
     toolName,
@@ -132,6 +135,7 @@ export const toolRequestSchema = discriminatedUnion("action", [
   }),
   strictObject({
     ...account,
+    presentation: approvalPresentationSchema.optional(),
     action: literal("confirm"),
     server: serverId,
     toolName,

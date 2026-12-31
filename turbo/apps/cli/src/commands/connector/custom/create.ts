@@ -236,7 +236,7 @@ Examples:
   okou connector custom create --file ./connector.json
   okou connector custom create --file ./connector.json --icon ./logo.png
   okou connector custom create --file ./connector.json --json
-  okou connector custom create --file ./connector.json --json --callback-prompt "Verify the newly connected MCP tools"
+  okou connector custom create --file ./connector.json --json --approval '{"title":"Verify the new connector"}' --callback-prompt "Verify the newly connected MCP tools"
 
 Notes
   - Members supply manual credentials or authorize OAuth in the Connect dialog.
@@ -271,7 +271,12 @@ Notes
         },
         callback?.prompt,
         options.approval,
-      );
+      ).catch((cause: unknown) => {
+        throw new Error(
+          `Connector ${connector.slug} was created. Its connection link is unavailable. The existing definition is available via okou connector search custom:${connector.id} --limit 1 --json.`,
+          { cause },
+        );
+      });
       printCreateResult(connector, options, connectUrl.toString());
     }),
   );
