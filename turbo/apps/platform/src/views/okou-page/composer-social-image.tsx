@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
@@ -10,6 +9,7 @@ import {
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import type { SocialImageChip } from "../../signals/okou-page/composer-social-image.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 function SocialImageReference({
@@ -22,7 +22,7 @@ function SocialImageReference({
   const { t } = useTranslation();
   const { design, url } = chip.selection;
   const remove = useSet(composer.taskChips.removeSocialImage$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <InlineReferenceContent host={chip.host}>
       <span

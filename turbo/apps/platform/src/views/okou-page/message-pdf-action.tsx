@@ -1,6 +1,5 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { Button, buttonVariants, TooltipHint } from "@okouai/ui";
-import { useResolved, useSet, useGet } from "ccstate-react";
+import { useResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { Root } from "hast";
 import { Download, FileType2 } from "lucide-react";
@@ -13,6 +12,7 @@ import {
   idlePdfFilename$,
   messagePdfActionRef$,
 } from "../../signals/chat-page/chat-message-pdf.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 // A native export has already been requested. Ordinary toolbar activations
@@ -35,7 +35,7 @@ export function MessagePdfAction({
   readonly trees: readonly Root[];
 }) {
   const { t } = useTranslation();
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const actionRef = useSet(messagePdfActionRef$);
   const [operation, generate] = useLoadableSet(generateMessagePdf$);
   const filename = useResolved(

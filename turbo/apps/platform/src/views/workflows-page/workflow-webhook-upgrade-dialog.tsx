@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { Lock } from "lucide-react";
 import {
@@ -13,6 +12,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { isOrgAdmin$ } from "../../signals/org.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   setWorkflowWebhookUpgradeDialogOpen$,
   upgradeForWorkflowWebhooks$,
@@ -30,7 +30,7 @@ function UpgradeDialog() {
   const setOpen = useSet(setWorkflowWebhookUpgradeDialogOpen$);
   const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const upgradeForWebhooks = useSet(upgradeForWorkflowWebhooks$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   const upgrade = () => {
     detach(

@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ProjectComputer } from "../okou-page/remote-device-directory.tsx";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { FolderDeviceMenu } from "./folder-device-menu.tsx";
@@ -26,6 +25,7 @@ import {
   Search,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { ComposerProjectSignals } from "../../signals/projects/composer-project.ts";
 import {
   formatDisplayPath,
@@ -138,7 +138,7 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
   const search = useGet(picker.search$);
   const setSearch = useSet(picker.setSearch$);
   const select = useSet(picker.select$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const openEditor = useSet(openProjectEditor$);
   const placeholder = t(($) => {
     return $.projects.searchLocation;

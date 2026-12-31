@@ -36,6 +36,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { currentOrgInfo$ } from "../../signals/auth.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   loadWorkflowOwnerProfile$,
@@ -463,7 +464,7 @@ export function WorkflowTooltip({
   readonly children: ReactElement;
 }) {
   const scope = useLoadable(workflowOwnerProfileIdentity$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [result, load] = useLoadableSet(loadWorkflowOwnerProfile$);
   const profile =
     scope.state === "hasData" &&

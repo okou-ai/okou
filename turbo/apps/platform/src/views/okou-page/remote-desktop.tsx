@@ -1,9 +1,8 @@
-import { panelRouter } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   WorkspacePanelClose,
   WorkspacePanelFullscreen,
 } from "./workspace-panel-toggle.tsx";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   sidebarViewport,
   standaloneViewport,
@@ -690,8 +689,7 @@ export function RemotePanelActions({
   const viewport = sidebar ? sidebarViewport : standaloneViewport;
   const fullscreen = useGet(viewport.active$);
   const toggle = useSet(viewport.toggle$);
-  const pageSignal = useGet(pageSignal$);
-  const view = panelRouter.useSignal() ?? pageSignal;
+  const view = useViewSignal();
   const popoutLabel = t(($) => {
     return $.artifacts.actions.openNewWindow;
   });

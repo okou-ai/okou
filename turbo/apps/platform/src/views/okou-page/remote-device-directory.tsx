@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { savedComputers$ } from "../../signals/owned-computers.ts";
 import { ApiError } from "../../lib/api-error.ts";
@@ -115,6 +114,7 @@ import {
   monthDayTimeFormat$,
   relativeTimeFormat$,
 } from "../../signals/locale-formatters.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   canOpenBrowserPanel,
   computerCatalog$,
@@ -223,7 +223,7 @@ export function remoteDeviceAccessUntilText(expiresAt: string): string {
 
 function useDevicePolicy(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const [saving, save] = useLoadableSet(updateRemoteDeviceAccess$);
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   return {
@@ -469,7 +469,7 @@ function RenameRemoteDevice({
   readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const draft = useGet(remoteDeviceRenameDraft$);
   const saving = useLoadable(remoteDeviceRenameRequest$);
   const closeRename = useSet(closeRemoteDeviceRename$);
@@ -767,7 +767,7 @@ function ShareDeviceMenuItem({
 
 function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openHistory = useSet(openAuditHistory$);
   return (
     <DropdownMenuItem
@@ -793,7 +793,7 @@ export function DeviceOptions({
   surface = "directory",
 }: DeviceOptionsProps & { readonly surface?: DeviceMenuSurface }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const policy = useDevicePolicy(device);
   const history = useDeviceHistoryItem(device);
   const scope = deviceMenuScope(device, surface);
@@ -919,7 +919,7 @@ function InlineDeviceNameForm({
   readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const mount = useSet(mountInlineDeviceRename$);
   const draft = useGet(inlineDeviceRenameDraft$);
   const setDraft = useSet(updateInlineDeviceRename$);
@@ -999,7 +999,7 @@ function DeleteDeviceButton({
   readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
   const pending = deleting.state === "loading";
   const label = t(($) => {
@@ -1466,7 +1466,7 @@ function DeviceChatButton({
 }) {
   const { t } = useTranslation();
   const open = useSet(openDeviceChat$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   return device.connections.length > 0 ? (
     <Button
       variant="quiet"

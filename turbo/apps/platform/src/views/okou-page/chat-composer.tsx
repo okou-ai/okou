@@ -1,4 +1,5 @@
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { composerRoundControls$ } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
@@ -354,7 +355,7 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
     useLastResolved(signals.queue.pendingEvents$) ??
     ([] satisfies readonly ComposerPendingEvent[]);
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (pendingEvents.length === 0) {
     return null;
   }
@@ -2184,7 +2185,7 @@ function BuiltInTemplatePreviewDialog({
   const confirmImagePreview = useSet(
     signals.template.confirmImageTemplatePreview$,
   );
-  const lifetime = useGet(pageSignal$);
+  const lifetime = useViewSignal();
   const showcase = previewItem && ambientShowcase(previewItem);
   return (
     <Dialog
@@ -2370,7 +2371,7 @@ function MountedComposerTemplatePreviewSlot({
   const confirmTemplatePreview = useSet(
     signals.template.confirmTemplatePreviewSelection$,
   );
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   const select = (
     value: GenerationTemplateRequest,
@@ -2868,7 +2869,7 @@ function VoiceDraftFooter({
         ? "discarding"
         : draftStatus;
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const finishVoice = () => {
     detach(sendRecording(signal, rootSignal), Reason.DomCallback);
@@ -2980,7 +2981,7 @@ function ComposerAddMenuSlot({
 }) {
   const { groups, error } = useComposerAddMenuGroups(signals);
   const openPicker = useSet(signals.googleDrivePicker.open$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <>
       <ComposerAddMenu
@@ -3068,7 +3069,7 @@ export function composerMessage(payload: ChatClipboardPayload) {
 
 function useComposerDraftChange(signals: ComposerSignals): () => void {
   const saveDraft = useSet(signals.draft.save$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return () => {
     detach(saveDraft(viewSignal), Reason.DomCallback);
   };
@@ -3078,7 +3079,7 @@ function useComposerTemplateSelection(
   signals: ComposerSignals,
 ): ComposerTemplateSelection {
   const selectTemplateAndSave = useSet(signals.template.selectTemplateAndSave$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   return {
     onChange(value) {
@@ -3165,7 +3166,7 @@ function ComposerInputSlot({
   const notifyDraftChanged = useComposerDraftChange(signals);
   const pasteMessage = useSet(signals.draft.pasteMessage$);
   const transferFiles = useSet(signals.draft.transferFiles$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const focusEditor = useSet(signals.editor.focus$);
   const handlePaste = (event: ComposerPasteEvent) => {
@@ -3355,7 +3356,7 @@ function ComposerModelConfigurationWarning({
 }) {
   const { t } = useTranslation();
   const configureSelectedModel = useSet(signals.model.configureSelectedModel$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (selection === null || oauthAvailable) {
     return null;
   }
@@ -3475,7 +3476,7 @@ function ComposerModelPickerSlot({
   const selectedModelOauthAvailable =
     useLastResolved(signals.model.selectedModelOauthAvailable$) ?? true;
   const setModelSelection = useSet(signals.model.setModelSelection$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const models = useLastResolved(userModels$);
   const value =
     modelSelection.state === "hasData"
@@ -3642,7 +3643,7 @@ function ComposerTemporaryModelNotice({
   const [updateLoadable, updatePreference] = useLoadableSet(
     updateUserModelPreference$,
   );
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const defaultSelection = resolveDefaultModelSelection(models);
   const selectionServiceTier = runServiceTier(selection);
   const defaultServiceTier = runServiceTier(defaultSelection);
@@ -3725,7 +3726,7 @@ function ComposerTemporaryModelNotice({
 function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
   const { t } = useTranslation();
   const transferFiles = useSet(signals.draft.transferFiles$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
 
   return (
@@ -3759,7 +3760,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
   const voicePlayer = useGet(signals.draft.voicePlayer$);
   const voiceClipIds = useGet(signals.draft.voiceClipIds$);
   const clearVoiceClips = useSet(signals.draft.clearVoiceClips$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
 
   if (!voicePlayer) {
@@ -3870,7 +3871,7 @@ function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   const removeAttachment = useSet(signals.draft.removeAttachment$);
   const retryAttachment = useSet(signals.draft.retryAttachment$);
   const rootSignal = useGet(rootSignal$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   if (attachments.length === 0) {
     return null;
@@ -4123,7 +4124,7 @@ function ComposerCard({
   const dragOver = useGet(signals.draft.dragOver$);
   const setDragOver = useSet(signals.draft.setDragOver$);
   const transferFiles = useSet(signals.draft.transferFiles$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const layoutHeightClassNames = composerLayoutHeightClassNames(
     signals.editor,

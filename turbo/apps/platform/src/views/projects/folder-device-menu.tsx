@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useDeviceAccessTime } from "../okou-page/device-access-expiry.tsx";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
@@ -22,6 +21,7 @@ import { useTranslation } from "react-i18next";
 import { formatLocalDateTime } from "../../i18n/format.ts";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { canOpenBrowserPanel } from "../../signals/remote-device-directory.ts";
 import {
   deviceAccessAllowed,
@@ -256,7 +256,7 @@ function AccessChoices({
 }) {
   const { t } = useTranslation();
   const show = useSet(signals.show$);
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const [result, save] = useLoadableSet(signals.updateAccess$);
   if (device.services) {

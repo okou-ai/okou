@@ -1,8 +1,8 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@okouai/ui";
 import { i18n } from "../../i18n/index.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { relatedCatalogItems$ } from "../../signals/okou-page/settings/connectors.ts";
 import {
   googleCalendarRecoveryTarget$,
@@ -19,7 +19,7 @@ export function GoogleCalendarReconnectAction({
   const connectorLoadable = useLoadable(relatedCatalogItems$);
   const openRecovery = useSet(openGoogleCalendarRecovery$);
   const recovery = useGet(googleCalendarRecoveryTarget$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const connector =
     connectorLoadable.state === "hasData"
       ? (connectorLoadable.data.find((candidate) => {

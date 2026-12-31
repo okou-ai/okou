@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../../signals/page-signal.ts";
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { Check, Image, PowerOff, Sparkles } from "lucide-react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -49,6 +48,7 @@ import {
   openSettingsBillingPlansDialog$,
 } from "../../../signals/okou-page/settings/settings-dialog.ts";
 import { isOrgAdmin$ } from "../../../signals/org.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils.ts";
 import { hasImageModelLogo, ImageModelLogo } from "./image-model-logo.tsx";
 import { ProBadge } from "./model-provider-picker.tsx";
@@ -210,7 +210,7 @@ function useImageModelUpgrade(
   const admin = useLoadable(isOrgAdmin$);
   const openBillingPlans = useSet(openSettingsBillingPlans$);
   const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return () => {
     if (admin.state === "hasData" && admin.data) {
       if (composer) {

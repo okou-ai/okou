@@ -1,5 +1,3 @@
-import { panelRouter } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import {
   useClosePanel,
@@ -41,6 +39,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { openThreadArtifacts$ } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ThreadPanelTarget } from "../../signals/chat-page/thread-panel.ts";
@@ -93,8 +92,7 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
   const close = useClosePanel(sidebar.close$);
   const openCatalogArtifact = useSet(openToolArtifact$);
   const [paging, loadMore] = useLoadableSet(sidebar.artifactCatalog.loadMore$);
-  const pageSignal = useGet(pageSignal$);
-  const viewSignal = panelRouter.useSignal() ?? pageSignal;
+  const viewSignal = useViewSignal();
   const numberFormat = useGet(numberFormat$);
 
   // useLastLoadable keeps the previously resolved pages rendered while the

@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { SidebarFullscreenAction } from "../okou-page/sidebar-fullscreen-action.tsx";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
@@ -32,6 +31,7 @@ import type { Element } from "hast";
 import { getMarkdownTableDimensions } from "../../lib/markdown-table-dimensions.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   exportMarkdownTable$,
   markdownTableConnection$,
@@ -233,7 +233,7 @@ function ExportableTable({
   className,
   ...props
 }: ComponentPropsWithoutRef<"table"> & { node: Element }) {
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const threadId = node.data?.tableExportThreadId;
   const connection = useGet(markdownTableConnection$);
   const [operation, exportTable] = useLoadableSet(exportMarkdownTable$);
@@ -393,7 +393,7 @@ function ExpandableTableDialog({
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const expanded = useGet(expandedMarkdownTable$) === node;
   const setExpanded = useSet(setMarkdownTableExpanded$);
   const fullscreen = useGet(markdownTableFullscreen$) && expanded;
@@ -482,7 +482,7 @@ function TableGoogleConnectionDialog({
   readonly connection: TableGoogleConnection;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const closeConnection = useSet(closeMarkdownTableConnection$);
   const [connectionOperation, connect] = useLoadableSet(connectMarkdownTable$);
   const connecting = connectionOperation.state === "loading";

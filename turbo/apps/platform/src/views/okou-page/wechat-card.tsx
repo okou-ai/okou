@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   ChannelConnectButton,
   WorksChannelCardContent,
@@ -22,6 +21,7 @@ import {
   closeWechat$,
   disconnectWechat$,
 } from "../../signals/okou-page/wechat.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ConnectedIndicator } from "./components/connected-indicator.tsx";
 import { ProviderCardMenu } from "./components/provider-card-menu.tsx";
@@ -35,7 +35,7 @@ const wechatIcon = settingsIcon("wechat");
 export function WechatCard() {
   const { t } = useTranslation();
   const statusLoadable = useLastLoadable(wechatStatus$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const flow = useGet(wechatFlow$);
   const close = useSet(closeWechat$);
   const [connecting, connect] = useLoadableSet(connectWechat$);

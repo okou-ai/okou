@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { AgentEmpty } from "./agent-launcher.tsx";
 import {
   sidebarAgentSessions$,
@@ -58,7 +57,7 @@ import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { now } from "../../lib/time.ts";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
-import { panelSearchParams$, sidebarRouter } from "../../signals/route.ts";
+import { panelSearchParams$ } from "../../signals/route.ts";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
 import {
   displayCalendarDayFormat$,
@@ -80,6 +79,7 @@ import {
   sidebarCustomConnectors$,
 } from "../../signals/okou-page/workspace-directory.ts";
 import type { SidebarSection } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { calendarDay } from "../artifacts-page/calendar-day.ts";
 import {
@@ -256,8 +256,7 @@ function useDeviceGrant(
 }
 
 export function useOpenDevice() {
-  const pageSignal = useGet(pageSignal$);
-  const signal = sidebarRouter.useSignal() ?? pageSignal;
+  const signal = useViewSignal();
   const open = useSet(openDirectoryResource$);
   return (resource: DirectoryResource) => {
     detach(open(resource, signal), Reason.DomCallback);
@@ -503,8 +502,7 @@ function ArtifactRows() {
   const { t } = useTranslation();
   const list = useLoadable(sidebarCatalog.list$);
   const [paging, more] = useLoadableSet(sidebarCatalog.loadMore$);
-  const pageSignal = useGet(pageSignal$);
-  const page = sidebarRouter.useSignal() ?? pageSignal;
+  const page = useViewSignal();
   const filter = useGet(directoryFilter$);
   const selected = useGet(panelSearchParams$).get("pnl_artifactId");
   const collapsed = useGet(panelCollapsed$);
@@ -615,8 +613,7 @@ function AgentRows() {
   const sessions = useGet(sidebarAgentSessions$);
   const pending = useGet(pendingAgentHosts$);
   const verify = useSet(verifyCatalog$);
-  const pageSignal = useGet(pageSignal$);
-  const signal = sidebarRouter.useSignal() ?? pageSignal;
+  const signal = useViewSignal();
   if (!sessions.length && !pending.length) {
     return <AgentEmpty />;
   }

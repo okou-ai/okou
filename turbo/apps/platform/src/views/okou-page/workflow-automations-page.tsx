@@ -1,7 +1,7 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGoogleRemediation } from "./google-approval.tsx";
 import { selectGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { WorkflowAutomationSummary } from "@okouai/api-contracts/contracts/workflows";
 import {
   CalendarClock,
@@ -430,7 +430,7 @@ export function WorkflowAutomationEnabledSwitch({
   readonly canManage: boolean;
   readonly compact?: boolean;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const pageSignal = useViewSignal();
   const setEnabled = useSet(setWorkflowAutomationEnabled$);
   const changing = useGet(changingAutomations$);
   const upgradeDialogSource = useGet(workflowWebhookUpgradeDialogSource$);

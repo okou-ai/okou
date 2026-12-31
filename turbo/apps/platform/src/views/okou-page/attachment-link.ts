@@ -1,10 +1,9 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { classifyMessageArtifact } from "@okouai/api-contracts/validators/message-artifact";
 import { isArtifactPreviewSupported } from "../../signals/chat-page/artifact-card-signals.ts";
 import type { MouseEvent } from "react";
-import { useLastResolved, useSet, useGet } from "ccstate-react";
+import { useLastResolved, useSet } from "ccstate-react";
 import { artifactDownloadsContract } from "@okouai/api-contracts/client/artifact-downloads";
 import { webFilesContract } from "@okouai/api-contracts/client/web-files";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -12,11 +11,12 @@ import { authenticatedWebFile } from "../../lib/message-url.ts";
 import { resolveApiBase } from "../../signals/api-base.ts";
 import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall.ts";
 import { activateAttachmentLink$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 export function useOpenAttachmentPreview() {
   const open = useSet(openAttachmentLightbox$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   return (input: Parameters<typeof open>[0]) => {
     detach(open(input, signal), Reason.DomCallback);
   };
@@ -36,7 +36,7 @@ export function useAttachmentLink(
 ) {
   const locked = useLastResolved(artifactPaywallLocked$);
   const activate = useSet(activateAttachmentLink$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   if (!file) {
     return null;
   }

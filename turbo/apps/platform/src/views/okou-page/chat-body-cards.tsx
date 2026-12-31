@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ApprovalCard } from "./approval-card.tsx";
 import { useDesktopFileMenu } from "./desktop-menu.ts";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
@@ -8,6 +7,7 @@ import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-body-blocks.ts";
 import type { PlanUpgradeSignals } from "../../signals/chat-page/plan-upgrade-block.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { Reason, detach } from "../../signals/utils.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
 import { ArtifactThumbnailImage } from "./artifact-thumbnail.tsx";
@@ -375,7 +375,7 @@ function ArtifactCardView({
   threadId: string;
   label?: string;
 }) {
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openArtifact = useSet(openMessageAttachment$);
   const preview = (imagePreviewMode?: "sidebar") => {
     return openArtifact(
@@ -451,7 +451,7 @@ function UnavailableActionCard() {
 
 export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
   const { t } = useTranslation();
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const open = useSet(signals.open$);
   const billing = useLastLoadable(billingStatusAsync$);
 

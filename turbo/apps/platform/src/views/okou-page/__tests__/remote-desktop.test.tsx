@@ -4,6 +4,11 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { IrohNetworkStats } from "@okouai/core/node-tunnel/session";
 import { ByteStreamChannel } from "@okouai/core/node-tunnel/v3/mux";
 import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transport.ts";
+import {
+  hasSidebarAgentContent$,
+  pendingAgentHosts$,
+  sidebarAgentSessions$,
+} from "../../../signals/agent-catalog.ts";
 
 import { serveNodeFs } from "../../../__tests__/node-tunnel-fixture.ts";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
@@ -2856,6 +2861,71 @@ test("renaming a computer keeps its live sessions and hiding the page releases t
   await findFastControl("button", "atlas");
   expect(context.mocks.ably.presenceListeners(channel)).toBe(1);
   expect(requests).toHaveLength(2);
+});
+
+test("a single Agent status change updates only that AgentRow without re-rendering AgentRows or sibling rows", async () => {
+  const { status } = agentComputers([
+    liveAgent("atlas", "web", "working"),
+    liveAgent("worker", "jobs", "working"),
+  ]);
+  await openAgentSidebar();
+  const atlasButton = await findFastControl("button", "atlas");
+  const workerButton = await findFastControl("button", "worker");
+  expect(atlasButton).toHaveAccessibleDescription("Working · Build Mac · web");
+  expect(workerButton).toHaveAccessibleDescription(
+    "Working · Build Mac · jobs",
+  );
+
+  const sessions = context.store.get(sidebarAgentSessions$);
+  const atlas = sessions.find((item) => {
+    return item.name === "atlas";
+  })!;
+  const worker = sessions.find((item) => {
+    return item.name === "worker";
+  })!;
+
+  const listChanges = vi.fn<() => void>();
+  const pendingChanges = vi.fn<() => void>();
+  const contentChanges = vi.fn<() => void>();
+  const atlasChanges = vi.fn<() => void>();
+  const workerChanges = vi.fn<() => void>();
+  const stopWatching = [
+    context.store.watch(sidebarAgentSessions$, listChanges),
+    context.store.watch(pendingAgentHosts$, pendingChanges),
+    context.store.watch(hasSidebarAgentContent$, contentChanges),
+    context.store.watch(atlas.row$, atlasChanges),
+    context.store.watch(worker.row$, workerChanges),
+  ];
+  const workerMutations = vi.fn<MutationCallback>();
+  const observer = new MutationObserver(workerMutations);
+  observer.observe(workerButton, {
+    attributes: true,
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  using _cleanup = {
+    [Symbol.dispose]() {
+      observer.disconnect();
+      for (const stop of stopWatching) {
+        stop();
+      }
+    },
+  };
+
+  await status("atlas", "done");
+  await waitFor(() => {
+    expect(atlasButton).toHaveAccessibleDescription("Ready · Build Mac · web");
+  });
+  expect(atlasChanges).toHaveBeenCalledTimes(1);
+  expect(listChanges).not.toHaveBeenCalled();
+  expect(pendingChanges).not.toHaveBeenCalled();
+  expect(contentChanges).not.toHaveBeenCalled();
+  expect(workerChanges).not.toHaveBeenCalled();
+  expect(workerMutations).not.toHaveBeenCalled();
+
+  await status("atlas", "done");
+  expect(atlasChanges).toHaveBeenCalledTimes(1);
 });
 
 test("the Agent sidebar follows the first list and later status on the same subscription", async () => {

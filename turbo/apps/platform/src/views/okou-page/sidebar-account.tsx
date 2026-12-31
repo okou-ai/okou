@@ -1,5 +1,3 @@
-import { sidebarRouter } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { SIDEBAR_IDENTITY_CLASS } from "./sidebar-surface.ts";
 import { managedByDesktop } from "../../lib/desktop-chat.ts";
 import type { ReactNode } from "react";
@@ -54,6 +52,7 @@ import {
   openSettingsDialogAt$,
   type SettingsSection,
 } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import {
   billingStatusAsync$,
@@ -589,8 +588,7 @@ export function useAccountActions(
 ) {
   const openSettings = useSet(openSettingsDialogAt$);
   const openDefaultSettings = useSet(openDefaultSettings$);
-  const pageSignal = useGet(pageSignal$);
-  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
+  const viewSignal = useViewSignal();
   const openAccountSettings = useSet(openClerkAccountSettings$);
   const openClerkAddAccount = useSet(openClerkAddAccount$);
 
@@ -695,8 +693,7 @@ export function AccountDropdown({
     handleOpenModel,
   } = useAccountActions(profile, onAccountAction);
   const refreshAccountMenu = useSet(refreshAccountMenuOnOpen$);
-  const pageSignal = useGet(pageSignal$);
-  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
+  const viewSignal = useViewSignal();
   // The account mark aligns with the rounded-square workspace logo in the rail.
   const avatarShape = "square";
 

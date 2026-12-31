@@ -1,5 +1,3 @@
-import { sidebarRouter } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import type { ReactNode } from "react";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -14,6 +12,7 @@ import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { CircleAlert, Ellipsis } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { builtinPollingOAuthDeviceAuthSlug$ } from "../../signals/okou-page/settings/connectors.ts";
 import { DirectoryRow } from "./workspace-directory-row.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
@@ -100,12 +99,11 @@ export function BuiltinConnectorRow({
   readonly connector: PlatformConnectorCatalogStatusItem;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const page = sidebarRouter.useSignal() ?? pageSignal;
+  const page = useViewSignal();
   const permissions = useSet(manageWorkspacePermissions$);
   const manage = useSet(manageWorkspaceConnector$);
   const { accountConnectHandlers, connecting, reconnect } =
-    useBuiltinConnectorConnectHandlers(page);
+    useBuiltinConnectorConnectHandlers();
   const polling = useGet(builtinPollingOAuthDeviceAuthSlug$);
   const busy = connecting || polling === connector.slug;
   const account = connector.connection;
@@ -187,10 +185,9 @@ export function CustomConnectorRow({
   readonly saved: boolean | undefined;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const page = sidebarRouter.useSignal() ?? pageSignal;
+  const page = useViewSignal();
   const manage = useSet(manageWorkspaceCustomConnector$);
-  const { launch, connecting } = useCustomConnectorAccountConnect(page);
+  const { launch, connecting } = useCustomConnectorAccountConnect();
   const canEdit = canEditCustomConnector(connector);
   const connect = () => {
     launch(connector, { kind: "add" });

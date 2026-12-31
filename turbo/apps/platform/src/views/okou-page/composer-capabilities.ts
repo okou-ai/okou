@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { activateComposerCapability$ } from "../../signals/okou-page/slash-actions.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +10,7 @@ import { unifiedBuildHome$ } from "../../signals/external/feature-switch.ts";
 import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
 import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 /** Create's choices and Workflow's kinds, in the order the home and its tray offer them. */
@@ -48,7 +48,7 @@ export function useComposerCapabilities(
 ) {
   const { t } = useTranslation();
   const activateCapability = useSet(activateComposerCapability$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const labels = {
     search: t(($) => {
       return $.chat.capabilityHome.search.title;

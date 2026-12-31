@@ -7,6 +7,7 @@ import {
   type AgentComputer,
   type AgentSessionRow,
   type AgentSessionSignals,
+  type PendingAgentHost,
 } from "./agent-device.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
@@ -81,14 +82,20 @@ export const catalogComputers$ = computed((get) => {
   });
 });
 
-export const pendingAgentHosts$ = computed((get) => {
-  if (get(sidebarQuery$).trim()) {
-    return [];
-  }
-  return get(catalogComputers$).filter((host) => {
-    return typeof host.reading === "string";
-  });
-});
+export const pendingAgentHosts$ = computed(
+  (get): readonly PendingAgentHost[] => {
+    if (
+      get(directory$)?.owner !== get(authenticatedSessionKey$) ||
+      get(sidebarQuery$).trim()
+    ) {
+      return [];
+    }
+    return [...get(computers$).values()].flatMap((computer) => {
+      const pending = get(computer.pending$);
+      return pending ? [pending] : [];
+    });
+  },
+);
 
 export function catalogRows(host: AgentComputer) {
   return typeof host.reading === "string" ? [] : host.reading;

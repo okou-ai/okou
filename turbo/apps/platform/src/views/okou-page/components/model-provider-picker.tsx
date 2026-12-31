@@ -1,4 +1,4 @@
-import { pageSignal$ } from "../../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { LoadingSkeleton } from "../../components/loading-skeleton.tsx";
 import {
   isAutoSelectedModel,
@@ -21,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui";
-import { useLastLoadable, useLastResolved, useGet } from "ccstate-react";
+import { useLastLoadable, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Check, Cpu } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
@@ -312,7 +312,7 @@ export function resolveModelFirstModelPickerState({
 
 export function useExplicitModelSelectionChange(target: ModelSelectionTarget) {
   const [result, commit] = useLoadableSet(commitExplicitModelSelection$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return {
     selecting: result.state === "loading",
     select: (selection: ModelProviderSelection | null) => {

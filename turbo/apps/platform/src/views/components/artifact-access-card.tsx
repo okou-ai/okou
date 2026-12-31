@@ -1,11 +1,11 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { Button } from "@okouai/ui";
-import { useLastResolved, useGet } from "ccstate-react";
+import { useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { ArrowRightLeft, LogIn } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { currentUserInfo$ } from "../../signals/auth.ts";
 import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { signInToSharedArtifact$ } from "../../signals/shared-artifact-page.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ResourceAccessCard } from "./resource-access-card.tsx";
@@ -13,7 +13,7 @@ import { ResourceAccessCard } from "./resource-access-card.tsx";
 export function ArtifactAccessCard() {
   const { t } = useTranslation();
   const user = useLastResolved(currentUserInfo$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [accessLoadable, openAccess] = useLoadableSet(
     user ? openClerkAddAccount$ : signInToSharedArtifact$,
   );

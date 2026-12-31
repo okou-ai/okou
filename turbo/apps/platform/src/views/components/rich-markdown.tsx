@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useDesktopFileMenu } from "../okou-page/desktop-menu.ts";
 import {
   MediaQuoteButton,
@@ -45,6 +44,7 @@ import { openMessageAttachment$ } from "../../signals/okou-page/markdown-artifac
 import { detach, Reason } from "../../signals/utils.ts";
 import { isPresentationUpgradeLink } from "../../signals/chat-page/plan-upgrade-block.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import type { HostedSiteCard } from "../../signals/hosted-site-card.ts";
@@ -345,7 +345,7 @@ function ArtifactLinkIcon({
 
 function PresentationUpgradeLink({ children, ...props }: MarkdownAnchorProps) {
   const { t } = useTranslation();
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openPlans = useSet(openSettingsBillingPlansDialog$);
   return (
     <PlainLink
@@ -380,7 +380,7 @@ function ArtifactTextLink({
 }: MarkdownAnchorProps & {
   card: Extract<MarkdownCardRef, { kind: "artifact" }>;
 }) {
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openArtifact = useSet(openMessageAttachment$);
   const menu = useDesktopFileMenu();
   const display = useLastResolved(card.signals.descriptor$) ?? card.signals;
@@ -542,7 +542,7 @@ function ArtifactImage({
   insideLink?: boolean;
 }) {
   const src = useLastResolved(card.signals.thumbnailUrl$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openArtifact = useSet(openMessageAttachment$);
   return (
     <MediaImage
@@ -742,7 +742,7 @@ function LinkedArtifactImage({
 }) {
   const thumbnail = useLoadable(signals.thumbnailUrl$);
   const openPreview = useSet(signals.openPreview$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <MediaImage
       src={thumbnail.state === "hasData" ? thumbnail.data : undefined}
@@ -792,7 +792,7 @@ function SharedThreadArtifactLink({
   readonly children?: ReactNode;
 } & MarkdownAnchorProps) {
   const openPreview = useSet(signals.openPreview$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <PlainLink
       {...rest}
@@ -821,7 +821,7 @@ export function SharedThreadArtifactCard({
   const { t } = useTranslation();
   const resourceUrl = useLoadable(signals.resourceUrl$);
   const openPreview = useSet(signals.openPreview$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const title =
     signals.kind === "html"
       ? fallbackHtmlPreviewTitle(label.trim() || signals.filename, signals.url)

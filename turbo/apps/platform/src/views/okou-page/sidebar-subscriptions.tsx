@@ -1,5 +1,3 @@
-import { sidebarRouter } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   useGet,
@@ -34,6 +32,7 @@ import {
   accountMenuCodexResetDialog$,
   setAccountMenuCodexResetDialog$,
 } from "../../signals/okou-page/settings/personal-model-providers.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
@@ -425,8 +424,7 @@ export function AccountCodexResetDialog() {
   const [reset, confirmReset] = useLoadableSet(
     confirmAccountMenuCodexUsageReset$,
   );
-  const pageSignal = useGet(pageSignal$);
-  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
+  const viewSignal = useViewSignal();
 
   return (
     <CodexResetUsageDialog

@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { ReactNode } from "react";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -21,6 +20,7 @@ import {
   type ComposerTool,
   type ComposerDataFamily,
 } from "../../signals/okou-page/composer-tools.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { isExploreTask } from "./composer-capabilities.ts";
 import { getToolCapabilityIcon } from "../components/tool-capability-icons.ts";
@@ -58,7 +58,7 @@ function ToolRow({
   const enabled = useLastLoadable(tool.enabled$);
   const save = useLoadable(tool.save$);
   const update = useSet(tool.update$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const pending = save.state === "loading";
   const Icon = getToolCapabilityIcon(tool.toolId);
   return (
@@ -186,7 +186,7 @@ function ToolsContent() {
 
 function ToolsPopover() {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const startDiscovery = useSet(startComposerToolsDiscovery$);
   return (
     <Popover

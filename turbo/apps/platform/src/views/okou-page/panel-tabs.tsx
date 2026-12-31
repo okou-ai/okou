@@ -1,4 +1,4 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
@@ -71,7 +71,7 @@ export const panelTabIcons = {
 
 export function useClosePanelTab() {
   const close = useSet(closePanelTab$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   return (tab: PanelTab, trigger: HTMLElement) => {
     detach(close(tab, trigger, signal), Reason.DomCallback);
   };

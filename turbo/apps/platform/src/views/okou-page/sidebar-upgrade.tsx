@@ -1,10 +1,9 @@
-import { sidebarRouter } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { surfaceVariants } from "@okouai/ui";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { ChevronRight, Coins } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { planProImg, planTeamImg } from "./platform-assets.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
@@ -186,8 +185,7 @@ export function SidebarUpgradeCard({
 }) {
   const refreshLayoutRef = useSet(useGet(chatListBindings$).layoutRef$);
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
+  const viewSignal = useViewSignal();
   const orgLoadable = useLastLoadable(org$);
   const billingLoadable = useLastLoadable(billingStatusAsync$);
   const usdWholeFormat = useGet(usdWholeFormat$);

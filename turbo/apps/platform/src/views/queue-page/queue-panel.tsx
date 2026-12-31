@@ -47,6 +47,10 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { startQueuePlanUpgrade$ } from "../../signals/queue-page/queue-plan-upgrade.ts";
 import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
 import {
+  useViewSignal,
+  ViewLifetime,
+} from "@okouai/ui/components/ui/view-lifetime";
+import {
   usdFormat$,
   usdWholeFormat$,
 } from "../../signals/locale-formatters.ts";
@@ -473,8 +477,7 @@ function ConcurrencyPurchaseCardMount({
 }: {
   readonly showStatus: boolean;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const viewSignal = useGet(computerCapacityDialog$) ?? pageSignal;
+  const viewSignal = useViewSignal();
   const [checkoutLoadable, checkout] = useLoadableSet(
     startConcurrencyCheckout$,
   );
@@ -576,8 +579,8 @@ const tierColor = "text-[#D27939]";
 
 function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
   const { t } = useTranslation();
+  const viewSignal = useViewSignal();
   const pageSignal = useGet(pageSignal$);
-  const viewSignal = useGet(computerCapacityDialog$) ?? pageSignal;
   const [planCheckoutLoadable, checkout] = useLoadableSet(
     startQueuePlanUpgrade$,
   );
@@ -663,7 +666,11 @@ export function ComputerCapacityDialog({
             })}
           </DialogDescription>
         </DialogHeader>
-        {usage && dialog && <QueueOffers tier={usage.tier} />}
+        {usage && dialog && (
+          <ViewLifetime value={dialog}>
+            <QueueOffers tier={usage.tier} />
+          </ViewLifetime>
+        )}
       </DialogContent>
     </Dialog>
   );

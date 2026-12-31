@@ -1,11 +1,11 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { Checkbox, PopoverItem } from "@okouai/ui";
-import { useSet, useGet } from "ccstate-react";
+import { useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Globe, Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { listChromeProfiles$ } from "../../signals/node-tunnel-transport.ts";
 import type { DeviceChip } from "../../signals/okou-page/composer-device-mention-node.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 export function ChromeProfilePicker({
@@ -16,7 +16,7 @@ export function ChromeProfilePicker({
   readonly deviceId: string;
 }) {
   const { t } = useTranslation();
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const [result, load] = useLoadableSet(listChromeProfiles$);
   const select = useSet(chip.selectProfiles$);
   const profiles =

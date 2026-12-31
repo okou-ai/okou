@@ -1,5 +1,3 @@
-import { sidebarRouter } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronRight, History, Laptop, Plus } from "lucide-react";
@@ -15,6 +13,7 @@ import {
   DialogTitle,
   Skeleton,
 } from "@okouai/ui";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { agentLauncher } from "../../signals/agent-launcher.ts";
 import {
   agentSearch$,
@@ -176,8 +175,7 @@ function ComputerRow({
   const host = useDeviceHost(target.connection);
   const offline = host?.status === "offline";
   const pick = useSet(agentLauncher.pick$);
-  const pageSignal = useGet(pageSignal$);
-  const signal = sidebarRouter.useSignal() ?? pageSignal;
+  const signal = useViewSignal();
   return (
     <Button
       variant="quiet"
@@ -317,8 +315,7 @@ function Preparation() {
   const dialog = useGet(agentLauncher.draft$);
   const setup = useSet(agentLauncher.installOptions$);
   const pick = useSet(agentLauncher.pick$);
-  const pageSignal = useGet(pageSignal$);
-  const signal = sidebarRouter.useSignal() ?? pageSignal;
+  const signal = useViewSignal();
   if (!target) {
     return <ComputerPicker />;
   }

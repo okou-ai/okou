@@ -15,8 +15,7 @@ export default [
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: [
-      "src/components/ui/tabs.tsx",
-      "src/components/ui/segment-control.tsx",
+      "src/components/ui/view-lifetime.tsx",
       "src/components/ui/dialog.tsx",
       "src/components/ui/tooltip.tsx",
     ],

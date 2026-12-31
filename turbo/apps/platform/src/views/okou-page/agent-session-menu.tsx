@@ -1,5 +1,3 @@
-import { sidebarRouter } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   Button,
   cn,
@@ -129,8 +128,7 @@ function AgentSessionGroup({
   readonly offline: boolean;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const signal = sidebarRouter.useSignal() ?? pageSignal;
+  const signal = useViewSignal();
   const verify = useSet(verifyCatalog$);
   const open = useSet(openCatalogSession$);
   const panel = useSet(openThreadRemote$);

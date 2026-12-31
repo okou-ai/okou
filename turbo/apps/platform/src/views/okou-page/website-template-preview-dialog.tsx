@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   Dialog,
   DialogContent,
@@ -15,6 +14,7 @@ import {
   WEBSITE_PREVIEW_PLACEHOLDER_SIZE,
   websitePreview,
 } from "./composer-template-catalog.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 
@@ -40,7 +40,7 @@ function WebsiteTemplatePreviewDialog({
   const confirmPreview = useSet(
     signals.template.confirmWebsiteTemplatePreview$,
   );
-  const lifetime = useGet(pageSignal$);
+  const lifetime = useViewSignal();
   const isReference = "referencePrompt" in item;
   const { examplePrompt } = item;
   const placeholderUrl = r2ImageTransformUrl(

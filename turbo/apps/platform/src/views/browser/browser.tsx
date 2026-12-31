@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { ReactNode } from "react";
 import { Field } from "@base-ui/react/field";
 import { flushSync } from "react-dom";
@@ -63,6 +62,7 @@ import type {
   ViewerTransport,
   WindowSizeSync,
 } from "../../signals/browser/viewer/types.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { Reason } from "../../signals/utils.ts";
 import { detachBrowser as detach } from "../../signals/browser/reporting.ts";
 import {
@@ -108,7 +108,7 @@ function BrowserSettings({
   readonly disabled: boolean;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   // Keep the request owner mounted when the menu closes.
   const [captureOperation, changeCapture] = useLoadableSet(
     signals.changeCapture$,
@@ -880,7 +880,7 @@ function BrowserNavigation({
   const { t } = useTranslation();
   const streaming = useGet(signals.streaming$);
   const canSubmitAddress = useGet(signals.canSubmitAddress$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [operation, navigate] = useLoadableSet(signals.navigate$);
   const navigating = operation.state === "loading";
   return (
@@ -971,7 +971,7 @@ function BrowserTab({
   const { t } = useTranslation();
   const tabsDisabled = useGet(signals.tabsDisabled$);
   const canMutateTabs = useGet(signals.canMutateTabs$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [closeOperation, closeTab] = useLoadableSet(signals.closeTab$);
   const closing = closeOperation.state === "loading";
   const triggerDisabled = tabsDisabled || selecting || closing;
@@ -1302,7 +1302,7 @@ function BrowserRecoveryActions({
 }) {
   const { t } = useTranslation();
   const controls = useGet(signals.controls$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { pending, retryImage, reconnect, navigate } = recovery;
   return (
     <>
@@ -1457,7 +1457,7 @@ function BrowserStatus({
 function BrowserClipboard({ signals }: { readonly signals: BrowserSignals }) {
   const { t } = useTranslation();
   const clipboard = useGet(signals.clipboardRecovery$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [copyOperation, copyClipboard] = useLoadableSet(signals.copyClipboard$);
   const dismiss = useSet(signals.dismissClipboardRecovery$);
   if (!clipboard) {
@@ -1659,7 +1659,7 @@ export function Browser({
 }) {
   const { t } = useTranslation();
   const selectedTabId = useGet(signals.selectedTabId$);
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const rootRef = useSet(signals.refs.root$);
   const [selectOperation, selectTab] = useLoadableSet(signals.selectTab$);
   // Both New tab entry points share one request owner to prevent duplicate creation.

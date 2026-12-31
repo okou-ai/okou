@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -30,6 +29,7 @@ import {
   suggestionDirectionPanelOnRef$,
   unfoldSuggestionDirection$,
 } from "../../signals/okou-page/agent-suggestions.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -185,7 +185,7 @@ function SuggestionSaveError({
   const result = useLoadable(entry.result$);
   const rootSignal = useGet(rootSignal$);
   const retry = useSet(retryAgentSuggestion$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   if (result.state !== "hasError") {
     return null;
   }
@@ -299,7 +299,7 @@ function SuggestionDirection({
   const open = useSet(openSuggestionDirection$);
   const unfold = useSet(unfoldSuggestionDirection$);
   const panelRef = useSet(suggestionDirectionPanelOnRef$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const mine = itemId === entry.item.id;
   const composer = mine && prepared.state === "hasData" ? prepared.data : null;
   const failed = mine && prepared.state === "hasError";
@@ -464,7 +464,7 @@ export function AgentSuggestionCard({
   const { item } = entry;
   const rootSignal = useGet(rootSignal$);
   const start = useSet(startAgentSuggestion$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   return (
     <article
       aria-labelledby={`suggestion-title-${item.id}`}
@@ -548,7 +548,7 @@ function SuggestionFeedback({
   readonly entry: AgentSuggestionEntry;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const submitFeedback = useSet(submitSuggestionFeedbackWithUndo$);
   const feedbackActions = [

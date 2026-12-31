@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useAttachmentLink } from "./attachment-link.ts";
 import type { ComponentProps, ReactElement } from "react";
 import { Check, Download, ExternalLink, Eye, Link2 } from "lucide-react";
@@ -40,6 +39,7 @@ import {
   downloadArtifactHoverCard$,
   openArtifactHoverCardPreview$,
 } from "../../signals/okou-page/markdown-artifact-preview.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ArtifactDownloadMenu,
@@ -258,7 +258,7 @@ function ArtifactHoverCardCopyButton({
   readonly copyTarget: string;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const copyLink = useSet(copyArtifactHoverCardLink$);
   const copiedUrl = useGet(copiedArtifactHoverCardUrl$);
   const copied = copiedUrl === copyTarget;
@@ -394,7 +394,7 @@ function ArtifactLinkHoverCardBody({
   readonly hoverCardKey: string;
   readonly label?: string;
 }) {
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openArtifactPreview = useSet(openArtifactHoverCardPreview$);
   const closeHoverCard = useSet(closeArtifactHoverCard$);
   const downloadHoverCard = useSet(downloadArtifactHoverCard$);
@@ -517,7 +517,7 @@ export function ArtifactLinkHoverCard({
   readonly label?: string;
   readonly trigger: ReactElement;
 }) {
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const activeKey = useGet(activeArtifactHoverCardKey$);
   const openHoverCard = useSet(openArtifactHoverCard$);
   const closeHoverCard = useSet(closeArtifactHoverCard$);

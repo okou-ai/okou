@@ -1,4 +1,3 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -10,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@okouai/ui";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   type Review,
   answerDriveReview$,
@@ -29,7 +29,7 @@ function DriveReview({ review }: { readonly review: Review }) {
   const answer = useSet(answerDriveReview$);
   const [operation, authorize] = useLoadableSet(authorizeDriveReview$);
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const connecting = operation.state === "loading";
   const email = review.kind === "google" ? review.approval.email : review.email;
   const title =

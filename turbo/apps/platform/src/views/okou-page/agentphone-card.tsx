@@ -1,11 +1,10 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   ChannelConnectButton,
   WorksChannelCardContent,
 } from "./components/works-channel-card-content.tsx";
 import { ConnectedIndicator } from "./components/connected-indicator.tsx";
 import { ProviderCardMenu } from "./components/provider-card-menu.tsx";
-import { useLastLoadable, useGet } from "ccstate-react";
+import { useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { surfaceVariants } from "@okouai/ui";
 import {
@@ -15,6 +14,7 @@ import {
   TooltipTrigger,
 } from "@okouai/ui/components/ui/tooltip";
 import { useTranslation } from "react-i18next";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   agentPhoneLinkStatus$,
   openAgentPhoneConnection$,
@@ -63,7 +63,7 @@ export function AgentPhoneCard() {
   const [disconnectLoadable, disconnect] = useLoadableSet(
     disconnectAgentPhone$,
   );
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const status =
     statusLoadable.state === "hasData" ? statusLoadable.data : null;
   const agentPhoneNumber = status?.agentPhoneNumber ?? null;

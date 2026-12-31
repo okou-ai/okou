@@ -1,4 +1,4 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { ReactNode } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -438,7 +438,7 @@ function ActivationStep({
   readonly activeUrl: string | null;
 }) {
   const copy = useSet(session.domains.copy$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   return (
     <TimelineStep state={activeUrl ? "complete" : "waiting"} last>
       <h4

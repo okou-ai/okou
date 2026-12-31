@@ -32,6 +32,7 @@ import {
 } from "../../signals/artifact-deletion.ts";
 import { artifactLibraryViewport } from "../../signals/artifacts-page/artifact-library-viewport.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ArtifactActionTooltip,
@@ -63,7 +64,7 @@ export function ArtifactMoreMenu({
 }) {
   const { t } = useTranslation();
   const request = useSet(requestArtifactDeletion$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const label = t(($) => {
     return $.artifacts.actions.more;
   });
@@ -189,7 +190,7 @@ export function ArtifactDeleteButton({
     favoriteUrl,
   );
   const request = useSet(requestArtifactDeletion$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const menu = useArtifactPanelMenu("more");
   const loading = origin !== "page" && (pending || favoritePending);
   if (!target && !favorite && !loading) {
@@ -255,7 +256,7 @@ function ArtifactDeleteConfirmation({
   readonly target: DeletionTarget;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const pageSignal = useGet(pageSignal$);
   const close = useSet(closeArtifactDeletion$);
   const [deletion, confirm] = useLoadableSet(deleteArtifact$);

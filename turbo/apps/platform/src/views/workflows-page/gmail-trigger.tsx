@@ -1,9 +1,9 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGoogleRemediation } from "../okou-page/google-approval.tsx";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, Skeleton } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   enableGmailTrigger,
@@ -121,7 +121,7 @@ function EnableGmailTrigger({
   readonly automationId: string;
 }) {
   const { t } = useTranslation();
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const close = useSet(closeGmailEnable$);
   const [loading, save] = useLoadableSet(setWorkflowAutomationEnabled$);
   const busy = loading.state === "loading";

@@ -1,5 +1,3 @@
-import { panelRouter } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { AppWindow, AppWindowMac, Loader2, Play } from "lucide-react";
@@ -20,6 +18,7 @@ import {
 } from "../../signals/chat-page/browser-session-block.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Browser, BrowserLoadingStatus } from "../browser/browser.tsx";
 
@@ -319,8 +318,7 @@ function BrowserSessionPanelContent({
     true;
   const [startOperation, start] = useLoadableSet(signals.start$);
   const starting = startOperation.state === "loading";
-  const pageSignal = useGet(pageSignal$);
-  const viewSignal = panelRouter.useSignal() ?? pageSignal;
+  const viewSignal = useViewSignal();
 
   if (
     connection.state === "hasData" &&

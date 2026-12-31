@@ -23,15 +23,15 @@ export type AgentSessionRow = AgentSummary & {
   computer: string;
   key: string;
 };
+export type PendingAgentHost = {
+  id: string;
+  name: string;
+  reading: "subscribing" | "offline" | "disconnected" | "verify";
+};
 export type AgentComputer = {
   id: string;
   name: string;
-  reading:
-    | readonly AgentSessionRow[]
-    | "subscribing"
-    | "offline"
-    | "disconnected"
-    | "verify";
+  reading: readonly AgentSessionRow[] | PendingAgentHost["reading"];
 };
 
 function sameSummary(a: AgentSummary, b: AgentSummary) {
@@ -195,6 +195,16 @@ export function createAgentDeviceSignals({
       reading: phase === "live" ? get(sessions.list$) : phase,
     };
   });
+  const pending$ = computed((get): PendingAgentHost | null => {
+    const name = get(name$);
+    const availability = get(availability$);
+    if (availability !== "online") {
+      return { id, name, reading: availability };
+    }
+    const stream = get(stream$);
+    const phase = stream ? get(stream.phase$) : "subscribing";
+    return phase === "live" ? null : { id, name, reading: phase };
+  });
   const sessions$ = computed((get): readonly AgentSessionSignals[] => {
     if (get(availability$) !== "online") {
       return [];
@@ -280,6 +290,15 @@ export function createAgentDeviceSignals({
       presence.clientId === target.clientId
     );
   }
-  return { matches, host$, sessions$, setup$, reconcile$, verified$, cleanup$ };
+  return {
+    matches,
+    host$,
+    pending$,
+    sessions$,
+    setup$,
+    reconcile$,
+    verified$,
+    cleanup$,
+  };
 }
 export type AgentDeviceSignals = ReturnType<typeof createAgentDeviceSignals>;
