@@ -26,9 +26,7 @@ export const setAgentPhoneConnectDialogOpen$ = command(
 export const agentPhoneLinkStatus$ = computed(
   async (get): Promise<AgentPhoneLinkStatusResponse> => {
     get(internalReload$);
-    const client = get(apiClient$)(integrationsAgentPhoneContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsAgentPhoneContract);
     const result = await accept(client.getLinkStatus({ headers: {} }), [200]);
     return result.body;
   },
@@ -36,9 +34,7 @@ export const agentPhoneLinkStatus$ = computed(
 
 export const createAgentPhoneLinkCode$ = command(
   async ({ get }, signal: AbortSignal): Promise<AgentPhoneLinkCodeResponse> => {
-    const client = get(apiClient$)(integrationsAgentPhoneContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsAgentPhoneContract);
     const result = await accept(
       client.createLinkCode({
         headers: {},
@@ -100,9 +96,7 @@ export const subscribeAgentPhoneChanged$ = command(
 
 export const disconnectAgentPhone$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    const client = get(apiClient$)(integrationsAgentPhoneContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsAgentPhoneContract);
     await accept(
       client.unlink({
         headers: {},

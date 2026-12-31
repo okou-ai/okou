@@ -36,9 +36,7 @@ export const closeClaudeCodeDeviceAuthDialogPersonal$ = dialog.close$;
 
 const start$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    const client = get(apiClient$)(claudeCodeDeviceAuthContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(claudeCodeDeviceAuthContract);
     const { body } = await accept(
       client.start({
         body: get(dialog.requestBody$),
@@ -126,9 +124,7 @@ export const submitClaudeCodeDeviceAuthPersonal$ = command(
     // Editing the code replaces the form, but only a new session replaces its start.
     const session = get(dialog.operation$);
     set(dialog.showPending$, { ...current, errorMessage: null });
-    const client = get(apiClient$)(claudeCodeDeviceAuthContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(claudeCodeDeviceAuthContract);
     const completed = await accept(
       client.complete({
         body: {

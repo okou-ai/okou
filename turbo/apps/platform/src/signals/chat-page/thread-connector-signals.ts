@@ -1,75 +1,14 @@
-import {
-  localAccountPolicies,
-  localConnectorAccounts$,
-} from "../connector-directory.ts";
-import { inspectBuiltinAccounts } from "../builtin-account-setup.ts";
-import { command, computed, state, type State } from "ccstate";
-import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
+import { command, computed, state } from "ccstate";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { connectorChangeTarget } from "../connector-change.ts";
-import {
-  connectorCatalogItemBySlug,
-  withMemberAccount,
-} from "../external/connectors.ts";
-import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
+import { connectorCatalogItemBySlug } from "../external/connectors.ts";
+import { setAblyPayloadLoop$ } from "../realtime.ts";
 
-function targetDefaultAccount(
-  target: ConnectorAccountTarget,
-  reloadVersion$: State<number>,
-) {
-  return computed(async (get) => {
-    get(reloadVersion$);
-    if (target.kind === "builtin") {
-      const local = await get(localConnectorAccounts$);
-      if (local) {
-        const rows = local.filter((row) => {
-          return row.connectorSlug === target.connectorSlug;
-        });
-        const current = rows.find((row) => {
-          return row.isDefault;
-        });
-        if (!current) {
-          return rows.length ? undefined : null;
-        }
-        const checked = await inspectBuiltinAccounts(get(apiClient$), [
-          current,
-        ]);
-        if (checked) {
-          return checked.get(current.id);
-        }
-      }
-    }
-    const result = await accept(
-      get(apiClient$)(connectorAccountsContract).connections({
-        query: {
-          ...target,
-          limit: 1,
-          ...(target.kind === "builtin"
-            ? { includeScopeMismatch: "true" as const }
-            : {}),
-        },
-      }),
-      [200, 404],
-    );
-    // A missing target or a list without a default cannot be treated as a first connection.
-    if (
-      result.status === 404 ||
-      (!result.body.defaultConnection && result.body.connections.length > 0)
-    ) {
-      return undefined;
-    }
-    return result.body.defaultConnection;
-  });
-}
-
-function createTargetSignals(
-  target: ConnectorAccountTarget,
-  accessReload$: State<number>,
-) {
+function createTargetSignals(target: ConnectorAccountTarget) {
   const reloadVersion$ = state(0);
   const invalidate$ = command(({ set }) => {
     set(reloadVersion$, (version) => {
@@ -80,46 +19,6 @@ function createTargetSignals(
     target.kind === "builtin"
       ? connectorCatalogItemBySlug(target.connectorSlug, reloadVersion$)
       : undefined;
-  const defaultAccount$ = targetDefaultAccount(target, reloadVersion$);
-  const catalogItem$ = computed(async (get) => {
-    const definition = definition$ && (await get(definition$));
-    if (!definition) {
-      return null;
-    }
-    const account = await get(defaultAccount$);
-    return account === undefined
-      ? null
-      : withMemberAccount(definition, account);
-  });
-  const policies$ = computed(async (get) => {
-    get(reloadVersion$);
-    get(accessReload$);
-    if (target.kind === "builtin") {
-      const localAccounts = await get(localConnectorAccounts$);
-      if (localAccounts) {
-        return new Map(
-          localAccountPolicies(localAccounts, target.connectorSlug).map(
-            (policy) => {
-              return [policy.connectionId, policy.enabled] as const;
-            },
-          ),
-        );
-      }
-    }
-    const result = await accept(
-      get(apiClient$)(chatConnectorAccessContract).accountPolicies({
-        query: target,
-      }),
-      [200, 404],
-    );
-    return new Map(
-      result.status === 200
-        ? result.body.map((policy) => {
-            return [policy.connectionId.toLowerCase(), policy.enabled] as const;
-          })
-        : [],
-    );
-  });
 
   function createConnectionSignals(connectionId: string) {
     const connection$ = computed(async (get) => {
@@ -141,10 +40,7 @@ function createTargetSignals(
       }
       return result.body;
     });
-    const allowed$ = computed(async (get) => {
-      return (await get(policies$)).get(connectionId);
-    });
-    return { connection$, allowed$ };
+    return { connection$ };
   }
 
   const connections = new Map<
@@ -165,9 +61,7 @@ function createTargetSignals(
       return get(reloadVersion$);
     }),
     invalidate$,
-    defaultAccount$,
     definition$,
-    catalogItem$,
     connection,
   };
 }
@@ -176,12 +70,11 @@ function createTargetSignals(
 // for connectors that this thread has not used.
 export function createThreadConnectorSignals() {
   const targets = new Map<string, ReturnType<typeof createTargetSignals>>();
-  const accessReload$ = state(0);
   function target(value: ConnectorAccountTarget) {
     const key = connectorAccountTargetKey(value).toLowerCase();
     let signals = targets.get(key);
     if (!signals) {
-      signals = createTargetSignals(value, accessReload$);
+      signals = createTargetSignals(value);
       targets.set(key, signals);
     }
     return signals;
@@ -193,12 +86,6 @@ export function createThreadConnectorSignals() {
     if (signals) {
       set(signals.invalidate$);
     }
-    return false;
-  });
-  const accessChanged$ = command(({ set }) => {
-    set(accessReload$, (version) => {
-      return version + 1;
-    });
     return false;
   });
   const subscribed$ = state(false);
@@ -221,18 +108,7 @@ export function createThreadConnectorSignals() {
       signal,
     );
   });
-  const subscribeAccess$ = command(({ set }, signal: AbortSignal) => {
-    set(
-      setAblyLoop$,
-      {
-        scope: "member",
-        topic: "connectorAccountAccessChanged",
-        loopCommand$: accessChanged$,
-      },
-      signal,
-    );
-  });
-  return { target, subscribe$, subscribeAccess$ };
+  return { target, subscribe$ };
 }
 
 export type ThreadConnectorSignals = ReturnType<

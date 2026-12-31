@@ -22,9 +22,7 @@ export const githubConnectLinkStatus$ = computed(
       return null;
     }
 
-    const client = get(apiClient$)(integrationsGithubContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsGithubContract);
     const result = await accept(
       client.getInstallation({ headers: {} }),
       [200, 404],
@@ -69,9 +67,7 @@ export const connectGithubMentionAccount$ = command(
       return null;
     }
 
-    const client = get(apiClient$)(integrationsGithubContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsGithubContract);
     await accept(
       client.connectUser({
         headers: {},

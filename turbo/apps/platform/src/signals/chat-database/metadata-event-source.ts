@@ -9,7 +9,7 @@ import { chatThreadSnapshotArchiveSchema } from "@okouai/api-contracts/validator
 import type { IDBPDatabase } from "idb";
 
 import { fetchStartupResource } from "../../lib/resource-fetch.ts";
-import type { ApiClientFactory } from "../api-client.ts";
+import type { ChatDatabaseClientFactory } from "./runtime.ts";
 import { createStrictIdbChatThreadEventStores } from "../external/idb-chat-thread-event-store.ts";
 import { createIdbProjectEventStores } from "../external/idb-project-event-store.ts";
 import {
@@ -55,7 +55,9 @@ export interface MetadataEventRemoteState<
   readonly newEvents: readonly TEvent[];
 }
 
-export function createProjectEventSource(createClient: ApiClientFactory) {
+export function createProjectEventSource(
+  createClient: ChatDatabaseClientFactory,
+) {
   const client = createClient(projectsContract);
   return {
     dataset: "project-event" as const,
@@ -105,7 +107,9 @@ export function createProjectEventSource(createClient: ApiClientFactory) {
   };
 }
 
-export function createChatThreadEventSource(createClient: ApiClientFactory) {
+export function createChatThreadEventSource(
+  createClient: ChatDatabaseClientFactory,
+) {
   const client = createClient(chatThreadsContract);
   return {
     dataset: "chat-thread-event" as const,

@@ -218,9 +218,7 @@ export const updateUserModelPreference$ = command(
     signal: AbortSignal,
   ): Promise<UserModelPreferenceResponse> => {
     const createClient = get(apiClient$);
-    const client = createClient(userModelPreferenceContract, {
-      apiBase: "api",
-    });
+    const client = createClient(userModelPreferenceContract);
     const result = await accept(
       client.update({
         body: update,

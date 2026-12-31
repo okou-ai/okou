@@ -38,10 +38,9 @@ import {
 } from "../okou-page/settings/custom-connectors.ts";
 import { createConnectorAccountListSignals } from "../okou-page/connector-accounts.ts";
 
-const directedConnectAccounts = createConnectorAccountListSignals({
-  includeBuiltinScopeMismatch: true,
-  refreshVersion$: builtinConnectorsReloadVersion$,
-});
+const directedConnectAccounts = createConnectorAccountListSignals(
+  builtinConnectorsReloadVersion$,
+);
 const directedConnectAccounts$ = directedConnectAccounts.accounts$;
 export const reloadDirectedConnectAccounts$ = directedConnectAccounts.reload$;
 

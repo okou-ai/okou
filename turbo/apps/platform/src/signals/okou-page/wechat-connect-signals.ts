@@ -18,9 +18,7 @@ export const wechatConnectPageStatus$ = computed(async (get) => {
     if (!token || token.length > 1024) {
       return { kind: "invalid" } as const;
     }
-    const client = get(apiClient$)(integrationsWechatContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsWechatContract);
     const result = await accept(
       client.reconnectStatus({ headers: {}, query: { token } }),
       [200],
@@ -44,9 +42,7 @@ export const reconnectWechat$ = command(
     if (!token) {
       throw new Error("Missing WeChat reconnect link");
     }
-    const client = get(apiClient$)(integrationsWechatContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsWechatContract);
     await accept(
       client.reconnect({
         headers: {},

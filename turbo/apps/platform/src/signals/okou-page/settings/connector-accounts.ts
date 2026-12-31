@@ -189,9 +189,7 @@ export async function readConnectorOAuthCompletion(
   return result.body.connectionId;
 }
 
-export const settingsConnectorAccounts = createConnectorAccountListSignals({
-  includeBuiltinScopeMismatch: true,
-});
+export const settingsConnectorAccounts = createConnectorAccountListSignals();
 
 export function createConnectorAccountAccessSettingsSignals(
   target: ConnectorAccountTarget,

@@ -33,9 +33,7 @@ export const featureSwitches$ = computed(async (get) => {
     return EMPTY_FEATURE_SWITCHES;
   }
 
-  const client = createClient(featureSwitchesContract, {
-    apiBase: "api",
-  });
+  const client = createClient(featureSwitchesContract);
   const result = await accept(client.enabled(), [200]);
   return buildFeatureStates(result.body.enabled);
 });
@@ -118,9 +116,7 @@ export const setFeatureSwitch$ = command(
     overrides: Partial<Record<FeatureSwitchKey, boolean>>,
     signal: AbortSignal,
   ) => {
-    const client = get(apiClient$)(featureSwitchesContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(featureSwitchesContract);
     signal.throwIfAborted();
     await accept(
       client.update({
@@ -137,9 +133,7 @@ export const setFeatureSwitch$ = command(
 
 export const resetFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const client = get(apiClient$)(featureSwitchesContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(featureSwitchesContract);
     signal.throwIfAborted();
     await accept(client.delete({ fetchOptions: { signal } }), [200]);
     signal.throwIfAborted();
