@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.designsystem.foundations.okouColors
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
 import androidx.compose.foundation.layout.*
@@ -8,11 +9,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -108,6 +111,61 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         val excerpt = workspaceSearchMarkdownExcerpt(verification, listOf(offset until offset + 7))
         assertEquals("Build ID: example", excerpt.text)
         assertEquals(listOf(10..16), excerpt.ranges)
+    }
+
+    @Test
+    fun markedLinkKeepsItsEmphasisAndFollowsTheThemeDuringFind() {
+        val source = "Ship by <mark>**[Friday](https://example.org)**</mark>."
+        var dark by mutableStateOf(false)
+        renderMarkdown(
+            source,
+            "reply",
+            links = recordingLinks(),
+            highlight = ConversationFindHighlight(ConversationFindTarget("reply", "0"), null),
+            wrapper = { content -> OkouTheme(dark = dark, content = content) },
+        )
+
+        fun checkMark() {
+            val colors = okouColors(dark).scheme
+            val reply =
+                tag("conversation_find_hit").assertTextEquals("Ship by Friday.").annotatedText()
+            val mark = reply.spanStyles.single { it.item.background != Color.Unspecified }
+            assertEquals("Friday", reply.text.substring(mark.start, mark.end))
+            assertEquals(colors.tertiaryContainer, mark.item.background)
+            assertNotEquals(colors.secondaryContainer, mark.item.background)
+            assertEquals(Color.Unspecified, mark.item.color)
+            assertTrue(reply.spanStyles.any { it.item.fontWeight == FontWeight.SemiBold })
+            assertEquals(1, reply.getLinkAnnotations(mark.start, mark.end).size)
+        }
+
+        checkMark()
+        compose.runOnIdle { dark = true }
+        checkMark()
+    }
+
+    @Test
+    fun tableUnderlinesAndStrikesCombineOnlyInsideTheirRanges() {
+        renderMarkdown(
+            "| Target |\n| --- |\n| <del>Monday</del> <ins>Tuesday</ins> |\n" +
+                "| <u>Before ~~during~~ after</u> |",
+            "edits",
+        )
+        fun decorations(label: String) =
+            text(label).annotatedText().spanStyles.mapNotNull { span ->
+                span.item.textDecoration?.let { label.substring(span.start, span.end) to it }
+            }
+
+        val underline = TextDecoration.Underline
+        val strike = TextDecoration.LineThrough
+        assertEquals(
+            listOf("Monday" to strike, "Tuesday" to underline),
+            decorations("Monday Tuesday"),
+        )
+        val phrase = "Before during after"
+        assertEquals(
+            listOf(phrase to underline, "during" to (underline + strike)),
+            decorations(phrase),
+        )
     }
 
     @Test

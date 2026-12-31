@@ -1176,12 +1176,46 @@ private fun renderMarkdownNode(
                 } else visitChildren(node)
             }
 
+            private var decoration = TextDecoration.None
+
+            private fun pushDecoration(added: TextDecoration) {
+                // A nested SpanStyle replaces the outer decoration unless it carries both.
+                decoration += added
+                pushStyle(SpanStyle(textDecoration = decoration))
+            }
+
+            private fun visitStyled(node: Node, kind: SafeHtmlKind) {
+                val outer = decoration
+                when (kind) {
+                    SafeHtmlKind.Bold -> pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
+                    SafeHtmlKind.Italic -> pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                    SafeHtmlKind.Strikethrough -> pushDecoration(TextDecoration.LineThrough)
+                    SafeHtmlKind.Underline -> pushDecoration(TextDecoration.Underline)
+                    SafeHtmlKind.Highlight -> pushStringAnnotation(ConversationMarkAnnotation, "")
+                    SafeHtmlKind.Superscript -> pushStyle(SuperscriptStyle)
+                    SafeHtmlKind.Subscript ->
+                        pushStyle(
+                            SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em),
+                        )
+                    SafeHtmlKind.Keyboard ->
+                        pushStyle(
+                            SpanStyle(
+                                fontFamily = OkouMonoFontFamily,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        )
+                }
+                visitChildren(node)
+                pop()
+                decoration = outer
+            }
+
             override fun visit(node: org.commonmark.node.CustomNode) {
                 when (node) {
                     is BareConversationLink -> visitBareLink(node)
                     is MarkdownFootnoteReference -> {
                         val start = length
-                        pushStyle(SafeHtmlKind.Superscript.spanStyle())
+                        pushStyle(SuperscriptStyle)
                         append(node.marker)
                         pop()
                         if (interactiveLinks) {
@@ -1198,11 +1232,7 @@ private fun renderMarkdownNode(
                             node.formula,
                             render = copyTracker == null && imageFallbackDepth == 0,
                         )
-                    is SafeHtmlSpanNode -> {
-                        pushStyle(node.kind.spanStyle())
-                        visitChildren(node)
-                        pop()
-                    }
+                    is SafeHtmlSpanNode -> visitStyled(node, node.kind)
                     is MarkdownTimeNode -> {
                         val formatted =
                             node.epochMillis?.let { timeFormatter?.value?.formatMarkdownTime(it) }
@@ -1213,11 +1243,7 @@ private fun renderMarkdownNode(
                             node.footnoteReferences().forEach { it.accept(this) }
                         }
                     }
-                    is Strikethrough -> {
-                        pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
-                        visitChildren(node)
-                        pop()
-                    }
+                    is Strikethrough -> visitStyled(node, SafeHtmlKind.Strikethrough)
                     is TaskListItemMarker -> Unit
                     else -> visitChildren(node)
                 }
@@ -1286,16 +1312,10 @@ private fun renderMarkdownNode(
 
             override fun visit(node: StrongEmphasis) {
                 // Web and iOS set strong text in semibold, the heading weight.
-                pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
-                visitChildren(node)
-                pop()
+                visitStyled(node, SafeHtmlKind.Bold)
             }
 
-            override fun visit(node: Emphasis) {
-                pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                visitChildren(node)
-                pop()
-            }
+            override fun visit(node: Emphasis) = visitStyled(node, SafeHtmlKind.Italic)
 
             override fun visit(node: Code) {
                 // Web `.wmde-markdown code`: 85 % monospace; the chip is drawn behind the span.
@@ -1651,20 +1671,11 @@ private fun renderMarkdownNode(
 /** Marks an inline code span, so the text that shows it can draw the web's code chip. */
 const val ConversationInlineCodeAnnotation = "conversation-inline-code"
 
-private val InlineCodeStyle = SpanStyle(fontFamily = OkouMonoFontFamily, fontSize = 0.85.em)
+internal const val ConversationMarkAnnotation = "conversation-mark"
 
-private fun SafeHtmlKind.spanStyle(): SpanStyle =
-    when (this) {
-        SafeHtmlKind.Bold -> SpanStyle(fontWeight = FontWeight.SemiBold)
-        SafeHtmlKind.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
-        SafeHtmlKind.Strikethrough -> SpanStyle(textDecoration = TextDecoration.LineThrough)
-        SafeHtmlKind.Superscript ->
-            SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em)
-        SafeHtmlKind.Subscript ->
-            SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em)
-        SafeHtmlKind.Keyboard ->
-            SpanStyle(fontFamily = OkouMonoFontFamily, fontWeight = FontWeight.Medium)
-    }
+private val InlineCodeStyle = SpanStyle(fontFamily = OkouMonoFontFamily, fontSize = 0.85.em)
+private val SuperscriptStyle =
+    SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em)
 
 private fun Node.imageDescription(): String =
     when (this) {
