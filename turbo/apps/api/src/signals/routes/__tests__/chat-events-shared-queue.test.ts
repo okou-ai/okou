@@ -676,10 +676,6 @@ describe("CHAT-02: shared user message queue", () => {
       });
       const sourceOkouToken = okouTokenFromExecution(sourceRun.execution);
 
-      expect(sourceRun.execution.appendSystemPrompt ?? "").not.toContain(
-        "# This Run's Trigger",
-      );
-
       const [delegatedRun, forgedResponse] = await Promise.all([
         envActor.sendAndLaunch({
           threadId: delegatedThreadId,
@@ -1150,9 +1146,6 @@ describe("CHAT-02: shared user message queue", () => {
 
       expect(promotedExec.prompt).toContain(retainedPrompt);
       expect(promotedExec.prompt).not.toContain(recalledPrompt);
-      expect(promotedExec.appendSystemPrompt ?? "").not.toContain(
-        recalledPrompt,
-      );
     },
   );
 

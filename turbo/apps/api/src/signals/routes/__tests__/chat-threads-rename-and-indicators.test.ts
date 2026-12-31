@@ -443,8 +443,7 @@ describe("chat-thread-indicators", () => {
         [200],
       );
       expect(markRead.status).toBe(200);
-      expect(Object.keys(markRead.body)).toStrictEqual(["lastReadAt"]);
-      expect(markRead.body.lastReadAt).toBe(firstUnreadAt);
+      expect(markRead.body).toStrictEqual({ lastReadAt: firstUnreadAt });
 
       const indicatorsAfterRead = await accept(
         chatThreadsClient.indicators({
@@ -471,7 +470,6 @@ describe("chat-thread-indicators", () => {
         [200],
       );
       expect(markUnread.status).toBe(200);
-      expect(Object.keys(markUnread.body)).toStrictEqual(["lastReadAt"]);
       expect(markUnread.body).toStrictEqual({ lastReadAt: null });
 
       const indicatorsAfterUnread = await accept(

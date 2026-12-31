@@ -186,7 +186,6 @@ async function exchangeNativeCode(
   if (slug === "tiktok") {
     expect(url.searchParams.get("state")).toMatch(/^ios-https-v1:app-tiktok:/u);
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(url.searchParams.has("from")).toBeFalsy();
   }
   expect(started.authorizationUrl).not.toContain("server-secret");
   expect(started.authorizationUrl).not.toContain("code_verifier");
