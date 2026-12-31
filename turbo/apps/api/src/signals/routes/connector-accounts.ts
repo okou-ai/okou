@@ -104,6 +104,11 @@ const inspectedAccounts$ = connectorAccountsByIds(inspectionScope$, {
   includeIntegrationManaged: true,
 });
 
+const inspectedSetup$ = connectorAccountsByIds(inspectionScope$, {
+  includeIntegrationManaged: true,
+  scopeCheckFor: organizationAuthContext$,
+});
+
 const inspectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await get(bodyResultOf(connectorAccountsContract.inspect));
   signal.throwIfAborted();
@@ -118,7 +123,11 @@ const inspectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       )
     : undefined;
   signal.throwIfAborted();
-  const accounts = await get(inspectedAccounts$);
+  const includeSetup =
+    get(queryOf(connectorAccountsContract.inspect)).includeSetup === "true";
+  const accounts = await get(
+    includeSetup ? inspectedSetup$ : inspectedAccounts$,
+  );
   signal.throwIfAborted();
   const includeReconnectAction =
     get(queryOf(connectorAccountsContract.inspect)).includeReconnectAction ===
@@ -159,6 +168,15 @@ const inspectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
             : {}),
           missingRequiredFields: account.missingRequiredFields,
           configuredFieldKeys: account.configuredFieldKeys,
+          ...(includeSetup && account.target.kind === "builtin"
+            ? {
+                setup: {
+                  scopeMismatch: account.scopeMismatch,
+                  tokenExpiresAt: account.tokenExpiresAt,
+                  oauthScopes: account.oauthScopes,
+                },
+              }
+            : {}),
         };
       }),
     },

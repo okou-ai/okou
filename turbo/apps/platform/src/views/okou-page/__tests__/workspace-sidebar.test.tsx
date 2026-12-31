@@ -17,6 +17,8 @@ import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contra
 import { browserAuthMethod } from "./chat-capability-connector-test-helpers.ts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
@@ -1757,6 +1759,162 @@ function syncedDirectory(slug: string) {
   };
 }
 
+test.each(["directory", "disabled", "older API"])(
+  "Connected counts ordinary custom cards and excludes managed connections with %s",
+  async (mode) => {
+    const local = mode !== "disabled";
+    const membershipReads: string[] = [];
+    const { options } = syncedDirectory("github");
+    const visible = customConnector();
+    const saved = [
+      { ...visible, integrationManaged: false },
+      {
+        id: "f7000000-0000-4000-a000-000000000a40",
+        slug: "_managed-workspace",
+        displayName: "Managed workspace",
+        integrationManaged: true,
+      },
+    ];
+    context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
+      membershipReads.push("connected");
+      return respond(200, {
+        builtinConnectors: [],
+        customConnectors: saved.map(
+          ({ id, slug, displayName, integrationManaged }) => {
+            return {
+              id,
+              slug,
+              displayName,
+              integrationManaged,
+              permissionBundleRef: null,
+            };
+          },
+        ),
+      });
+    });
+    context.mocks.api(
+      chatConnectorAccessContract.memberOverview,
+      ({ query, respond }) => {
+        if (mode === "older API" && query.directorySlugs !== undefined) {
+          return respond(400, {
+            error: { code: "BAD_REQUEST", message: "Unexpected query field" },
+          });
+        }
+        return respond(
+          200,
+          saved.map(({ id, displayName, integrationManaged }) => {
+            return {
+              target: { kind: "custom" as const, customConnectorId: id },
+              label: displayName,
+              ...(query.directorySlugs === undefined
+                ? {}
+                : { integrationManaged }),
+              icon: null,
+              hasPermissions: false,
+              accounts: [],
+            };
+          }),
+        );
+      },
+    );
+    await setupPage({
+      ...options,
+      path: "/connectors?scope=connected",
+      featureSwitches: {
+        ...options.featureSwitches,
+        [FeatureSwitchKey.WorkspaceMode]: false,
+        [FeatureSwitchKey.ConnectorLocalSync]: local,
+      },
+    });
+    await screen.findByText(visible.displayName);
+    expect(screen.getByTestId("connectors-scope-connected")).toHaveTextContent(
+      local ? /^Connected\s*2$/u : /^Connected\s*1$/u,
+    );
+    expect(membershipReads).toStrictEqual(
+      mode === "directory" ? [] : ["connected"],
+    );
+  },
+);
+
+test("A local account manager checks setup by ID without reading the old membership, account list or policies", async () => {
+  const { options, storageKey, server } = syncedDirectory("github");
+  const reads: string[] = [];
+  context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
+    reads.push("connected");
+    return respond(200, { builtinConnectors: [], customConnectors: [] });
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ query, respond }) => {
+      reads.push(query.directorySlugs === "" ? "custom" : "full");
+      return respond(200, []);
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      reads.push("policies");
+      return respond(200, []);
+    },
+  );
+  context.mocks.api(connectorAccountsContract.connections, ({ respond }) => {
+    reads.push("connections");
+    return respond(200, {
+      connections: [],
+      nextCursor: null,
+      defaultConnection: null,
+    });
+  });
+  context.mocks.api(
+    connectorAccountsContract.inspect,
+    ({ query, body, respond }) => {
+      reads.push(query.includeSetup === "true" ? "setup" : "inspect");
+      return respond(200, {
+        results: body.selections.map((item) => {
+          return {
+            ...item,
+            kind: "available" as const,
+            authMethod: "oauth",
+            displayName: "Remote label",
+            externalEmail: null,
+            externalUsername: null,
+            externalId: null,
+            missingRequiredFields: [],
+            configuredFieldKeys: [],
+            connectionStatus: "connected" as const,
+            reconnectReason: null,
+            setup: {
+              scopeMismatch: false,
+              tokenExpiresAt: "2030-01-01T00:00:00Z",
+              oauthScopes: ["live-only-scope"],
+            },
+          };
+        }),
+      });
+    },
+  );
+  await setupPage(options);
+  await screen.findByText("Personal identity");
+  click(await button("GitHub"));
+  const manager = await screen.findByRole("dialog", {
+    name: "Manage GitHub accounts",
+  });
+  await within(manager).findByText("Work identity");
+  expect(within(manager).getByText("Personal identity")).toBeInTheDocument();
+  expect(reads).toContain("setup");
+  expect(server.cursors).toStrictEqual([[undefined, undefined]]);
+  expect(
+    reads.filter((read) => {
+      return read !== "setup" && read !== "custom";
+    }),
+  ).toStrictEqual([]);
+  const storage = await openDB("okou-member-connectors");
+  const snapshot = JSON.stringify(await storage.get("members", storageKey));
+  storage.close();
+  expect(snapshot).toContain("Work identity");
+  expect(snapshot).not.toMatch(/live-only-scope|tokenExpiresAt|Remote label/u);
+});
+
 test("A reloaded sidebar restores both accounts before reconnecting and applies a deletion after storage eviction", async () => {
   const { server, options, storageKey } = syncedDirectory("github");
   const firstTab = createTestRuntime(context, {
@@ -1782,6 +1940,10 @@ test("A reloaded sidebar restores both accounts before reconnecting and applies 
   await expect(screen.findByText("Work identity")).resolves.toBeInTheDocument();
   expect(screen.queryByText("Personal identity")).not.toBeInTheDocument();
   await expect(button("GitHub")).resolves.not.toHaveTextContent("+1");
+  expect(server.cursors).toStrictEqual([
+    [undefined, undefined],
+    [2, 1],
+  ]);
 });
 
 test("A permission draft survives an account change and a revoked saved rule returns to its default", async () => {
@@ -1791,6 +1953,11 @@ test("A permission draft survives an account change and a revoked saved rule ret
     permissionMetadataFixture("gmail", "Gmail", ["read", "write"]),
     [],
   );
+  let grantReads = 0;
+  context.mocks.api(connectorPermissionsContract.get, ({ query, respond }) => {
+    grantReads += 1;
+    return respond(200, { target: query, grants: [] });
+  });
   await setupPage(options);
   await screen.findByText("Personal identity");
   click(await button("More options for Gmail"));
@@ -1817,6 +1984,7 @@ test("A permission draft survives an account change and a revoked saved rule ret
       "true",
     );
   });
+  expect(grantReads).toBe(0);
 });
 
 test("Permissions open from a row and leave the device and sidebar search intact", async () => {

@@ -74,15 +74,29 @@ public struct ChatPermissionMetadata: Decodable, Sendable {
 public struct ChatPermissionSnapshot: Sendable {
   public let metadata: ChatPermissionMetadata?
   public let grants: [ChatPermissionRule]
+  public internal(set) var fromDirectory = false
 }
 
 /// Uses the same current-user grants and catalog metadata as the PWA permission card.
 public struct ChatPermissions: Sendable {
   private let client: APIClient
-  public init(client: APIClient) { self.client = client }
+  private let sync: ChatSync?
+  public init(client: APIClient, sync: ChatSync? = nil) {
+    self.client = client
+    self.sync = sync
+  }
 
-  public func load(_ action: ChatPermissionAction) async throws -> ChatPermissionSnapshot {
+  public func load(_ action: ChatPermissionAction, forDisplay access: ChatComposerAccess? = nil)
+    async throws -> ChatPermissionSnapshot
+  {
     try validateMember(action.member)
+    if let access, access.client.member == action.member,
+      let directory = try await access.localConnectors()
+    {
+      return try await ChatPermissionSnapshot(
+        metadata: metadata(slug: action.connectorSlug),
+        grants: directory.grants(for: action.connectorSlug), fromDirectory: true)
+    }
     return try await connectorPermissions(slug: action.connectorSlug)
   }
 
@@ -124,7 +138,10 @@ public struct ChatPermissions: Sendable {
     return try await ChatPermissionSnapshot(metadata: metadata, grants: rules)
   }
 
-  func connectorGrants(slug: String) async throws -> [ChatPermissionRule] {
+  func connectorGrants(slug: String, directory: MemberConnectorDirectory? = nil) async throws
+    -> [ChatPermissionRule]
+  {
+    if let directory { return directory.grants(for: slug) }
     let result: MemberConnectorPermissions = try await client.request(
       "/api/connector-permissions", query: ChatConnectorTarget.builtin(slug).query)
     return try result.rules(slug: slug)
@@ -154,6 +171,7 @@ public struct ChatPermissions: Sendable {
       "/api/connector-permissions", method: "PUT",
       body: JSONEncoder().encode(
         Body(target: .builtin(slug), mode: reset ? "replace" : "patch", grants: edits)))
+    await sync?.invalidateConnectors()
     return try result.rules(slug: slug)
   }
 

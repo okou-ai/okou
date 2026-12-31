@@ -1444,6 +1444,7 @@ data class ConnectorOverviewItem(
     val `label`: String,
     val `icon`: ConnectorOverviewItemIcon?,
     val `hasPermissions`: Boolean,
+    val `integrationManaged`: Boolean? = null,
     val `accounts`: List<ConnectorOverviewItemAccountsItem>,
 )
 
@@ -2467,6 +2468,13 @@ enum class ConnectorAccountInspectionResultsItemVariant1ReconnectReason {
 }
 
 @Serializable
+data class ConnectorAccountInspectionResultsItemVariant1Setup(
+    val `scopeMismatch`: Boolean? = null,
+    val `tokenExpiresAt`: String?,
+    val `oauthScopes`: List<String>?,
+)
+
+@Serializable
 data class ConnectorAccountInspectionResultsItemVariant1(
     val `missingRequiredFields`: List<String>,
     val `configuredFieldKeys`: List<String>,
@@ -2481,6 +2489,7 @@ data class ConnectorAccountInspectionResultsItemVariant1(
     val `connectionStatus`: ConnectorAccountInspectionResultsItemVariant1ConnectionStatus,
     val `reconnectReason`: ConnectorAccountInspectionResultsItemVariant1ReconnectReason?,
     val `supportsReconnectCard`: CanonicalTrue? = null,
+    val `setup`: ConnectorAccountInspectionResultsItemVariant1Setup? = null,
 ) : ConnectorAccountInspectionResultsItem
 
 @Serializable
@@ -4815,8 +4824,14 @@ enum class ConnectorAccountInspectQueryIncludeReconnectAction {
 }
 
 @Serializable
+enum class ConnectorAccountInspectQueryIncludeSetup {
+    @SerialName("true") TRUE,
+}
+
+@Serializable
 data class ConnectorAccountInspectQuery(
     val `includeReconnectAction`: ConnectorAccountInspectQueryIncludeReconnectAction? = null,
+    val `includeSetup`: ConnectorAccountInspectQueryIncludeSetup? = null,
 )
 
 @Serializable(with = ConnectorAccountImpactQuerySerializer::class)

@@ -244,8 +244,9 @@ private struct PermissionBatchDetailsContent: View {
           .okouSectionNote()
           .multilineTextAlignment(.center)
       }
+      let reviewed = snapshot
       Button {
-        requireAIDataSharing { Task { [snapshot] in await store.confirm(reviewing: snapshot) } }
+        requireAIDataSharing { Task { await store.confirm(reviewing: reviewed) } }
       } label: {
         ChatSettingsActionLabel(
           title: confirmationTitle, isBusy: current.isSaving || current.isContinuing)
