@@ -90,6 +90,37 @@ class MailReviewStreamingAndTimeoutModelTest {
     }
 
     @Test
+    fun reconnectRefreshSurvivesAPauseAfterAGmailTimeout() {
+        for (alreadyPaused in listOf(false, true)) {
+            mailTest {
+                val ids = listOf(firstMailId)
+                fixture[firstMailId] = mailDraft().asReconnect()
+                activate(firstMailId)
+                model.observeDraftsResumed(ids, refresh = false)
+                fixture.readFailure = gmailTimeoutFailure()
+                idle { fixture.changes.emit(ChatChanges(mailConnectorSlugs = setOf("gmail"))) }
+                assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+
+                // The reconnect host refreshes this draft once it verifies the account.
+                val ready = mailDraft("Reconnected")
+                fixture[firstMailId] = ready
+                fixture.readFailure = null
+                if (alreadyPaused) {
+                    model.pauseDrafts(ids)
+                    step { model.refresh(firstMailId) }
+                } else {
+                    withHeldRead({ model.refresh(firstMailId) }) { model.pauseDrafts(ids) }
+                }
+                val beforeResume = if (alreadyPaused) 2 else 3
+                assertEquals(beforeResume, fixture.reads.size)
+                idle { model.observeDraftsResumed(ids, refresh = true) }
+                assertEquals(beforeResume + 1, fixture.reads.size)
+                assertEditable(firstMailId, ready)
+            }
+        }
+    }
+
+    @Test
     fun aBatchChangeWhilePausedRefreshesTheTimedOutDetailOnceOnReturn() {
         for (reviewing in listOf(false, true)) {
             mailTest {

@@ -639,7 +639,7 @@ class MailDraftModel(
                 // The first detail response will tell us which provider owns this draft.
                 draftReads[id]?.observeConnectorChanges(changes.mailConnectorSlugs)
             }
-            if (targeted || changes.resync) refreshFromSync(id, targeted)
+            if (targeted || changes.resync) refresh(id, targeted)
         }
     }
 
@@ -1494,7 +1494,7 @@ class MailDraftModel(
             if (draft == null) continue
             if (draft.status != status || member.bounced == true && draft.bounces.isNullOrEmpty()) {
                 val changed = member != previous?.memberOf(member.mailDraftId)
-                refreshFromSync(member.mailDraftId, targeted = changed)
+                refresh(member.mailDraftId, targeted = changed)
             }
         }
         if (id in reviewingBatches) {
@@ -1843,7 +1843,7 @@ class MailDraftModel(
         val previous = existing?.summary ?: detail
         val changed =
             member?.status != summary.status || previous.withStatus(summary.status) != summary
-        refreshFromSync(memberId, targeted = changed)
+        refresh(memberId, targeted = changed)
     }
 
     private fun markUndeliveredBatchReviewMembersFailed(
@@ -2046,7 +2046,7 @@ class MailDraftModel(
             return
         }
         mutableChecking.update { it + id }
-        refresh(id)
+        readForRefresh(id)?.refresh()
         if (id !in draftReads) clearChecking(id)
     }
 
@@ -2063,7 +2063,7 @@ class MailDraftModel(
             return
         }
         mutableRetrying.update { it + id }
-        refresh(id)
+        readForRefresh(id)?.refresh()
         if (id !in draftReads) clearRetrying(id)
     }
 
@@ -2084,11 +2084,11 @@ class MailDraftModel(
     private fun observesDraft(id: String): Boolean =
         drafts.isVisible(id) && id !in pausedDrafts || needsBatchRecheck(id)
 
-    fun refresh(id: String) {
-        readForRefresh(id)?.refresh()
-    }
+    // A direct refresh, including a verified reconnect, invalidates this draft. A manual
+    // retry or status check only starts a read and does not create another invalidation.
+    fun refresh(id: String) = refresh(id, targeted = true)
 
-    private fun refreshFromSync(id: String, targeted: Boolean) {
+    private fun refresh(id: String, targeted: Boolean) {
         if (!mutable.value[id].allowsPassiveRefresh) {
             if (!targeted) return
             // Keep a real change across pauses until a read settles the previous timeout.
@@ -2453,7 +2453,7 @@ class MailDraftModel(
         // A header that dismissed a confirmation can invalidate cached details. Keep a timed-out
         // first load and any manual retry intact until the detail read settles.
         if (status == MailDraftStatus.DRAFT && !existing.allowsPassiveRefresh) {
-            if (changed) refreshFromSync(id, targeted = true)
+            if (changed) refresh(id)
             return
         }
         val reading = id in draftReads
