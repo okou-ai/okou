@@ -193,12 +193,11 @@ export const reloadArtifactCatalog$ = pageCatalog.reload$;
 
 // Realtime invalidation already refreshes the directory. Only a user retry
 // should start another sync after the first checkpoint request failed.
-export const retryArtifactCatalog$ = command(async ({ get, set }) => {
-  if (get(artifactLibraryCollection$) !== "favorites") {
-    await set(retryDirectory$);
-    return;
+export const retryArtifactCatalog$ = command(({ get, set }) => {
+  if (get(artifactLibraryCollection$) === "favorites") {
+    set(reloadArtifactCatalog$);
   }
-  set(reloadArtifactCatalog$);
+  set(retryDirectory$);
 });
 
 export const mountedArtifactDetails$ = pageCatalog.mountedDetails$;

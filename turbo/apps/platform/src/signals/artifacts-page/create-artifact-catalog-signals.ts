@@ -1,5 +1,9 @@
 import { artifactChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
-import { localArtifacts$, localArtifactPage } from "./owned-artifacts.ts";
+import {
+  localArtifacts$,
+  localArtifactPage,
+  localFavorites$,
+} from "./owned-artifacts.ts";
 import { threadArtifactId } from "./artifact-location.ts";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/client/artifact-library-previews";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -77,6 +81,7 @@ interface CatalogEntry {
   readonly artifact: ArtifactSummary | null;
   readonly favoritedAt?: string;
   readonly hasFavoriteStatus: boolean;
+  readonly legacyFavorite?: boolean;
 }
 
 interface CatalogQuery {
@@ -87,6 +92,7 @@ interface CatalogQuery {
 
 interface ResolvedCatalogQuery extends CatalogQuery {
   readonly local: Parameters<typeof localArtifactPage>[0];
+  readonly favorites?: ReadonlyMap<string, string>;
 }
 
 interface CatalogPage {
@@ -126,6 +132,16 @@ function createCatalogBatch(
       if (!artifacts[0]?.hasFavoriteStatus || artifacts[0].favoritedAt) {
         return {};
       }
+      const favorites = await get(localFavorites$);
+      if (favorites) {
+        return Object.fromEntries(
+          artifacts.map(({ id }) => {
+            return [id, favorites.has(id)];
+          }),
+        );
+      }
+      // Compatibility with an API rollback that omits the relation stream.
+      get(artifactCatalogReload$);
       get(artifactFavoritesReload$);
       const result = await accept(
         get(apiClient$)(artifactFavoritesContract).status({
@@ -155,12 +171,12 @@ async function readCatalogCovers(
 ) {
   const covers: { id: string; url: string }[] = [];
   const references: { id: string; url: string }[] = [];
-  for (const { id, artifact, favoritedAt } of entries) {
+  for (const { id, artifact, legacyFavorite } of entries) {
     if (!artifact?.thumbnail) {
       continue;
     }
     const url = publicAttachmentUrl(artifact.thumbnail.url);
-    if (!favoritedAt && parseArtifactReference(url, location.origin)) {
+    if (!legacyFavorite && parseArtifactReference(url, location.origin)) {
       references.push({ id, url: artifact.thumbnail.url });
       // A stale snapshot must never resolve a newer cover through the old reference.
       continue;
@@ -201,9 +217,43 @@ async function readCatalogCovers(
 
 async function readCatalogPage(
   client: ApiClientFactory,
-  { query, collection, favoritesEnabled, local }: ResolvedCatalogQuery,
+  {
+    query,
+    collection,
+    favoritesEnabled,
+    local,
+    favorites,
+  }: ResolvedCatalogQuery,
   signal?: AbortSignal,
 ): Promise<CatalogPage> {
+  if (favorites) {
+    // The product list only contains owned artifacts in this workspace. A
+    // favorite cannot supply missing or revoked metadata, even when offline.
+    const owned = local
+      .filter(({ artifact }) => {
+        return favorites.has(artifact.id);
+      })
+      .sort((a, b) => {
+        return (
+          favorites
+            .get(b.artifact.id)!
+            .localeCompare(favorites.get(a.artifact.id)!) ||
+          b.artifact.id.localeCompare(a.artifact.id)
+        );
+      });
+    const body = localArtifactPage(owned, { ...query, direction: "desc" });
+    return {
+      artifacts: body.artifacts.map((artifact) => {
+        return {
+          id: artifact.id,
+          artifact,
+          favoritedAt: favorites.get(artifact.id),
+          hasFavoriteStatus: true,
+        };
+      }),
+      nextCursor: body.nextCursor,
+    };
+  }
   if (collection === "favorites") {
     const { body } = await accept(
       client(artifactFavoritesContract).list({
@@ -224,6 +274,7 @@ async function readCatalogPage(
           id: artifactId,
           artifact,
           favoritedAt: createdAt,
+          legacyFavorite: true,
           hasFavoriteStatus: true,
         };
       }),
@@ -266,9 +317,21 @@ function createCatalogPaging(
     if (!request) {
       return null;
     }
+    const favorites =
+      request.collection === "favorites"
+        ? await get(localFavorites$)
+        : undefined;
+    // Realtime already replays both streams. A star change must not discard
+    // additional pages or replace an open row action in the personal list.
+    if (request.collection === "favorites" && !favorites) {
+      get(artifactCatalogReload$);
+      get(artifactFavoritesReload$);
+    }
     const local =
-      request.collection === "favorites" ? [] : await get(localArtifacts$);
-    return { ...request, local };
+      request.collection === "favorites" && !favorites
+        ? []
+        : await get(localArtifacts$);
+    return { ...request, local, favorites };
   });
   const appended$ = state<{
     query: ResolvedCatalogQuery;
@@ -276,8 +339,10 @@ function createCatalogPaging(
   } | null>(null);
   const resetPaging$ = resetSignal();
   const firstPage$ = computed(async (get): Promise<CatalogPage> => {
-    const query = await get(query$);
-    return query
+    // Opening the checkpoint may have replaced this request before it can start a legacy read.
+    const current = get(query$);
+    const query = await current;
+    return query && get(query$) === current
       ? await readCatalogPage(get(apiClient$), query)
       : { artifacts: [], nextCursor: null };
   });
@@ -418,11 +483,7 @@ export function createArtifactDirectory(
     if (!get(authenticatedSessionKey$)) {
       return null;
     }
-    get(artifactCatalogReload$);
     const favorites = get(filters.favorites$);
-    if (favorites) {
-      get(artifactFavoritesReload$);
-    }
     const category = get(filters.category$);
     const kind = get(filters.kind$);
     const selectedCategory = catalogCategories.find((item) => {
@@ -454,10 +515,6 @@ export function createArtifactCatalogSignals() {
     const filters = get(filters$);
     if (!filters?.owner || filters.owner !== get(authenticatedSessionKey$)) {
       return null;
-    }
-    get(artifactCatalogReload$);
-    if (filters.collection === "favorites") {
-      get(artifactFavoritesReload$);
     }
     return catalogRequest(filters);
   });
@@ -549,7 +606,6 @@ export function createArtifactCatalogSignals() {
 export function createThreadResourceCatalog(chatThreadId: string) {
   const reloadVersion$ = state(0);
   const query$ = computed((get): CatalogQuery => {
-    get(artifactCatalogReload$);
     get(reloadVersion$);
     return {
       query: {

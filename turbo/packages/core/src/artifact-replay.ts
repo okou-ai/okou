@@ -34,6 +34,10 @@ export function replayArtifactPage(
   ) {
     throw new Error("Invalid artifact cursor");
   }
+  // A member favorite may advance while every directory row stays unchanged.
+  if (!page.reset && current?.throughSeq === page.throughSeq) {
+    return current;
+  }
   const rows = new Map(
     (page.reset ? [] : (current?.rows ?? [])).map((row) => {
       return [row.artifact.id, row];
