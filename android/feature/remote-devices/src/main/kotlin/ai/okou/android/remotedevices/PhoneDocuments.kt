@@ -31,6 +31,18 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okio.utf8Size
+
+// Match the native receiver's charge per retained name. A child inherits the
+// space left by its ancestors and releases its own names when the walk leaves it.
+internal class TreeNameBudget(private var remaining: Long = 32L * 1024 * 1024) {
+    fun child() = TreeNameBudget(remaining)
+
+    fun retain(name: String) {
+        remaining -= name.utf8Size() + 48
+        require(remaining >= 0) { "Too many names in open directories" }
+    }
+}
 
 internal data class PhoneDocument(
     val uri: Uri,
@@ -193,12 +205,18 @@ internal class DocumentTree(
     fun transferChildren(
         parent: PhoneDocument,
         names: Set<String>? = null,
+        budget: TreeNameBudget? = null,
     ): Map<String, PhoneDocument> =
         query(childrenUri(parent)) { cursor ->
             val limit = 65536
             if (names == null && cursor.count > limit) throw IncompleteDirectory()
             val results = linkedMapOf<String, PhoneDocument>()
-            val rows = cursor.documents(limit + 1) { name, _ -> names == null || name in names }
+            val rows =
+                cursor.documents(limit + 1) { name, _ ->
+                    if (names != null && name !in names) return@documents false
+                    budget?.retain(name)
+                    true
+                }
             for (child in rows) {
                 if (child.uri == root || child.uri == parent.uri) throw SecurityException()
                 if (results.put(child.name, child) != null) throw AmbiguousDocument()
@@ -349,7 +367,7 @@ internal class DocumentTree(
         return pinDirectory(resolver, parent.uri, signal)
     }
 
-    fun checkDestination(existing: PhoneDocument?, target: File, mode: PhoneMove): StructStat? {
+    fun inspectDestination(existing: PhoneDocument?, target: File, mode: PhoneMove): StructStat? {
         if (existing == null) {
             if (!Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
             if (!mode.overwrite) throw FileAlreadyExistsException(target.name)
@@ -361,8 +379,14 @@ internal class DocumentTree(
             throw FileOperationFailure(400, "is_directory")
         }
         val stat = Os.lstat(target.path)
-        if (!existing.supportsWrite || !OsConstants.S_ISREG(stat.st_mode)) throw SecurityException()
+        if (!OsConstants.S_ISREG(stat.st_mode)) throw SecurityException()
         return stat
+    }
+
+    private fun checkDestination(parent: PhoneDocument, target: File, mode: PhoneMove) {
+        val existing = child(parent, target.name)
+        inspectDestination(existing, target, mode)
+        if (existing != null && !existing.supportsWrite) throw SecurityException()
     }
 
     fun upload(parent: PhoneDocument, name: String, mode: PhoneMove.Upload): PhoneUpload {
@@ -371,7 +395,7 @@ internal class DocumentTree(
         val directory = localDirectory(parent) ?: throw SecurityException()
         try {
             val target = File(directory.path, name)
-            checkDestination(child(parent, name), target, mode)
+            checkDestination(parent, target, mode)
             return PhoneUpload(directory, AtomicPhoneWrite(target), mode)
         } catch (e: Exception) {
             directory.close()
@@ -572,7 +596,7 @@ internal class DocumentTree(
                     throw SecurityException()
                 if (from.identity.first != to.identity.first) throw FileOperationFailure(501)
                 val mode = PhoneMove.Rename(overwrite)
-                targetTree.checkDestination(targetTree.child(other, target.name), target, mode)
+                targetTree.checkDestination(other, target, mode)
                 verifyTarget()
                 verifySource()
                 commit {

@@ -1205,7 +1205,10 @@ batches arrive.
 
 On Android the exact path names a shared folder or one of its descendants.
 Look up the requested root by name and share one complete sibling listing
-for the children of each traversed directory. Reject
+for the children of each traversed directory. After directory creation,
+resolve only the new child names. Budget 32 MiB across open directories,
+counting each retained listing or manifest name as its UTF-8 length plus
+48 bytes. Release the directory's budget on exit. Reject
 ambiguous names, incomplete listings, symbolic links and unsupported
 replacements. A provider download offers up to 255 entries and one data
 batch per window. Stream listed lengths directly and verify the byte count
@@ -1216,7 +1219,10 @@ on a metadata match. Android can upload into a writable local folder with
 a pinned directory. Use the existing version at replacement or exclusive
 creation for a new file. Directory creation and file publication start
 only after the corresponding commit. Preserve unrelated children and set
-file modification times. If the receiver verifies identical content for a
+file modification times. A read-only file can be skipped on a match. Before
+requesting content, reject writes to read-only files or to multiple names
+of the same inode in a window, including after digest comparison.
+If the receiver verifies identical content for a
 single-link file, update only its modification time after checking the
 pinned version. SAF supplies no portable Unix mode or directory time
 contract. A failed batch can leave already published entries in place.

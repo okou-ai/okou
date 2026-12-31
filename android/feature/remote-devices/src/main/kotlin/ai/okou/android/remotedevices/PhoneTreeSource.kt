@@ -31,14 +31,18 @@ internal class PhoneTreeSource(
     private var started = false
     private var next: PhoneDocument? = root
 
-    private suspend fun SequenceScope<PhoneDocument?>.walk(parent: PhoneDocument, depth: Int) {
+    private suspend fun SequenceScope<PhoneDocument?>.walk(
+        parent: PhoneDocument,
+        depth: Int,
+        budget: TreeNameBudget = TreeNameBudget(),
+    ) {
         if (!parent.directory) return
-        for (child in tree.transferChildren(parent).values) {
+        for (child in tree.transferChildren(parent, budget = budget).values) {
             checkActive()
             if (!validFileName(child.name) || depth >= MaxPhonePathDepth)
                 throw FileOperationFailure(400)
             yield(child)
-            if (child.directory) walk(child, depth + 1)
+            if (child.directory) walk(child, depth + 1, budget.child())
         }
         yield(null) // leave
     }

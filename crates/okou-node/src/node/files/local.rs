@@ -59,6 +59,10 @@ impl From<&rustix::fs::Stat> for FileVersion {
 }
 
 impl FileVersion {
+    pub fn identity(&self) -> (i64, i64) {
+        (self.dev, self.ino)
+    }
+
     pub fn token(&self) -> String {
         let digest = Sha256::new()
             .chain_update(self.dev.to_le_bytes())

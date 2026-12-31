@@ -27,7 +27,10 @@ internal class PhoneTreeTarget(
     private val checkActive: () -> Unit,
     private val commit: (() -> Unit) -> Unit,
 ) : AutoCloseable {
-    private class Directory(var document: PhoneDocument?) {
+    private class Directory(
+        var document: PhoneDocument?,
+        val budget: TreeNameBudget = TreeNameBudget(),
+    ) {
         var identity: Pair<Long, Long>? = null
         var entries: Map<String, PhoneDocument>? = null
         val names = mutableSetOf<String>()
@@ -87,7 +90,9 @@ internal class PhoneTreeTarget(
 
     private fun find(dir: Directory, name: String): PhoneDocument? {
         val parent = dir.document ?: return null
-        val entries = dir.entries ?: tree.transferChildren(parent).also { dir.entries = it }
+        val entries =
+            dir.entries
+                ?: tree.transferChildren(parent, budget = dir.budget).also { dir.entries = it }
         return entries[name]
     }
 
@@ -95,12 +100,14 @@ internal class PhoneTreeTarget(
         if (dir.document == null) return null
         val target = File(pin(dir).path, name)
         val stat =
-            tree.checkDestination(doc, target, PhoneMove.Upload(doc != null, null)) ?: return null
+            tree.inspectDestination(doc, target, PhoneMove.Upload(doc != null, null)) ?: return null
         val version = fileVersion(stat) ?: throw FileOperationFailure(501)
         val readBits = OsConstants.S_IRUSR or OsConstants.S_IRGRP or OsConstants.S_IROTH
+        val writeBits = OsConstants.S_IWUSR or OsConstants.S_IWGRP or OsConstants.S_IWOTH
         return buildJsonObject {
             for ((key, value) in version) put(key, value)
             put("readable", stat.st_mode and readBits != 0)
+            put("writable", doc?.supportsWrite == true && stat.st_mode and writeBits != 0)
             put("singleLink", stat.st_nlink == 1L)
         }
     }
@@ -145,6 +152,7 @@ internal class PhoneTreeTarget(
                                 relative.size + stack.size < MaxPhonePathDepth,
                         )
                         if (!parent.names.add(offered)) throw AmbiguousDocument()
+                        parent.budget.retain(offered)
                         offered
                     }
                 val existing = if (isRoot) root else find(parent, name)
@@ -152,7 +160,8 @@ internal class PhoneTreeTarget(
                     if (existing?.directory == false)
                         throw FileOperationFailure(400, "not_directory")
                     val dir =
-                        if (isRoot && rootDirectory != null) rootDirectory else Directory(existing)
+                        if (isRoot && rootDirectory != null) rootDirectory
+                        else Directory(existing, parent.budget.child())
                     if (existing == null) {
                         if (parent.create.isEmpty()) parents.add(parent)
                         parent.create[name] = dir
@@ -218,9 +227,7 @@ internal class PhoneTreeTarget(
             }
             // Resolve opaque IDs once for all new siblings, including empty directories.
             val document = checkNotNull(parent.document)
-            val entries =
-                if (parent in stack) tree.transferChildren(document).also { parent.entries = it }
-                else tree.transferChildren(document, parent.create.keys)
+            val entries = tree.transferChildren(document, parent.create.keys)
             for ((name, child) in parent.create) {
                 child.document =
                     entries[name]?.takeIf { it.directory } ?: throw IncompleteDirectory()

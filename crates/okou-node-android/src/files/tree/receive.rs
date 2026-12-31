@@ -16,6 +16,7 @@ use okou_node::node::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    collections::HashSet,
     fs::File,
     io::{self, Read, Seek},
     path::Path,
@@ -28,6 +29,7 @@ struct Existing {
     #[serde(flatten)]
     version: FileVersion,
     readable: bool,
+    writable: bool,
     #[serde(rename = "singleLink")]
     single_link: bool,
 }
@@ -321,7 +323,7 @@ impl<T: Operation> Saf<T> {
             let frames = manifest.window(io, &mut depth).await?;
             // The sender waits for decisions. Cancel a blocked SAF lookup if it leaves.
             let mut files = wire::scan_while_connected(io, self.prepare(frames, reuse)).await?;
-            let requests = decisions(&files);
+            let requests = decisions(&files)?;
             frame::write_json(io, &requests).await?;
             if !requests.compare.is_empty() {
                 let mut hashes = vec![0; 32 * requests.compare.len()];
@@ -342,7 +344,7 @@ impl<T: Operation> Saf<T> {
                         item.copy_plan(reuse && item.size >= delta::MIN_DELTA_BYTES)
                     };
                 }
-                frame::write_json(io, &decisions(&files)).await?;
+                frame::write_json(io, &decisions(&files)?).await?;
             }
             let mut skips: Vec<_> = files
                 .iter()
@@ -400,9 +402,22 @@ impl<T: Operation> Saf<T> {
     }
 }
 
-fn decisions(files: &[Target]) -> Requests {
+fn decisions(files: &[Target]) -> files::Result<Requests> {
     let mut requests = Requests::default();
+    let mut linked = HashSet::new();
     for target in files {
+        // A digest comparison can still turn into a skip. Only replacements
+        // require write access and change the version of another hard link.
+        if matches!(target.plan, Plan::Copy | Plan::Reuse)
+            && let Some(old) = &target.existing
+        {
+            if !old.writable {
+                return Err(Error::PermissionDenied);
+            }
+            if !old.single_link && !linked.insert(old.version.identity()) {
+                return Err(Error::Conflict(files::Conflict::InvalidReplacement));
+            }
+        }
         match target.plan {
             Plan::Copy => requests.copy.push(target.index),
             Plan::Reuse => requests.reuse.push(target.index),
@@ -410,5 +425,5 @@ fn decisions(files: &[Target]) -> Requests {
             Plan::Skip => {}
         }
     }
-    requests
+    Ok(requests)
 }

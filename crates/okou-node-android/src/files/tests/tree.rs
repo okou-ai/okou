@@ -52,11 +52,22 @@ impl Provider {
         json!({"file":["",[meta.len(),meta.mtime(),0,420]]})
     }
 
-    fn existing(&self) -> Value {
-        let Ok(meta) = self.path.metadata() else {
+    fn existing(&self, name: &str) -> Value {
+        let path = if name.is_empty() {
+            self.path.clone()
+        } else {
+            self.path.join(name)
+        };
+        let Ok(meta) = path.metadata() else {
             return Value::Null;
         };
-        json!({"dev":meta.dev() as i64,"ino":meta.ino() as i64,"size":meta.len(),"mtime":meta.mtime(),"mtime_ns":meta.mtime_nsec(),"ctime":meta.ctime(),"ctime_ns":meta.ctime_nsec(),"readable":self.readable,"singleLink":meta.nlink()==1})
+        json!({
+            "dev":meta.dev() as i64,"ino":meta.ino() as i64,"size":meta.len(),
+            "mtime":meta.mtime(),"mtime_ns":meta.mtime_nsec(),
+            "ctime":meta.ctime(),"ctime_ns":meta.ctime_nsec(),
+            "readable":self.readable,"writable":!meta.permissions().readonly(),
+            "singleLink":meta.nlink()==1
+        })
     }
 }
 
@@ -97,7 +108,7 @@ impl Operation for Provider {
                     .unwrap()
                     .iter()
                     .filter(|e| e.get("file").is_some())
-                    .map(|_| self.existing())
+                    .map(|e| self.existing(e["file"][0].as_str().unwrap()))
                     .collect();
                 Some(json!({"versions":versions}))
             }
@@ -286,6 +297,55 @@ async fn new_write_only_and_unchanged_files_do_not_scan_a_delta_basis() {
 }
 
 #[tokio::test]
+async fn read_only_target_can_match_but_cannot_be_replaced_after_comparison() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let phone = Arc::new(Provider::new(tmp.path().join("phone")));
+    let local = tmp.path().join("src");
+    save(&phone.path, b"old", 1725000000);
+    fs::set_permissions(&phone.path, fs::Permissions::from_mode(0o444)).unwrap();
+    save(&local, b"old", 1725000000);
+    let stats = transfer(phone.clone(), Upload, &local).await.unwrap();
+    assert_eq!((stats.skipped, stats.payload_bytes), (1, 0));
+    save(&local, b"new", 1725000000);
+    let result = transfer(phone.clone(), Upload, &local).await;
+    assert!(
+        matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("permission_denied"))
+    );
+    assert_eq!(phone.commits.lock().unwrap().len(), 1);
+    assert!(phone.docs.written.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn two_replacements_of_the_same_inode_fail_before_any_payload() {
+    use okou_node::node::frame;
+    let tmp = tempfile::tempdir().unwrap();
+    let phone = Arc::new(Provider::new(tmp.path().join("phone")));
+    fs::create_dir(&phone.path).unwrap();
+    save(&phone.path.join("a"), b"old", 1725000000);
+    fs::hard_link(phone.path.join("a"), phone.path.join("b")).unwrap();
+    let (mut client, server) = tokio::io::duplex(4096);
+    let owner = phone.clone();
+    let serve = http::serve_once(server, move |req, slot| handle(req, slot, owner, u64::MAX));
+    let peer = async {
+        start_upload(&mut client, br#"[{"directory":["",[0,0,0,493]]},{"file":["a",[5,0,0,420]]},{"file":["b",[6,0,0,420]]},"leave"]"#).await;
+        let reply: Value = frame::read_json(&mut client).await.unwrap();
+        client.shutdown().await.unwrap();
+        reply
+    };
+    let (result, reply) = tokio::join!(serve, peer);
+    assert!(result.is_err());
+    assert!(
+        reply["failed"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("invalid_replacement")
+    );
+    assert!(phone.docs.written.lock().unwrap().is_empty());
+    assert!(phone.commits.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn sequential_windows_preserve_empty_directories_and_reject_bad_sizes() {
     let tmp = tempfile::tempdir().unwrap();
     let local = tmp.path().join("out");
@@ -329,7 +389,9 @@ async fn denied_upload_and_unsupported_links_never_publish() {
     assert!(phone.commits.lock().unwrap().is_empty());
 }
 
-async fn start_upload(client: &mut tokio::io::DuplexStream) {
+const SINGLE_FILE: &[u8] = br#"[{"file":["",[3,0,0,420]]}]"#;
+
+async fn start_upload(client: &mut tokio::io::DuplexStream, entries: &[u8]) {
     use okou_node::node::files::transfer::wire;
     let body = r#"{"direction":"upload","path":"/f1/note"}"#;
     let req = format!(
@@ -348,9 +410,7 @@ async fn start_upload(client: &mut tokio::io::DuplexStream) {
             break;
         }
     }
-    wire::write_manifest(client, br#"[{"file":["",[3,0,0,420]]}]"#)
-        .await
-        .unwrap();
+    wire::write_manifest(client, entries).await.unwrap();
 }
 
 #[tokio::test]
@@ -364,7 +424,7 @@ async fn disconnect_cancels_an_upload_waiting_for_a_provider_listing() {
     let owner = phone.clone();
     let serve = http::serve_once(server, move |req, slot| handle(req, slot, owner, u64::MAX));
     let peer = async {
-        start_upload(&mut client).await;
+        start_upload(&mut client, SINGLE_FILE).await;
         phone.docs.received.notified().await;
         client.shutdown().await.unwrap();
     };
@@ -386,7 +446,7 @@ async fn disconnect_before_commit_leaves_the_batch_unpublished() {
     let owner = phone.clone();
     let serve = http::serve_once(server, move |req, slot| handle(req, slot, owner, u64::MAX));
     let peer = async move {
-        start_upload(&mut client).await;
+        start_upload(&mut client, SINGLE_FILE).await;
         let request: wire::Requests = frame::read_json(&mut client).await.unwrap();
         assert_eq!(request.copy, vec![0]);
         client.write_all(b"new").await.unwrap();

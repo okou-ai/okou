@@ -2,6 +2,7 @@ package ai.okou.android.remotedevices
 
 import android.database.MatrixCursor
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import android.system.Os
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -330,6 +331,62 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 byteArrayOf(n.toByte()),
                 root.resolve("f$n").readBytes(),
             )
+            upload.cancel()
+        }
+
+    @Test
+    fun treeListingChargesUtf8NamesOnlyWhileTheirDirectoryIsOpen() =
+        withWritableFolder { root, session, _ ->
+            val child = root.resolve("a").apply { mkdir() }
+            child.resolve("报").writeText("contents")
+            val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
+            val tree = session.owner.tree(uri, CancellationSignal())
+            // The parent name costs 49 bytes and the child name costs 51.
+            val budget = TreeNameBudget(100)
+            val dir = tree.transferChildren(tree.directory(), budget = budget).getValue("a")
+            repeat(2) {
+                val entries = tree.transferChildren(dir, budget = budget.child())
+                assertEquals(setOf("报"), entries.keys)
+            }
+            val smaller = TreeNameBudget(99)
+            tree.transferChildren(tree.directory(), budget = smaller)
+            assertThrows(IllegalArgumentException::class.java) {
+                tree.transferChildren(dir, budget = smaller.child())
+            }
+        }
+
+    @Test
+    fun treeRetainsSiblingDecisionsAcrossWindowsAfterCreatingADirectory() =
+        withWritableFolder { root, session, mount ->
+            val upload = session.transfer()
+            assertEquals(200, upload.open("treeUpload", "/$mount").status)
+            val first =
+                """[{"directory":["",[0,0,0,493]]},{"directory":["new",[0,0,0,493]]},"leave"]"""
+            assertEquals(200, upload.prepareTree(first).status)
+            afterLocalListing = {
+                repeat(2) { n -> newRow().add("r/other$n").add("other").add("text/plain") }
+            }
+            assertEquals(200, upload.commitTree("[]").status)
+            assertTrue(root.resolve("new").isDirectory)
+            val next = """[{"file":["note",[4,0,0,420]]},"leave"]"""
+            assertEquals(200, upload.prepareTree(next).status)
+            assertEquals(200, upload.write("note".encodeToByteArray()))
+            assertEquals(200, upload.commitTree("[[0,4,null]]").status)
+            assertEquals("note", root.resolve("note").readText())
+            upload.cancel()
+        }
+
+    @Test
+    fun treeCanSkipAReadOnlyFileWithoutAllowingReplacement() =
+        withWritableFolder { root, session, mount ->
+            val note = root.resolve("fixed.txt").apply { writeText("keep") }
+            val upload = session.transfer()
+            assertEquals(200, upload.open("treeUpload", "/$mount/fixed.txt").status)
+            val entries = """[{"file":["",[4,1725000000,0,420]]}]"""
+            val versions = upload.prepareTree(entries).body.getValue("versions").jsonArray
+            assertFalse(versions.single().jsonObject.getValue("writable").jsonPrimitive.boolean)
+            assertEquals(200, upload.commitTree("[]", "[0]").status)
+            assertEquals("keep", note.readText())
             upload.cancel()
         }
 
