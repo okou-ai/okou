@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
@@ -328,6 +329,19 @@ function schemeError(scheme: string) {
     msg: `Value error, Invalid URL scheme '${scheme}' in image URL. Only http://, https://, and data: URLs are supported. Browser-only URLs like blob: cannot be used.`,
   };
 }
+
+test("rejects an unauthenticated Fal callback before processing its payload", async () => {
+  const response = await accept(
+    callbacks.post({
+      params: { generationId: randomUUID() },
+      query: { visualKey: "abc", token: "invalid" },
+      body: "null",
+      extraHeaders: { "content-type": "application/json" },
+    }),
+    [401],
+  );
+  expect(response.body).toStrictEqual({ error: "Invalid token" });
+});
 
 test(
   "image-io-generate-018 returns an actionable input safety result without charges",
