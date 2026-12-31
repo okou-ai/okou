@@ -143,6 +143,18 @@ function panelLabel(type: PanelType) {
   });
 }
 
+const chatPanelTitle$ = computed((get) => {
+  const id = get(panelRouter.searchParams$).get("pnl_threadId");
+  if (!id) {
+    return undefined;
+  }
+  const thread = get(currentRightThread$);
+  // The sidebar already knows the title before the chat pane mounts.
+  return thread?.threadId === id
+    ? get(thread.threadMeta$)?.title
+    : get(chatThreadMetaMap$).get(id)?.title;
+});
+
 const panelTitle$ = computed(async (get) => {
   const params = get(panelRouter.searchParams$);
   const type = params.get("pnl_type");
@@ -169,15 +181,7 @@ const panelTitle$ = computed(async (get) => {
       : undefined;
   }
   if (type === "chat") {
-    const thread = get(currentRightThread$);
-    // The sidebar already knows the title before the chat pane mounts.
-    const id = params.get("pnl_threadId");
-    return (
-      (thread && thread.threadId === id
-        ? get(thread.threadMeta$)?.title
-        : undefined) ??
-      (id ? get(chatThreadMetaMap$).get(id)?.title : undefined)
-    );
+    return get(chatPanelTitle$);
   }
   if (type === "device" || isNodeTab(type)) {
     const id = params.get("pnl_connectionId");

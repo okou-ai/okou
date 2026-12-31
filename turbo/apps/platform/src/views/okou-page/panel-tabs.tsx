@@ -1,3 +1,4 @@
+import { graphemeSegmenter$ } from "../../signals/locale-formatters.ts";
 import { revealViewTab$ } from "../../signals/view-router.ts";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -193,10 +194,9 @@ function TabMenu({ tabs }: { readonly tabs: readonly PanelTab[] }) {
   );
 }
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
 function ShortTitle({ title }: { readonly title: string }) {
   // Let the browser fit the prefix while keeping device numbers legible.
+  const graphemes = useGet(graphemeSegmenter$);
   const parts = Array.from(graphemes.segment(title));
   const suffix = parts.at(-2)?.index ?? 0;
   return (
