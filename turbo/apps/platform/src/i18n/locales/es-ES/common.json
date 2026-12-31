@@ -1403,6 +1403,7 @@
       "changed": "Las opciones han cambiado. Revísalas.",
       "checkStatus": "Ver estado",
       "completed": "Completada",
+      "connectAndAllow": "Conectar y permitir",
       "deferred": "No se solicitaron archivos. Puedes volver a abrir este enlace.",
       "denied": "Denegada",
       "deny": "Denegar",

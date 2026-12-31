@@ -92,7 +92,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ChallengeTemplates, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.ArtifactUploadFormat, "internal"],
-    [FeatureSwitchKey.ConnectorLocalSync, "released"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
