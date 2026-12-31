@@ -66,7 +66,6 @@ internal class DisclosureBoundaries(private val source: String) {
     private val pending = mutableSetOf<Int>()
     private val confirmed = mutableSetOf<Int>()
     private val splits = mutableListOf<Int>()
-    private val splitTextLines = mutableSetOf<Int>()
     var replay = false
         private set
 
@@ -105,17 +104,12 @@ internal class DisclosureBoundaries(private val source: String) {
 
     fun nextWrapper(offset: Int): Int? = wrapperStart.find(source, offset)?.range?.first
 
-    fun splitBefore(end: SourceSpan, block: Node) {
+    fun splitBefore(end: SourceSpan) {
         splits.add(end.inputIndex)
-        for (line in block.sourceSpans) {
-            if (line.lineIndex >= end.lineIndex) splitTextLines.add(line.inputIndex)
-        }
     }
 
     fun isSplit(start: Int, line: CharSequence) =
         replay && line.startsWith('/') && splits.binarySearch(start - 1) >= 0
-
-    fun wasParagraph(offset: Int) = replay && offset in splitTextLines
 
     val needsReplay: Boolean
         get() = !replay && (pending.isNotEmpty() || splits.isNotEmpty())
@@ -216,7 +210,7 @@ internal class DisclosureBlockFactory(
             block.sourceSpans =
                 block.sourceSpans.dropLast(1) + line.subSpan(0, end.inputIndex - line.inputIndex)
             tag.unlink()
-        } else boundaries.splitBefore(end, block)
+        } else boundaries.splitBefore(end)
         return true
     }
 
@@ -294,10 +288,6 @@ internal class DisclosureBlockFactory(
         }
         if (state.indent >= 4 || line.content.getOrNull(start) != '<') return BlockStart.none()
         if (!disclosureTag.matchesAt(line.content, start)) {
-            // Either side of a split can now start with a standalone inline tag.
-            // A new HTML block would consume subsequent sections up to a blank line.
-            if (boundaries.wasParagraph(lineStart + state.index) && matched !is Paragraph)
-                return BlockStart.of(ParagraphParser()).atIndex(start)
             if (matched !is Paragraph && (state.index == 0 || matched is DisclosureLine))
                 return htmlStart(state, matchedBlockParser)
             return BlockStart.none()

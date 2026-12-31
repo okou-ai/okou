@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkspaceSearchExcerptTest {
@@ -20,6 +21,21 @@ class WorkspaceSearchExcerptTest {
             assertExcerpt(source, "a.png", "<img src=\"a.png\">", 10)
             assertExcerpt(source, "After", " After", 1)
             assertExcerpt(source, "Next", "Next", 0)
+        }
+    }
+
+    @Test
+    fun rawHtmlAfterADisclosureKeepsItsImageAndFootnoteSyntaxLiteral() {
+        val example = "<span>\n![Example](image.png)[^a]\n</span>"
+        val next = "<details><summary>Next</summary>Done</details>"
+        for (gap in listOf("", "\n")) {
+            val source =
+                "<details><summary>Check</summary>Body$gap</details>\n$example\n\n$next\n\n[^a]: Note"
+            assertExcerpt(source, "Example", example, example.indexOf("Example"))
+            assertExcerpt(source, "Next", "Next", 0)
+            val document = parseHistoryMarkdownDocument(source)
+            assertTrue(document.markdownImages().none())
+            assertTrue(document.footnoteReferences().none())
         }
     }
 
