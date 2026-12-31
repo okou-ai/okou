@@ -63,6 +63,33 @@ class MailRetryPauseTest {
     }
 
     @Test
+    fun aBatchStatusChangeRetiresTheDialogWithoutRestartingTheDetailRetry() = mailTest {
+        activateWithBatch(firstMailId, reviewingBatch = true)
+        resumeReads(refresh = false)
+        model.selectBatchDraft(mailBatchId, firstMailId)
+        val draft = fixture[firstMailId]
+        model.openDraftConfirmation(firstMailId, draft, MailDraftModel.Write.Delete)
+        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.confirmation)
+        val times = mutableListOf<Long>()
+        fixture.beforeRead = {
+            times += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        resync()
+        advanceTimeBy(1_000)
+        pauseReads()
+        fixture[firstMailId] = draft.copy(status = MailDraftStatus.SENT)
+        advanceTimeBy(1_000)
+        step { resumeReads(refresh = true) }
+
+        assertEquals(MailDraftStatus.SENT, statusOf(firstMailId))
+        assertNull(model.draftReviews.value[firstMailId]?.confirmation)
+        idle { model.answerDraftConfirmation(firstMailId, dialog, confirmed = true) }
+        assertTrue(fixture.deletes.isEmpty())
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+    }
+
+    @Test
     fun anotherResumedObserverCanUseTheScheduledRetry() = mailTest {
         beforeEachRead { if (it == 1) throw httpError(429, retryAfter = 9) }
         observeReads()

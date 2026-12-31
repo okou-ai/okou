@@ -2229,9 +2229,11 @@ class MailDraftModel(
 
     private fun cancelRead(id: String) {
         val request = draftReads[id]?.request ?: return
-        // A write takes over queued invalidations until finishWrite.
-        if (request.takePending()) drafts.requestPending(id)
-        request.cancel()
+        // A writer takes over queued changes until finishWrite. A batch status can supersede
+        // an in-flight GET, but a scheduled retry will already read the updated draft.
+        val writing = id in activeWrites
+        if (writing && request.takePending()) drafts.requestPending(id)
+        request.cancel(keepScheduledRetry = !writing && drafts.isVisible(id))
     }
 
     private fun clearChecking(id: String) {
