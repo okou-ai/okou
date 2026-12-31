@@ -1,8 +1,8 @@
+import { approvalPresentationSchema } from "../validators/chat-actions";
 import {
   array,
   boolean,
   coerce,
-  discriminatedUnion,
   iso,
   literal,
   number,
@@ -21,14 +21,6 @@ import { connectorOauthCallbackResultSchema } from "./connectors-slug-callback";
 import { scopeDiffResponseSchema } from "./connector-schemas";
 
 const c = initContract();
-
-export const walletConnectStatusSchema = discriminatedUnion("status", [
-  object({ status: literal("authorized"), authorizationId: uuid() }),
-  object({
-    status: zEnum(["pending", "expired", "failed", "unavailable"]),
-  }),
-]);
-export type WalletConnectStatus = zInfer<typeof walletConnectStatusSchema>;
 
 export const walletSpendStatusSchema = zEnum([
   "creating",
@@ -311,7 +303,9 @@ export const walletContract = c.router({
     method: "POST",
     path: "/api/wallet/connect",
     headers: authHeadersSchema,
-    body: object({}).strict(),
+    body: object({
+      presentation: approvalPresentationSchema.optional(),
+    }).strict(),
     responses: {
       200: object({ url: zUrl(), expiresAt: iso.datetime() }),
       400: apiErrorSchema,
@@ -343,7 +337,9 @@ export const walletContract = c.router({
     method: "POST",
     path: "/api/wallet/spend",
     headers: authHeadersSchema,
-    body: walletCreateSpendSchema,
+    body: walletCreateSpendSchema.extend({
+      presentation: approvalPresentationSchema.optional(),
+    }),
     responses: walletSpendResponses,
   },
   getSpend: {
@@ -515,29 +511,6 @@ export const walletUserContract = c.router({
     ...walletContract.paymentMethods,
     path: "/api/wallet/connection/payment-methods",
   },
-  spendStatus: {
-    method: "POST",
-    path: "/api/wallet/spend/status",
-    headers: authHeadersSchema,
-    body: object({
-      threadId: uuid(),
-      approvalUrl: zUrl().max(8192),
-    }),
-    responses: {
-      200: object({
-        status: zEnum([
-          "pending",
-          "approved",
-          "continued",
-          "stopped",
-          "unavailable",
-        ]),
-      }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-    },
-  },
   activity: {
     ...walletContract.transactions,
     path: "/api/wallet/connection/transactions",
@@ -588,20 +561,6 @@ export const walletUserContract = c.router({
   disconnect: {
     ...walletContract.disconnect,
     path: "/api/wallet/connection/disconnect",
-  },
-  connectStatus: {
-    method: "POST",
-    path: "/api/wallet/connect/status",
-    headers: authHeadersSchema,
-    body: object({
-      state: string().min(43).max(128),
-    }),
-    responses: {
-      200: walletConnectStatusSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-    },
   },
 });
 

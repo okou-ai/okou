@@ -210,27 +210,36 @@ object ArtifactCatalogArtifactsItemSerializer : KSerializer<ArtifactCatalogArtif
 }
 
 @Serializable
-data class ArtifactCatalog(
-    val `artifacts`: List<ArtifactCatalogArtifactsItem>,
-    val `nextCursor`: String?,
+data class ArtifactSyncPageUpsertsItem(
+    val `threadId`: String?,
+    val `artifact`: ArtifactCatalogArtifactsItem,
 )
 
 @Serializable
-data class ArtifactMentionResultsArtifactsItemSourceChatThread(
-    val `id`: String,
-    val `title`: String?,
+data class ArtifactSyncPageFavoritesUpsertsItem(
+    val `artifactId`: String,
+    val `createdAt`: String,
 )
 
 @Serializable
-data class ArtifactMentionResultsArtifactsItem(
-    val `id`: String,
-    val `title`: String,
-    val `sourceChatThread`: ArtifactMentionResultsArtifactsItemSourceChatThread,
+data class ArtifactSyncPageFavorites(
+    val `reset`: Boolean,
+    val `throughSeq`: Long,
+    val `more`: Boolean,
+    val `upserts`: List<ArtifactSyncPageFavoritesUpsertsItem>,
+    val `deletes`: List<String>,
 )
 
 @Serializable
-data class ArtifactMentionResults(
-    val `artifacts`: List<ArtifactMentionResultsArtifactsItem>,
+data class ArtifactSyncPage(
+    val `userId`: String,
+    val `orgId`: String,
+    val `reset`: Boolean,
+    val `throughSeq`: Long,
+    val `more`: Boolean,
+    val `upserts`: List<ArtifactSyncPageUpsertsItem>,
+    val `deletes`: List<String>,
+    val `favorites`: ArtifactSyncPageFavorites? = null,
 )
 
 @Serializable(with = ArtifactDetailSerializer::class) sealed interface ArtifactDetail
@@ -2734,46 +2743,6 @@ data class ArtifactSiteUrl(
     val `url`: String,
     val `isActive`: Boolean,
     val `effectiveUrl`: String? = null,
-)
-
-@Serializable
-enum class ArtifactCatalogQueryKind {
-    @SerialName("file") FILE,
-    @SerialName("hosted-site") HOSTED_SITE,
-    @SerialName("image") IMAGE,
-    @SerialName("avatar") AVATAR,
-    @SerialName("presentation") PRESENTATION,
-    @SerialName("shared-thread") SHARED_THREAD,
-    @SerialName("video") VIDEO,
-}
-
-@Serializable
-enum class ArtifactCatalogQueryCategory {
-    @SerialName("document") DOCUMENT,
-    @SerialName("presentation") PRESENTATION,
-    @SerialName("website") WEBSITE,
-    @SerialName("spreadsheet") SPREADSHEET,
-    @SerialName("image") IMAGE,
-    @SerialName("video") VIDEO,
-    @SerialName("audio") AUDIO,
-    @SerialName("other") OTHER,
-}
-
-@Serializable
-enum class ArtifactCatalogQueryDirection {
-    @SerialName("asc") ASC,
-    @SerialName("desc") DESC,
-}
-
-@Serializable
-data class ArtifactCatalogQuery(
-    val `limit`: Long? = null,
-    val `cursor`: String? = null,
-    val `kind`: ArtifactCatalogQueryKind? = null,
-    val `category`: ArtifactCatalogQueryCategory? = null,
-    val `chatThreadId`: String? = null,
-    val `keyword`: String? = null,
-    val `direction`: ArtifactCatalogQueryDirection? = null,
 )
 
 @Serializable

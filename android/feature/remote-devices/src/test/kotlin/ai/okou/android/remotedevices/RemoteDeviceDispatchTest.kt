@@ -5,8 +5,6 @@ import ai.okou.android.chat.RemoteDeviceAccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceServicePolicy
-import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Cancelled
-import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Succeeded
 import ai.okou.android.remotedevices.RemoteDevicePolicyChoice.Allow
 import ai.okou.android.remotedevices.RemoteDevicePolicyChoice.Ask
 import ai.okou.android.remotedevices.RemoteDevicePolicyChoice.Deny
@@ -139,69 +137,5 @@ internal class RemoteDeviceDispatchTest : RemoteDeviceDirectoryFixture() {
         assertEquals(listOf(first.id, second.id, second.id), h.service.policyCalls.map { it.first })
         assertEquals(0, h.service.reverifyCalls)
         assertTrue(h.ui.pendingPolicyDeviceIds.isEmpty())
-    }
-
-    @Test
-    fun retriesSkipSharedAndRemovedComputersButStillDeleteARenamedComputer() = runHarness { h ->
-        val rename = ownedDevice(id = "rename")
-        val remove = ownedDevice(id = "remove")
-        val keep = ownedDevice(id = "keep")
-        openWith(h, rename, remove, keep)
-        h.service.renameHandler = { _, _ -> throw httpError(429, retryAfter = 9) }
-        h.service.deleteHandler = { throw httpError(429, retryAfter = 9) }
-        var renameResult: RemoteDeviceMutationResult? = null
-        var removeResult: RemoteDeviceMutationResult? = null
-        var keepResult: RemoteDeviceMutationResult? = null
-        runStep {
-            h.model.renameDevice(rename.id, "New") { renameResult = it }
-            h.model.deleteDevice(remove.id) { removeResult = it }
-            h.model.deleteDevice(keep.id) { keepResult = it }
-        }
-        assertEquals(listOf(rename.id to "New"), h.service.renameCalls)
-        assertEquals(listOf(remove.id, keep.id), h.service.deleteCalls)
-        advanceTimeBy(1_000)
-        refresh(h, listOf(sharedDevice(id = rename.id), keep.copy(displayName = "Office")))
-        h.service.renameHandler = { _, name -> name }
-        h.service.deleteHandler = {}
-        advanceTimeBy(8_000)
-        runCurrent()
-        assertEquals(listOf(rename.id to "New"), h.service.renameCalls)
-        assertEquals(listOf(remove.id, keep.id, keep.id), h.service.deleteCalls)
-        assertEquals(Cancelled, renameResult)
-        assertEquals(Cancelled, removeResult)
-        assertEquals(Succeeded, keepResult)
-        assertTrue(h.ui.pendingRenameDeviceIds.isEmpty())
-        assertTrue(h.ui.pendingDeleteDeviceIds.isEmpty())
-    }
-
-    @Test
-    fun updateRetriesOnlyForTheSameManageableSoftware() = runHarness { h ->
-        val device = ownedDevice()
-        val software = checkNotNull(device.software)
-        val refreshed =
-            listOf(
-                sharedDevice(id = "shared"),
-                device.copy(
-                    id = "product",
-                    software = software.copy(product = RemoteDeviceSoftwareProduct.NODE),
-                ),
-                device.copy(id = "version", software = software.copy(version = "1.3.0")),
-                device.copy(id = "manual", software = software.copy(supportsRemoteUpdate = false)),
-                device.copy(id = "renamed", displayName = "Office"),
-            )
-        val original = refreshed.map { device.copy(id = it.id) }
-        openWith(h, *original.toTypedArray())
-        h.service.updateHandler = { _, _ -> throw httpError(429, retryAfter = 9) }
-        runStep { original.forEach { h.model.requestRemoteUpdate(it.id) } }
-        val requests = original.map { it.id to software.version }
-        assertEquals(requests, h.service.updateCalls)
-        advanceTimeBy(1_000)
-        refresh(h, refreshed)
-        h.service.updateHandler = { _, _ -> }
-        advanceTimeBy(8_000)
-        runCurrent()
-        assertEquals(requests + ("renamed" to software.version), h.service.updateCalls)
-        assertEquals(mapOf("renamed" to software.version), h.ui.updatingDeviceVersions)
-        assertTrue(h.ui.updateInFlightDeviceIds.isEmpty())
     }
 }

@@ -12,12 +12,15 @@ import {
   crashReport,
   expectStreamingAt,
 } from "../../browser-session/__tests__/browser-native-page-fixture.ts";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
 
-async function sidebar(from: "card" | "guide" = "card") {
+async function openBrowser(from: "card" | "guide") {
   const { cdp, viewer } = arrangeNativePage(context);
   context.mocks.api(browserContract.open, ({ respond }) => {
     return respond(200, { browser: viewer.browser, viewer });
@@ -46,7 +49,7 @@ async function sidebar(from: "card" | "guide" = "card") {
     host: "app.okou.ai",
     featureSwitches: {
       [FeatureSwitchKey.CloudBrowserPanel]: true,
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+      [FeatureSwitchKey.WorkspaceMode]: from === "guide",
     },
   });
   if (from === "guide") {
@@ -57,15 +60,20 @@ async function sidebar(from: "card" | "guide" = "card") {
     click(await findFastControl("button", /Open .*browser/i));
   }
   await expectStreamingAt("https://example.com");
+  return { cdp, errors };
+}
+
+async function sidebar() {
+  const session = await openBrowser("card");
   return {
-    cdp,
-    errors,
+    ...session,
     close: await findFastControl("button", "Close cloud browser"),
   };
 }
 
-test("Folding the browser keeps the live view until the user closes it", async () => {
-  const { close, cdp } = await sidebar("guide");
+test("The cloud browser offers only the toggle and keeps the live view across folds", async () => {
+  const { cdp } = await openBrowser("guide");
+  expect(queryFastControl("button", "Close cloud browser")).toBeNull();
   const view = screen.getByRole("img", { name: "Live browser view" });
   const name = "Toggle right panel";
   click(await findFastControl("button", name));
@@ -77,10 +85,7 @@ test("Folding the browser keeps the live view until the user closes it", async (
     expect(view).toBeVisible();
   });
   expect(cdp.activeConnections()).toBe(1);
-  click(close);
-  await waitFor(() => {
-    expect(cdp.activeConnections()).toBe(0);
-  });
+  expect(queryFastControl("button", "Close cloud browser")).toBeNull();
 });
 
 test("chat-browser-shutdown-004 closing the sidebar releases the button on its original capture", async () => {

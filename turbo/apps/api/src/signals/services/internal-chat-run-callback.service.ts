@@ -1,7 +1,7 @@
 import { dispatchCompletionPush$ } from "./completion-push.service";
 import type { IntegrationHeartbeatConfig } from "@okouai/api-contracts/contracts/runners";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
-import { deliverEmailChatAdmissionFailure$ } from "./internal-email-chat-run-callback.service";
+import { deliverEmailChatReply$ } from "./internal-email-chat-run-callback.service";
 import { loadWechatQueuedDelivery$ } from "./wechat-context.service";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
 import { sendWechatChatReply$ } from "./wechat-delivery.service";
@@ -362,11 +362,7 @@ const sendQueuedAdmissionFailure$ = command(
         );
       }
       case "Email": {
-        return await set(
-          deliverEmailChatAdmissionFailure$,
-          { ...base, target },
-          signal,
-        );
+        return await set(deliverEmailChatReply$, { ...base, target }, signal);
       }
       case "AgentPhone": {
         return await set(
@@ -814,7 +810,7 @@ const sendCanonicalChannelDelivery$ = command(
       }
       case "Email": {
         return set(
-          deliverEmailChatAdmissionFailure$,
+          deliverEmailChatReply$,
           { ...owner, target: channel.target },
           signal,
         );

@@ -2,7 +2,9 @@ import {
   array,
   boolean,
   object,
+  optional,
   string,
+  uuid,
   enum as zEnum,
   type infer as Infer,
 } from "zod/mini";
@@ -12,6 +14,7 @@ import type { NodeTunnelStream } from "./session";
 
 export const localAgent = zEnum(["codex", "claude", "antigravity"]);
 const session = object({
+  instanceId: optional(uuid()),
   name: string(),
   agent: localAgent,
   cwd: string(),
@@ -19,20 +22,27 @@ const session = object({
   resumable: boolean(),
 });
 const page = object({ sessions: array(session) });
-const catalog = object({ agents: array(localAgent), ...page.shape });
+const catalog = object({
+  agents: array(localAgent),
+  canInstall: optional(boolean()),
+  ...page.shape,
+});
+const installResult = object({ agents: array(localAgent), success: boolean() });
 const status = object({ name: string(), state: string() });
 const envelope = object({ type: string() });
 const named = object({ name: string() });
 export type AgentCatalog = Infer<typeof catalog>;
 export type AgentAction =
+  | { type: "install"; agent: Infer<typeof localAgent> }
   | { type: "list" }
+  | { type: "attach"; name: string; instanceId?: string }
   | {
       type: "start";
       agent: Infer<typeof localAgent>;
       name: string;
       cwd: string;
     }
-  | { type: "resume" | "stop" | "attach"; name: string };
+  | { type: "resume" | "stop"; name: string };
 
 function parseAgentEvent(data: unknown) {
   const { type } = envelope.parse(data);
@@ -44,6 +54,9 @@ function parseAgentEvent(data: unknown) {
   }
   if (type === "agents") {
     return { type, ...catalog.parse(data) } as const;
+  }
+  if (type === "installResult") {
+    return { type, ...installResult.parse(data) } as const;
   }
   if (type === "stopped") {
     return { type } as const;

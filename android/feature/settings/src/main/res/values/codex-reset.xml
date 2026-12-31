@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_reset_unknown">The original reset is still unconfirmed.</string>
+    <string name="recovery_reset_retry">Check original reset</string>
+    <string name="recovery_checking_reset">Checking the original request…</string>
+    <string name="recovery_no_credit">The previous reset found no available credit.</string>
+    <string name="recovery_account">Model account</string>
+    <string name="recovery_reset_time">Usage resets</string>
+    <string name="recovery_reset_title">Reset usage</string>
+</resources>

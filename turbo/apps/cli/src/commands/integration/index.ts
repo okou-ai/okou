@@ -1,9 +1,11 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { Command } from "commander";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   INTEGRATION_CHANNELS,
-  INTEGRATION_SETTINGS_PATHS,
   type IntegrationChannel,
 } from "@okouai/core/integration-routes";
 import { INTEGRATION_SWITCHES } from "@okouai/core/integration-switches";
@@ -16,8 +18,7 @@ import {
   getOkouChatThreadId,
   getOkouCurrentIntegration,
 } from "../../lib/okou-env";
-import { getPlatformOrigin } from "../../lib/platform-url";
-import { finalizeActionUrl } from "../connector/action-url";
+import { resolveActionCallback } from "../connector/action-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
 
 const PHONE_ALIASES = ["sms", "imessage", "phone"];
@@ -71,6 +72,7 @@ async function checkAvailability(channel: IntegrationChannel) {
 
 export function createIntegrationCommand(): Command {
   const connect = new Command("connect")
+    .addOption(approvalOption("channel.connect"))
     .description(
       "Get a channel setup link. Web Chat renders it as a message card.",
     )
@@ -85,12 +87,11 @@ export function createIntegrationCommand(): Command {
       `${channelHelp}
 
 Examples:
-  okou integration connect sms --callback-prompt "Continue setting up my text alerts."
+  okou integration connect sms --approval '{"title":"Receive deployment alerts"}' --callback-prompt "Continue setting up my text alerts."
   okou integration connect email --callback-prompt "Show me how to forward a thread to Okou."
   okou integration connect discord --callback-prompt "Continue setting up Discord replies."
 
-Web Chat displays a phone QR code for SMS and iMessage. The user sends the
-prefilled code from their device. Never include codes or secrets in chat.
+The SMS and iMessage card opens phone settings. Pairing codes stay on the user's device.
 Outside Web Chat, omit --callback-prompt to share a standalone setup link.
 This command does not connect an account or send a message.`,
     )
@@ -98,7 +99,11 @@ This command does not connect an account or send a message.`,
       withErrorHandler(
         async (
           name: string,
-          options: { callbackPrompt?: string; json?: boolean },
+          options: {
+            approval?: ApprovalPresentation;
+            callbackPrompt?: string;
+            json?: boolean;
+          },
         ) => {
           const channel = resolveChannel(name);
           const web = getOkouCurrentIntegration() === "web";
@@ -108,17 +113,15 @@ This command does not connect an account or send a message.`,
               "Web Chat connection cards require the current thread.",
             );
           }
-          const url = finalizeActionUrl(
-            new URL(
-              INTEGRATION_SETTINGS_PATHS[channel],
-              await getPlatformOrigin(),
-            ),
-            options.callbackPrompt,
-            () => {
-              return threadId;
-            },
-          );
+          const callback = resolveActionCallback(options.callbackPrompt, () => {
+            return threadId;
+          });
           await checkAvailability(channel);
+          const url = await requestChatAction(
+            { actionType: "channel.connect", arguments: { channel } },
+            callback?.prompt,
+            options.approval,
+          );
           if (options.json) {
             console.log(JSON.stringify({ channel, url, flow: "connect" }));
             return;

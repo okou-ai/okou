@@ -66,6 +66,28 @@ export function productAllowsTool(
   // direct delivery to the Runner or through the permission editor.
   gmailForward?: { enabled: boolean; endpoint: string },
 ) {
+  // Unlisted MCP tools are normally requestable. Keep People read-only and
+  // Calendar limited to the event operations reviewed for this rollout.
+  if (slug === "google-workspace-people-mcp") {
+    return [
+      "get_user_profile",
+      "search_contacts",
+      "search_directory_people",
+    ].includes(name);
+  }
+  if (slug === "google-workspace-calendar-mcp") {
+    return [
+      "get_event",
+      "list_calendars",
+      "list_events",
+      "search_events",
+      "suggest_time",
+      "create_event",
+      "delete_event",
+      "respond_to_event",
+      "update_event",
+    ].includes(name);
+  }
   if (isGmailConnector(slug) && name === "forward") {
     return (
       gmailForward?.enabled === true &&

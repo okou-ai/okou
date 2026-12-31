@@ -6,6 +6,7 @@ import {
   DEFAULT_NAMESPACE,
   loadLocaleResources,
   SUPPORTED_LOCALES,
+  type LocaleResourceNamespace,
   type LocaleResources,
   type SupportedLocale,
 } from "./resources.ts";
@@ -62,6 +63,7 @@ export async function initializeI18nWithResources(
     return initial.locale;
   }
   await i18n.init({
+    react: { bindI18nStore: "added" },
     defaultNS: DEFAULT_NAMESPACE,
     enableSelector: true,
     fallbackLng: DEFAULT_LOCALE,
@@ -81,11 +83,52 @@ export async function initializeI18nWithResources(
   return initial.locale;
 }
 
+// Keep the original bundle in the same i18next store as its active copy.
+// A fresh initialization therefore also resets the opt-in. i18next merges
+// whole translated entries before interpolation and returnObjects lookups.
+const ORIGINAL_NAMESPACE = "originalWorkflowLabels";
+
+function enableSkillLabels(locale: string, common: LocaleResourceNamespace) {
+  i18n.addResourceBundle(locale, ORIGINAL_NAMESPACE, common);
+  // A deep merge mutates its destination. Give it a private copy so it
+  // cannot modify the statically imported English fallback.
+  i18n.addResourceBundle(locale, DEFAULT_NAMESPACE, common);
+  const labels = common.workflowAsSkills;
+  if (typeof labels === "object") {
+    i18n.addResourceBundle(locale, DEFAULT_NAMESPACE, labels, true, true);
+  }
+}
+
+export function setWorkflowAsSkills(enabled: boolean) {
+  if (enabled === i18n.hasResourceBundle(DEFAULT_LOCALE, ORIGINAL_NAMESPACE)) {
+    return;
+  }
+  for (const locale of Object.keys(i18n.store.data)) {
+    if (enabled) {
+      enableSkillLabels(
+        locale,
+        i18n.getResourceBundle(locale, DEFAULT_NAMESPACE),
+      );
+    } else {
+      i18n.addResourceBundle(
+        locale,
+        DEFAULT_NAMESPACE,
+        i18n.getResourceBundle(locale, ORIGINAL_NAMESPACE),
+      );
+      i18n.removeResourceBundle(locale, ORIGINAL_NAMESPACE);
+    }
+  }
+}
+
 function addLocaleResources(
   locale: SupportedLocale,
   resources: LocaleResources,
 ): void {
-  i18n.addResourceBundle(locale, "common", resources.common, true, true);
+  if (i18n.hasResourceBundle(DEFAULT_LOCALE, ORIGINAL_NAMESPACE)) {
+    enableSkillLabels(locale, resources.common);
+  } else {
+    i18n.addResourceBundle(locale, DEFAULT_NAMESPACE, resources.common);
+  }
 }
 
 export function loadI18nLanguageResources(

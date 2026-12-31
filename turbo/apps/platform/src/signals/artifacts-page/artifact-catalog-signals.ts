@@ -1,5 +1,5 @@
 import {
-  updatePanelParams$,
+  navigatePanel$,
   hash$,
   historyState$,
   pathname$,
@@ -18,6 +18,7 @@ import type {
   ArtifactCatalogCategory,
   ArtifactCatalogDirection,
   ArtifactCatalogKind,
+  ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { ROUTES } from "../route-paths.ts";
 import { onRef } from "../utils.ts";
@@ -26,6 +27,7 @@ import {
   catalogCategories,
   type ArtifactLibraryCollection,
 } from "./create-artifact-catalog-signals.ts";
+import { retryDirectory$ } from "./owned-artifacts.ts";
 import { artifactLibraryViewport } from "./artifact-library-viewport.ts";
 
 const internalPreviewTrigger$ = state<HTMLElement | null>(null);
@@ -189,6 +191,9 @@ export const cancelArtifactCatalogQuery$ = command(({ set }) => {
   set(pageCatalog.cancelQuery$);
 });
 export const reloadArtifactCatalog$ = pageCatalog.reload$;
+
+export const retryArtifactCatalog$ = retryDirectory$;
+
 export const mountedArtifactDetails$ = pageCatalog.mountedDetails$;
 export const artifactLibraryResults$ = pageCatalog.list$;
 export const artifactLibraryContentRef$ = pageCatalog.contentRef$;
@@ -238,7 +243,7 @@ export const closeArtifactCatalogPreview$ = command(
     }
     const previewTrigger = get(internalPreviewTrigger$);
     set(internalPreviewTrigger$, null);
-    set(updatePanelParams$, new URLSearchParams());
+    set(navigatePanel$, new URLSearchParams());
     if (get(pathname$) === ROUTES.artifacts) {
       const viewport = artifactLibraryViewport();
       animationFrame(
@@ -260,13 +265,13 @@ export const closeArtifactCatalogPreview$ = command(
 );
 
 export const openArtifactFromTrigger$ = command(
-  ({ get, set }, artifactId: string, trigger: HTMLElement) => {
+  ({ get, set }, artifact: ArtifactSummary, trigger: HTMLElement) => {
     set(internalPreviewTrigger$, trigger);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
         type: "artifact",
-        artifactId,
+        artifactId: artifact.id,
         artifactSource:
           get(pageCatalog.collection$) === "favorites" ? "favorite" : undefined,
       }),

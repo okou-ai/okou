@@ -1,7 +1,8 @@
-import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
-import { workspacePanelToggleEnabled$ } from "../external/feature-switch.ts";
+import { panelSearchParams$, navigatePanel$ } from "../route.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { panelParams } from "./panel-location.ts";
 import { createArtifactFeedback } from "./chat-thread-feedback.ts";
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { command, computed, state } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
@@ -63,21 +64,21 @@ export interface ToolPanel {
   readonly panel: ReturnType<typeof createThreadPanelSignals>;
   readonly headerAutomations: ReturnType<typeof createHeaderAutomationSignals>;
 }
-export const openToolArtifact$ = command(({ get, set }, artifactId: string) => {
-  const owner = get(toolPanel$);
-  set(
-    updatePanelParams$,
-    panelParams({
-      type: "artifact",
-      artifactId,
-      threadId: owner?.threadId || undefined,
-      artifactSource:
-        !owner?.threadId && get(workspacePanelToggleEnabled$)
-          ? "panel"
-          : undefined,
-    }),
-  );
-});
+export const openToolArtifact$ = command(
+  ({ get, set }, artifact: ArtifactSummary) => {
+    const owner = get(toolPanel$);
+    set(
+      navigatePanel$,
+      panelParams({
+        type: "artifact",
+        artifactId: artifact.id,
+        threadId: owner?.threadId || undefined,
+        artifactSource:
+          !owner?.threadId && get(workspaceModeEnabled$) ? "panel" : undefined,
+      }),
+    );
+  },
+);
 export const clearToolPanel$ = command(({ set }) => {
   set(runtime$, null);
 });

@@ -9,7 +9,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.Closeable
@@ -159,7 +158,6 @@ internal class BrowserHttpFixture(
     val server = MockWebServer()
     @Volatile var commandResponse: (RecordedRequest) -> MockResponse? = handler
     val transport: ApiTransport
-    val authorizations: BrowserAuthorizationService
     val sessions: BrowserSessionService
 
     init {
@@ -170,7 +168,6 @@ internal class BrowserHttpFixture(
             }
         server.start()
         transport = server.testApiTransport()
-        authorizations = CanonicalBrowserAuthorizationService(transport)
         sessions = CanonicalBrowserSessionService(transport)
     }
 
@@ -314,6 +311,7 @@ internal fun BrowserUserAction.toWireJson(): String = buildJsonObject {
                     field.control.maxLength?.let { put("maxLength", it) }
                     field.control.pattern?.let { put("pattern", it) }
                     field.control.rangeValue?.let { put("rangeValue", it) }
+                    field.control.rangeStepBase?.let { put("rangeStepBase", it) }
                     field.control.colorValue?.let { put("colorValue", it) }
                     field.control.colorMode?.let {
                         put("colorMode", it.name.lowercase(Locale.ROOT).replace('_', '-'))
@@ -351,27 +349,11 @@ internal fun ComposeTestRule.tapCardAction(value: String, fromDialog: Boolean = 
     onNode(button).performClick()
 }
 
-internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
-    .reenterForeground() {
-    val scenario = activityRule.scenario
-    scenario.moveToState(Lifecycle.State.STARTED)
-    scenario.moveToState(Lifecycle.State.RESUMED)
-}
-
 internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
     .withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
     withTouchMode(false) {
         if (recreate) activityRule.scenario.recreate()
         block()
     }
-
-internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) {
-    mainClock.autoAdvance = false
-    try {
-        block()
-    } finally {
-        mainClock.autoAdvance = true
-    }
-}
 
 internal fun testImageContext(): Context = ApplicationProvider.getApplicationContext()

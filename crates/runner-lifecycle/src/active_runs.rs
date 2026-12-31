@@ -367,7 +367,6 @@ impl ActiveRuns {
         }
     }
 
-    #[cfg(any(test, feature = "test-support"))]
     pub fn finalizing_predecessor(
         &self,
         run_id: RunId,
@@ -384,6 +383,24 @@ impl ActiveRuns {
             handoff: Arc::clone(&entry.handoff),
         };
         proof.state().can_publish_exact().then_some(proof)
+    }
+
+    /// Match a local active producer for direct handoff. When the expected
+    /// predecessor is known, only that producer may hand off its VM.
+    pub fn handoff_source(
+        &self,
+        successor: RunId,
+        reuse_key: &str,
+        profile_name: &str,
+        required_source_run_id: Option<RunId>,
+    ) -> Option<(RunId, ActiveRunReuseProof)> {
+        match required_source_run_id {
+            Some(expected) if expected != successor => self
+                .finalizing_predecessor(expected, reuse_key, profile_name)
+                .map(|proof| (expected, proof)),
+            Some(_) => None,
+            None => self.unique_handoff_source(successor, reuse_key, profile_name),
+        }
     }
 
     /// A direct successor can arrive before host cleanup starts. Only one

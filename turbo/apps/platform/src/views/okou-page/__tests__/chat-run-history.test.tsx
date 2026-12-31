@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { changeThreadActivity } from "../../../mocks/mock-helpers.ts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
@@ -5,7 +6,6 @@ import {
   customConnector,
   mockSavedConnectorAccounts,
 } from "./connector-page-test-helpers.ts";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   createRemoteDeviceApprovalHelpers,
   deviceId as computer,
@@ -22,7 +22,10 @@ import type {
   LiveRunDiagnostics,
   RunActivity,
 } from "@okouai/api-contracts/validators/run-diagnostics";
-import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import {
+  mockTunnelNode,
+  type PublicationRejection,
+} from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { threadNodeContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -33,7 +36,7 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { mockNow, now } from "../../../lib/time.ts";
+import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { initSentry, setupSentryLogger } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
@@ -560,9 +563,11 @@ function mockLiveDiagnostics(
     send: (frame: LiveRunDiagnostics) => void,
     disconnect: () => void,
   ) => void,
+  relayWakeRequested?: boolean,
 ) {
   return mockTunnelNode(context, {
     nodeId: RUN_THREAD_ID,
+    relayWakeRequested,
     threadRun:
       typeof run === "string"
         ? () => {
@@ -650,6 +655,63 @@ test("dismissing statistics during the handshake releases the tunnel and allows 
   expect(sentry.reports).toStrictEqual([]);
 });
 
+function subscriptionReports(sentry: ReturnType<typeof context.mocks.sentry>) {
+  return Promise.all(
+    sentry.reports.map(async (report) => {
+      const event = await sentry.initializations[0]?.options?.beforeSend?.(
+        { type: undefined },
+        {
+          originalException: report.type === "exception" ? report.error : null,
+        },
+      );
+      return event?.contexts?.node_subscription;
+    }),
+  );
+}
+
+test.each([
+  { reason: "publication_withdrawn", reports: [] },
+  { reason: "node_shutdown", reports: [] },
+  {
+    reason: "timeout",
+    reports: [
+      {
+        service: "svc:agent:context",
+        phase: "opening",
+        owner_closed: false,
+        opening_cause: "timeout",
+      },
+    ],
+  },
+])(
+  "statistics pause and can reconnect after $reason while waiting for OPEN",
+  async ({ reason, reports }) => {
+    const sentry = context.mocks.sentry();
+    initSentry();
+    const network = context.mocks.browser.networkState(true);
+    const run = crypto.randomUUID();
+    const node = mockLiveDiagnostics(run, speedSample(24));
+    const opening = node.stallNextDiagnosticsOpen();
+    await show(
+      [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+      [run],
+    );
+    const pane = transcript(await screen.findByText("Reading order"));
+    const user = userEvent.setup({ delay: null });
+    await user.click(await findEnabledButton("Thinking...", pane));
+    const panel = within(await screen.findByRole("dialog"));
+    opening.reject(`iroh-wasm stream read error: ${reason}`);
+    await panel.findByText("Live updates paused");
+    expect(node.activeConnections()).toBe(0);
+
+    mockNow(now() + 60_000, context.signal);
+    network.changeTo(false);
+    network.changeTo(true);
+    await panel.findByText("24.0 t/s");
+    await expect(subscriptionReports(sentry)).resolves.toStrictEqual(reports);
+  },
+);
+
 function speedSample(value: number) {
   return {
     liveRates: {
@@ -660,29 +722,50 @@ function speedSample(value: number) {
   };
 }
 
-const dialTimeout = {
-  reason: "timeout",
-  error: "iroh-wasm QUIC connect failed: timed out",
-  message: "QUIC connection timed out while opening live Run diagnostics",
-} as const;
+const dialTimeoutError = "iroh-wasm QUIC connect failed: timed out";
+const timeoutMessage =
+  "QUIC connection timed out while opening live Run diagnostics";
+
+function timeoutReport(tunnel: Record<string, unknown>) {
+  return {
+    message: timeoutMessage,
+    context: {
+      level: "error",
+      tags: {
+        "tunnel.phase": "quic_connect",
+        "tunnel.service": "svc:agent:context",
+      },
+      contexts: { tunnel },
+    },
+  };
+}
+
 const dialFailures = [
-  dialTimeout,
+  {
+    reason: "timeout",
+    error: dialTimeoutError,
+    expectedReports: (tunnel: Record<string, unknown>) => {
+      return [timeoutReport(tunnel)];
+    },
+  },
   {
     reason: "peer refusal",
     error:
       "iroh-wasm QUIC connect failed: aborted by peer: the server refused to accept a new connection",
-    message: "Peer refused the QUIC connection for live Run diagnostics",
+    expectedReports: () => {
+      return [];
+    },
   },
 ] as const;
 
-function captureDiagnosticsReports(message: string) {
+function captureDiagnosticsReports() {
   const sentry = context.mocks.sentry();
   setupSentryLogger();
   // The test console throws on errors, which would create a second daemon report.
   const errors = vi.spyOn(console, "error");
   const original = errors.getMockImplementation();
   errors.mockImplementation((...args) => {
-    if (!args.includes(message)) {
+    if (!args.includes(timeoutMessage)) {
       original?.(...args);
     }
   });
@@ -691,16 +774,22 @@ function captureDiagnosticsReports(message: string) {
 
 test.each(dialFailures)(
   "a statistics dial $reason stops loading until the user opens a fresh subscription",
-  async ({ error, message }) => {
-    const reports = captureDiagnosticsReports(message);
+  async ({ error, expectedReports }) => {
+    const reports = captureDiagnosticsReports();
+    mockMonotonicNow(100, context.signal);
     const run = crypto.randomUUID();
     const events = [input(run, 1, "Read logs"), output(run, 2, "Reading logs")];
     const network = context.mocks.browser.networkState(true);
     let tickets = 0;
-    const node = mockLiveDiagnostics(() => {
-      tickets++;
-      return run;
-    }, speedSample(35));
+    const node = mockLiveDiagnostics(
+      () => {
+        tickets++;
+        return run;
+      },
+      speedSample(35),
+      undefined,
+      false,
+    );
     const dial = node.stallNextDial();
     await show(events, [run]);
     const pane = transcript(await screen.findByText("Reading logs"));
@@ -710,6 +799,7 @@ test.each(dialFailures)(
     await dial.started;
     expect(panel.getByRole("status", { name: "Loading" })).toBeInTheDocument();
 
+    mockMonotonicNow(30_100, context.signal);
     dial.reject(error);
     await panel.findByText("Live statistics are unavailable.");
     expect(panel.queryByRole("status", { name: "Loading" })).toBeNull();
@@ -729,24 +819,21 @@ test.each(dialFailures)(
     await user.click(await findEnabledButton("Thinking...", pane));
     await within(await screen.findByRole("dialog")).findByText("35.0 t/s");
     expect(tickets).toBe(2);
-    expect(reports).toMatchObject([
-      {
-        message,
-        context: {
-          tags: {
-            "tunnel.phase": "quic_connect",
-            "tunnel.service": "svc:agent:context",
-          },
-        },
-      },
-    ]);
+    expect(reports).toMatchObject(
+      expectedReports({
+        run_id: run,
+        dial_ms: 30_000,
+        relay_candidate_count: 1,
+        relay_wake_requested: false,
+      }),
+    );
   },
 );
 
 test.each(dialFailures)(
   "a late $reason from a cancelled dial leaves the new subscription connected",
-  async ({ error, message }) => {
-    const reports = captureDiagnosticsReports(message);
+  async ({ error }) => {
+    const reports = captureDiagnosticsReports();
     const run = crypto.randomUUID();
     const connected =
       context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
@@ -776,14 +863,19 @@ test.each(dialFailures)(
 
 test.each(dialFailures)(
   "a $reason after the statistics stream ends keeps the last sample",
-  async ({ error, message }) => {
-    const reports = captureDiagnosticsReports(message);
+  async ({ error, expectedReports }) => {
+    const reports = captureDiagnosticsReports();
     const network = context.mocks.browser.networkState(true);
     const run = crypto.randomUUID();
     const connected = context.mocks.deferred<() => void>();
-    const node = mockLiveDiagnostics(run, speedSample(18), (_send, close) => {
-      connected.resolve(close);
-    });
+    const node = mockLiveDiagnostics(
+      run,
+      speedSample(18),
+      (_send, close) => {
+        connected.resolve(close);
+      },
+      true,
+    );
     await show(
       [input(run, 1, "Read logs"), output(run, 2, "Reading logs")],
       [run],
@@ -807,15 +899,15 @@ test.each(dialFailures)(
     dial.reject(error);
     await panel.findByText("Live statistics are unavailable.");
     expect(panel.getByText("18.0 t/s")).toBeInTheDocument();
-    expect(reports).toMatchObject([{ message }]);
+    expect(reports).toMatchObject(
+      expectedReports({ run_id: run, relay_wake_requested: true }),
+    );
   },
 );
 
 async function openStatistics(
   epochs: readonly string[],
-  rejections: readonly (
-    "publication_stale" | "publication_unavailable" | "shutdown"
-  )[],
+  rejections: readonly PublicationRejection[],
   changeRun = false,
 ) {
   const run = crypto.randomUUID();
@@ -867,14 +959,23 @@ test("a stale publication refreshes statistics without another event", async () 
   expect(traffic()).toStrictEqual({ discoveries: 2, hellos: 2, active: 1 });
 });
 
-test.each(["publication_unavailable", "shutdown"] as const)(
-  "later events skip a withdrawn publication after %s until the epoch changes",
+test.each([
+  "publication_unavailable",
+  "shutdown",
+  "publication_withdrawn",
+] as const)(
+  "after %s statistics skip another Run and the retired publication",
   async (reason) => {
     const sentry = context.mocks.sentry();
     setupSentryLogger();
     const network = context.mocks.browser.networkState(true);
-    const { panel, traffic } = await openStatistics(["a", "a", "b"], [reason]);
-    for (const discoveries of [1, 2]) {
+    // The first replacement grant belongs to another Run.
+    const { panel, traffic } = await openStatistics(
+      ["a", "b", "a", "b"],
+      [reason],
+      true,
+    );
+    for (const discoveries of [1, 2, 3]) {
       await waitFor(() => {
         expect(traffic()).toStrictEqual({ discoveries, hellos: 1, active: 0 });
       });
@@ -882,7 +983,7 @@ test.each(["publication_unavailable", "shutdown"] as const)(
       network.changeTo(true);
     }
     await panel.findByText("12.0 t/s");
-    expect(traffic()).toStrictEqual({ discoveries: 3, hellos: 2, active: 1 });
+    expect(traffic()).toStrictEqual({ discoveries: 4, hellos: 2, active: 1 });
     expect(sentry.reports).toStrictEqual([]);
   },
 );
@@ -1271,7 +1372,9 @@ async function openProgress(enabled: boolean) {
   return { panel, send: await stream.promise, update, user, node };
 }
 
-test("losing a live diagnostics stream pauses statistics but keeps saved tasks until reconnect", async () => {
+async function reconnectDiagnosticsAfter(
+  cause: "publication_withdrawn" | "timeout" | "crash",
+) {
   const sentry = context.mocks.sentry();
   initSentry();
   const network = context.mocks.browser.networkState(true);
@@ -1282,24 +1385,17 @@ test("losing a live diagnostics stream pauses statistics but keeps saved tasks u
     await screen.findByRole("complementary", { name: "Run activity" }),
   );
 
-  node.crash();
+  if (cause === "crash") {
+    node.crash();
+  } else {
+    node.closeTransport(cause);
+  }
   await panel.findByText("Live updates paused");
   await rail.findByText("Live updates paused");
   expect(rail.getByText("Read source")).toBeInTheDocument();
   expect(panel.queryByText("10.0 t/s")).toBeNull();
   expect(node.activeConnections()).toBe(0);
-  expect(sentry.reports).toHaveLength(1);
-  const [report] = sentry.reports;
-  const event = await sentry.initializations[0]?.options?.beforeSend?.(
-    { type: undefined },
-    { originalException: report?.type === "exception" ? report.error : null },
-  );
-  expect(event?.contexts?.node_subscription).toStrictEqual({
-    service: "svc:agent:context",
-    phase: "streaming",
-    owner_closed: false,
-    read_cause: "unknown",
-  });
+  expect(sentry.reports).toHaveLength(cause === "crash" ? 1 : 0);
 
   mockNow(now() + 60_000, context.signal);
   network.changeTo(false);
@@ -1307,12 +1403,32 @@ test("losing a live diagnostics stream pauses statistics but keeps saved tasks u
   await panel.findByRole("img", { name: "Output speed" });
   await rail.findByText("Ada");
   expect(node.activeConnections()).toBe(1);
-  expect(sentry.reports).toHaveLength(1);
   expect(screen.queryByText("Live updates paused")).toBeNull();
+  return sentry;
+}
+
+test.each(["publication_withdrawn", "timeout"] as const)(
+  "live statistics pause quietly and reconnect after a streaming %s",
+  async (cause) => {
+    const sentry = await reconnectDiagnosticsAfter(cause);
+    expect(sentry.reports).toStrictEqual([]);
+  },
+);
+
+test("a node crash pauses live statistics and reports the lost stream once", async () => {
+  const sentry = await reconnectDiagnosticsAfter("crash");
+  await expect(subscriptionReports(sentry)).resolves.toStrictEqual([
+    {
+      service: "svc:agent:context",
+      phase: "streaming",
+      owner_closed: false,
+      read_cause: "unknown",
+    },
+  ]);
 });
 
 test("a timeout while reconnecting replaces the pause notice in live statistics", async () => {
-  const reports = captureDiagnosticsReports(dialTimeout.message);
+  const reports = captureDiagnosticsReports();
   const network = context.mocks.browser.networkState(true);
   const { panel, node } = await openProgress(true);
   node.crash();
@@ -1323,12 +1439,12 @@ test("a timeout while reconnecting replaces the pause notice in live statistics"
   network.changeTo(false);
   network.changeTo(true);
   await dial.started;
-  dial.reject(dialTimeout.error);
+  dial.reject(dialTimeoutError);
   await panel.findByText("Live statistics are unavailable.");
   expect(panel.queryByText("Live updates paused")).toBeNull();
   expect(reports).toMatchObject([
     { type: "exception", error: { name: "NodeSubscriptionError" } },
-    { message: dialTimeout.message },
+    timeoutReport({ relay_wake_requested: null }),
   ]);
 });
 
@@ -1417,8 +1533,8 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [custom] });
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [computer, crypto.randomUUID()].map((id) => {
         const displayName = id === computer ? "Build Mac" : "Other Mac";
         return {
@@ -1449,7 +1565,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
           ],
         };
       }),
-    });
+    };
   });
   const service = createChatRunFixtures(context).installRunChat({
     chatEvents: [
@@ -1547,7 +1663,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   await screen.findByRole("region", { name: "Build Mac" });
   expect(location.pathname).toBe(RUN_PATH);
   const params = new URLSearchParams(location.search);
-  expect(params.get("pnl_type")).toBe("dashboard");
+  expect(params.get("pnl_type")).toBe("node");
   expect(params.get("pnl_connectionId")).toBe(computer);
   expect(params.get("pnl_threadId")).toBe(RUN_THREAD_ID);
   service.completeRun();
@@ -1561,8 +1677,8 @@ test("the activity panel shows the plan, connectors and computers beside the thi
 test("side chat activity distinguishes an offline computer from a shared device and opens the shared dashboard", async () => {
   const run = crypto.randomUUID();
   const shared = crypto.randomUUID();
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [computer, shared].map((id) => {
         const displayName = id === computer ? "Build Mac" : "Studio Mac";
         return {
@@ -1583,7 +1699,7 @@ test("side chat activity distinguishes an offline computer from a shared device 
           ],
         };
       }),
-    });
+    };
   });
   mockLiveDiagnostics(run, {
     panel: { connectors: [], connections: [computer, shared] },

@@ -304,6 +304,10 @@ describe("thread activity summary", () => {
     expect(saved?.panel.tasks).toStrictEqual(finalTasks);
     expect((await run.read())?.activity).toStrictEqual(saved);
     expect(requests).toHaveLength(1);
+    expect(JSON.parse(requests[0] ?? "")).toMatchObject({
+      model: "@preset/okou-flash",
+      response_format: { type: "json_object" },
+    });
     expect(requests[0]).toContain("The launch checks passed.");
     expect(requests[0]).not.toMatch(/private-command|private-output/u);
     expect(requests[0]).toContain("Prepare the launch checklist");

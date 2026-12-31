@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.147.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.147.0...guest-agent-v0.147.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **okou-node:** preserve sandbox shutdown during tunnel handshakes ([#61662](https://github.com/okou-ai/okou/issues/61662)) ([4f47b46](https://github.com/okou-ai/okou/commit/4f47b464685ae418504137d1231018704e238f40))
+
+## [0.147.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.12...guest-agent-v0.147.0) (2026-12-31)
+
+
+### Features
+
+* steer active runs to wrap up on low subscription quota ([#61669](https://github.com/okou-ai/okou/issues/61669)) ([b19d54b](https://github.com/okou-ai/okou/commit/b19d54b051bee9051844f384345a83839a64a4c5))
+
+
+### Bug Fixes
+
+* **runner:** skip real subscription requests for mock codex ([#61716](https://github.com/okou-ai/okou/issues/61716)) ([33d385f](https://github.com/okou-ai/okou/commit/33d385fd7d51514c9c2e648e326c7ef4d54bc4b3))
+
+## [0.146.12](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.11...guest-agent-v0.146.12) (2026-12-30)
+
+
+### Bug Fixes
+
+* **guest-agent:** respect antigravity acp message boundaries ([#61432](https://github.com/okou-ai/okou/issues/61432)) ([8a41463](https://github.com/okou-ai/okou/commit/8a41463b8b33f5626e7df9cd4664bb68eb82b757))
+
+## [0.146.11](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.10...guest-agent-v0.146.11) (2026-12-30)
+
+
+### Bug Fixes
+
+* **guest-agent:** omit session_source when backing session files are missing ([#61316](https://github.com/okou-ai/okou/issues/61316)) ([2a3e066](https://github.com/okou-ai/okou/commit/2a3e0660fab91941a87df1b3c2abc1a39aef674e))
+
 ## [0.146.10](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.9...guest-agent-v0.146.10) (2026-12-29)
 
 ## [0.146.9](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.8...guest-agent-v0.146.9) (2026-12-29)

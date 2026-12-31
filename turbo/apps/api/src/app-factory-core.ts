@@ -11,8 +11,11 @@ import {
   CLIENT_TYPE_IOS,
   CLIENT_TYPE_ANDROID,
   CLIENT_VERSION_HEADER,
+  CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER,
   SESSION_TOKEN_EXPIRED_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
+import { deviceNodeContract } from "@okouai/api-contracts/contracts/computer-use";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { command } from "ccstate";
 // oxlint-disable-next-line no-restricted-imports -- app factory owns the Hono instance
@@ -24,6 +27,7 @@ import { routePath } from "hono/route";
 import { compareAppVersions } from "./lib/app-version";
 import { corsMiddleware } from "./lib/cors";
 import {
+  desktopHostUpgradeMinimum,
   desktopMinimumSupportedVersion,
   desktopUpgradeRequired,
 } from "./lib/desktop-compatibility";
@@ -267,6 +271,15 @@ function requireClientUpgrade(
   });
 }
 
+function isHostRefresh(context: Context): boolean {
+  const { state, realtimeToken } = deviceNodeContract;
+  const { method, path } = context.req;
+  return (
+    (method === state.method && path === state.path) ||
+    (method === realtimeToken.method && path === realtimeToken.path)
+  );
+}
+
 async function clientCompatibilityMiddleware(
   context: Context,
   next: Next,
@@ -301,6 +314,18 @@ async function clientCompatibilityMiddleware(
       minimum !== null &&
       !desktopVersionIsSupported(clientVersion, minimum)
     ) {
+      return requireClientUpgrade(
+        context,
+        desktopUpgradeRequired(minimum).body,
+      );
+    }
+  }
+
+  // An already-running host can renew presence without registering again.
+  // Deliver the upgrade before the shared v3 route parses its old body.
+  if (isHostRefresh(context)) {
+    const minimum = desktopHostUpgradeMinimum(context.req.raw.headers);
+    if (minimum !== null) {
       return requireClientUpgrade(
         context,
         desktopUpgradeRequired(minimum).body,
@@ -419,6 +444,7 @@ function recordRequestLifecycle(
         ...axiomRequestLogEvent(context, timing.startedAt),
         type: "request_lifecycle",
         ...currentRequestRuntime()?.dbDiagnostics.failure,
+        ...context.get("sandboxRelay"),
         ...(!timing.handlerFailed &&
           context.res.ok &&
           context.get("artifactUpload")),
@@ -553,6 +579,19 @@ export function createAppWithRoutes({
   // wrap access checks as well as route handlers so preview denials remain
   // readable and OPTIONS preflight short-circuits before authentication.
   app.use("*", corsMiddleware);
+  // Access and version checks can answer before the proxy handler runs.
+  // Only a forwarded response already carries the source and exposes it.
+  app.use(connectorAccountsContract.proxyGet.path, async (context, next) => {
+    await next();
+    const { headers } = context.res;
+    if (!headers.has(CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER)) {
+      headers.set(CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER, "okou");
+      headers.append(
+        "Access-Control-Expose-Headers",
+        CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER,
+      );
+    }
+  });
   app.use("*", previewAutomationBypassMiddleware);
   app.use("/mcp", bodyLimit({ maxSize: 64 * 1024 }));
 

@@ -16,13 +16,11 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.*
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.*
 import java.io.File
-import java.util.Base64
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
@@ -34,8 +32,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private const val TestWebOrigin = "https://app.okou.ai"
-private const val TestApiOrigin = "https://api.okou.ai"
 internal const val REVIEW_BODY = "Review this email before sending."
 
 internal val mailCard: SemanticsMatcher = hasTestTag("mail-review-card")
@@ -53,15 +49,6 @@ internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
     val layout = layouts.single().layoutInput
     assertEquals(layout.text.text, expected, layout.style.color)
-}
-
-internal inline fun <T> ComposeTestRule.runWithManualClock(block: () -> T): T {
-    mainClock.autoAdvance = false
-    return try {
-        block()
-    } finally {
-        mainClock.autoAdvance = true
-    }
 }
 
 internal object TestMailAttachmentHost : MailAttachmentHost {
@@ -245,20 +232,19 @@ abstract class MailReviewPanelFixture {
                 if (keyboard) add(LocalInputModeManager provides keyboardInput)
                 addAll(extraProviders)
             }
-            fun openUrl(url: String, focusKey: String) {
-                val review = fixture.model.reviewLink(url, TestWebOrigin, TestApiOrigin)
-                if (review != null) open = TestMailVisit(review, focusKey, url)
-                else fixture.externalLinks += url
+            fun openReview(review: Link, focusKey: String) {
+                if (review is Link.Batch && fixture.model.isBatchUnavailable(review.id)) {
+                    fixture.externalLinks += review
+                } else open = TestMailVisit(review, focusKey)
             }
             CompositionLocalProvider(*providers.toTypedArray()) {
                 Column {
                     if (fixture.showConversation) {
-                        val singleUrl = "/mail/drafts/$firstMailId"
                         MailReviewCard(
                             review = Link.Single(firstMailId),
                             model = fixture.model,
                             canOpen = true,
-                            onOpen = { openUrl(singleUrl, "card-single") },
+                            onOpen = { openReview(Link.Single(firstMailId), "card-single") },
                             focusKey = "card-single",
                             restoreFocusKey = restoreKey,
                             onFocusRestored = { restoreKey = null },
@@ -266,10 +252,10 @@ abstract class MailReviewPanelFixture {
                             val annotatedString = buildAnnotatedString {
                                 withLink(
                                     LinkAnnotation.Clickable("single") {
-                                        openUrl(singleUrl, "card-single")
+                                        openReview(Link.Single(firstMailId), "card-single")
                                     },
                                 ) {
-                                    append(singleUrl)
+                                    append("Review draft")
                                 }
                             }
                             Text(annotatedString)
@@ -280,20 +266,19 @@ abstract class MailReviewPanelFixture {
                                     append("Read the ")
                                     val clickable =
                                         LinkAnnotation.Clickable("inline-single") {
-                                            openUrl(singleUrl, "inline-single")
+                                            openReview(Link.Single(firstMailId), "inline-single")
                                         }
                                     withLink(clickable) { append("inline draft") }
                                     append(" here.")
                                 },
                             )
-                            val batchUrl = "/mail/drafts/batch?batch=$mailBatchId"
                             if (inlineBatch) {
                                 Text(
                                     buildAnnotatedString {
                                         append("Read the ")
                                         withLink(
                                             LinkAnnotation.Clickable("inline-batch") {
-                                                openUrl(batchUrl, "inline-batch")
+                                                openReview(Link.Batch(mailBatchId), "inline-batch")
                                             },
                                         ) {
                                             append("inline batch")
@@ -306,7 +291,7 @@ abstract class MailReviewPanelFixture {
                                     review = Link.Batch(mailBatchId),
                                     model = fixture.model,
                                     canOpen = true,
-                                    onOpen = { openUrl(batchUrl, "card-batch") },
+                                    onOpen = { openReview(Link.Batch(mailBatchId), "card-batch") },
                                     focusKey = "card-batch",
                                     restoreFocusKey = restoreKey,
                                     onFocusRestored = { restoreKey = null },
@@ -315,7 +300,10 @@ abstract class MailReviewPanelFixture {
                                         buildAnnotatedString {
                                             withLink(
                                                 LinkAnnotation.Clickable("batch-fallback") {
-                                                    openUrl(batchUrl, "card-batch")
+                                                    openReview(
+                                                        Link.Batch(mailBatchId),
+                                                        "card-batch",
+                                                    )
                                                 },
                                             ) {
                                                 append("Release campaign")
@@ -337,7 +325,7 @@ abstract class MailReviewPanelFixture {
                                 review = visit.review,
                                 attachmentHost = TestMailAttachmentHost,
                                 onUnavailable = {
-                                    fixture.externalLinks += visit.url
+                                    fixture.externalLinks += visit.review
                                     open = null
                                 },
                                 dismiss = dismiss,
@@ -349,7 +337,7 @@ abstract class MailReviewPanelFixture {
         }
     }
 
-    private data class TestMailVisit(val review: Link, val focusKey: String, val url: String)
+    private data class TestMailVisit(val review: Link, val focusKey: String)
 
     private val keyboardInput = keyboardInputModeManager()
 
@@ -380,7 +368,7 @@ abstract class MailReviewPanelFixture {
         var includeUnavailable = true
         var showConversation by mutableStateOf(true)
         var showReview by mutableStateOf(true)
-        val externalLinks = mutableListOf<String>()
+        val externalLinks = mutableListOf<Link>()
         var readPart: suspend () -> ByteArray = { error("Unexpected part") }
 
         init {
@@ -614,9 +602,3 @@ open class MailDraftServiceFixture(
 
     override fun close() = store.clear()
 }
-
-internal fun mailDiagramPng(): ByteArray =
-    Base64.getDecoder()
-        .decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAIAAAABACAAAAAD3vSCjAAAAOUlEQVR4nO3OIQEAAAACIP972hkWWEB6FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYF3YIvEYQCZrA6yAAAAAElFTkSuQmCC",
-        )

@@ -7,6 +7,7 @@ import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.feature.chatlist.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
@@ -109,7 +110,7 @@ internal class ChatModelEditOwner(
             canWrite = current,
             isSuperseded = { isSupersededIn(mutable.value) },
             awaitSuperseded = { mutable.flow.first(::isSupersededIn) },
-            onError = { error -> if (error !is StaleConversationModelEdit) onFailure(error) },
+            onError = { error -> if (error.isWorkspaceSessionFailure()) onFailure(error) },
             isDefinitivelyRejected = {
                 it is StaleConversationModelEdit || it.definitivelyRejectedWrite()
             },

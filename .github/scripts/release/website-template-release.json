@@ -11,7 +11,6 @@
     "coastal-hotel",
     "dot-matrix",
     "frame-stack",
-    "frosted-scatter",
     "gallery-wall",
     "glass-bloom",
     "serif-stack",
@@ -23,6 +22,11 @@
       "slug": "beauty-mistgallery",
       "resourceId": "template:beauty-mistgallery",
       "storageId": "9e40cd3d-5cfa-5017-bf82-435e1160a395"
+    },
+    {
+      "slug": "beauty-pleat",
+      "resourceId": "template:beauty-pleat",
+      "storageId": "3e913a6d-4afc-5950-8a08-5ccbfafdbadc"
     },
     {
       "slug": "beauty-riot",
@@ -40,6 +44,11 @@
       "storageId": "725a4ebe-560f-5a5e-bb66-e2a12733b66f"
     },
     {
+      "slug": "consumer-penumbra",
+      "resourceId": "template:consumer-penumbra",
+      "storageId": "20baa370-1b98-5ab8-9523-3aa0fcf68823"
+    },
+    {
       "slug": "creative-driftwall",
       "resourceId": "template:creative-driftwall",
       "storageId": "e948c7a9-3667-544f-9117-9965306cb5bf"
@@ -53,6 +62,11 @@
       "slug": "creative-tearline",
       "resourceId": "template:creative-tearline",
       "storageId": "621e572c-aab7-5be7-b0c8-2825233a0a38"
+    },
+    {
+      "slug": "creator-overprint",
+      "resourceId": "template:creator-overprint",
+      "storageId": "578f02ec-01b8-5831-9c84-a9180312e392"
     },
     {
       "slug": "creator-posterfield",
@@ -95,6 +109,16 @@
       "storageId": "cb4bf64d-5698-5a43-a5e5-f36afbab6215"
     },
     {
+      "slug": "frosted-scatter",
+      "resourceId": "template:frosted-scatter",
+      "storageId": "d31e348a-80c0-5a0b-b70c-775459762301"
+    },
+    {
+      "slug": "health-cadence",
+      "resourceId": "template:health-cadence",
+      "storageId": "48c681e4-95fa-5193-a057-afb959cd46c0"
+    },
+    {
       "slug": "health-monochrome",
       "resourceId": "template:health-monochrome",
       "storageId": "3c4b0286-2ff8-541c-bbc4-3cee4ca10903"
@@ -113,6 +137,11 @@
       "slug": "hotel-daylight",
       "resourceId": "template:hotel-daylight",
       "storageId": "175a8e0a-9f2f-5cdc-ab50-df8d5307c21c"
+    },
+    {
+      "slug": "hotel-nocturne",
+      "resourceId": "template:hotel-nocturne",
+      "storageId": "d132dfe6-8df9-568e-b61f-4da5e06a5445"
     },
     {
       "slug": "professional-casefile",
@@ -135,6 +164,16 @@
       "storageId": "be54a2ca-29dd-57d3-a1ab-4bc31d712282"
     },
     {
+      "slug": "realestate-loomlight",
+      "resourceId": "template:realestate-loomlight",
+      "storageId": "18dce27e-4d1d-5e08-b659-d7b72d82d22f"
+    },
+    {
+      "slug": "realestate-sunprint",
+      "resourceId": "template:realestate-sunprint",
+      "storageId": "14941465-db3a-593e-b5b0-807bf2a19a96"
+    },
+    {
       "slug": "restaurant-roundel",
       "resourceId": "template:restaurant-roundel",
       "storageId": "f9174a2d-48a2-5535-93c1-bca74a40f843"
@@ -145,9 +184,24 @@
       "storageId": "7a957c03-7d79-5a61-af6b-fce87e221ba7"
     },
     {
+      "slug": "restaurant-tideglass",
+      "resourceId": "template:restaurant-tideglass",
+      "storageId": "34a6fb12-78a5-5920-82aa-6e6e389e3396"
+    },
+    {
+      "slug": "saas-beamline",
+      "resourceId": "template:saas-beamline",
+      "storageId": "60da9838-24d3-53c0-9522-8a0a59328f52"
+    },
+    {
       "slug": "saas-glassline",
       "resourceId": "template:saas-glassline",
       "storageId": "1784f746-fe48-5534-a7ea-ffb60a942585"
+    },
+    {
+      "slug": "saas-sounding",
+      "resourceId": "template:saas-sounding",
+      "storageId": "d47eddc5-c78a-5fba-915d-37300b25c17b"
     }
   ]
 }

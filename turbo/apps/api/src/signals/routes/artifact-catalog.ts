@@ -1,3 +1,6 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { syncUserArtifacts$ } from "../services/user-artifact-sync";
+import { syncArtifacts$ } from "../services/artifact-sync.service";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import { resolveArtifactLibraryPreviews$ } from "../services/artifact-library-previews.service";
 import { setResHeader$ } from "../context/hono";
@@ -8,10 +11,7 @@ import { notFound, resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
-import {
-  getArtifactCatalogEntry$,
-  listArtifactCatalog$,
-} from "../services/artifact-catalog.service";
+import { getArtifactCatalogEntry$ } from "../services/artifact-catalog.service";
 import {
   driveArtifactRestriction$,
   ownedGoogleDriveThreadContext$,
@@ -22,43 +22,11 @@ import { resolveArtifactSitePreview$ } from "../services/hosted-site-preview.ser
 import { readArtifactChatReferences$ } from "../services/artifact-mention.service";
 import type { RouteEntry } from "../route-entry";
 
-const listArtifactCatalogInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const query = get(queryOf(artifactCatalogContract.list));
-    const result = await set(
-      listArtifactCatalog$,
-      { ...query, orgId: auth.orgId, userId: auth.userId },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!result) {
-      return resourceUnavailable("Artifact cursor does not match this query");
-    }
-
-    const references =
-      query.direction !== undefined && auth.tokenType === "session"
-        ? await set(
-            readArtifactChatReferences$,
-            auth,
-            result.artifacts.map(({ id }) => {
-              return id;
-            }),
-            signal,
-          )
-        : undefined;
-    return {
-      status: 200 as const,
-      body: {
-        artifacts: result.artifacts.map((artifact) => {
-          const chatReference = references?.get(artifact.id);
-          return chatReference ? { ...artifact, chatReference } : artifact;
-        }),
-        nextCursor: result.nextCursor,
-      },
-    };
-  },
-);
+// Installed iOS readers still decode the original page, including the nullable cursor.
+const listArtifactCatalogInner$ = command(({ get }) => {
+  get(queryOf(artifactCatalogContract.list));
+  return { status: 200 as const, body: { artifacts: [], nextCursor: null } };
+});
 
 const resolveLibraryPreviewsInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -76,6 +44,7 @@ const resolveLibraryPreviewsInner$ = command(
       resolveArtifactLibraryPreviews$,
       {
         artifactIds,
+        expected: body.data.expected,
         orgId: auth.orgId,
         userId: auth.userId,
       },
@@ -190,7 +159,35 @@ const catalogAuth = {
   agentAccess: true,
 } as const;
 
+const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { userId, orgId } = get(organizationAuthContext$);
+  const { since, favoritesSince } = get(queryOf(artifactSyncContract.read));
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const member = { userId, orgId };
+  const body = await set(syncArtifacts$, member, since, signal);
+  if (favoritesSince !== undefined) {
+    body.favorites = await set(
+      syncUserArtifacts$,
+      member,
+      favoritesSince,
+      signal,
+    );
+  }
+  signal.throwIfAborted();
+  return { status: 200 as const, body };
+});
 export const artifactCatalogRoutes: readonly RouteEntry[] = [
+  {
+    route: artifactSyncContract.read,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
+      sync$,
+    ),
+  },
   {
     route: artifactLibraryPreviewsContract.resolve,
     handler: authRoute(catalogAuth, resolveLibraryPreviewsInner$),

@@ -1,3 +1,7 @@
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { toolConfirmation } from "./helpers/tool-confirmation";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -6,10 +10,7 @@ import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-conne
 import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
-import {
-  MCP_ELICITATION_MAX_MESSAGE_LENGTH,
-  parseElicitationActionUrlParts,
-} from "@okouai/api-contracts/validators/mcp-elicitation";
+import { MCP_ELICITATION_MAX_MESSAGE_LENGTH } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -332,6 +333,9 @@ describe("builtin MCP Run admission", () => {
 
 describe("builtin MCP tool approvals", () => {
   const context = testContext();
+  const actions = setupApp({ context, routes: chatActionsRoutes })(
+    chatActionsContract,
+  );
   const slug = "google-gmail-mcp";
   const { headers, target, prepareWorkspace, startTools } =
     createWorkspaceToolsFixture(context, slug);
@@ -411,7 +415,7 @@ describe("builtin MCP tool approvals", () => {
 
   it("rejects oversized Gmail invocations and answers without consuming a pending confirmation", async () => {
     const run = await startTools(await prepareWorkspace());
-    const { api, agent, threadId, invoke } = run;
+    const { api, agent, invoke } = run;
     const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
     const call = {
       ...invoke,
@@ -445,26 +449,20 @@ describe("builtin MCP tool approvals", () => {
       throw new Error("Expected Google confirmation");
     }
     const questionForm = await accept(
-      api.toolForm({
-        headers,
-        query: { threadId, requestId: atLimit.body.requestId },
-      }),
+      toolConfirmation(context, headers, atLimit.body.requestId),
       [200],
     );
     expect(questionForm.body.payload).toMatchObject({
       message: question,
       toolContext: expect.stringContaining("google-gmail-mcp · get_draft · "),
     });
-    if (!("token" in questionForm.body)) {
-      throw new Error("Expected a pending provider confirmation");
-    }
     // An oversized answer cannot consume the form. A shorter one still works below.
     const tooLarge = await accept(
-      api.answerToolForm({
+      actions.decide({
         headers,
+        params: { actionId: new URL(atLimit.body.actionUrl).pathname.slice(9) },
         body: {
-          threadId,
-          requestId: atLimit.body.requestId,
+          choice: "respond",
           token: questionForm.body.token,
           answer: {
             action: "accept",
@@ -479,11 +477,11 @@ describe("builtin MCP tool approvals", () => {
     );
     expect(tooLarge.body.error.message).toContain("256 KiB");
     const saved = await accept(
-      api.answerToolForm({
+      actions.decide({
         headers,
+        params: { actionId: new URL(atLimit.body.actionUrl).pathname.slice(9) },
         body: {
-          threadId,
-          requestId: atLimit.body.requestId,
+          choice: "respond",
           token: questionForm.body.token,
           answer: {
             action: "accept",
@@ -493,7 +491,7 @@ describe("builtin MCP tool approvals", () => {
       }),
       [200],
     );
-    expect(saved.body.refused).toBeFalsy();
+    expect(saved.body.status).toBe("approved");
   });
 
   it("binds Gmail confirmations to one invocation and expires the member grant at its deadline", async () => {
@@ -502,7 +500,7 @@ describe("builtin MCP tool approvals", () => {
     const local = await requestGrant(run);
     const query = { threadId, requestId: local.requestId };
     await joinAll([
-      accept(api.toolForm({ headers: agent, query }), [403]),
+      accept(toolConfirmation(context, agent, query.requestId), [403]),
       // The Run cannot answer a member confirmation via direct MCP continuation.
       accept(
         api.consumeElicitation({
@@ -521,10 +519,7 @@ describe("builtin MCP tool approvals", () => {
         }),
         [404],
       ),
-      accept(
-        api.toolForm({ headers, query: { ...query, threadId: randomUUID() } }),
-        [404],
-      ),
+      accept(toolConfirmation(context, headers, randomUUID()), [404]),
       accept(
         api.tools({
           headers: agent,
@@ -552,7 +547,7 @@ describe("builtin MCP tool approvals", () => {
       kind: "approval",
       source: "provider",
     });
-    await accept(api.toolForm({ headers, query }), [404]);
+    await accept(toolConfirmation(context, headers, query.requestId), [404]);
     await accept(resume(local.requestId), [409]);
     if (provider.body.kind !== "approval") {
       throw new Error("Expected Google confirmation");
@@ -617,10 +612,7 @@ describe("builtin MCP tool approvals", () => {
         })
         .sort(),
     ).toStrictEqual([200, 403]);
-    await accept(
-      api.toolForm({ headers, query: { threadId, requestId } }),
-      [404],
-    );
+    await accept(toolConfirmation(context, headers, requestId), [404]);
     await accept(resume(requestId), [409]);
     const another = await accept(run.confirm(local.arguments), [200]);
     if (another.body.kind !== "approval") {
@@ -858,12 +850,16 @@ describe("builtin MCP tool approvals", () => {
     }
     // The shared HTTP rule must refresh even before Chat resumes the tool.
     context.mocks.runnerControl.mockClear();
-    const callback = await saveAnswer(
+    await saveAnswer(
       pending.body.requestId,
       { duration: "always" },
       { verifyReplay: true },
     );
-    expect(callback.message).toContain(
+    const events = await createChatFilesBddApi(context).listThreadEventRows(
+      run.actor,
+      run.threadId,
+    );
+    expect(JSON.stringify(events)).toContain(
       `okou mcp call --elicitation-id ${pending.body.requestId} -- builtin:notion read_page`,
     );
     expect(
@@ -1162,15 +1158,9 @@ describe("builtin MCP tool approvals", () => {
       throw new Error("Expected Google confirmation");
     }
     const questionForm = await accept(
-      api.toolForm({
-        headers,
-        query: { threadId, requestId: prompt.body.requestId },
-      }),
+      toolConfirmation(context, headers, prompt.body.requestId),
       [200],
     );
-    if (!("token" in questionForm.body)) {
-      throw new Error("Expected a pending provider confirmation");
-    }
     const result = await accept(
       api.tools({
         headers: agent,
@@ -1188,21 +1178,33 @@ describe("builtin MCP tool approvals", () => {
     const query = { threadId, requestId: result.body.requestId };
     const grant = { slug: invoke.slug, toolName: invoke.toolName };
     for (const { requestId, actionUrl, source } of [prompt.body, result.body]) {
-      const parsed = parseElicitationActionUrlParts(
-        new URL(actionUrl),
-        actionUrl,
+      const url = new URL(actionUrl);
+      expect(url.pathname + url.search + url.hash).toMatch(
+        /^\/actions\/[0-9a-f-]{36}$/u,
       );
-      expect(parsed).toMatchObject({ requestId, threadId });
-      expect(parsed?.payload).toStrictEqual({
-        v: 1,
-        confirmation: "member",
-        ...(source === "okou" ? { grant } : {}),
+      const parsed = await accept(
+        actions.get({ headers, params: { actionId: url.pathname.slice(9) } }),
+        [200],
+      );
+      expect(parsed.body).toMatchObject({
+        threadId,
+        request: {
+          actionType: "mcp.elicitation",
+          arguments: {
+            elicitationId: requestId,
+            payload: {
+              v: 1,
+              confirmation: "member",
+              ...(source === "okou" ? { grant } : {}),
+            },
+          },
+        },
       });
     }
-    const form = await accept(api.toolForm({ headers, query }), [200]);
-    if (!("token" in form.body)) {
-      throw new Error("Expected an unanswered tool request");
-    }
+    const form = await accept(
+      toolConfirmation(context, headers, query.requestId),
+      [200],
+    );
     expect(form.body.source).toBe("okou");
     expect(form.body.payload.grant).toStrictEqual(grant);
     expect(form.body.payload.message).toContain("all your accounts and chats");
@@ -1211,46 +1213,34 @@ describe("builtin MCP tool approvals", () => {
       invoke.connectionId,
     );
     expect(form.body.payload.toolContext).toBeUndefined();
-    const body = { ...query, token: form.body.token, grant };
+    const params = {
+      actionId: new URL(result.body.actionUrl).pathname.slice(9),
+    };
     const approval = {
-      ...body,
+      choice: "respond" as const,
+      token: form.body.token,
       answer: { action: "accept" as const, content: { duration: "always" } },
     };
-    // Another tool can have exactly the same duration options.
-    for (const other of [
-      undefined,
-      { ...grant, slug: "drive" },
-      { ...grant, toolName: "create_filter" },
-    ]) {
-      await accept(
-        api.answerToolForm({ headers, body: { ...approval, grant: other } }),
-        [409],
-      );
-    }
+    // Tokens are bound to the exact server-selected tool and invocation.
     await accept(
-      api.answerToolForm({
+      actions.decide({
         headers,
-        body: {
-          threadId,
-          requestId: prompt.body.requestId,
-          token: questionForm.body.token,
-          grant,
-          answer: {
-            action: "accept",
-            content: { approval_choice: "ALLOW_ONCE" },
-          },
-        },
+        params,
+        body: { ...approval, token: questionForm.body.token },
       }),
       [409],
     );
-    // Both the member session and the matching one-time token are required.
-    await accept(api.answerToolForm({ headers: agent, body: approval }), [403]);
     await accept(
-      api.answerToolForm({
+      actions.decide({ headers: agent, params, body: approval }),
+      [403],
+    );
+    await accept(
+      actions.decide({
         headers,
+        params,
         body: { ...approval, token: randomUUID() },
       }),
-      [404],
+      [409],
     );
     const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
     createRouteMocks(context).clerk.session(
@@ -1263,17 +1253,17 @@ describe("builtin MCP tool approvals", () => {
       [200],
     );
     const blocked = await accept(
-      api.answerToolForm({ headers, body: approval }),
+      actions.decide({ headers, params, body: approval }),
       [403],
     );
     expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
     // The provider's question needs a member session but grants no access and skips reverification.
     const accepted = await accept(
-      api.answerToolForm({
+      actions.decide({
         headers,
+        params: { actionId: new URL(prompt.body.actionUrl).pathname.slice(9) },
         body: {
-          threadId,
-          requestId: prompt.body.requestId,
+          choice: "respond",
           token: questionForm.body.token,
           answer: {
             action: "accept",
@@ -1283,21 +1273,22 @@ describe("builtin MCP tool approvals", () => {
       }),
       [200],
     );
-    expect(accepted.body.refused).toBeFalsy();
+    expect(accepted.body.status).toBe("approved");
     const declined = await accept(
-      api.answerToolForm({
+      actions.decide({
         headers,
-        body: { ...body, answer: { action: "decline" } },
+        params: { actionId: new URL(result.body.actionUrl).pathname.slice(9) },
+        body: {
+          choice: "respond",
+          token: form.body.token,
+          answer: { action: "decline" },
+        },
       }),
       [200],
     );
-    expect(declined.body.refused).toBeTruthy();
-    await accept(api.toolForm({ headers: agent, query }), [403]);
-    const reopened = await accept(api.toolForm({ headers, query }), [200]);
-    expect(reopened.body).toStrictEqual({
-      payload: form.body.payload,
-      callback: declined.body,
-    });
+    expect(declined.body.status).toBe("denied");
+    await accept(toolConfirmation(context, agent, query.requestId), [403]);
+    await accept(toolConfirmation(context, headers, query.requestId), [404]);
     const resumed = await accept(
       api.tools({
         headers: agent,
@@ -1335,18 +1326,18 @@ describe("builtin MCP tool approvals", () => {
         throw new Error("Expected member approval");
       }
       const query = { threadId, requestId: body.requestId };
-      const form = await accept(api.toolForm({ headers, query }), [200]);
-      if (!("token" in form.body)) {
-        throw new Error("Expected an unanswered form");
-      }
+      const form = await accept(
+        toolConfirmation(context, headers, query.requestId),
+        [200],
+      );
       const { token } = form.body;
       const submit = (duration: string) => {
-        return api.answerToolForm({
+        return actions.decide({
           headers,
+          params: { actionId: new URL(body.actionUrl).pathname.slice(9) },
           body: {
-            ...query,
+            choice: "respond",
             token,
-            grant: form.body.payload.grant,
             answer: { action: "accept", content: { duration } },
           },
         });
@@ -1362,11 +1353,17 @@ describe("builtin MCP tool approvals", () => {
     mockNow(at);
     // Two submissions race. Only the accepted answer may set the duration.
     const results = await joinAll([local.submit("1h"), local.submit("24h")]);
-    const winner = results.findIndex((result) => {
+    const winner = results.find((result) => {
       return result.status === 200;
     });
-    expect(winner).toBeGreaterThanOrEqual(0);
-    expect([404, 409]).toContain(results[1 - winner]?.status);
+    expect(winner).toBeDefined();
+    for (const response of results) {
+      if (response.status === 200) {
+        expect(response.body).toStrictEqual(winner?.body);
+      } else {
+        expect([404, 409]).toContain(response.status);
+      }
+    }
     const log = await accept(
       audit.list({ headers, query: { action: "verification.checked" } }),
       [200],
@@ -1376,9 +1373,15 @@ describe("builtin MCP tool approvals", () => {
     });
     expect(decisions).toContainEqual(["connectorPermissions", "denied"]);
     expect(decisions).toContainEqual(["connectorPermissions", "success"]);
-    const expiresAt = new Date(
-      at + (winner === 0 ? 1 : 24) * 3_600_000,
-    ).toISOString();
+    const { body: snapshot } = await accept(
+      grants.get({ headers, query: target }),
+      [200],
+    );
+    const expiresAt = snapshot.grants[0]?.expiresAt;
+    expect([
+      new Date(at + 3_600_000).toISOString(),
+      new Date(at + 86_400_000).toISOString(),
+    ]).toContain(expiresAt);
     const ready = await accept(resume(local.requestId), [200]);
     expect(ready.body.kind).toBe("ready");
     const provider = await accept(run.confirm({ id: "review" }), [200]);
@@ -1465,10 +1468,7 @@ describe("builtin MCP tool approvals", () => {
     );
     expect(other.categories?.categories).not.toHaveProperty(invoke.toolName);
     await accept(
-      api.toolForm({
-        headers,
-        query: { threadId, requestId: provider.body.requestId },
-      }),
+      toolConfirmation(context, headers, provider.body.requestId),
       [404],
     );
     sessions.session(actor.userId, actor.orgId, actor.orgRole);

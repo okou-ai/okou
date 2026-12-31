@@ -1,0 +1,21 @@
+<resources>
+    <string name="chat_approval_title">अनुमोदन अनुरोध</string>
+    <string name="chat_approval_loading">लोड हो रहा है…</string>
+    <string name="chat_approval_review">समीक्षा</string>
+    <string name="chat_approval_allow">अनुमति दें</string>
+    <string name="chat_approval_deny">अस्वीकार करें</string>
+    <string name="chat_approval_approved">स्वीकृत</string>
+    <string name="chat_approval_denied">अस्वीकृत</string>
+    <string name="chat_approval_expired">समय समाप्त</string>
+    <string name="chat_approval_completed">पूर्ण</string>
+    <string name="chat_approval_cancelled">रद्द</string>
+    <string name="chat_approval_unavailable">अनुरोध उपलब्ध नहीं है।</string>
+    <string name="chat_approval_failed">फ़ैसले की पुष्टि नहीं हुई। स्थिति देखें।</string>
+    <string name="chat_approval_check">स्थिति देखें</string>
+    <string name="chat_approval_reset">1 रीसेट इस्तेमाल करें</string>
+    <string name="chat_approval_changed">विकल्प बदल गए हैं। फिर से जाँचें।</string>
+    <string name="chat_approval_queued">कार्य कतार में है</string>
+    <string name="chat_approval_details">विवरण</string>
+    <string name="chat_approval_more">और दिखाएँ</string>
+    <string name="chat_approval_less">कम दिखाएँ</string>
+</resources>

@@ -212,6 +212,31 @@ class ReleaseDexHealthTest(unittest.TestCase):
             self.assertIn("regs=256 > 255", output)
             self.assertIn("insns=16382 > 10000", output)
 
+    def test_maps_clean_maximum_and_disambiguates_overloads_across_dex_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            apk = root / "app.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("classes.dex", build_dex([("La;", "x", ("Lb;",), 40, 17000)]))
+                archive.writestr("classes2.dex", build_dex([("Lc;", "y", (), 200, 50)]))
+            mapping = root / "mapping.txt"
+            mapping.write_text(
+                "lib.Holder -> a:\n"
+                "    void ai.okou.android.Main.render(java.lang.String) -> x\n"
+                "    void render(lib.Input) -> x\n"
+                "lib.Input -> b:\n"
+                "lib.Other -> c:\n"
+                "    void clean() -> y\n",
+                encoding="utf-8",
+            )
+            # Missing the parameter class would match both owners by arity and
+            # incorrectly reject the third-party overload as app-owned.
+            with unittest.mock.patch("sys.stdout", new_callable=StringIO) as output:
+                summary = DEX["check_package"](apk, mapping)
+            self.assertEqual(summary["methodCount"], 2)
+            self.assertIn("max insns=17000 (lib.Holder.render", output.getvalue())
+            self.assertIn("max regs=200 (lib.Other.clean", output.getvalue())
+
     def test_fails_when_app_owned_method_reaches_art_pathological_limit(self):
         dex = build_dex([("Luz1;", "a", ("Ljava/lang/String;",), 120, 16383)])
         mapping_text = (

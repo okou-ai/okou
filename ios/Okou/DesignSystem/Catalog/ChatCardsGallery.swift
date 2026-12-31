@@ -36,16 +36,14 @@
                 if preview.mediaGallery {
                   Toggle(isOn: $loadPreviews) { Text(verbatim: "Load previews") }
                     .accessibilityIdentifier("gallery-load-previews")
-                } else if !preview.gmailDrafts {
+                } else if !preview.gmailDrafts && !preview.oauthActions {
                   StoreProvider(preview.workspace.graph) {
                     ChatCardSearchPreview(workspace: preview.workspace)
                   }
                 }
                 MessageBodyView(
                   text: preview.cardsMessage, baseURL: preview.origin, markdown: preview.markdown,
-                  actionContext: MessageActionContext(
-                    threadID: preview.thread.id, mediaGalleryEnabled: preview.mediaGallery),
-                  connectorActions: preview.connectors, permissionActions: preview.permissions,
+                  actionContext: MessageActionContext(threadID: preview.thread.id),
                   approvals: preview.approvals, artifacts: preview.artifacts,
                   loadsActions: !preview.mediaGallery || loadPreviews
                 )
@@ -71,8 +69,6 @@
               }
             }
             .messageArtifactPreview(viewer: preview.artifacts, markdown: preview.markdown)
-            .connectorAuthorization(
-              store: preview.connectors, failureTitle: "Unable to open connector")
           }
         case .failure(let error):
           Text(verbatim: error.localizedDescription).padding(OkouControl.pageInset)
@@ -122,16 +118,13 @@
     let graph: CCState.Store
     let composer: ComposerDraftStore?
     let approvals: ApprovalCardRegistry
-    let connectors: ConnectorActionStore
-    let permissions: PermissionActionRegistry
     let artifacts: MessageArtifactStore
     let markdown: MessageMarkdownCache
     let tailMessages: [String]
     let cardsMessage: String
+    let oauthActions = ProcessInfo.processInfo.arguments.contains("--oauth-actions")
     let gmailDrafts = ProcessInfo.processInfo.arguments.contains("--gmail-drafts")
     let mediaGallery: Bool
-    private let remoteDevices: RemoteDeviceResources
-    private let remoteLifetime = CCState.State(true)
     private let lifecycleTasks = LifecycleTasks()
     private let session: URLSession
     private let host: String
@@ -167,27 +160,30 @@
       } else {
         composer = nil
       }
-      remoteDevices = RemoteDeviceResources(
-        client: client, graph: graph, lifetime: remoteLifetime,
-        lifecycleTasks: lifecycleTasks, sleep: { _ in })
       let reviewed =
         gmailDrafts && !ProcessInfo.processInfo.arguments.contains("--gmail-review-off")
       let switches = SidebarFeatureSwitches(enabled: reviewed ? ["_googleOAuthRemediation"] : [])
       approvals = ApprovalCardRegistry(
-        thread: thread, commands: commands, sync: sync, graph: graph,
+        thread: thread, commands: commands, graph: graph,
         featureSwitches: Computed { _ in .init(switches: switches, revision: 1) },
-        remoteDevices: remoteDevices, didFail: { _ in },
+        didFail: { _ in },
         didContinue: {})
-      connectors = ConnectorActionStore(
-        service: commands.connectorActions, graph: graph, commands: commands, thread: thread,
-        didContinue: {}, didFail: { _ in })
-      permissions = PermissionActionRegistry(
-        commands: commands, sync: sync, graph: graph, didFail: { _ in }, didContinue: {})
       markdown = MessageMarkdownCache(baseURL: origin)
       artifacts = MessageArtifactStore(
         service: commands.artifacts, webURL: origin, markdown: markdown, graph: graph,
         didFail: { _ in })
-      if gmailDrafts {
+      if oauthActions {
+        tailMessages = []
+        let base = origin.absoluteString + "/actions/75000000-0000-4000-8000-00000000000"
+        cardsMessage = [
+          "[Use the **second** GitHub account](\(base)1)",
+          "Custom connector", "\(base)2",
+          "[Missing logo](\(base)3)",
+          "[Expired request](\(base)4)",
+          "[Success receipt](\(base)5)",
+          "[Untrusted source](https://other.example.invalid/actions/75000000-0000-4000-8000-000000000006)"
+        ].joined(separator: "\n\n")
+      } else if gmailDrafts {
         tailMessages = []
         cardsMessage = ChatCardsPreviewTransport.gmailDraftIDs.map {
           "\(origin.absoluteString)/mail/drafts/\($0)"
@@ -201,7 +197,6 @@
         }
         cardsMessage = Self.previewLinks(base: origin.absoluteString).joined(separator: "\n\n")
       }
-      permissions.activate(owner: UUID())
       approvals.activate()
     }
 
@@ -250,8 +245,6 @@
         return "\(base)/elicitation/\(id)?payload=\(encoded)&threadId=\(threadID)"
       }
       let token = "vm0_browser_user_action_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-      let batchItems =
-        "%5B%7B%22connectorSlug%22%3A%22github%22%2C%22permission%22%3A%22pull_request%3Awrite%22%7D%2C%7B%22connectorSlug%22%3A%22slack%22%2C%22permission%22%3A%22message%3Awrite%22%7D%5D"
       return [
         form("75000000-0000-4000-8000-000000000071", "Check your availability for Monday?", "{}"),
         form(
@@ -274,18 +267,8 @@
            "remind":{"type":"boolean","title":"Send a reminder"},
            "rooms":{"type":"array","title":"Rooms","items":{"type":"string","enum":["East","West"]}}}
           """, required: #"["name","seats"]"#),
-        "\(base)/mail/drafts/75000000-0000-4000-8000-000000000041",
-        "\(base)/mail/drafts/batch?batch=75000000-0000-4000-8000-000000000043",
-        "\(base)/connectors/permissions?orgId=org_preview&userId=user_preview&connectorSlug=github&permission=pull_request%3Awrite&action=allow&expiresIn=24h&method=POST&path=%2Frepos%2Fokou-ai%2Fokou%2Fpulls&reason=Create+PR+for+iOS+chat+card+updates&threadId=\(threadID)&callbackPrompt=Continue+after+allowing+GitHub",
-        "\(base)/connectors/permissions/batch?orgId=org_preview&userId=user_preview&action=allow&expiresIn=24h&items=\(batchItems)&threadId=\(threadID)&callbackPrompt=Continue+after+allowing+batch",
-        "\(base)/chats/\(threadID)?remoteConnectionApproval=75000000-0000-4000-8000-000000000051&actionId=75000000-0000-4000-8000-000000000052&reason=Run+iOS+build+verification+and+inspect+simulator+logs+on+your+MacBook+Pro&threadId=\(threadID)&callbackPrompt=Continue+after+device+approval",
-        "\(base)/browser/authorize/preview_browser",
-        "\(base)/connectors/github/connect?threadId=\(threadID)&callbackPrompt=Continue+after+connecting+GitHub",
         "\(base)/browser/actions/\(token)?threadId=\(threadID)&callbackPrompt=Continue+after+sign+in",
         "\(base)/browsers/\(threadID)",
-        "\(base)/banking/access?reason=Inspect+recent+cloud+invoices&threadId=\(threadID)&callbackPrompt=Continue+banking+check",
-        "https://app.link.com/approve/sp_preview_123",
-        "\(base)/subscriptions/75000000-0000-4000-8000-000000000009/reset?idempotencyKey=75000000-0000-4000-8000-000000000010",
         "\(base)/?settings=billing&billingView=plans",
         "[release-bundle.zip](\(base)/artifacts/previewzip.zip)"
       ]
@@ -295,10 +278,8 @@
       _ = workspace.close()
       composer?.close()
       approvals.close()
-      permissions.close()
       artifacts.close()
       _ = lifecycleTasks.close()
-      try? graph.set(remoteLifetime, false)
       session.invalidateAndCancel()
       ChatCardsPreviewTransport.retire(host: host)
     }

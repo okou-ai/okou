@@ -1,5 +1,4 @@
 import { screen, waitFor } from "@testing-library/react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -24,14 +23,11 @@ export const technicalStyles = [
 export function createImageCategoryHelpers(context: TestContext) {
   const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-  async function setupImagePage(image = true, path = "/") {
+  async function setupImagePage(path = "/") {
     const chat = mockTemplateChat();
     await setupPage({
       context,
       path,
-      featureSwitches: {
-        [FeatureSwitchKey.ComposerImageCategories]: image,
-      },
     });
     return chat;
   }

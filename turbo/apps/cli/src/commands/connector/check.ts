@@ -46,7 +46,7 @@ import {
 import {
   CALLBACK_PROMPT_PLACEHOLDER,
   connectorActionCallbackAvailable,
-  connectorSetupAction,
+  connectorSetupLink,
   printConnectorSetup,
 } from "./action-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
@@ -77,10 +77,10 @@ interface BuiltinDiagContext extends DiagContext {
   readonly connectorSlug: ConnectorSlug;
 }
 
-function printMemberConnectionStatus(
+async function printMemberConnectionStatus(
   ctx: BuiltinDiagContext,
   facts: MemberConnectorFacts,
-): void {
+): Promise<void> {
   const account = facts.accountSummary?.defaultConnection;
   console.log(`Current account status: ${memberConnectorStatusText(facts)}.`);
   if (account) {
@@ -90,7 +90,7 @@ function printMemberConnectionStatus(
     console.log(
       `The ${ctx.label} connector has a saved account that needs to be reconnected.`,
     );
-    const setup = connectorSetupAction(
+    const setup = await connectorSetupLink(
       ctx.platformOrigin,
       ctx.connectorSlug,
       account.id,
@@ -101,7 +101,10 @@ function printMemberConnectionStatus(
     console.log(`The ${ctx.label} connector is connected and active.`);
   } else if (facts.memberStatus === "not-connected") {
     console.log(`The ${ctx.label} connector is not connected.`);
-    const setup = connectorSetupAction(ctx.platformOrigin, ctx.connectorSlug);
+    const setup = await connectorSetupLink(
+      ctx.platformOrigin,
+      ctx.connectorSlug,
+    );
     printConnectorSetup(`Connect ${ctx.label}`, setup);
     if (setup.url) printLinkInstruction();
   } else {
@@ -113,10 +116,10 @@ function printMemberConnectionStatus(
   }
 }
 
-function printRunConnectionStatus(
+async function printRunConnectionStatus(
   ctx: BuiltinDiagContext,
   runAccount: RunConnectorAccountLookup,
-): void {
+): Promise<void> {
   if (runAccount.state === "context-unavailable") {
     console.log(runConnectorAccountUnavailableMessage(runAccount.reason));
     return;
@@ -146,7 +149,7 @@ function printRunConnectionStatus(
   }
   if (runAccount.metadata.connectionStatus === "reconnect-required") {
     console.log(`The ${ctx.label} connector needs to be reconnected.`);
-    const setup = connectorSetupAction(
+    const setup = await connectorSetupLink(
       ctx.platformOrigin,
       ctx.connectorSlug,
       runAccount.connectionId,
@@ -221,7 +224,10 @@ async function checkBuiltinConnectorStatus(
 
   const target = { kind: "builtin", connectorSlug: ctx.connectorSlug } as const;
   if (!ctx.runBound) {
-    printMemberConnectionStatus(ctx, await readMemberAccountFacts(target));
+    await printMemberConnectionStatus(
+      ctx,
+      await readMemberAccountFacts(target),
+    );
     console.log("");
     return;
   }
@@ -231,7 +237,7 @@ async function checkBuiltinConnectorStatus(
     "resolved",
     selected,
   );
-  printRunConnectionStatus(ctx, account);
+  await printRunConnectionStatus(ctx, account);
   console.log("");
   console.log("### 2b: Chat account access");
   console.log(
@@ -408,7 +414,7 @@ function printPermissionRequestCommands(
   console.log(`${introduction}: ${command}`);
   if (callbackCommand) {
     console.log(
-      `Replace ${CALLBACK_PROMPT_PLACEHOLDER} with the task and next step after approval. Do not include secrets.`,
+      `${CALLBACK_PROMPT_PLACEHOLDER} stands for the next step after approval. Web Chat posts it as a user message visible in chat history.`,
     );
   }
 }
@@ -604,7 +610,7 @@ async function printUnavailableCustomConnectorStatus(
     )
   )
     return;
-  printCustomConnectorCheckStatus(custom, await getPlatformOrigin());
+  await printCustomConnectorCheckStatus(custom, await getPlatformOrigin());
 }
 
 export const checkConnectorCommand = addAwsDiagnosticOptions(
@@ -799,7 +805,7 @@ Permission recovery:
         );
       }
       if (custom) {
-        printCustomConnectorCheckStatus(custom, ctx.platformOrigin);
+        await printCustomConnectorCheckStatus(custom, ctx.platformOrigin);
       }
       printConnectorDomains(ctx);
       if (ctx.run.status === "not-configured") {

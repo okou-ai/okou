@@ -764,7 +764,11 @@ async function main(mode) {
     durable_objects: {
       bindings: [{ name: "VOICE_UPLOADS", class_name: "VoiceUpload" }],
     },
-    migrations: [{ tag: "voice-v1", new_sqlite_classes: ["VoiceUpload"] }],
+    migrations: [
+      { tag: "voice-v1", new_sqlite_classes: ["VoiceUpload"] },
+      { tag: "agent-catalog-v1", new_sqlite_classes: ["AgentCatalogRelay"] },
+      { tag: "agent-catalog-v2", deleted_classes: ["AgentCatalogRelay"] },
+    ],
   };
   const packed = packSecrets(validated);
   console.log(

@@ -426,7 +426,7 @@ impl MitmProxy {
     ) -> RunnerResult<()> {
         let registry = self.registry_handle();
         let publication = registry.register_sandbox(source_ip, registration).await?;
-        registry.observe_registration(publication);
+        registry.observe_publication(publication);
         Ok(())
     }
 

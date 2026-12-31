@@ -6,12 +6,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -22,50 +20,6 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h760dp")
 class MarkdownFootnoteReaderTest {
     @get:Rule val compose = createComposeRule()
-
-    @Test
-    fun opensOnlyTheSelectedNoteFromANativeInlineLink() {
-        val stream = render("First[^a] next[^b] and [site](https://example.org)\n\n[^b]: Detail")
-        compose.onNodeWithText("First[^a] next[1] and site").performFirstLinkClick()
-        compose.onNodeWithText("Footnote 1").assertIsDisplayed()
-        compose.runOnIdle { stream.value += "\n[^a]: Other" }
-        compose.onNodeWithText("Footnote 2").assertIsDisplayed()
-        assertEquals(2, compose.onAllNodesWithText("Detail").fetchSemanticsNodes().size)
-        assertEquals(1, compose.onAllNodesWithText("Other").fetchSemanticsNodes().size)
-    }
-
-    @Test
-    fun footnoteShowsHtmlSourceWithoutReusingTheDocumentViewport() {
-        val source = "Read[^a]\n\n[^a]: ~~~html-preview\n    <p>Detail</p>\n    ~~~"
-        val blocks =
-            markdownBlocks(source, interactiveLinks = true, showCode = true, htmlPreview = true)
-        compose.setContent {
-            OkouTheme {
-                val scroll = rememberScrollState()
-                val viewport = remember {
-                    ConversationHtmlViewport(scroll) { CompletableDeferred<Boolean>() }
-                }
-                CompositionLocalProvider(LocalHtmlViewport provides viewport) {
-                    MarkdownBlocks(
-                        blocks,
-                        MaterialTheme.typography.bodyLarge,
-                        "reply",
-                        Modifier.layoutBounds(viewport.bounds).verticalScroll(scroll),
-                        links =
-                            ConversationLinkActions(
-                                { _, _ -> error("Unexpected navigation") },
-                                null,
-                                {},
-                            ),
-                    )
-                }
-            }
-        }
-        compose.onNodeWithTag("conversation_html_placeholder").assertExists()
-        compose.onNodeWithText("Read[1]").performFirstLinkClick()
-        compose.onNodeWithTag("conversation_code_card").assertIsDisplayed()
-        compose.onNodeWithTag("conversation_html_placeholder").assertExists()
-    }
 
     @Test
     fun firstStreamingDefinitionPreservesTheVisibleTableColumn() {
@@ -81,18 +35,6 @@ class MarkdownFootnoteReaderTest {
 
         compose.onNodeWithText("See[1]").assertExists()
         last.assertIsDisplayed()
-    }
-
-    @Test
-    fun eachReturnActionRevealsItsOwnOccurrence() {
-        val gap = "Filler\n\n".repeat(12)
-        render("First[^a]\n\n${gap}Second[^a]\n\n${gap}End\n\n[^a]: Detail")
-        compose.onNodeWithText("Back to reference 2").performScrollTo().performClick()
-        compose.onNodeWithText("Second[1]").assertIsDisplayed()
-        compose.onNodeWithText("First[1]").assertIsNotDisplayed()
-        compose.onNodeWithText("Back to reference 1").performScrollTo().performClick()
-        compose.onNodeWithText("First[1]").assertIsDisplayed()
-        compose.onNodeWithText("Second[1]").assertIsNotDisplayed()
     }
 
     @Test

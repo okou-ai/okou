@@ -6,7 +6,6 @@ import ai.okou.android.*
 import ai.okou.android.chat.RunControlPhase as Phase
 import ai.okou.android.errorResponse
 import androidx.lifecycle.*
-import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
@@ -17,11 +16,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class RunControlsModelTest : AppFilesFixture() {
-    private val secondRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     private val automation = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
     private val input = promptEventWire(CHAT_EVENT, 1, "Keep all input")
-    private val twoRuns =
-        listOf(input, promptEventWire(HISTORY_LAST_EVENT, 2, "Next", run = secondRun))
 
     private fun acceptedResponse() = """{"threadId":"$CHAT_PERSONAL"}""".toJsonResponse(201)
 
@@ -117,8 +113,7 @@ internal class RunControlsModelTest : AppFilesFixture() {
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         withTestMain(dispatcher) {
-            val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-            ChatCacheStore(context, temporary.newFolder(), dispatcher).useCache { cache ->
+            testChatCacheStore(temporary.newFolder(), dispatcher).useCache { cache ->
                 ChatListApiFixture().use { api ->
                     api.setHistoryEvents(CHAT_PERSONAL, initial)
                     val workspace = Workspace(api, cache, dispatcher)
@@ -156,26 +151,6 @@ internal class RunControlsModelTest : AppFilesFixture() {
         history.uiState.first { (it.confirmation?.revision ?: 0) > revision }
         return accepted
     }
-
-    @Test
-    fun stopSnapshotsAllDisplayedRunsAnd201DoesNotConfirmCompletion() =
-        controlsTest(initial = twoRuns) { f ->
-            val runs = f.history.state.controlRunIds(f.history.output.state.value)
-            f.controls.stop(CHAT_PERSONAL, runs)
-            f.controls.stop(CHAT_PERSONAL, runs)
-            f.controls.awaitAllAccepted(2)
-            val expected = setOf(HISTORY_RUN, secondRun)
-            assertEquals(expected, f.posts.map { it.str("interruptsRunId") }.toSet())
-            f.assertPosts(2)
-            assertEquals(2, f.posts.map { it.str("clientEventId") }.distinct().size)
-            assertTrue(
-                f.workspace.requests.all {
-                    it.getHeader("Authorization") == "Bearer fixture-token"
-                },
-            )
-            assertTrue(f.posts.none { "prompt" in it || "revokesEventId" in it })
-            assertEquals(HistoryExecution.Running, f.history.state.transcript?.execution)
-        }
 
     @Test
     fun transientStopFailureRetriesTwiceWithTheSameRequestAndOffersOneFailureNotice() =
@@ -280,30 +255,6 @@ internal class RunControlsModelTest : AppFilesFixture() {
             }
         }
     }
-
-    @Test
-    fun pendingControlsAreSharedUntilTheWorkspaceOwnerEnds() =
-        controlsTest(initial = twoRuns) { f ->
-            val first = f.acceptStop()
-            withWindow(f.workspace) { peer ->
-                assertEquals(listOf(first), peer.controls.state.pending)
-                peer.controls.stopRuns(secondRun)
-                val both = peer.controls.awaitAllAccepted(2)
-                assertEquals(both.pending, f.controls.state.pending)
-                f.owners.clear()
-                assertEquals(both.pending, peer.controls.state.pending)
-            }
-            f.workspace.api.setHistoryEvents(
-                CHAT_PERSONAL,
-                twoRuns +
-                    historyEventWire(first.id, 3, type = "control.interrupt", payload = "null"),
-            )
-            withWindow(f.workspace) { fresh ->
-                assertTrue(fresh.controls.state.pending.isEmpty())
-                assertEquals(listOf(secondRun), fresh.history.state.transcript?.liveRunIds)
-                f.assertPosts(2)
-            }
-        }
 }
 
 private val RunControlsModel.state

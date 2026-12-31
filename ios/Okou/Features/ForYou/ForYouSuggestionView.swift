@@ -130,9 +130,11 @@ struct ForYouSuggestionView: View {
   }
 }
 
-/// A paused automation: why it stopped, which one it is, and the two ways to settle it.
+/// Keep the named automation visible while its reminder still needs dismissal.
 struct ForYouAutomationView: View {
   let event: ForYouAutomation
+  let enableConfirmed: Bool
+  let pendingAction: ForYouStore.Action?
   /// The height the deck gives the card's content, or none to take its own.
   var height: CGFloat?
   let enable: () -> Void
@@ -150,17 +152,38 @@ struct ForYouAutomationView: View {
     ForYouCardLayout(height: height, spacing: OkouSpace.lg) {
       heading
     } actions: {
-      // A card's actions are compact, side by side; Enable is its one commitment.
       HStack(spacing: OkouSpace.sm) {
-        Button("Enable", action: enable)
-          .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true))
-          .accessibilityIdentifier("for-you-enable")
-        Button("Dismiss", action: dismiss)
-          .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
+        if !enableConfirmed {
+          button("Enable", for: .enableAutomation, action: enable)
+            .accessibilityIdentifier("for-you-enable")
+        }
+        button("Dismiss", for: .dismissEvent, action: dismiss)
           .accessibilityIdentifier("for-you-event-dismiss")
       }
     }
+    // A long description can leave the new confirmation above the visible part of the card.
+    .id(enableConfirmed)
     .foregroundStyle(OkouColor.foreground)
+  }
+
+  private func button(
+    _ title: LocalizedStringKey, for operation: ForYouStore.Action, action: @escaping () -> Void
+  ) -> some View {
+    let primary = operation == .enableAutomation
+    let pending = pendingAction == operation
+    return Button(action: action) {
+      Text(title)
+        .opacity(pending ? 0 : 1)
+        .overlay {
+          if pending {
+            ProgressView().controlSize(.small)
+              .tint(primary ? OkouColor.primaryForeground : OkouColor.foreground)
+          }
+        }
+    }
+    .buttonStyle(OkouButtonStyle(isPrimary: primary, isCompact: true))
+    .accessibilityLabel(Text(title))
+    .accessibilityValue(pending ? Text("Working") : Text(""))
   }
 
   private var heading: some View {
@@ -172,15 +195,23 @@ struct ForYouAutomationView: View {
         .background(
           OkouColor.stateHover,
           in: RoundedRectangle(cornerRadius: OkouRadius.small, style: .continuous))
-      Text("Automation paused").font(.okou(.title3).weight(.semibold))
+      (enableConfirmed
+        ? Text("Automation enabled", tableName: "ForYou") : Text("Automation paused"))
+        .font(.okou(.title3).weight(.semibold))
         .accessibilityAddTraits(.isHeader)
-      Text(
-        """
-        We paused this automation after \(event.consecutiveFailures) consecutive run attempts \
-        didn’t complete successfully. This gives you time to review what happened before it \
-        runs again.
-        """
-      )
+      Group {
+        if enableConfirmed {
+          Text("Couldn’t dismiss this reminder. Try again.", tableName: "ForYou")
+        } else {
+          Text(
+            """
+            We paused this automation after \(event.consecutiveFailures) consecutive run attempts \
+            didn’t complete successfully. This gives you time to review what happened before it \
+            runs again.
+            """
+          )
+        }
+      }
       .font(.okou(.body)).foregroundStyle(OkouColor.mutedForeground)
       .fixedSize(horizontal: false, vertical: true)
       VStack(alignment: .leading, spacing: OkouSpace.two) {
@@ -194,7 +225,7 @@ struct ForYouAutomationView: View {
       .padding(.horizontal, OkouSpace.lg).padding(.vertical, OkouSpace.md)
       .modifier(OkouSurfaceStyle(radius: OkouRadius.control))
       // When it stopped and what happens next, as one quiet note under the automation.
-      if event.recoveryScheduled || pausedOn != nil {
+      if !enableConfirmed, event.recoveryScheduled || pausedOn != nil {
         VStack(alignment: .leading, spacing: OkouSpace.two) {
           if event.recoveryScheduled {
             Text("An automatic recovery attempt was scheduled.")

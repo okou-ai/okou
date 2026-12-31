@@ -84,8 +84,8 @@ data class ConversationSwitches(
     val usageSubscriptionTokens: Boolean = false,
     val googleAi: Boolean = false,
     val chatForms: Boolean = false,
-    val chatMediaGallery: Boolean = false,
-    val composerVoiceOnly: Boolean = false,
+    val workflowAsSkills: Boolean = false,
+    val qwenImage35: Boolean = false,
     val hideChatReplyAvatar: Boolean = false,
 )
 
@@ -93,10 +93,10 @@ private val conversationSwitchKeys =
     setOf(
         "_debug",
         "usageSubscriptionTokens",
-        "_geminiAntigravity",
+        "geminiAntigravity",
         "chatForms",
-        "chatMediaGallery",
-        "composerVoiceOnly",
+        "workflowAsSkills",
+        "qwenImage35",
         "hideChatReplyAvatar",
     )
 
@@ -104,10 +104,10 @@ private fun conversationSwitches(enabled: Set<String>) =
     ConversationSwitches(
         debug = "_debug" in enabled,
         usageSubscriptionTokens = "usageSubscriptionTokens" in enabled,
-        googleAi = "_geminiAntigravity" in enabled,
+        googleAi = "geminiAntigravity" in enabled,
         chatForms = "chatForms" in enabled,
-        chatMediaGallery = "chatMediaGallery" in enabled,
-        composerVoiceOnly = "composerVoiceOnly" in enabled,
+        workflowAsSkills = "workflowAsSkills" in enabled,
+        qwenImage35 = "qwenImage35" in enabled,
         hideChatReplyAvatar = "hideChatReplyAvatar" in enabled,
     )
 
@@ -116,6 +116,7 @@ private val switchVisibleDestinations =
         SettingsDestination.Overview,
         SettingsDestination.Instructions,
         SettingsDestination.ModelUsage,
+        SettingsDestination.BuiltInTools,
         SettingsDestination.DeveloperOptions,
         SettingsDestination.FeatureSwitches,
     )
@@ -503,12 +504,11 @@ class WorkspaceSettingsModel(
                             ConversationSwitches(
                                 debug = debug ?: base.debug,
                                 usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
-                                googleAi = switches["_geminiAntigravity"] ?: base.googleAi,
+                                googleAi = switches["geminiAntigravity"] ?: base.googleAi,
                                 chatForms = switches["chatForms"] ?: base.chatForms,
-                                chatMediaGallery =
-                                    switches["chatMediaGallery"] ?: base.chatMediaGallery,
-                                composerVoiceOnly =
-                                    switches["composerVoiceOnly"] ?: base.composerVoiceOnly,
+                                qwenImage35 = switches["qwenImage35"] ?: base.qwenImage35,
+                                workflowAsSkills =
+                                    switches["workflowAsSkills"] ?: base.workflowAsSkills,
                                 hideChatReplyAvatar =
                                     switches["hideChatReplyAvatar"] ?: base.hideChatReplyAvatar,
                             )
@@ -832,18 +832,15 @@ class WorkspaceSettingsModel(
         job.start()
     }
 
-    fun reset(reviewed: ModelAccountSubscription) {
+    internal fun reset(reviewed: AccountPrompt.Reset) {
+        if (!accountAccess.dismissReset(reviewed)) return
         val state = mutable.value
-        val account = state.accounts.value?.find { it.matchesReviewedAccount(reviewed) } ?: return
+        val account =
+            state.accounts.value?.find { it.matchesReviewedAccount(reviewed.account) } ?: return
         val accountId = account.id
         val provider = account.provider ?: return
         val availableCredits = account.availableResetCredits() ?: return
-        if (
-            !authorized() ||
-                accountAccess.prompt.value != null ||
-                accountId in state.resetting ||
-                state.switching[provider] == accountId
-        )
+        if (!authorized() || accountId in state.resetting || state.switching[provider] == accountId)
             return
 
         val pending =

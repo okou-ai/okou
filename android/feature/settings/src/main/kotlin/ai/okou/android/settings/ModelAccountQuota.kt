@@ -48,7 +48,7 @@ data class ParsedSubscriptionUsage(
 private fun remaining(available: Double?, used: Double?): Double? =
     (available ?: used?.let { 100 - it })?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
 
-fun parseQuotaResetAt(value: String?): Instant? = value?.let { Instant.parseOrNull(it) }
+internal fun parseQuotaResetAt(value: String?): Instant? = value?.let { Instant.parseOrNull(it) }
 
 private fun SubscriptionQuotaWindow.parse(): ParsedQuotaWindow {
     val parsedReset = parseQuotaResetAt(resetAt)
@@ -83,9 +83,26 @@ private fun SubscriptionUsage.parsed(): ParsedSubscriptionUsage =
 fun ModelAccountSubscription.parsedSubscriptionUsage(): ParsedSubscriptionUsage? =
     subscriptionUsage?.parsed()
 
-fun ModelAccountSubscription.availableResetCredits(): Long? = subscriptionResetCredits?.takeIf {
-    subscriptionResetSupported == true && !needsReconnect && it > 0L
+internal enum class ResetEligibility {
+    Eligible,
+    Reconnect,
+    Unsupported,
+    UnknownCredits,
+    NoCredit,
 }
+
+internal val ModelAccountSubscription.resetEligibility: ResetEligibility
+    get() =
+        when {
+            needsReconnect -> ResetEligibility.Reconnect
+            subscriptionResetSupported != true -> ResetEligibility.Unsupported
+            subscriptionResetCredits == null -> ResetEligibility.UnknownCredits
+            subscriptionResetCredits <= 0 -> ResetEligibility.NoCredit
+            else -> ResetEligibility.Eligible
+        }
+
+internal fun ModelAccountSubscription.availableResetCredits(): Long? =
+    if (resetEligibility == ResetEligibility.Eligible) subscriptionResetCredits else null
 
 private val resetCreditExpiringSoonWindow = 24.hours
 
@@ -113,7 +130,7 @@ fun ModelAccountSubscription.resetClockDeadlines(
     }
 }
 
-fun ModelAccountSubscription.quotas(): List<ModelAccountQuota> {
+internal fun ModelAccountSubscription.quotas(): List<ModelAccountQuota> {
     val usage = parsedSubscriptionUsage()
     val week = usage?.weekly
     val short = usage?.fiveHour

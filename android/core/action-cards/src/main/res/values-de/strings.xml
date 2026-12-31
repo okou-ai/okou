@@ -7,7 +7,6 @@
     <string name="conversation_action_unavailable_description">Diese Aktion gehört nicht zu diesem Chat oder ist nicht mehr gültig.</string>
     <string name="chat_remote_authorization_unavailable">Dieser Fernzugriffslink ist nicht mehr gültig. Bitte Okou, den Fernzugriff auf das Gerät anzufordern.</string>
     <string name="conversation_action_checking">Anfrage wird geprüft…</string>
-    <string name="conversation_action_access_followup_failed">Zugriff erlaubt. Die Folgenachricht konnte nicht gesendet werden.</string>
     <string name="conversation_action_cancelled">Anfrage abgebrochen</string>
     <string name="conversation_action_check_failed">Diese Anfrage konnte nicht geprüft werden.</string>
     <string name="conversation_action_continue">Weiter</string>
@@ -16,7 +15,6 @@
     <string name="conversation_action_done">Fertig</string>
     <string name="conversation_approval_waiting">Wartet auf Ihre Bestätigung</string>
     <string name="conversation_approval_loading">Anfrage wird geladen…</string>
-    <string name="conversation_approval_continues">Der Chat wird nach der Bestätigung fortgesetzt.</string>
     <string name="conversation_action_cancel_request">Anfrage abbrechen</string>
     <string name="approval_service">Dienst</string>
 </resources>

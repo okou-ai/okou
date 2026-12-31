@@ -9,8 +9,6 @@ import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItem
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
-import ai.okou.android.api.generated.artifacts.ArtifactCatalogQuery
-import ai.okou.android.api.generated.artifacts.ArtifactCatalogQueryKind
 import ai.okou.android.api.generated.artifacts.ArtifactDetail
 import ai.okou.android.api.generated.artifacts.ArtifactDetailQuery
 import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant1
@@ -21,9 +19,9 @@ import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant5
 import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant6
 import ai.okou.android.api.generated.artifacts.ArtifactDownloadVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactFavoriteRequestVariant1
-import ai.okou.android.api.generated.artifacts.ArtifactFavoritesQuery
 import ai.okou.android.api.generated.artifacts.ArtifactReference
 import ai.okou.android.api.generated.artifacts.ArtifactReferenceTargetKind
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactsApi
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetail
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant1
@@ -32,9 +30,7 @@ import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant2
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant2Kind
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant3
 import ai.okou.android.api.generated.artifacts.ResolveArtifactReferenceQuery
-import ai.okou.android.api.generated.artifacts.artifactCatalog
 import ai.okou.android.api.generated.artifacts.artifactDetail
-import ai.okou.android.api.generated.artifacts.artifactFavorites
 import ai.okou.android.api.generated.artifacts.resolveArtifactReference
 import ai.okou.android.api.imageVersion
 import ai.okou.android.api.isTransientApiFailure
@@ -51,6 +47,8 @@ import java.io.File
 import java.io.OutputStream
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -63,16 +61,6 @@ enum class ArtifactFilter {
     Images,
     Presentations,
 }
-
-internal fun ArtifactFilter.toWireKind(): ArtifactCatalogQueryKind? =
-    when (this) {
-        ArtifactFilter.All -> null
-        ArtifactFilter.Favorites -> error("Favorites has its own collection")
-        ArtifactFilter.Files -> ArtifactCatalogQueryKind.FILE
-        ArtifactFilter.Websites -> ArtifactCatalogQueryKind.HOSTED_SITE
-        ArtifactFilter.Images -> ArtifactCatalogQueryKind.IMAGE
-        ArtifactFilter.Presentations -> ArtifactCatalogQueryKind.PRESENTATION
-    }
 
 data class ArtifactQuery(
     val filter: ArtifactFilter = ArtifactFilter.All,
@@ -100,6 +88,13 @@ data class ArtifactItem(
 data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: String?)
 
 data class ArtifactMentionItem(val id: String, val title: String, val sourceChatTitle: String?)
+
+data class ArtifactMentionContext(
+    val visibleThreads: Map<String, String?>,
+    val ranked: Boolean = false,
+    val threadId: String? = null,
+    val projectThreads: Set<String> = emptySet(),
+)
 
 class ArtifactThumbnailRead(
     val originalVersion: String?,
@@ -362,11 +357,49 @@ class ArtifactService(
 
     suspend fun visibleWorkflows(): List<WorkflowResource> = workspaceResources.visibleWorkflows()
 
-    suspend fun mentionCandidates(keyword: String): List<ArtifactMentionItem> {
-        val result = transport.read(service) { searchArtifactMentions(it, queryKeyword = keyword) }
-        return result.artifacts.map {
-            ArtifactMentionItem(it.id, it.title, it.sourceChatThread.title)
+    suspend fun mentionCandidates(
+        keyword: String,
+        localOnly: Boolean = false,
+        context: () -> ArtifactMentionContext,
+    ): List<ArtifactMentionItem> {
+        val directory = if (localOnly) directorySource.current else directorySource.read()
+        if (directory == null) return emptyList()
+        return withContext(Dispatchers.Default) {
+            directory.mentions(keyword, context())
         }
+    }
+
+    private val directorySource = ArtifactDirectorySource()
+
+    val directoryAvailable = directorySource.available
+    private val directoryWrites = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val directoryChanges = directoryWrites.asSharedFlow()
+    internal val localFavorites
+        get() = directorySource.current?.favoriteTimes
+
+    fun closeDirectory() = directorySource.close()
+
+    fun directoryFailed(error: Exception) = directorySource.failed(error)
+
+    suspend fun installDirectory(snapshot: ArtifactSyncPage) {
+        directorySource.install(
+            withContext(Dispatchers.Default) { OwnedArtifactDirectory(snapshot) },
+        )
+    }
+
+    suspend fun refreshDirectory(owner: String, workspace: String): ArtifactSyncPage? {
+        val previous = directorySource.current?.snapshot
+        var next = previous
+        do {
+            val page =
+                transport.read(service) {
+                    syncArtifacts(it, next?.throughSeq, next?.favorites?.throughSeq ?: -1L)
+                }
+            next = withContext(Dispatchers.Default) { page.applyTo(next, owner, workspace) }
+        } while (page.more || page.favorites?.more == true)
+        if (next === previous) return null
+        installDirectory(next)
+        return next
     }
 
     suspend fun page(
@@ -374,61 +407,9 @@ class ArtifactService(
         cursor: String?,
         limit: Int = 40,
     ): ArtifactPage {
-        if (query.filter == ArtifactFilter.Favorites) {
-            val page =
-                transport.read(service) {
-                    artifactFavorites(
-                        it,
-                        ArtifactFavoritesQuery(
-                            limit = limit.toLong(),
-                            cursor = cursor,
-                            keyword = query.keyword.ifBlank { null },
-                        ),
-                    )
-                }
-            if (page.nextCursor != null && page.nextCursor == cursor) {
-                throw ApiFailure.IncompatibleResponse()
-            }
-            return withContext(Dispatchers.Default) {
-                ArtifactPage(
-                    page.favorites.map { favorite ->
-                        val saved = parseArtifactTimestamp(favorite.createdAt)
-                        val item = favorite.artifact?.toItem()
-                        if (item != null && item.id != favorite.artifactId)
-                            throw ApiFailure.IncompatibleResponse()
-                        item?.copy(favoritedAt = saved, isOwner = null)
-                            ?: unavailableFavorite(favorite.artifactId, saved)
-                    },
-                    page.nextCursor,
-                )
-            }
-        }
-        val page =
-            transport.read(service) {
-                artifactCatalog(
-                    it,
-                    ArtifactCatalogQuery(
-                        limit = limit.toLong(),
-                        chatThreadId = query.chatThreadId,
-                        kind = query.filter.toWireKind(),
-                        keyword = query.keyword.ifBlank { null },
-                        cursor = cursor,
-                    ),
-                )
-            }
-        if (page.nextCursor != null && (page.nextCursor == cursor || page.artifacts.isEmpty())) {
-            throw ApiFailure.IncompatibleResponse()
-        }
-        return withContext(Dispatchers.Default) {
-            ArtifactPage(
-                page.artifacts.map { it.toItem() },
-                page.nextCursor,
-            )
-        }
+        val directory = directorySource.read()
+        return withContext(Dispatchers.Default) { directory.page(query, cursor, limit) }
     }
-
-    internal suspend fun favoriteStatus(ids: List<String>): Map<String, Boolean> =
-        transport.read(service) { artifactFavoriteStatus(it, ids.joinToString(",")) }.favorites
 
     internal suspend fun resolveFavorite(url: String) =
         transport.read(service) { resolveArtifactFavorite(it, url) }
@@ -443,10 +424,12 @@ class ArtifactService(
                 transport.write(service) { unfavoriteArtifact(it, id) }.artifactId
             }
         if (confirmed != id) throw ApiFailure.IncompatibleResponse()
+        directoryWrites.tryEmit(Unit)
     }
 
     internal suspend fun delete(id: String) {
         transport.write(service) { deleteArtifact(it, id) }
+        directoryWrites.tryEmit(Unit)
     }
 
     internal suspend fun favoriteInfo(id: String): ArtifactInfo =
@@ -806,12 +789,31 @@ class ArtifactService(
         onOriginalVersion: (String?) -> Unit = {},
     ): ArtifactThumbnailRead? {
         if (value == null) return null
+        val localVersion = item?.let { directorySource.current?.coverKey(it, value) }
+        val resizeHeight = if (widthOnlyResize) InlineImageRequest.PAGE_HEIGHT else height ?: edge
+        if (localVersion != null) {
+            for (key in
+                listOf(thumbnailVersionKey(localVersion, edge, resizeHeight), localVersion)) {
+                var memoryKey: MemoryCache.Key? = null
+                images
+                    .cachedBitmapFromDisk(key, key, edge) { memoryKey = it }
+                    ?.let {
+                        onOriginalVersion(localVersion)
+                        return ArtifactThumbnailRead(
+                            localVersion,
+                            ArtifactContent.Image(it, memoryKey),
+                        )
+                    }
+            }
+        }
         val reference = artifactReference(value)?.let { resolveReference(it) }
         val url = parseHttpsUrl(reference?.url ?: value) ?: return null
         val version =
-            (reference?.target?.id ?: item?.catalogImageIdentity)?.let { imageVersion(it, url) }
+            localVersion
+                ?: (reference?.target?.id ?: item?.catalogImageIdentity)?.let {
+                    imageVersion(it, url)
+                }
         onOriginalVersion(version)
-        val resizeHeight = if (widthOnlyResize) InlineImageRequest.PAGE_HEIGHT else height ?: edge
         // A catalog row can already point to a separate file. Use that file's granted bytes.
         val poster =
             reference
@@ -1356,10 +1358,7 @@ fun fileArtifactKind(contentType: String, filename: String): ArtifactKind {
     }
 }
 
-internal fun unavailableFavorite(id: String, saved: Long) =
-    ArtifactItem(id, "", ArtifactKind.Unavailable, null, favoritedAt = saved)
-
-private fun ArtifactCatalogArtifactsItem.toItem(): ArtifactItem =
+internal fun ArtifactCatalogArtifactsItem.toItem(): ArtifactItem =
     when (this) {
         is ArtifactCatalogArtifactsItemVariant1 ->
             ArtifactItem(

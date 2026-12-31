@@ -1,6 +1,7 @@
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { DropdownMenuItem } from "@okouai/ui";
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
+import { localFavorites$ } from "../../signals/artifacts-page/owned-artifacts.ts";
 import { readOwnedFavorite$ } from "../../signals/artifact-deletion.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useLastResolved, useSet } from "ccstate-react";
@@ -22,14 +23,18 @@ import { Link } from "../router/link.tsx";
 export function ArtifactCatalogRowActions({
   artifact,
   entry,
+  workspace = false,
 }: {
+  readonly workspace?: boolean;
   readonly artifact: ArtifactSummary;
   readonly entry: CatalogRow;
 }) {
   const { t } = useTranslation();
-  const statuses = useLastResolved(entry.batch.statuses$);
+  const favorites = useLastResolved(localFavorites$);
   const fromFavorites = entry.favoritedAt !== undefined;
-  const favorited = fromFavorites || statuses?.[artifact.id];
+  const favorited =
+    fromFavorites ||
+    (entry.hasFavoriteStatus ? favorites?.has(artifact.id) : undefined);
   const viewSignal = useViewSignal();
   const [detail, readOwner] = useLoadableSet(readOwnedFavorite$);
   const addToChat = useSet(addCatalogArtifactToChat$);
@@ -53,6 +58,7 @@ export function ArtifactCatalogRowActions({
         />
       )}
       <ArtifactMoreMenu
+        origin={workspace ? "workspace" : "row"}
         target={canDelete ? artifact : undefined}
         onOpenChange={(open) => {
           if (open && fromFavorites) {
@@ -86,7 +92,9 @@ export function ArtifactCatalogRowActions({
                 pathname={ROUTES.chat}
                 options={{ pathParams: { threadId: sourceId } }}
                 beforeNavigate={() => {
-                  rememberScrollTarget(artifact.id);
+                  if (!workspace) {
+                    rememberScrollTarget(artifact.id);
+                  }
                 }}
               />
             }

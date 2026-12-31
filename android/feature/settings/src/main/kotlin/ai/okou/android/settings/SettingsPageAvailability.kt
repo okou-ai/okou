@@ -3,16 +3,16 @@ package ai.okou.android.settings
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.SettingsDestination.*
 
-enum class SettingsRedirect(
+internal enum class SettingsRedirect(
     val destination: SettingsDestination,
-    internal val overviewOrigin: SettingsDestination?,
+    val overviewOrigin: SettingsDestination?,
 ) {
     DeveloperOptionsUnavailable(Overview, Account),
     ModelUsageUnavailable(Overview, ModelAccounts),
     MemberBalancesUnavailable(CreditBalance, null),
 }
 
-class SettingsPageAvailability(
+internal class SettingsPageAvailability(
     settings: WorkspaceSettingsState?,
     private val credits: CreditBalanceState?,
     hasBuiltInTools: Boolean,
@@ -87,7 +87,7 @@ class SettingsPageAvailability(
             else -> Availability.Pending
         }
 
-    internal fun returnToRow(
+    fun returnToRow(
         page: SettingsDestination,
         focusTaken: () -> Boolean,
     ): SettingsFocusAction? {

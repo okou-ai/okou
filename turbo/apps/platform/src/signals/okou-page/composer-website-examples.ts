@@ -24,15 +24,18 @@ export type WebsiteExampleCategory =
 // localized copy.
 export const WEBSITE_EXAMPLE_PURPOSES = {
   "beauty-mistgallery": "shop",
+  "beauty-pleat": "booking",
   "beauty-riot": "shop",
   "black-slabs": "product",
   "blueprint-grid": "booking",
   "coastal-hotel": "product",
   "consumer-ember": "shop",
   "consumer-limelight": "shop",
+  "consumer-penumbra": "shop",
   "creative-driftwall": "services",
   "creative-orbit": "services",
   "creative-tearline": "services",
+  "creator-overprint": "services",
   "creator-posterfield": "product",
   "creator-signature": "booking",
   "culture-stickerbomb": "booking",
@@ -46,17 +49,24 @@ export const WEBSITE_EXAMPLE_PURPOSES = {
   "frosted-scatter": "product",
   "gallery-wall": "shop",
   "glass-bloom": "product",
+  "health-cadence": "booking",
   "health-monochrome": "services",
   "health-nimbus": "booking",
   "hotel-cumulus": "booking",
   "hotel-daylight": "booking",
+  "hotel-nocturne": "booking",
   "professional-casefile": "services",
   "professional-halftone": "services",
   "professional-tessera": "services",
   "realestate-axon": "product",
+  "realestate-loomlight": "product",
+  "realestate-sunprint": "booking",
   "restaurant-roundel": "booking",
   "restaurant-stacker": "booking",
+  "restaurant-tideglass": "booking",
+  "saas-beamline": "product",
   "saas-glassline": "product",
+  "saas-sounding": "product",
   "serif-stack": "product",
   "sticker-pop": "product",
   "warm-cards": "product",
@@ -74,7 +84,7 @@ export function hasWebsiteExampleCopy(
 export function createWebsiteExampleSignals(
   editor: WorkflowComposerSignals["editor"],
   insertTemplate$: WorkflowComposerSignals["insertTemplate$"],
-  usePrompt$: Command<Promise<void>, [string, boolean, AbortSignal]>,
+  usePrompt$: Command<Promise<void>, [string, AbortSignal]>,
 ) {
   const lastChip$ = state<ProseMirrorNode | null>(null);
   const choose$ = command(
@@ -85,7 +95,6 @@ export function createWebsiteExampleSignals(
         readonly attachment: ComposerTemplateAttachment;
       } | null,
       prompt: string,
-      keepOpen: boolean,
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
@@ -118,29 +127,17 @@ export function createWebsiteExampleSignals(
         set(insertTemplate$, selection.template, selection.attachment);
         set(lastChip$, editor.state.doc.nodeAt(position));
       }
-      await set(usePrompt$, prompt, keepOpen, signal);
+      await set(usePrompt$, prompt, signal);
     },
   );
-  const query$ = state("");
   const category$ = state<WebsiteExampleCategory>("all");
-  const resetFilters$ = command(({ set }) => {
-    set(category$, "all");
-    set(query$, "");
-  });
   return {
-    query$: computed((get) => {
-      return get(query$);
-    }),
-    search$: command(({ set }, query: string) => {
-      set(query$, query);
-    }),
     category$: computed((get) => {
       return get(category$);
     }),
     selectCategory$: command(({ set }, category: WebsiteExampleCategory) => {
       set(category$, category);
     }),
-    resetFilters$,
     choose$,
   };
 }

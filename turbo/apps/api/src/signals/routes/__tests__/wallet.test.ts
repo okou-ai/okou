@@ -1,3 +1,5 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { createHash, randomUUID } from "node:crypto";
 import {
   walletCallbackContract,
@@ -28,6 +30,24 @@ import {
 } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
+async function openWalletAction(
+  headers: { authorization: string },
+  url: string,
+) {
+  const path = new URL(url);
+  expect(path.pathname + path.search).toMatch(/^\/actions\/[0-9a-f-]{36}$/u);
+  const params = { actionId: path.pathname.slice("/actions/".length) };
+  const actions = setupApp({ context, routes: chatActionsRoutes })(
+    chatActionsContract,
+  );
+  const preview = await accept(actions.get({ headers, params }), [200]);
+  expect(preview.body.status).toBe("pending");
+  const result = await accept(
+    actions.decide({ headers, params, body: { choice: "open" } }),
+    [202],
+  );
+  return result.body.url;
+}
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -381,7 +401,11 @@ async function connectWalletViaRun(
     clients.wallet.connect({ headers: runHeaders, body: {} }),
     [200],
   );
-  const state = extractOAuthState(started.body.url);
+  const target = await openWalletAction(
+    sessionHeadersFor(actor),
+    started.body.url,
+  );
+  const state = extractOAuthState(target);
   const completed = await accept(
     clients.callback.callback({
       headers: sessionHeadersFor(actor),
@@ -389,7 +413,7 @@ async function connectWalletViaRun(
     }),
     [200],
   );
-  return { url: started.body.url, state, completed: completed.body };
+  return { url: target, state, completed: completed.body };
 }
 
 describe("Link wallet Run flows", () => {
@@ -454,7 +478,12 @@ describe("Link wallet Run flows", () => {
         clients.wallet.connect({ headers: member.runHeaders, body: {} }),
         [200],
       );
-      const consentUrl = new URL(started.body.url);
+      const consentUrl = new URL(
+        await openWalletAction(
+          sessionHeadersFor(member.actor),
+          started.body.url,
+        ),
+      );
       expect(consentUrl.origin).toBe("https://login.link.com");
       expect(consentUrl.searchParams.get("code_challenge_method")).toBe("S256");
       const codeChallenge = consentUrl.searchParams.get("code_challenge");
@@ -467,33 +496,7 @@ describe("Link wallet Run flows", () => {
       );
       expect(consentUrl.searchParams.get("client_secret")).toBeNull();
 
-      const state = extractOAuthState(started.body.url);
-      const pendingStatus = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state },
-        }),
-        [200],
-      );
-      expect(pendingStatus.body).toStrictEqual({ status: "pending" });
-
-      await accept(
-        clients.user.connectStatus({
-          headers: member.runHeaders,
-          body: { state },
-        }),
-        [403],
-      );
-
-      const peerStatus = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(peer),
-          body: { state },
-        }),
-        [200],
-      );
-      expect(peerStatus.body).toStrictEqual({ status: "unavailable" });
-
+      const state = extractOAuthState(consentUrl.href);
       const changedBeforeCallback = walletChangedCalls().length;
       await accept(
         clients.callback.callback({
@@ -538,23 +541,6 @@ describe("Link wallet Run flows", () => {
         }),
       ).toBeTruthy();
 
-      const firstAuthorized = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state },
-        }),
-        [200],
-      );
-      const secondAuthorized = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state },
-        }),
-        [200],
-      );
-      expect(firstAuthorized.body.status).toBe("authorized");
-      expect(secondAuthorized.body).toStrictEqual(firstAuthorized.body);
-
       await accept(
         clients.callback.callback({
           headers: sessionHeadersFor(member.actor),
@@ -597,7 +583,9 @@ describe("Link wallet Run flows", () => {
         clients.wallet.connect({ headers: member.runHeaders, body: {} }),
         [200],
       );
-      const firstState = extractOAuthState(first.body.url);
+      const firstState = extractOAuthState(
+        await openWalletAction(sessionHeadersFor(member.actor), first.body.url),
+      );
       await accept(
         clients.callback.callback({
           headers: sessionHeadersFor(member.actor),
@@ -605,20 +593,17 @@ describe("Link wallet Run flows", () => {
         }),
         [403],
       );
-      const firstStatus = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: firstState },
-        }),
-        [200],
-      );
-      expect(firstStatus.body).toStrictEqual({ status: "failed" });
 
       const second = await accept(
         clients.wallet.connect({ headers: member.runHeaders, body: {} }),
         [200],
       );
-      const secondState = extractOAuthState(second.body.url);
+      const secondState = extractOAuthState(
+        await openWalletAction(
+          sessionHeadersFor(member.actor),
+          second.body.url,
+        ),
+      );
       const declined = await accept(
         clients.callback.callback({
           headers: sessionHeadersFor(member.actor),
@@ -627,14 +612,6 @@ describe("Link wallet Run flows", () => {
         [200],
       );
       expect(declined.body.status).toBe("error");
-      const secondStatus = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: secondState },
-        }),
-        [200],
-      );
-      expect(secondStatus.body).toStrictEqual({ status: "failed" });
 
       expect(walletChangedCalls().slice(baselineChanges)).toHaveLength(2);
 
@@ -642,16 +619,10 @@ describe("Link wallet Run flows", () => {
         clients.wallet.connect({ headers: member.runHeaders, body: {} }),
         [200],
       );
-      const thirdState = extractOAuthState(third.body.url);
-      mockNow(startTime + 31 * 60_000);
-      const expiredStatus = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: thirdState },
-        }),
-        [200],
+      const thirdState = extractOAuthState(
+        await openWalletAction(sessionHeadersFor(member.actor), third.body.url),
       );
-      expect(expiredStatus.body).toStrictEqual({ status: "expired" });
+      mockNow(startTime + 31 * 60_000);
       await accept(
         clients.callback.callback({
           headers: sessionHeadersFor(member.actor),
@@ -671,33 +642,17 @@ describe("Link wallet Run flows", () => {
       const clients = walletClients();
       const baselineChanges = walletChangedCalls().length;
 
-      const first = await connectWalletViaRun(
-        member.runHeaders,
-        member.actor,
-        clients,
-      );
+      await connectWalletViaRun(member.runHeaders, member.actor, clients);
       const secondStart = await accept(
         clients.wallet.connect({ headers: member.runHeaders, body: {} }),
         [200],
       );
-      const secondState = extractOAuthState(secondStart.body.url);
-
-      const firstBeforeReplace = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: first.state },
-        }),
-        [200],
+      const secondState = extractOAuthState(
+        await openWalletAction(
+          sessionHeadersFor(member.actor),
+          secondStart.body.url,
+        ),
       );
-      const secondPending = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: secondState },
-        }),
-        [200],
-      );
-      expect(firstBeforeReplace.body.status).toBe("authorized");
-      expect(secondPending.body).toStrictEqual({ status: "pending" });
 
       await accept(
         clients.callback.callback({
@@ -706,41 +661,10 @@ describe("Link wallet Run flows", () => {
         }),
         [200],
       );
-      const firstAfterReplace = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: first.state },
-        }),
-        [200],
-      );
-      const secondAuthorized = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: secondState },
-        }),
-        [200],
-      );
-      expect(firstAfterReplace.body).toStrictEqual({ status: "unavailable" });
-      expect(secondAuthorized.body.status).toBe("authorized");
-      if (secondAuthorized.body.status === "authorized") {
-        expect(secondAuthorized.body.authorizationId).toBeTruthy();
-      }
-
       await accept(
         clients.wallet.disconnect({ headers: member.runHeaders, body: {} }),
         [200],
       );
-      const secondAfterDisconnect = await accept(
-        clients.user.connectStatus({
-          headers: sessionHeadersFor(member.actor),
-          body: { state: secondState },
-        }),
-        [200],
-      );
-      expect(secondAfterDisconnect.body).toStrictEqual({
-        status: "unavailable",
-      });
-
       expect(walletChangedCalls().slice(baselineChanges)).toHaveLength(4);
     },
   );
@@ -766,15 +690,21 @@ describe("Link wallet Run flows", () => {
         shared_payment_token: "spt_secret_005",
       };
       server.use(
-        http.post("https://api.link.com/spend_requests", () => {
-          return HttpResponse.json(
-            linkSpendFixture(spendId("sr_005"), input, {
-              status: remoteStatus,
-              amount: remoteAmount,
-              ...leakyExtras,
-            }),
-          );
-        }),
+        http.post(
+          "https://api.link.com/spend_requests",
+          async ({ request }) => {
+            await expect(request.text()).resolves.not.toContain(
+              "Check supplier prices",
+            );
+            return HttpResponse.json(
+              linkSpendFixture(spendId("sr_005"), input, {
+                status: remoteStatus,
+                amount: remoteAmount,
+                ...leakyExtras,
+              }),
+            );
+          },
+        ),
         http.get(
           `https://api.link.com/spend_requests/${spendId("sr_005")}`,
           () => {
@@ -790,11 +720,45 @@ describe("Link wallet Run flows", () => {
       );
 
       const first = await accept(
-        clients.wallet.createSpend({ headers: member.runHeaders, body: input }),
+        clients.wallet.createSpend({
+          headers: member.runHeaders,
+          body: { ...input, presentation: { title: "Check supplier prices" } },
+        }),
         [200],
       );
       expect(first.body.status).toBe("pending_approval");
-      expect(first.body.approvalUrl).toBe(
+      const actions = setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
+      );
+      const preview = await accept(
+        actions.get({
+          headers: sessionHeadersFor(member.actor),
+          params: { actionId: first.body.id },
+          query: { details: "grouped" },
+        }),
+        [200],
+      );
+      expect(preview.body.dialog).toMatchObject({
+        title: "Review test purchase on Link",
+        description: "35.00 USD · Example Books",
+        groups: [
+          {
+            title: "Agent · Task context",
+            items: [{ label: "Check supplier prices" }],
+          },
+        ],
+        actions: [{ id: "open" }],
+        reviewRequired: true,
+      });
+      expect(new URL(first.body.approvalUrl!).pathname).toBe(
+        "/actions/" + first.body.id,
+      );
+      await expect(
+        openWalletAction(
+          sessionHeadersFor(member.actor),
+          first.body.approvalUrl!,
+        ),
+      ).resolves.toBe(
         `https://app.link.com/activity/approve/${spendId("sr_005")}`,
       );
 
@@ -830,6 +794,17 @@ describe("Link wallet Run flows", () => {
       );
       expect(approved.body.nextAction).toBe("retrieve_credentials");
       expect(approved.body.approvalUrl).toBeNull();
+      const history = await accept(
+        actions.get({
+          headers: sessionHeadersFor(member.actor),
+          params: { actionId: first.body.id },
+        }),
+        [200],
+      );
+      expect(history.body.dialog.title).toContain(
+        "Purchase approved · Payment unconfirmed",
+      );
+      expect(history.body.dialog.actions).toStrictEqual([]);
 
       const spendPayloads = [first.body, second.body, approved.body];
       expect(
@@ -847,6 +822,25 @@ describe("Link wallet Run flows", () => {
         { method: "GET", headers: member.runHeaders },
       );
       expect(forbiddenExpand.status).toBe(400);
+
+      remoteStatus = "succeeded";
+      await accept(
+        clients.wallet.getSpend({
+          headers: member.runHeaders,
+          params: { id: first.body.id },
+          query: {},
+        }),
+        [200],
+      );
+      const settled = await accept(
+        actions.get({
+          headers: sessionHeadersFor(member.actor),
+          params: { actionId: first.body.id },
+        }),
+        [200],
+      );
+      expect(settled.body.dialog.title).toContain("Purchase succeeded on Link");
+      expect(settled.body.dialog.actions).toStrictEqual([]);
 
       remoteAmount = 3600;
       await accept(
@@ -1720,7 +1714,9 @@ describe("Link wallet Run flows", () => {
       expect(first.body).toMatchObject({
         intentId: input.intentId,
         status: "pending_approval",
-        approvalUrl: approvalLink,
+        approvalUrl: expect.stringMatching(
+          new RegExp("/actions/" + first.body.id + "$", "u"),
+        ),
         nextAction: "wait_for_user",
       });
 
@@ -1733,7 +1729,7 @@ describe("Link wallet Run flows", () => {
       expect(retrieveAuth).toBe("Bearer link-refreshed-030");
       expect(repeated.body.id).toBe(first.body.id);
       expect(repeated.body.intentId).toBe(input.intentId);
-      expect(repeated.body.approvalUrl).toBe(approvalLink);
+      expect(repeated.body.approvalUrl).toBe(first.body.approvalUrl);
     },
   );
 
@@ -1793,7 +1789,9 @@ describe("Link wallet Run flows", () => {
       expect(read.body.action).toStrictEqual({
         type: "authentication",
         resolution: "auto_resume",
-        url: actionUrl,
+        url: expect.stringMatching(
+          new RegExp("/actions/" + read.body.id + "$", "u"),
+        ),
       });
       const raw = JSON.stringify(read.body);
       expect(raw).not.toContain(FULL_CARD_FIXTURE.number);
@@ -1857,7 +1855,9 @@ describe("Link wallet Run flows", () => {
       expect(read.body.action).toStrictEqual({
         type: "authentication",
         resolution: "create_new_spend_request",
-        url: actionUrl,
+        url: expect.stringMatching(
+          new RegExp("/actions/" + read.body.id + "$", "u"),
+        ),
       });
       const raw = JSON.stringify(read.body);
       expect(raw).not.toContain(FULL_CARD_FIXTURE.number);
@@ -2045,12 +2045,16 @@ describe("Link wallet Run flows", () => {
         clients.wallet.connect({ headers: member.runHeaders, body: {} }),
         [200],
       );
-      assertConsentUrl(cliStarted.body.url);
+      const target = await openWalletAction(
+        sessionHeadersFor(member.actor),
+        cliStarted.body.url,
+      );
+      assertConsentUrl(target);
       await accept(
         clients.callback.callback({
           headers: sessionHeadersFor(member.actor),
           query: {
-            state: extractOAuthState(cliStarted.body.url),
+            state: extractOAuthState(target),
             code: "cli-consent-code",
           },
         }),

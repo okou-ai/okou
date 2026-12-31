@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.*
 import ai.okou.android.settings.EnabledFeatureSwitches
+import ai.okou.android.settings.WorkspaceSettingsService
 import kotlinx.serialization.json.JsonPrimitive
 
 internal const val MentionDeviceId = "ab825eac-e009-4291-bcc9-79653f4d0a79"
@@ -31,10 +32,15 @@ internal class ChromeMentionFixture(fixture: ComposerApiFixture) :
         }
     }
 
-    override suspend fun featureSwitches(): EnabledFeatureSwitches {
-        switchReads++
-        return EnabledFeatureSwitches(if (enabled) listOf("okouChromeExtension") else emptyList())
-    }
+    override val settings =
+        object : WorkspaceSettingsService by fixture.workspace.settings {
+            override suspend fun featureSwitches(): EnabledFeatureSwitches {
+                switchReads++
+                return EnabledFeatureSwitches(
+                    if (enabled) listOf("okouChromeExtension") else emptyList(),
+                )
+            }
+        }
 
     override val chromeProfileDiscovery = ChromeProfileDiscovery { host, checkOwner ->
         checkOwner()

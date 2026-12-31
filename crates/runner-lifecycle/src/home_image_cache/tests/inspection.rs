@@ -46,7 +46,12 @@ async fn locked_inspection_is_unavailable_while_fresh_capacity_accounting_is_not
     );
     assert!(f.cache.total_cache_allocated_bytes().await.unwrap() > 0);
     drop(lock);
+    std::fs::remove_file(f.cache.entry_lock_path(&f.key("thread"))).unwrap();
     let available = f.cache.inspect().await.unwrap();
+    assert!(
+        !f.cache.entry_lock_path(&f.key("thread")).exists(),
+        "read-only inspect must not recreate missing entry lock files"
+    );
     assert_eq!(available.summary.reusable_entries, 1);
     assert!(available.budget.complete);
     assert!(available.budget.max_cache_bytes > 0);

@@ -4,8 +4,8 @@ import ai.okou.android.api.*
 import ai.okou.android.auth.*
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.SearchArtifactPage
+import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.PersonalInstructions
 import ai.okou.android.settings.*
@@ -28,16 +28,10 @@ class ColdStartInstructionsApplication : PendingWorkspaceApplication() {
     val instructionsRequested = CompletableDeferred<Unit>()
     val instructionsResponse = CompletableDeferred<PersonalInstructions>()
 
-    override fun createWorkspaceSession(
-        identity: WorkspaceIdentity,
-        tokens: WorkspaceTokenProvider,
-    ): WorkspaceSession {
-        val session = super.createWorkspaceSession(identity, tokens)
-        return object : WorkspaceSession by session {
-            override suspend fun personalInstructions(): PersonalInstructions {
-                instructionsRequested.complete(Unit)
-                return instructionsResponse.await()
-            }
+    init {
+        instructionsService = TestPersonalInstructionsService {
+            instructionsRequested.complete(Unit)
+            instructionsResponse.await()
         }
     }
 }
@@ -51,11 +45,14 @@ class ScopedSearchColdStartEntryApplication : FreshWorkspaceAccessApplication() 
     ): WorkspaceSession {
         val session = super.createWorkspaceSession(identity, tokens)
         return object : WorkspaceSession by session {
-            override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
-                artifactSearchStarted.complete(Unit)
-                tokens.token()
-                return session.searchArtifacts(keyword)
-            }
+            override val search =
+                object : WorkspaceSearchService by session.search {
+                    override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
+                        artifactSearchStarted.complete(Unit)
+                        tokens.token()
+                        return session.search.searchArtifacts(keyword)
+                    }
+                }
         }
     }
 }
@@ -115,22 +112,6 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     }
 
     @Test
-    fun projectFormKeepsFocusedInputAndSelectionUntilCreationIsReady() {
-        desc("Filter").assertIsEnabled().clickAndExpect { text("Chats").assertIsNotEnabled() }
-        text("New project").assertEnabledAndClick()
-        val name = desc("Project name")
-        name.performClick().performTextInput("Startup project")
-        val selection = TextRange(2, 7)
-        name.performTextInputSelection(selection)
-        val create = text("Create")
-        create.assertIsNotEnabled()
-        completeWorkspace()
-        create.assertIsEnabled()
-        name.assertIsFocused().assertTextContains("Startup project")
-        assertEquals(selection, name.selectionRange())
-    }
-
-    @Test
     fun searchRetainsQueryAndSelectionAcrossWorkspacePreparation() {
         tag("workspace_search_entry").assertEnabledAndClick()
         val query = tag("chat_search_query")
@@ -143,52 +124,13 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     }
 
     @Test
-    @Config(application = ColdStartInstructionsApplication::class)
-    fun instructionsKeepTheVisibleSkeletonWhileTheScopedReadTakesOver() {
-        val instructionsApp = app as ColdStartInstructionsApplication
-        val session = onIdle { compose.activity.sessionModel() }
-        desc("Settings").performClick()
-        text(label(SettingsR.string.instructions_title)).scrollAndClick()
-        val skeleton = desc(label(SettingsR.string.instructions_loading))
-        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-        skeleton.assertIsDisplayed()
-        compose.runWithManualClock {
-            onIdle { app.organizationResponse.complete(Unit) }
-            compose.waitUntil(10_000) {
-                session.uiState.value.opening is OpeningWorkspace.Authorized
-            }
-            // Render the handoff without advancing through a fresh skeleton delay.
-            repeat(6) {
-                shadowOf(Looper.getMainLooper()).idle()
-                advanceFrame()
-            }
-            waitMainIdle { instructionsApp.instructionsRequested.isCompleted }
-            advanceFrame()
-            skeleton.assertIsDisplayed()
-        }
-        onIdle {
-            instructionsApp.instructionsResponse.complete(
-                PersonalInstructions(
-                    "org-a",
-                    "user-a",
-                    "Saved instructions",
-                    "2026-11-14T00:00:00Z",
-                    "v1",
-                ),
-            )
-        }
-        awaitTagNode("instructions_editor").assertTextContains("Saved instructions")
-        skeleton.assertDoesNotExist()
-    }
-
-    @Test
     @Config(application = FreshWorkspaceAccessApplication::class)
     fun cachedSettingsOpensInstructionsBeforeAccessLoss() {
         waitTag("chat_$CHAT_PERSONAL")
         desc("Settings").performClick()
-        text(str(SettingsR.string.settings_model_accounts)).assertEnabledAndClick()
+        compose.settingsRow(str(SettingsR.string.settings_model_accounts)).assertEnabledAndClick()
         back()
-        text(str(SettingsR.string.instructions_title)).assertEnabledAndClick()
+        compose.settingsRow(str(SettingsR.string.instructions_title)).assertEnabledAndClick()
         tag("personal_instructions").assertIsDisplayed()
         text(str(UiR.string.instructions_save)).assertIsNotEnabled()
         failAccessCheck(ApiFailure.Unauthenticated())
@@ -236,7 +178,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = UnscopedSettingsColdStartApplication::class)
     fun emailUpdatesKeepsTheSwitchFailureDeadlineWhenTheSettingsModelArrives() {
         desc("Settings").performClick()
-        text(str(SettingsR.string.settings_email_updates)).scrollAndClick()
+        compose.settingsRow(str(SettingsR.string.settings_email_updates)).performClick()
         val scope = hasText(str(SettingsR.string.settings_email_scope))
         waitExists(scope)
         assertSwitchFailureSurvivesAuthorization(hasAnyAncestor(hasAnyDescendant(scope)))
@@ -264,30 +206,10 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
 
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
-    fun accountPageWaitsForWorkspaceReadinessBeforeShowingProfileActions() {
-        desc("Settings").performClick()
-        val title = str(SettingsR.string.settings_account_security)
-        text(title).performScrollTo().assertEnabledAndClick()
-        val loading = desc(str(R.string.auth_preparing_workspace))
-        advance(ContentReadFeedbackDelayMillis + 48)
-        assertDisplayed(text(title), loading)
-        assertMissing("Close profile")
-        authorizeWorkspace()
-        assertDisplayed(text(title), loading)
-        assertMissing("Close profile")
-        onIdle { app.preferencesResponse.complete(Unit) }
-        waitExists(hasText("Close profile"))
-        loading.assertDoesNotExist()
-        text("Close profile").assertDisplayedAndClick()
-        assertDisplayed("Settings", title)
-    }
-
-    @Test
-    @Config(application = UnscopedSettingsColdStartApplication::class)
     fun accountPageShowsReadFailureWhenPreferencesFailAfterAuthorization() {
         desc("Settings").performClick()
         val title = str(SettingsR.string.settings_account_security)
-        text(title).scrollAndClick()
+        compose.settingsRow(title).performClick()
         authorizeWorkspace()
         onIdle { app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST")) }
         val failure = str(UiR.string.chat_list_first_load_failed)
@@ -306,85 +228,14 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         }
         desc("Settings").performClick()
         val signOut = str(R.string.auth_sign_out)
-        text(signOut).scrollAndClick()
+        compose.settingsRow(signOut).performClick()
         node(hasText(signOut) and hasAnyAncestor(isDialog())).performClick()
         val failure = str(R.string.auth_sign_out_failed)
         awaitLabel(failure).scrollAndAssertDisplayed()
         completeWorkspace()
         text(failure).scrollAndAssertDisplayed()
-        text(str(SettingsR.string.settings_account_security)).scrollAndClick()
+        compose.settingsRow(str(SettingsR.string.settings_account_security)).performClick()
         assertDisplayed("Close profile")
-    }
-
-    @Test
-    @Config(application = UnscopedSettingsColdStartApplication::class)
-    fun unavailableSettingsSubpagesShowTheSharedFailureAndReturnToSettings() {
-        val session = onIdle { compose.activity.sessionModel() }
-        failAccessCheck()
-        compose.waitUntil(10_000) {
-            val state = session.uiState.value
-            state.stage == SessionStage.Unavailable &&
-                state.opening is OpeningWorkspace.CheckingAccess
-        }
-        desc("Settings").performClick()
-        val failure = str(UiR.string.chat_list_first_load_failed)
-        val workspaceStatus = str(R.string.auth_unavailable)
-        text(workspaceStatus).scrollAndAssertDisplayed()
-        listOf(
-                SettingsR.string.settings_model_accounts,
-                SettingsR.string.settings_credit_balance,
-                SettingsR.string.settings_built_in_tools,
-                SettingsR.string.settings_proactive_services,
-                SettingsR.string.settings_account_security,
-            )
-            .forEach { destination ->
-                val title = str(destination)
-                text(title).scrollAndClick()
-                assertDisplayed(
-                    text(title),
-                    text(failure),
-                    tag("content-read-failure-illustration"),
-                )
-                assertMissing(workspaceStatus, str(UiR.string.okou_retry))
-                back()
-                assertDisplayed("Settings", title)
-            }
-    }
-
-    @Test
-    @Config(application = UncachedWorkspaceApplication::class)
-    fun searchStopsWaitingForTheChatListWhenWorkspacePreparationFails() {
-        tag("workspace_search_entry").performClick()
-        val query = tag("chat_search_query")
-        query.performTextReplacement("quarterly")
-        val searching = label(R.string.chat_search_messages_loading)
-        val loadingChats = label(ChatListR.string.chat_loading)
-        waitExists(hasText(searching))
-        failAccessCheck()
-        val workspaceFailure = label(R.string.auth_unavailable)
-        waitExists(hasText(workspaceFailure))
-        assertEquals(1, nodeCount(hasText(workspaceFailure)))
-        val searchBarBounds = tag("chat_search_bar").bounds()
-        assertMissing(text(searching), text(loadingChats))
-        text(label(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
-        tag("search_type_Chats").scrollAndClick().assertIsSelected()
-        assertEquals(1, nodeCount(hasText(workspaceFailure)))
-        assertEquals(searchBarBounds, tag("chat_search_bar").bounds())
-        text(loadingChats).assertDoesNotExist()
-        text(label(R.string.chat_search_chats_failed)).assertIsDisplayed()
-        query.assertTextContains("quarterly")
-        listOf(
-                "search_type_Workflows" to "workflow_loading",
-                "search_type_Connectors" to "connector-directory-skeleton-row",
-                "search_type_Artifacts" to "artifact_row_skeleton",
-            )
-            .forEach { (tabTag, skeletonTag) ->
-                tag(tabTag).scrollAndClick().assertIsSelected()
-                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-                assertEquals(1, nodeCount(hasText(workspaceFailure)))
-                assertEquals(searchBarBounds, tag("chat_search_bar").bounds())
-                tag(skeletonTag).assertDoesNotExist()
-            }
     }
 
     private fun failAccessCheck(error: Throwable = httpError(400, "BAD_REQUEST")): Unit = onIdle {

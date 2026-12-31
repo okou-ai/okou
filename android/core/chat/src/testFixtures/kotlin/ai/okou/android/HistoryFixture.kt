@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import ai.okou.android.chat.HistoryCheckpoint
+import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import kotlinx.serialization.json.*
 
@@ -7,6 +9,17 @@ const val HISTORY_LAST_EVENT = "88888888-8888-4888-8888-888888888888"
 const val HISTORY_RUN = "99999999-9999-4999-8999-999999999999"
 
 private const val DEFAULT_REPLY = "{\"content\":\"**Native history** reply\"}"
+
+fun testHistoryCheckpoint(
+    rows: List<HistoryEvent> = listOf(testHistoryEvent()),
+    replaced: Boolean = false,
+): HistoryCheckpoint {
+    val last = rows.last()
+    return HistoryCheckpoint(last.threadId, rows, HistoryCursor(last.id, last.seqId), replaced)
+}
+
+fun testHistory(range: IntRange, thread: String = CHAT_PERSONAL): HistoryCheckpoint =
+    testHistoryCheckpoint(range.map { testHistoryEvent("$thread-$it", it.toLong(), thread) })
 
 fun testHistoryEvent(
     id: String = HISTORY_LAST_EVENT,

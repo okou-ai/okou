@@ -7,22 +7,23 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
   cat <<'USAGE'
-Usage: runner-image-context.sh <resolve|ci-changed|cli-consumer|turbo-consumer|playwright-consumer|crates-consumer|image-inputs|needed|artifact-name>
+Usage: runner-image-context.sh <resolve|ci-changed|cli-consumer|turbo-consumer|playwright-consumer|crates-consumer|needed|artifact-name>
 
 resolve:
   Computes release skip, canonical job ref, and head SHA from GitHub event env.
 
-ci-changed <crates|turbo|runner-image> <base-ref>:
+ci-changed <crates|turbo> <base-ref>:
   Computes whether CI workflow, action, script, or Ansible inputs changed since
   <base-ref> for the selected scope. Prints true or false to stdout and exits
   non-zero on invalid arguments or git diff failures.
 
 needed:
-  Computes runner image consumer demand and current-image selection from
-  explicit workflow selection booleans.
+  Computes whether a runner image is needed from explicit workflow selection
+  booleans.
 
 cli-consumer:
-  Computes host CLI E2E demand independently of metal hosts and image reuse.
+  Computes host CLI E2E demand independently of metal hosts and runner image
+  selection.
 
 turbo-consumer:
   Computes whether Turbo runner E2E is a runner image consumer from the same
@@ -34,9 +35,6 @@ playwright-consumer:
 crates-consumer:
   Computes whether Crates runner tests are a runner image consumer from the
   same change booleans used by crates.yml runner-test-prepare.
-
-image-inputs:
-  Computes whether current commit inputs can change the produced runner image.
 
 artifact-name:
   Computes the GitHub artifact name for a runner image manifest.
@@ -182,14 +180,8 @@ needed() {
   local release_skip
   release_skip=$(bool "${RELEASE_SKIP:-false}")
 
-  local runner_host_groups_configured
-  runner_host_groups_configured=$(bool "${RUNNER_HOST_GROUPS_CONFIGURED:-false}")
-
-  local metal_hosts="${METAL_HOSTS:-}"
-  local has_metal_hosts="false"
-  if [ "$runner_host_groups_configured" = "true" ] || printf '%s\n' "$metal_hosts" | tr ',' '\n' | grep '[^[:space:]]' >/dev/null; then
-    has_metal_hosts="true"
-  fi
+  local has_metal_hosts
+  has_metal_hosts=$(bool "${RUNNER_HOST_GROUPS_CONFIGURED:-false}")
 
   local turbo_consumer
   turbo_consumer=$(bool "${TURBO_RUNNER_CONSUMER_NEEDED:-false}")
@@ -203,61 +195,23 @@ needed() {
   local crates_consumer
   crates_consumer=$(bool "${CRATES_RUNNER_CONSUMER_NEEDED:-false}")
 
-  local image_inputs_changed
-  image_inputs_changed=$(bool "${RUNNER_IMAGE_INPUTS_CHANGED:-false}")
+  local runner_image_needed="false"
 
-  local stable_reuse_enabled
-  stable_reuse_enabled=$(bool "${STABLE_RUNNER_IMAGE_REUSE_ENABLED:-false}")
-
-  local runner_consumer="false"
-  local current_image_needed="false"
-  local stable_image_allowed="false"
-  local reason="no-runner-image-consumer"
-
-  if [ "$release_skip" = "true" ]; then
+  if [ "$release_skip" = "true" ] || [ "$has_metal_hosts" != "true" ]; then
     turbo_consumer="false"
     playwright_consumer="false"
     crates_consumer="false"
-    image_inputs_changed="false"
-    reason="release-skip"
-  elif [ "$has_metal_hosts" != "true" ]; then
-    turbo_consumer="false"
-    playwright_consumer="false"
-    crates_consumer="false"
-    image_inputs_changed="false"
-    reason="no-metal-hosts"
-  else
-    if [ "$turbo_consumer" = "true" ] ||
-      [ "$playwright_consumer" = "true" ] ||
-      [ "$crates_consumer" = "true" ]; then
-      runner_consumer="true"
-    fi
-
-    if [ "$runner_consumer" = "true" ]; then
-      if [ "$image_inputs_changed" = "true" ]; then
-        current_image_needed="true"
-        reason="runner-image-inputs-changed"
-      else
-        stable_image_allowed="true"
-        if [ "$stable_reuse_enabled" = "true" ]; then
-          reason="stable-runner-image-allowed"
-        else
-          current_image_needed="true"
-          reason="runner-image-consumer-without-stable-reuse"
-        fi
-      fi
-    fi
+  elif [ "$turbo_consumer" = "true" ] ||
+    [ "$playwright_consumer" = "true" ] ||
+    [ "$crates_consumer" = "true" ]; then
+    runner_image_needed="true"
   fi
 
   emit "has-metal-hosts" "$has_metal_hosts"
   emit "turbo-runner-consumer-needed" "$turbo_consumer"
   emit "playwright-runner-consumer-needed" "$playwright_consumer"
   emit "crates-runner-consumer-needed" "$crates_consumer"
-  emit "runner-image-consumer-needed" "$runner_consumer"
-  emit "runner-image-inputs-changed" "$image_inputs_changed"
-  emit "current-runner-image-needed" "$current_image_needed"
-  emit "stable-runner-image-allowed" "$stable_image_allowed"
-  emit "image-selection-reason" "$reason"
+  emit "runner-image-needed" "$runner_image_needed"
 }
 
 cli_consumer() {
@@ -273,7 +227,6 @@ turbo_consumer() {
 
   local consumer="false"
   if [ "$EVENT_NAME" != "push" ] && {
-    is_true "${WEB_CHANGED:-false}" ||
     is_true "${API_CHANGED:-false}" ||
     is_true "${CLI_CHANGED:-false}" ||
     is_true "${CRATES_CHANGED:-false}" ||
@@ -309,25 +262,6 @@ crates_consumer() {
   fi
 
   emit "crates-runner-consumer-needed" "$consumer"
-}
-
-image_inputs() {
-  local crate_image_inputs_changed="false"
-  if is_true "${RUNNER_CHANGED:-false}"; then
-    crate_image_inputs_changed="true"
-  fi
-
-  local ci_image_inputs_changed
-  ci_image_inputs_changed=$(bool "${RUNNER_IMAGE_CI_CHANGED:-false}")
-
-  local runner_image_inputs_changed="false"
-  if [ "$crate_image_inputs_changed" = "true" ] || [ "$ci_image_inputs_changed" = "true" ]; then
-    runner_image_inputs_changed="true"
-  fi
-
-  emit "crate-image-inputs-changed" "$crate_image_inputs_changed"
-  emit "ci-image-inputs-changed" "$ci_image_inputs_changed"
-  emit "runner-image-inputs-changed" "$runner_image_inputs_changed"
 }
 
 artifact_name() {
@@ -366,9 +300,9 @@ ci_script_path_matches() {
     .github/scripts/release/*)
       return 1
       ;;
-    # Explicitly audited non-relevant scripts shared across crates, turbo
-    # (ci-changed-gated jobs), and runner-image. Every path listed below is
-    # verified to exist and to have no transitive caller in those scopes.
+    # Explicitly audited non-relevant scripts shared across crates and turbo
+    # (ci-changed-gated jobs). Every path listed below is verified to exist and
+    # to have no transitive caller in those scopes.
     .github/scripts/artifacts/README.md | \
     .github/scripts/artifacts/build-okou-android-aab.sh | \
     .github/scripts/artifacts/build-okou-android-apk.sh | \
@@ -466,10 +400,7 @@ ci_changed_path_matches() {
       ;;
     .github/workflows/turbo.yml | \
     .github/workflows/staging.yml | \
-    .github/workflows/benchmark.yml)
-      if [ "$scope" = "turbo" ] || [ "$scope" = "runner-image" ]; then return 0; fi
-      return 1
-      ;;
+    .github/workflows/benchmark.yml | \
     .github/actions/web-api-env/*)
       if [ "$scope" = "turbo" ]; then return 0; fi
       return 1
@@ -486,12 +417,12 @@ ci_changed_path_matches() {
 
 ci_changed() {
   if [ "$#" -ne 2 ]; then
-    echo "usage: runner-image-context.sh ci-changed <crates|turbo|runner-image> <base-ref>" >&2
+    echo "usage: runner-image-context.sh ci-changed <crates|turbo> <base-ref>" >&2
     exit 2
   fi
   local scope=$1 base_ref=$2
   case "$scope" in
-    crates | turbo | runner-image) ;;
+    crates | turbo) ;;
     *)
       echo "unsupported ci-changed scope: ${scope}" >&2
       exit 2
@@ -524,7 +455,6 @@ case "$cmd" in
   turbo-consumer) turbo_consumer ;;
   playwright-consumer) playwright_consumer ;;
   crates-consumer) crates_consumer ;;
-  image-inputs) image_inputs ;;
   needed) needed ;;
   artifact-name) artifact_name ;;
   -h|--help|help) usage ;;

@@ -13,7 +13,7 @@ import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
 import { publishBrowserSessionChangedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
-import { putImmutableS3Object } from "../external/s3";
+import { putImmutableS3Object$ } from "../external/s3";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { settleIncludingAbort } from "../utils";
 import {
@@ -270,14 +270,16 @@ export const captureAndStoreBrowserScreenshot$ = command(
         );
         const bucket = artifact.bucket;
         allocatedKey = artifact.key;
-        await get(
-          putImmutableS3Object(
+        await set(
+          putImmutableS3Object$,
+          {
             bucket,
-            artifact.key,
-            image,
-            BROWSER_SCREENSHOT_CONTENT_TYPE,
-            { signal, metadata: artifact.metadata },
-          ),
+            key: artifact.key,
+            body: image,
+            contentType: BROWSER_SCREENSHOT_CONTENT_TYPE,
+            metadata: artifact.metadata,
+          },
+          signal,
         );
         signal.throwIfAborted();
 

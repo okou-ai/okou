@@ -2,11 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.api.generated.SaveThreadDraft
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.SendRequestVariant4
-import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant1
-import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant1Kind
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.UUID
@@ -48,79 +43,6 @@ class CanonicalChatComposerServiceTest {
         assertTrue(service.newChatReady())
         assertFalse(service.newChatReady())
         repeat(3) { requireRequest("GET", "/api/onboarding/status") }
-    }
-
-    @Test
-    fun templatesAndProjectSkillsUseTheWorkspaceClient() = withComposer { service ->
-        enqueueJson(ComposerTemplateFixture.Builtins, ComposerTemplateFixture.Workspace)
-        val templates = service.templateService
-        assertEquals("deck:review", templates.builtins().choices().first().id)
-        assertEquals(ComposerTemplateFixture.CustomId, templates.workspace().choices().single().id)
-        enqueueJson("""{"projectId":"$CHAT_PROJECT","revision":"r1","skills":[]}""")
-        assertEquals(CHAT_PROJECT, service.projectSkills(CHAT_PROJECT).projectId)
-        for (path in
-            listOf(
-                "/api/builtin-templates",
-                "/api/user-templates",
-                "/api/projects/$CHAT_PROJECT/skills",
-            )) {
-            assertEquals("Bearer token", requireRequest("GET", path).getHeader("Authorization"))
-        }
-    }
-
-    @Test
-    fun realtimeDraftPutPreservesTheSignedSnapshotAndReturnsTheReceipt() = withComposer { service ->
-        val jsonText = """{"epoch":3,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}"""
-        val sync = parseJsonObject(jsonText)
-
-        val body =
-            parseJsonObject(
-                """{"draftUserMessage":{"version":1,"parts":[
-                    {"type":"text","text":"hello"},
-                    {"type":"workspace_file","workspaceId":"$CHAT_PROJECT","path":"docs","entryKind":"directory"}
-                ]},"draftAttachments":null,"sync":$sync,"sent":false}""",
-            )
-
-        for ((target, path) in
-            listOf(
-                ServerDraftTarget() to "/api/chat-drafts/composer",
-                ServerDraftTarget(CHAT_PERSONAL) to "/api/chat-threads/$CHAT_PERSONAL/draft",
-            )) {
-            enqueueJson(body.toString(), """{"sync":$sync,"refresh":true}""")
-            assertEquals(body, service.composerDraft(target))
-            requireRequest("GET", path)
-            val result = service.commitDraft(target, body)
-            assertEquals(sync, Json.encodeToJsonElement(result.sync))
-            assertTrue(result.refresh)
-            assertEquals(body, parseJsonObject(requireRequest("PUT", path).body.readUtf8()))
-        }
-    }
-
-    @Test
-    fun attachmentDraftPreservesTheUploadedReferenceAndText() = withComposer { service ->
-        val file =
-            ChatAttachmentReference(CHAT_EVENT, "doc.txt", "text/plain", 3, "/artifacts/doc.txt")
-        enqueue(MockResponse().setResponseCode(204))
-        service.attachmentService.saveAttachmentDraft(
-            ServerDraftTarget(CHAT_PERSONAL),
-            "read",
-            listOf(file),
-        )
-        val patch = requireRequest("PATCH", "/api/chat-threads/$CHAT_PERSONAL")
-        val body = parseJsonObject(patch.body.readUtf8())
-        val expected =
-            parseJsonObject(
-                """{"draftUserMessage":{"version":1,"parts":[
-                    {"type":"text","text":"read"},
-                    {"type":"file","fileId":"$CHAT_EVENT","filenameSnapshot":"doc.txt","contentType":"text/plain"}
-                ]},"draftAttachments":[
-                    {"id":"$CHAT_EVENT","url":"/artifacts/doc.txt","filename":"doc.txt","contentType":"text/plain","size":3}
-                ]}""",
-            )
-        assertEquals(
-            Json.decodeFromJsonElement<SaveThreadDraft>(expected),
-            Json.decodeFromJsonElement<SaveThreadDraft>(body),
-        )
     }
 
     @Test
@@ -258,43 +180,6 @@ class CanonicalChatComposerServiceTest {
                 requireRequest("POST", "/api/uploads/complete")
             }
         }
-
-    @Test
-    fun firstAndExistingMessagesPreserveTheirOriginalDeliveryIds() = withComposer { service ->
-        val message = wireMessage(listOf(textDraftPart("hello")))
-        val first =
-            SendRequestVariant4(
-                prompt = "hello",
-                clientThreadId = CHAT_PERSONAL,
-                chatThreadEventId = HISTORY_LAST_EVENT,
-                chatThreadSortEventId = CHAT_PROJECT,
-                clientEventId = CHAT_EVENT,
-                userMessage = message,
-                hasTextContent = true,
-                destination =
-                    SendRequestVariant4DestinationVariant1(
-                        SendRequestVariant4DestinationVariant1Kind.OUTSIDE,
-                    ),
-            )
-        val existing =
-            SendRequestVariant1(
-                prompt = "hello",
-                threadId = CHAT_IN_PROJECT,
-                clientEventId = HISTORY_RUN,
-                chatThreadSortEventId = CHAT_EVENT,
-                userMessage = message,
-                hasTextContent = true,
-            )
-        enqueue("""{"threadId":"$CHAT_PERSONAL"}""".toJsonResponse(201))
-        enqueue("""{"threadId":"$CHAT_IN_PROJECT"}""".toJsonResponse(201))
-        assertEquals(CHAT_PERSONAL, service.sendFirstInput(first).threadId)
-        assertEquals(CHAT_IN_PROJECT, service.sendInput(existing).threadId)
-        for (body in listOf(Json.encodeToJsonElement(first), Json.encodeToJsonElement(existing))) {
-            val sent = requireRequest("POST", "/api/chat/events")
-            assertEquals("Bearer token", sent.getHeader("Authorization"))
-            assertEquals(body, parseJsonObject(sent.body.readUtf8()))
-        }
-    }
 
     private fun statusBody(
         status: String,

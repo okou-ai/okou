@@ -5,10 +5,108 @@ import {
   matchFirewallPathPrefix,
   matchFirewallBaseUrl,
   findMatchingPermissions,
+  matchCredentialedFirewallRequest,
   matchFirewallRequestDecision,
   type FirewallAwsDiagnosticContext,
 } from "../firewall-rule-matcher";
 import type { FirewallConfig } from "../firewall-types";
+
+describe("matchCredentialedFirewallRequest", () => {
+  const base = "https://example.test/api";
+  const request = {
+    firewall: {
+      name: "example",
+      apis: [
+        {
+          base,
+          auth: {},
+          permissions: [{ name: "read", rules: ["GET /items"] }],
+        },
+      ],
+    },
+    method: "GET",
+    url: base + "/items",
+  };
+  const policy = {
+    allow: [],
+    ask: [],
+    deny: [],
+    unknownPolicy: "allow" as const,
+  };
+
+  it("requires a resolved allow for a named operation even when unknown endpoints are allowed", () => {
+    expect(
+      matchCredentialedFirewallRequest({ ...request, policy: undefined }).kind,
+    ).toBe("denied");
+    expect(matchCredentialedFirewallRequest({ ...request, policy }).kind).toBe(
+      "denied",
+    );
+    expect(
+      matchCredentialedFirewallRequest({
+        ...request,
+        policy: { ...policy, ask: ["read"] },
+      }).kind,
+    ).toBe("denied");
+    expect(
+      matchCredentialedFirewallRequest({
+        ...request,
+        policy: { ...policy, allow: ["read"] },
+      }),
+    ).toEqual({
+      kind: "allow",
+      api: request.firewall.apis[0],
+      relativePath: "/items",
+    });
+  });
+
+  it("applies the unknown policy only inside a registered URL prefix", () => {
+    const unknown = { ...request, url: base + "/other" };
+    expect(
+      matchCredentialedFirewallRequest({
+        ...unknown,
+        policy: { ...policy, unknownPolicy: "ask" },
+      }).kind,
+    ).toBe("denied");
+    expect(
+      matchCredentialedFirewallRequest({
+        ...request,
+        policy,
+        url: "https://example.test/other",
+      }).kind,
+    ).toBe("invalid");
+    expect(matchCredentialedFirewallRequest({ ...unknown, policy })).toEqual({
+      kind: "allow",
+      api: request.firewall.apis[0],
+      relativePath: "/other",
+    });
+  });
+
+  it("uses the winning API and its relative path when registered prefixes overlap", () => {
+    const nested = {
+      base: base + "/files",
+      auth: { headers: { "X-Project": "files" } },
+      permissions: [{ name: "download", rules: ["GET /{id}"] }],
+    };
+    const firewall = {
+      ...request.firewall,
+      apis: [...request.firewall.apis, nested],
+    };
+    const download = {
+      ...request,
+      firewall,
+      url: nested.base + "/42?raw=true",
+    };
+    expect(matchCredentialedFirewallRequest({ ...download, policy }).kind).toBe(
+      "denied",
+    );
+    expect(
+      matchCredentialedFirewallRequest({
+        ...download,
+        policy: { ...policy, allow: ["download"] },
+      }),
+    ).toEqual({ kind: "allow", api: nested, relativePath: "/42" });
+  });
+});
 
 describe("matchFirewallPath", () => {
   it("matches exact literal path", () => {

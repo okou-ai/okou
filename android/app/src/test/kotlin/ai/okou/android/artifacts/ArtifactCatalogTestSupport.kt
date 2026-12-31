@@ -6,8 +6,6 @@ import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelStore
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.sqlite.execSQL
 import java.io.*
 import java.util.zip.*
 import kotlin.time.Duration
@@ -16,7 +14,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.*
-import org.junit.rules.TemporaryFolder
 
 @Composable
 internal fun TestArtifactPreview(
@@ -83,12 +80,6 @@ internal fun buildTarGzBytes(entries: List<Pair<String, ByteArray>>): ByteArray 
 internal fun buildDeclaredBombTarGzBytes(): ByteArray =
     gzipBytes(buildTarHeader("bomb.bin", 200L * 1024 * 1024))
 
-internal fun TemporaryFolder.createSqliteFile(name: String, vararg statements: String): File {
-    val file = File(newFolder(), name)
-    BundledSQLiteDriver().open(file.path).use { for (sql in statements) it.execSQL(sql) }
-    return file
-}
-
 internal fun ChatListApiFixture.installArtifactFiles(setup: ArtifactFileRoutes.() -> Unit) {
     val files = ArtifactFileRoutes(server, CHAT_PERSONAL).apply(setup)
     interceptCommand(files::resolve)
@@ -108,6 +99,12 @@ internal fun withArtifactCatalog(
         withTestMain(StandardTestDispatcher(testScheduler)) {
             ChatListApiFixture().use { api ->
                 configure(api)
+                if (query != null && query.filter != ArtifactFilter.Favorites) {
+                    api.service.artifacts.refreshDirectory(
+                        api.identity.userId,
+                        api.identity.workspaceId,
+                    )
+                }
                 val owners = ViewModelStore()
                 val artifactCatalogModel =
                     ArtifactCatalogModel(

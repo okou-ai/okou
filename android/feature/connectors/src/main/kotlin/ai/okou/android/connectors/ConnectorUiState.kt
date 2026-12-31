@@ -191,6 +191,9 @@ enum class ConnectorPermissionAccess {
     Denied,
 }
 
+// A rename or loss of ownership ends the review, even if the original values return.
+class CustomConnectorDeleteTarget internal constructor(val id: String, val displayName: String)
+
 data class ConnectorUiState(
     val browse: ConnectorRead<ConnectorBrowse> = ConnectorRead(),
     val connected: ConnectorRead<Map<ConnectorTarget, ConnectedService>> = ConnectorRead(),
@@ -210,6 +213,7 @@ data class ConnectorUiState(
     val action: ConnectorAction? = null,
     val customEditor: CustomConnectorEditorState? = null,
     val createdCustomConnector: CustomConnectorDefinition? = null,
+    internal val deleteTarget: CustomConnectorDeleteTarget? = null,
 ) {
     val slug: String?
         get() = (target as? ConnectorTarget.Builtin)?.slug
@@ -219,6 +223,15 @@ data class ConnectorUiState(
 
     val userCustomByTarget: Map<ConnectorTarget.Custom, CustomConnectorDefinition>?
         get() = userCustomConnectors?.associateBy { it.target }
+
+    internal val customDefinition: CustomConnectorDefinition?
+        get() {
+            val selected = target as? ConnectorTarget.Custom ?: return null
+            return detail.data?.customDefinition
+                ?: customConnectors.data?.lastOrNull {
+                    !it.integrationManaged && it.target == selected
+                }
+        }
 
     val visibleConnected: Map<ConnectorTarget, ConnectedService>?
         get() {
@@ -338,14 +351,6 @@ internal data class ServiceReadSnapshot(
     val permissions: ConnectorRead<ConnectorPermissionCatalog>,
     val permissionGrants: ConnectorRead<Map<String, ConnectorPermissionGrant>>,
 )
-
-sealed interface ConnectorPermissionInvalidation {
-    data object Refresh : ConnectorPermissionInvalidation
-
-    data object EditorSaved : ConnectorPermissionInvalidation
-
-    data class CardApplied(val cardId: String) : ConnectorPermissionInvalidation
-}
 
 data class ConnectorRealtimeInvalidation(
     val targets: Set<ConnectorTarget> = emptySet(),

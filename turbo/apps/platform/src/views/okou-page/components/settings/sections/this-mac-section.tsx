@@ -73,41 +73,6 @@ export function macStatusDot(mac: DesktopComputer) {
       : "bg-muted-foreground";
 }
 
-function MacMenuItems({ mac }: { readonly mac: DesktopComputer }) {
-  const { t } = useTranslation();
-  const open = useSet(openMacPanel$);
-  const online = mac.status === "online";
-  return (
-    <>
-      <DropdownMenuItem
-        disabled={
-          mac.busy ||
-          !mac.permissionsReady ||
-          ["disabled", "connecting", "stopping"].includes(mac.status)
-        }
-        onClick={() => {
-          open(online ? "offline" : "online");
-        }}
-      >
-        {t(($) => {
-          return online ? $.thisMac.goOffline : $.thisMac.goOnline;
-        })}
-      </DropdownMenuItem>
-      {mac.canCheckForUpdates && (
-        <DropdownMenuItem
-          onClick={() => {
-            open("updates");
-          }}
-        >
-          {t(($) => {
-            return $.thisMac.updates;
-          })}
-        </DropdownMenuItem>
-      )}
-    </>
-  );
-}
-
 function MacActions({ mac }: { readonly mac: DesktopComputer }) {
   const { t } = useTranslation();
   const open = useSet(openMacPanel$);
@@ -138,24 +103,34 @@ function MacActions({ mac }: { readonly mac: DesktopComputer }) {
       >
         <Settings />
       </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="quiet"
-              size="icon-sm"
-              aria-label={t(($) => {
-                return $.settings.shared.moreOptions;
+      {mac.canCheckForUpdates && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="quiet"
+                size="icon-sm"
+                aria-label={t(($) => {
+                  return $.settings.shared.moreOptions;
+                })}
+              />
+            }
+          >
+            <MoreHorizontal />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onClick={() => {
+                open("updates");
+              }}
+            >
+              {t(($) => {
+                return $.thisMac.updates;
               })}
-            />
-          }
-        >
-          <MoreHorizontal />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <MacMenuItems mac={mac} />
-        </DropdownMenuContent>
-      </DropdownMenu>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </>
   );
 }

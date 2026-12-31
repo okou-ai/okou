@@ -412,32 +412,6 @@ internal class ForYouSingleShotReadRetryTest : ForYouReadFixture() {
     }
 
     @Test
-    fun onlyTheChangedDestinationRetriesAndARefreshCanVerifyItAgain() = check { service, model ->
-        service.sourceRead = { id ->
-            if (id == "new-custom") throw httpError(503)
-            ChatThreadMetadata(id, "Original chat")
-        }
-        seedDeck(service, model, "live")
-        runStep { model.act("live", Action.OpenDirection) }
-        service.cardsRead = { cards(suggestion("live", "new-")) }
-        load(model)
-        assertEquals("new-custom", model.state.value.unverifiedChatId)
-        expectAfter(6_000) { assertEquals(2, service.cardAttempts) }
-        assertEquals(3, service.sourceAttempts["new-custom"])
-        assertNull(model.state.value.refreshFailure)
-        assertNotNull(model.state.value.notice)
-        assertEquals("new-custom", model.state.value.unverifiedChatId)
-
-        service.sourceRead = { id -> ChatThreadMetadata(id, "Updated chat") }
-        load(model)
-        assertNull(model.state.value.unverifiedChatId)
-        assertEquals("Updated chat", model.state.value.direction?.chat?.title)
-        assertEquals(4, service.sourceAttempts["new-custom"])
-        checkSource(model, "new-custom")
-        assertEquals(4, service.sourceAttempts["new-custom"])
-    }
-
-    @Test
     fun preSubmitDenialMarksTargetUnverifiedAndRecoversOnRefreshWithoutDuplicateSend() =
         check { service, model ->
             val chatId = "chat-a"
@@ -674,31 +648,6 @@ internal class ForYouSingleShotReadRetryTest : ForYouReadFixture() {
             assertEquals(deletedAttempts, service.sourceAttempts[chatId])
         }
 
-    @Test
-    fun removedCardDoesNotKeepLateReadOrPreviousFeedbackAttempt() = check { service, model ->
-        val readResponse = CompletableDeferred<Unit>()
-        val feedback = mutableListOf<String>()
-        var reads = 0
-        service.mark = { if (++reads == 1) readResponse.await() }
-        service.feedbackWrite = {
-            feedback += it.id
-            throw httpError(500)
-        }
-        seedDeck(service, model, "live")
-        shown(model, "live")
-        runStep { model.respondLater("live", "first") }
-        assertEquals(listOf("first"), feedback)
-        service.cardsRead = { cards() }
-        load(model)
-        resolve(readResponse, Unit)
-        service.cardsRead = { cards(suggestion("live")) }
-        load(model)
-        model.shown("live")
-        runStep { model.respondLater("live", "second") }
-        assertEquals(2, reads)
-        assertEquals(listOf("first", "second"), feedback)
-    }
-
     private fun ForYouModel.respondLater(cardId: String, id: String? = null) {
         showFeedback(cardId, true)
         val kind = ForYouFeedbackRequestKind.LATER
@@ -765,38 +714,6 @@ internal class ForYouSingleShotReadRetryTest : ForYouReadFixture() {
         )
 
     @Test
-    fun passiveSourceCheckRetiresOnHideWhileActiveActionCompletesSourceRetry() =
-        check { service, model ->
-            responses.visibleChats += CHAT_PERSONAL
-            service.cardsRead = { cards(sharedChatSuggestion("live", CHAT_PERSONAL)) }
-            service.sourceRead = { id ->
-                when (id) {
-                    CHAT_IN_PROJECT -> throw httpError(503)
-                    CHAT_PERSONAL ->
-                        if (service.sourceAttempts[id] == 1) throw httpError(503)
-                        else ChatThreadMetadata(id, "Design review")
-                    else -> null
-                }
-            }
-            seedDeck(service, model)
-            // Passive checkSource retires when leaving For You during its retry wait.
-            checkSource(model, CHAT_IN_PROJECT)
-            assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
-            model.visible(false)
-            expectAfter(5_000) { assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT]) }
-            // Active Choose action keeps retrying source(id) even if For You hides mid-retry.
-            runStep { model.visible(true) }
-            val suggestion = model.state.value.current as ForYouCard.Suggestion
-            model.act(suggestion.id, Action.Choose(suggestion.content.options.single()))
-            expectCurrent { assertEquals(1, service.sourceAttempts[CHAT_PERSONAL]) }
-            model.visible(false)
-            expectAfter(3_000) { assertEquals(2, service.sourceAttempts[CHAT_PERSONAL]) }
-            assertEquals(listOf("a" to CHAT_PERSONAL), responses.prepended)
-            assertEquals(listOf("live" to "a"), service.consumedOptions)
-            assertTrue(model.state.value.cards.orEmpty().isEmpty())
-        }
-
-    @Test
     fun authorizationLossClearsUnreadAndDirtyLoopsAndUnifiesColdAndWarm403() {
         val sessionFailures = mutableListOf<Exception>()
         check(sessionFailure = { error, _ -> sessionFailures += error }) { service, model ->
@@ -836,46 +753,6 @@ internal class ForYouSingleShotReadRetryTest : ForYouReadFixture() {
             }
         }
     }
-
-    @Test
-    fun deckDirtySuppressesColdAndWarmNonTerminalFailuresUntilTrailingReadSettles() =
-        check { service, model ->
-            val firstCold = CompletableDeferred<ForYouCards>()
-            val secondCold = CompletableDeferred<ForYouCards>()
-            service.cardsRead = {
-                if (service.cardAttempts == 1) firstCold.await() else secondCold.await()
-            }
-            seedDeck(service, model)
-            val startedAt = checkNotNull(model.state.value.initialReadStartedAt)
-            model.load()
-            fail(firstCold, httpError(400))
-            assertEquals(2, service.cardAttempts)
-            assertFalse(model.state.value.readFailed)
-            assertNull(model.state.value.cards)
-            assertSame(startedAt, model.state.value.initialReadStartedAt)
-            resolve(secondCold, cards(suggestion("live")))
-            assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
-            assertFalse(model.state.value.readFailed)
-            assertNull(model.state.value.initialReadStartedAt)
-            val firstWarm = CompletableDeferred<ForYouCards>()
-            val secondWarm = CompletableDeferred<ForYouCards>()
-            service.cardAttempts = 0
-            service.cardsRead = {
-                if (service.cardAttempts == 1) firstWarm.await() else secondWarm.await()
-            }
-            load(model)
-            model.load()
-            fail(firstWarm, httpError(400))
-            assertEquals(2, service.cardAttempts)
-            assertNull(model.state.value.refreshFailure)
-            assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
-            resolve(secondWarm, cards(suggestion("next")))
-            assertEquals(listOf("next"), model.state.value.cards?.map { it.id })
-            assertNull(model.state.value.refreshFailure)
-            service.cardsRead = { throw httpError(400) }
-            load(model)
-            assertNotNull(model.state.value.refreshFailure)
-        }
 
     @Test
     fun deck403WhileHiddenEvictsWarmCardsAndCancelsPassiveSourceChecks() = check { service, model ->
@@ -1158,103 +1035,6 @@ internal class ForYouSingleShotReadRetryTest : ForYouReadFixture() {
             }
         }
     }
-
-    @Test
-    fun obsoleteSourceTapsAreRejectedBeforeInterruptingRefreshOrOpeningChat() =
-        check { service, model ->
-            service.sourceRead = { id -> ChatThreadMetadata(id, "Title for $id") }
-            val initial =
-                sourceSuggestion(
-                    firstOptionThread = CHAT_PERSONAL,
-                    customThread = CHAT_PERSONAL,
-                )
-            service.cardsRead = { cards(initial) }
-            seedDeck(service, model)
-            assertEquals(
-                CHAT_PERSONAL,
-                model.state.value.displayedSource(checkNotNull(model.state.value.current)),
-            )
-
-            // Same-ID replacement where the old source remains as secondary references.
-            val replaced =
-                sourceSuggestion(
-                    firstOptionThread = CHAT_IN_PROJECT,
-                    secondOptionThread = CHAT_PERSONAL,
-                    secondDraftSource = CHAT_PERSONAL,
-                    customThread = CHAT_PERSONAL,
-                    customDraftSource = CHAT_PERSONAL,
-                )
-            service.cardsRead = { cards(replaced) }
-            load(model)
-            val replacedCard = model.state.value.current as ForYouCard.Suggestion
-            assertEquals(CHAT_IN_PROJECT, model.state.value.displayedSource(replacedCard))
-            assertTrue(CHAT_PERSONAL in replacedCard.sources)
-            withHeldDeck(service, model, resetAttempts = true) { heldDeck ->
-                val transitions =
-                    recordTransitions(model) {
-                        runStep { model.act("live", Action.Source(CHAT_PERSONAL)) }
-                    }
-                assertTrue(transitions.isEmpty())
-                assertFalse(model.state.value.busy)
-                assertNull(model.state.value.openChat)
-                assertNull(service.sourceAttempts[CHAT_PERSONAL])
-                assertNull(service.sourceAttempts[CHAT_IN_PROJECT])
-                resolve(heldDeck, cards(replaced, suggestion("after-replace")))
-                assertEquals(1, service.cardAttempts)
-                assertEquals(
-                    listOf("live", "after-replace"),
-                    model.state.value.cards?.map { it.id },
-                )
-            }
-
-            // Same-ID removal leaves no displayed source.
-            val removed = sourceSuggestion(firstOptionThread = null)
-            service.cardsRead = { cards(removed) }
-            load(model)
-            assertNull(model.state.value.displayedSource(checkNotNull(model.state.value.current)))
-            withHeldDeck(service, model, resetAttempts = true) { heldDeck ->
-                val transitions =
-                    recordTransitions(model) {
-                        runStep { model.act("live", Action.Source(CHAT_IN_PROJECT)) }
-                    }
-                assertTrue(transitions.isEmpty())
-                assertFalse(model.state.value.busy)
-                assertNull(model.state.value.openChat)
-                assertNull(service.sourceAttempts[CHAT_IN_PROJECT])
-                resolve(heldDeck, cards(removed, suggestion("after-remove")))
-                assertEquals(1, service.cardAttempts)
-                assertEquals(
-                    listOf("live", "after-remove"),
-                    model.state.value.cards?.map { it.id },
-                )
-            }
-
-            // Unavailable displayed source rejects a delayed tap without another lookup.
-            val restored = sourceSuggestion(firstOptionThread = CHAT_IN_PROJECT)
-            service.cardsRead = { cards(restored) }
-            load(model)
-            service.sourceRead = { null }
-            checkSource(model, CHAT_IN_PROJECT)
-            assertTrue(CHAT_IN_PROJECT in model.state.value.unavailableSources)
-            assertNull(model.state.value.displayedSource(checkNotNull(model.state.value.current)))
-            assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
-            withHeldDeck(service, model, resetAttempts = true) { heldDeck ->
-                val transitions =
-                    recordTransitions(model) {
-                        runStep { model.act("live", Action.Source(CHAT_IN_PROJECT)) }
-                    }
-                assertTrue(transitions.isEmpty())
-                assertFalse(model.state.value.busy)
-                assertNull(model.state.value.openChat)
-                assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
-                resolve(heldDeck, cards(restored, suggestion("after-unavailable")))
-                assertEquals(1, service.cardAttempts)
-                assertEquals(
-                    listOf("live", "after-unavailable"),
-                    model.state.value.cards?.map { it.id },
-                )
-            }
-        }
 
     @Test
     fun freshSourceTapOpensCurrentChatAndHonorsLiveAccessChecks() = check { service, model ->

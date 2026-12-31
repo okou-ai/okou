@@ -14,6 +14,7 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface RemoteDevicesApi {
@@ -29,6 +30,13 @@ interface RemoteDevicesApi {
         @Header("Authorization") token: String,
         @Body body: ComputerStreamRequest,
     ): Response<ComputerStreamGrant>
+
+    @GET("/api/remote-devices/sync")
+    suspend fun `syncRemoteDevices`(
+        @Header("Authorization") token: String,
+        @Query("since") `querySince`: Long? = null,
+        @Query("live") `queryLive`: String? = null,
+    ): Response<RemoteDeviceSyncPage>
 
     @GET("/api/remote-devices/directory")
     suspend fun `remoteDeviceDirectory`(
@@ -67,19 +75,6 @@ interface RemoteDevicesApi {
         @Body body: SetRemoteDeviceSharingRequest,
     ): Response<Unit>
 
-    @POST("/api/chat-threads/{threadId}/remote-connection-approval")
-    suspend fun `approveRemoteConnection`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-        @Body body: ApproveRemoteConnectionRequest,
-    ): Response<RemoteDevice>
-
-    @POST("/api/remote-devices/batch-approval")
-    suspend fun `approveRemoteBatch`(
-        @Header("Authorization") token: String,
-        @Body body: ApproveRemoteBatchRequest,
-    ): Response<Unit>
-
     @PUT("/api/remote-devices/{deviceId}/service-access")
     suspend fun `setRemoteDeviceServiceAccess`(
         @Header("Authorization") token: String,
@@ -110,7 +105,7 @@ interface RemoteDevicesApi {
     @POST("/api/node-tunnel/v3/realtime-token")
     suspend fun `nodeHostRealtimeToken`(
         @Header("Authorization") token: String,
-        @Body body: NodeHostGenerationRequest,
+        @Body body: NodeHostEndpointRequest,
     ): Response<NodeHostRealtimeToken>
 
     @POST("/api/computer-use/hosts/{hostId}/v3-access")
@@ -123,7 +118,7 @@ interface RemoteDevicesApi {
     @POST("/api/node-tunnel/v3/unregister")
     suspend fun `unregisterNodeHost`(
         @Header("Authorization") token: String,
-        @Body body: NodeHostGenerationRequest,
+        @Body body: NodeHostEndpointRequest,
     ): Response<NodeHostStopResponse>
 }
 

@@ -140,10 +140,13 @@ final class WorkspaceStore {
     didFail: { [weak self] in self?.handle($0) })
   lazy var composerWorkflows = ComposerWorkflowSource(
     client: client, didFail: { [weak self] in self?.handle($0) })
+  lazy var composerTemplates = ComposerTemplateSource(
+    commands: commands, store: resources.store,
+    didFail: { [weak self] in self?.handle($0) })
   lazy var newModelSelection = ChatModelSelectionStore(
     models: modelStore, lifecycleTasks: lifecycleTasks)
   lazy var search = ChatSearchStore(
-    sync: sync, graph: resources.store, didFail: { [weak self] in self?.handle($0) })
+    sync: sync, resources: resources, didFail: { [weak self] in self?.handle($0) })
   /// Previews of results opened from workspace search, which belong to no chat.
   lazy var searchArtifacts = MessageArtifactStore(
     service: commands.artifacts, webURL: webURL, markdown: messageMarkdown,
@@ -246,7 +249,7 @@ final class WorkspaceStore {
     shellValue = Computed { try $0(shellState) }
     actionStatusValue = Computed { get in try ActionStatus(get(shellState)) }
     composer.setScenePhase(.inactive)
-    resources.featureSnapshot.didRequireUpgrade = { [weak self] in self?.handle($0) }
+    resources.didRequireUpgrade = { [weak self] in self?.handle($0) }
   }
 
   func start(userID: String, workspaceID: String) async {
@@ -335,7 +338,6 @@ final class WorkspaceStore {
     let composer = ComposerDraftStore(
       target: .workspace, commands: commands, graph: resources.store,
       repository: draftRepository, storage: draftStorage, localDraft: localDraft,
-      featureSwitches: resources.featureSnapshot.confirmedValue,
       didFail: { [weak self] in self?.handle($0) }, voiceCapture: voiceCapture?(.workspace),
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     // Preserve input entered before the workspace composer was prepared.
@@ -480,7 +482,7 @@ extension WorkspaceStore {
         id: messageID,
         text: sourceComposer.text.trimmingCharacters(in: .whitespacesAndNewlines),
         createdAt: .now, attachments: sourceComposer.attachments.uploaded,
-        document: sourceComposer.value.draftUserMessage?.trimmingWhitespace()),
+        document: sourceComposer.submissionDocument),
       composer: ComposerDraftStore(
         target: .unassigned, commands: commands, graph: resources.store, didFail: { _ in }),
       viewer: MessageAttachmentStore(

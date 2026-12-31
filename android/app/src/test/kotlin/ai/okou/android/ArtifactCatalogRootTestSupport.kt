@@ -24,8 +24,6 @@ import org.junit.Assert.*
 import org.robolectric.*
 import org.robolectric.annotation.*
 
-internal const val REFRESH_FAILURE = "Couldn’t refresh. Showing the last loaded artifacts."
-
 internal const val EMPTY_ITEMS_JSON = """{"items":[]}"""
 
 internal val ArtifactCatalogRootTestFixture.realtime
@@ -60,12 +58,6 @@ internal fun ArtifactCatalogRootTestFixture.hasSkeletons() =
 internal val DpRect.cx
     get() = (left.value + right.value) / 2f
 
-internal fun SemanticsNodeInteraction.scrollBy(dy: Float) =
-    performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, dy)) }
-
-internal fun SemanticsNodeInteraction.customActions() =
-    fetchSemanticsNode().config[SemanticsActions.CustomActions]
-
 internal fun SemanticsNodeInteraction.assertCatalogTypography(
     fontSize: TextUnit,
     fontWeight: FontWeight? = null,
@@ -75,12 +67,6 @@ internal fun SemanticsNodeInteraction.assertCatalogTypography(
         lineHeight = okouStyle(FontFamily.Default, fontSize.value.toInt()).lineHeight,
         fontWeight = fontWeight,
     )
-
-internal fun hasCustomAction(label: String) =
-    SemanticsMatcher("has $label") { node ->
-        node.config.contains(SemanticsActions.CustomActions) &&
-            node.config[SemanticsActions.CustomActions].any { it.label == label }
-    }
 
 internal fun ArtifactCatalogRootTestFixture.catalogItems(query: ArtifactQuery = ArtifactQuery()) =
     artifactModel.observeCatalog(query).value.page?.items

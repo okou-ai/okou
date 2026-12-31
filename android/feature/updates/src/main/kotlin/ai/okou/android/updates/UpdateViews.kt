@@ -6,6 +6,7 @@ import ai.okou.android.UpdateDetails
 import ai.okou.android.UpdateFeedback
 import ai.okou.android.UpdatePanel
 import ai.okou.android.UpdateProgress
+import ai.okou.android.UpdateSettings
 import ai.okou.android.UpdateSettingsRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -175,33 +175,38 @@ fun UpdateHost(
     }
 }
 
-@Composable
-fun AppUpdateSettings(
+fun appUpdateSettings(
     state: UpdateUiState,
     open: () -> Unit,
-    detailsOpen: Boolean = false,
-    snackbar: SnackbarHostState? = null,
-    install: (UpdateRelease) -> Unit = { open() },
-    @StringRes installProgress: Int? = null,
-) {
-    val ui = ApkPresentation(state, installProgress)
-    val status =
-        ui.progress?.percent?.let { updatePercent(it) } ?: ui.row?.let { stringResource(it) }
-    UpdateSettingsRow(state.installedVersion, status, ui.available, detailsOpen, open)
-    if (snackbar != null) {
-        UpdateFeedback(
-            snackbar,
-            detailsOpen,
-            ui.transferring,
-            ui.notice?.let { stringResource(it) },
-            stringResource(
-                if (ui.ready != null) R.string.updates_ready else UiR.string.okou_action_open,
-            ),
-            ready = ui.ready != null,
-        ) {
-            if (ui.ready != null) install(ui.ready) else open()
-        }
-    }
+    detailsOpen: Boolean,
+    install: (UpdateRelease) -> Unit,
+    @StringRes installProgress: Int?,
+): UpdateSettings {
+    // The app host builds these slots even when Settings is closed.
+    val ui by lazy { ApkPresentation(state, installProgress) }
+    return UpdateSettings(
+        row = {
+            val status =
+                ui.progress?.percent?.let { updatePercent(it) }
+                    ?: ui.row?.let { stringResource(it) }
+            UpdateSettingsRow(state.installedVersion, status, ui.available, detailsOpen, open)
+        },
+        feedback = { snackbar ->
+            val ready = ui.ready
+            UpdateFeedback(
+                snackbar,
+                detailsOpen,
+                ui.transferring,
+                ui.notice?.let { stringResource(it) },
+                stringResource(
+                    if (ready != null) R.string.updates_ready else UiR.string.okou_action_open,
+                ),
+                ready = ready != null,
+            ) {
+                if (ready != null) install(ready) else open()
+            }
+        },
+    )
 }
 
 @Composable

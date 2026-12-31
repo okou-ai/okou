@@ -187,6 +187,7 @@ export function documentAction(op, a) {
     return { dispatched: true };
   }
   if (op === "driver.click") {
+    if (a.choice && !activity?.canChoose(this)) return skipEdit();
     const hit = this.ownerDocument.elementFromPoint(a.x, a.y);
     if (
       !this.isConnected ||
@@ -196,19 +197,22 @@ export function documentAction(op, a) {
     )
       return null;
     if (editing(this) || (hit !== this && editing(hit))) return skipEdit();
-    if (activity && !activity.canLeave(this, a.backgroundOnly))
+    if (activity && !activity.canLeave(this, a.backgroundOnly, true))
       return skipEdit();
     const route = navigation(hit);
     if (route) return route;
     // A tab-scoped native press provides trusted pointer events even in a
     // background renderer. Check delivery without ever replaying a click.
-    if (
+    const native =
       !this.matches("input,textarea,select") ||
-      (a.fileChooser && this.matches("input[type=file]"))
-    ) {
+      (a.fileChooser && this.matches("input[type=file]"));
+    const trackFocus =
+      a.backgroundOnly &&
+      activity?.trackClick(a.clickId, native ? undefined : this);
+    if (native) {
       if (!activity) return null;
       activity.clicks.set(this, { id: a.clickId, x: a.x, y: a.y });
-      return { native: true };
+      return { native: true, trackFocus };
     }
     // Keep the agent's form controls virtual so the next fill does not
     // mistake our own click for a user's insertion point.
@@ -221,6 +225,7 @@ export function documentAction(op, a) {
       const checkbox = this.matches("input[type=checkbox]");
       const before = this.checked;
       this.click();
+      if (delivered && trackFocus) activity.finishClick(a.clickId);
       // Refuse a cancelled checkbox click at the dispatch boundary. The
       // upstream client otherwise attempts a second DOM click after probing.
       if (checkbox && (!this.isConnected || this.checked === before))

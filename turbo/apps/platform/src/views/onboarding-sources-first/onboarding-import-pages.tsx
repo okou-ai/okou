@@ -17,16 +17,23 @@ import {
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 import { sourcesFirstUi$ } from "../../signals/onboarding/onboarding-sources-first-state.ts";
 
+function useLeaveSkills(resultsReady: boolean) {
+  const advance = useSet(advanceFromSkills$);
+  const signal = useViewSignal();
+  return (skip: boolean) => {
+    detach(advance(skip, resultsReady, signal), Reason.DomCallback);
+  };
+}
+
 export function OnboardingSkillsPage() {
   const { t } = useTranslation();
   const mobile = useMobileOnboarding();
   const ui = useGet(sourcesFirstUi$);
   const showPrompt = useSet(showOnboardingImportPrompt$);
-  const advance = useSet(advanceFromSkills$);
-  const signal = useViewSignal();
   const flow = useSourcesFirstFlow("skills");
   const signals = onboardingSkillImport;
   const results = useLoadable(signals.imported$);
+  const leaveSkills = useLeaveSkills(results.state === "hasData");
   const session = useGet(signals.session$);
   const provider = flow.draft.provider;
   const providerName =
@@ -44,12 +51,6 @@ export function OnboardingSkillsPage() {
     return null;
   }
   const imported = results.state === "hasData" && results.data.length > 0;
-  const leaveSkills = (skip: boolean) => {
-    detach(
-      advance(skip, results.state === "hasData", signal),
-      Reason.DomCallback,
-    );
-  };
 
   return (
     <OnboardingStepLayout
@@ -138,7 +139,15 @@ export function OnboardingSkillsPage() {
               : undefined
           }
         />
-        {session && <SkillImportResults signals={signals} compact={mobile} />}
+        {session && (
+          <SkillImportResults
+            signals={signals}
+            compact={mobile}
+            importedCopy={t(($) => {
+              return $.onboarding.sourcesFirst.skills.importedCopy;
+            })}
+          />
+        )}
       </div>
     </OnboardingStepLayout>
   );

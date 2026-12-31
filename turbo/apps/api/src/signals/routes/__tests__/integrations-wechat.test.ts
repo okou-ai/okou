@@ -49,14 +49,19 @@ import { integrationsWechatRoutes } from "../integrations-wechat";
 import { integrationsWechatFileRoutes } from "../integrations-wechat-files";
 import { integrationsWechatMessagesRoutes } from "../integrations-wechat-messages";
 import { wechatReceiverRoutes } from "../wechat-receiver";
+import { createBddApi } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { installHostedUploadTransport } from "./helpers/api-bdd-host-files";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { executionEnvironment } from "./helpers/chat-events-fixture";
 import { useClerkMembershipHttp } from "./helpers/clerk-http";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import {
   deleteOrgMembership$,
   seedOrgMembership$,
 } from "./helpers/org-membership";
+import { publicChatActor } from "./helpers/public-chat-actor";
+import { completePublicClaudeRun } from "./helpers/public-native-run";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 
@@ -103,6 +108,7 @@ interface Tencent {
   readonly typing: number[];
   readonly verifyCodes: (string | null)[];
   qrRequests: number;
+  sendStatus: number;
   qrStatus: (verifyCode: string | null) => QrStatusReply;
 }
 
@@ -163,6 +169,7 @@ function installWechat(): Tencent {
     typing: [],
     verifyCodes: [],
     qrRequests: 0,
+    sendStatus: 200,
     qrStatus: () => {
       return { status: "wait" };
     },
@@ -189,6 +196,9 @@ function installWechat(): Tencent {
     }),
     http.post(`${TENCENT}/ilink/bot/sendmessage`, async ({ request }) => {
       tencent.sent.push(readSentText(await request.json()));
+      if (tencent.sendStatus !== 200) {
+        return new HttpResponse(null, { status: tencent.sendStatus });
+      }
       return HttpResponse.json({ ret: 0, message_id: `sent-${randomUUID()}` });
     }),
     // Typing during a Run: a per-conversation ticket, then on/off statuses.
@@ -1034,6 +1044,67 @@ describe("WeChat attachment delivery in workerd", () => {
 });
 
 describe("WeChat system notices", () => {
+  it.each([200, 503])(
+    "notifies the WeChat sender once and delivers the result after a queue notice returns HTTP %i",
+    async (noticeStatus) => {
+      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
+      const tencent = installWechat();
+      const member = await newMember();
+      const actor = createBddApi(context).user(member);
+      const owner = await publicChatActor(context, { actor });
+      const scanner = `scanner-${member.userId}`;
+      const receiver = await connectByQr(tencent, member, scanner);
+      const blocking = await owner.sendChatRun(actor, {
+        prompt: "Occupy the only computer",
+      });
+      const { sandboxHeaders } = await owner.runExecution(blocking.runId);
+      const message = ownerMessage(scanner, "waiting");
+      const sentBefore = tencent.sent.length;
+      tencent.sendStatus = noticeStatus;
+      await expect(deliver(receiver, [message])).resolves.toStrictEqual({
+        active: true,
+      });
+      tencent.sendStatus = 200;
+      await deliver(receiver, [message]);
+      expect(tencent.sent.slice(sentBefore)).toMatchObject([
+        {
+          to: scanner,
+          contextToken: message.context_token,
+          text: expect.stringContaining(
+            `View computers: ${APP_URL}/?pnl_type=queue`,
+          ),
+        },
+      ]);
+
+      await completePublicClaudeRun(
+        context,
+        blocking,
+        sandboxHeaders,
+        "Finished",
+      );
+      const queued = await createRunsApi(context).nextReceivedExecution(
+        owner.runnerGroup,
+      );
+      owner.rememberExecution(queued.runId, queued.sandboxToken);
+      const threadId = executionEnvironment(queued).OKOU_CHAT_THREAD_ID;
+      assert.isDefined(threadId);
+      await completePublicClaudeRun(
+        context,
+        { runId: queued.runId, threadId },
+        { authorization: `Bearer ${queued.sandboxToken}` },
+        "Here is your requested report",
+      );
+      expect(tencent.sent.slice(sentBefore)).toMatchObject([
+        { text: expect.stringContaining("Your task is queued") },
+        {
+          to: scanner,
+          contextToken: message.context_token,
+          text: expect.stringContaining("Here is your requested report"),
+        },
+      ]);
+    },
+  );
+
   it("integrations-wechat-034 keeps only reconnect replies after disconnect, deduplicates retries and revokes native access", async () => {
     const tencent = installWechat();
     const member = await newMember();

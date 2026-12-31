@@ -17,7 +17,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../i18n/index.ts";
-import { useCardReceipt } from "./use-card-receipt.ts";
+import { useCardReceiptLabel } from "./use-card-receipt.ts";
 import {
   ChatActionCard,
   ChatActionCardBody,
@@ -80,16 +80,31 @@ function errorMessage(error: unknown): string {
       });
 }
 
+function useBankingReceipt(
+  signals: BankingSignals,
+  followupState: string,
+): string | null {
+  const queued = useGet(signals.queued$);
+  const followupReceipt = useCardReceiptLabel(
+    followupState === "hasData" ? "sent" : null,
+  );
+  return queued
+    ? i18n.t(($) => {
+        return $.chat.approval.queued;
+      })
+    : followupReceipt;
+}
+
 function useBankingCardController(
   signals: BankingSignals,
   status: BankingWorkspaceStatus,
 ): BankingCardController {
   const viewSignal = useViewSignal();
   const ui = useGet(signals.uiState$);
-  const receipt = useCardReceipt(signals);
   const updateUi = useSet(signals.updateUiState$);
   const [action, runAction] = useLoadableSet(signals.runAction$);
   const [followup, sendFollowup] = useLoadableSet(signals.continue$);
+  const receipt = useBankingReceipt(signals, followup.state);
   const busy = action.state === "loading" || followup.state === "loading";
   const activeGrant = status.grant?.status === "active" ? status.grant : null;
   const healthyAccounts =
@@ -106,7 +121,9 @@ function useBankingCardController(
       return healthyAccountIds.has(accountId);
     }) ?? [];
   const hasMatchingGrant =
-    activeGrant?.purpose === signals.reason && activeGrantAccountIds.length > 0;
+    status.connection?.status === "active" &&
+    activeGrant?.purpose === signals.reason &&
+    activeGrantAccountIds.length > 0;
   const selectedAccountIds = new Set(
     (ui.selectedAccountIds ?? activeGrantAccountIds).filter((accountId) => {
       return healthyAccountIds.has(accountId);

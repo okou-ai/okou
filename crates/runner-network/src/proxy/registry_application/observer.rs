@@ -1,4 +1,4 @@
-//! Nonblocking registration observations owned by one proxy control generation.
+//! Nonblocking registry observations owned by one proxy control generation.
 
 use tokio::sync::mpsc;
 use tokio_util::task::AbortOnDropHandle;

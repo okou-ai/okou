@@ -1,0 +1,21 @@
+<resources>
+    <string name="chat_approval_title">承認リクエスト</string>
+    <string name="chat_approval_loading">読み込み中…</string>
+    <string name="chat_approval_review">確認</string>
+    <string name="chat_approval_allow">許可</string>
+    <string name="chat_approval_deny">拒否</string>
+    <string name="chat_approval_approved">許可済み</string>
+    <string name="chat_approval_denied">拒否済み</string>
+    <string name="chat_approval_expired">期限切れ</string>
+    <string name="chat_approval_completed">完了</string>
+    <string name="chat_approval_cancelled">キャンセル済み</string>
+    <string name="chat_approval_unavailable">リクエストを読み込めません。</string>
+    <string name="chat_approval_failed">結果を確認できません。状態を確認してください。</string>
+    <string name="chat_approval_check">状態を確認</string>
+    <string name="chat_approval_reset">リセットを1回使用</string>
+    <string name="chat_approval_changed">選択肢が変更されました。再度確認してください。</string>
+    <string name="chat_approval_queued">タスクをキューに追加しました</string>
+    <string name="chat_approval_details">詳細</string>
+    <string name="chat_approval_more">さらに表示</string>
+    <string name="chat_approval_less">折りたたむ</string>
+</resources>

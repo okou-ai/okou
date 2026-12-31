@@ -1,3 +1,5 @@
+import type { PermissionDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
+import { mockAccountDirectory } from "../../../mocks/handlers/connector-sync-fixtures.ts";
 import {
   catalogFixture,
   connectorFixtureAccount,
@@ -75,8 +77,19 @@ export function mockConnectorOverview(
   options: {
     readonly customConnectors?: readonly CustomConnectorResponse[];
     readonly connectedCustomConnectorIds?: readonly string[];
+    readonly readGrants?: () => PermissionDirectoryRow[];
   } = {},
 ): void {
+  mockAccountDirectory(
+    testContextValue,
+    () => {
+      return connectors.flatMap((item) => {
+        return connectorFixtureAccount(item) ?? [];
+      });
+    },
+    undefined,
+    options.readGrants,
+  );
   testContextValue.mocks.api(
     connectedConnectorsContract.list,
     ({ respond }) => {

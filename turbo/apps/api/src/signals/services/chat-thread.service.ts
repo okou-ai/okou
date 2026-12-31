@@ -1,6 +1,7 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import {
   readStoredDraftMessage,
+  RECENT_CHAT_THREAD_LIMIT,
   type SuggestionPreset,
 } from "@okouai/api-contracts/validators/chat-threads";
 
@@ -52,6 +53,7 @@ import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { settle } from "../utils";
 import {
   nullableDriverValueDecoder,
+  pgBooleanDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
 import {
@@ -130,8 +132,10 @@ type IndicatorScope = {
   readonly orgId: string;
   readonly projectId?: string;
   readonly includeActiveUnread: boolean;
+  readonly includeRecents: boolean;
 };
 type IndicatorRow = {
+  readonly recent: boolean;
   readonly threadId: string;
   readonly lastTerminalAt: Date | null;
 };
@@ -152,10 +156,18 @@ function activeRunWithoutTerminalPredicate() {
   );
 }
 
-function buildIndicatorsResult(rows: readonly IndicatorRow[]): Indicators {
+function buildIndicatorsResult(
+  rows: readonly IndicatorRow[],
+  includeRecents = false,
+): Indicators {
   const threads: Record<string, Indicator> = {};
   const unreadAt: Record<string, string> = {};
-  for (const { threadId, lastTerminalAt } of rows) {
+  const recentThreadIds: string[] = [];
+  for (const { threadId, lastTerminalAt, recent } of rows) {
+    if (recent) {
+      recentThreadIds.push(threadId);
+      continue;
+    }
     if (lastTerminalAt === null) {
       threads[threadId] = "active";
       continue;
@@ -163,11 +175,13 @@ function buildIndicatorsResult(rows: readonly IndicatorRow[]): Indicators {
     unreadAt[threadId] = lastTerminalAt.toISOString();
     threads[threadId] ??= "unread";
   }
-  return { threads, unreadAt };
+  return includeRecents
+    ? { threads, unreadAt, recentThreadIds }
+    : { threads, unreadAt };
 }
 
 /**
- * Both indicator windows use one statement snapshot and independent limits.
+ * All indicator windows use one statement snapshot and independent limits.
  * Missing entries do not prove inactivity or completion. A null timestamp
  * marks an active row. An unread row always carries a terminal timestamp,
  * which can coexist with an active indicator when requested.
@@ -185,9 +199,11 @@ export function chatIndicators(
         ? undefined
         : eq(chatThreads.projectId, args.projectId),
     );
+    const nonRecent = sql`false`.mapWith(pgBooleanDecoder).as("recent");
     const active = db
       .select({
         threadId: chatThreads.id,
+        recent: nonRecent,
         lastTerminalAt: sql`null::timestamp`
           .mapWith(nullableDriverValueDecoder(chatThreads.lastTerminalAt))
           .as("last_terminal_at"),
@@ -206,18 +222,22 @@ export function chatIndicators(
       .limit(INDICATOR_LIMIT_PER_SOURCE);
 
     const scoped = args.projectId !== undefined;
+    const finished = and(
+      visibleThreads,
+      eq(chatThreads.muted, false),
+      isNotNull(chatThreads.lastTerminalAt),
+    );
     const unread = db
       .select({
         threadId: chatThreads.id,
+        recent: nonRecent,
         lastTerminalAt: chatThreads.lastTerminalAt,
       })
       .from(chatThreads)
       .leftJoin(projects, threadProjectJoin())
       .where(
         and(
-          visibleThreads,
-          eq(chatThreads.muted, false),
-          isNotNull(chatThreads.lastTerminalAt),
+          finished,
           gte(chatThreads.lastTerminalAt, unreadWindowStart()),
           or(
             isNull(chatThreads.lastReadAt),
@@ -246,6 +266,27 @@ export function chatIndicators(
       );
 
     const indicators = active.unionAll(unread);
+    if (!scoped && args.includeRecents) {
+      // Read state and activity do not change the last time a Run ended.
+      // Match the partial terminal index and order again across UNION ALL.
+      const recents = db
+        .select({
+          threadId: chatThreads.id,
+          recent: sql`true`.mapWith(pgBooleanDecoder).as("recent"),
+          lastTerminalAt: chatThreads.lastTerminalAt,
+        })
+        .from(chatThreads)
+        .where(finished)
+        .orderBy(
+          sql`${chatThreads.lastTerminalAt} DESC NULLS LAST`,
+          sql`${chatThreads.id} DESC NULLS LAST`,
+        )
+        .limit(RECENT_CHAT_THREAD_LIMIT);
+      const rows = await indicators
+        .unionAll(recents)
+        .orderBy(desc(chatThreads.lastTerminalAt), desc(chatThreads.id));
+      return buildIndicatorsResult(rows, true);
+    }
     if (!scoped) {
       return buildIndicatorsResult(await indicators);
     }

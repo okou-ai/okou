@@ -3,7 +3,7 @@ use super::{CliRuntimeConfig, user_env_value};
 use crate::env::Framework;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
 
 // The guest and its harness binaries share the image's build pins. Pi is
@@ -200,20 +200,20 @@ impl AcpContext {
 pub(super) async fn start_node(
     runtime: &CliRuntimeConfig<'_>,
     containment: Option<&crate::workload_containment::WorkloadContainment>,
-) -> Option<(tokio::process::Child, AbortOnDropHandle<()>)> {
-    use tokio::io::AsyncReadExt;
+) -> Option<SandboxNode> {
     if user_env_value(runtime.user_env, "OKOU_TOKEN").is_empty()
         || user_env_value(runtime.user_env, "OKOU_SANDBOX_NODE") != "1"
     {
         return None;
     }
+    let run_id = uuid::Uuid::parse_str(&runtime.run_id).ok()?;
     let mut cmd = tokio::process::Command::new(guest_contracts::guest_binary::OKOU_NODE_PATH);
     super::child_env::apply_values_to_tokio_command(
         &mut cmd,
         &super::child_env::values_for_runtime(runtime),
     );
     cmd.arg("sandbox")
-        .arg(runtime.run_id.as_ref())
+        .arg(run_id.to_string())
         .current_dir(crate::paths::CANONICAL_WORKING_DIR)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -222,7 +222,23 @@ pub(super) async fn start_node(
     if let Some(containment) = containment {
         containment.configure_command(&mut cmd).ok()?;
     }
-    let mut child = cmd.spawn().ok()?;
+    spawn_node(cmd, run_id).await
+}
+
+pub(crate) async fn spawn_node(
+    mut cmd: tokio::process::Command,
+    run_id: uuid::Uuid,
+) -> Option<SandboxNode> {
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::io::AsyncReadExt;
+
+    // Outbound dials bind streams.sock in per-connection tempdirs. Keep their
+    // parent in the Guest so a killed node cannot leak them across reuse.
+    let scratch = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .ok()?;
+    let mut child = cmd.env("TMPDIR", scratch.path()).spawn().ok()?;
     let mut ready = child.stdout.take()?;
     if tokio::time::timeout(std::time::Duration::from_secs(2), ready.read_u8())
         .await
@@ -242,7 +258,74 @@ pub(super) async fn start_node(
             );
         }
     }));
-    Some((child, diagnostic))
+    Some(SandboxNode {
+        child,
+        run_id,
+        _diagnostic: diagnostic,
+        _scratch: scratch,
+    })
+}
+
+pub(crate) struct SandboxNode {
+    pub child: tokio::process::Child,
+    run_id: uuid::Uuid,
+    _diagnostic: AbortOnDropHandle<()>,
+    _scratch: tempfile::TempDir,
+}
+
+/// Owns the sandbox node while the Guest prepares and reports the Run result.
+#[derive(Default)]
+pub struct SandboxNodeShutdown {
+    pending: Option<(oneshot::Sender<()>, AbortOnDropHandle<()>)>,
+}
+
+pub(crate) async fn stop_node(
+    node: Option<SandboxNode>,
+    shutdown: Option<&mut SandboxNodeShutdown>,
+) {
+    let Some(mut node) = node else { return };
+    // Signal Run exit immediately, including CLI errors and cancellation.
+    drop(node.child.stdin.take());
+    let deadline = tokio::time::sleep(std::time::Duration::from_secs(2));
+    let (finish, guest_done) = oneshot::channel();
+    let reap = node.reap(deadline, guest_done);
+    if let Some(shutdown) = shutdown {
+        shutdown.pending = Some((finish, AbortOnDropHandle::new(tokio::spawn(reap))));
+    } else {
+        // Standalone CLI callers own the process until it exits.
+        reap.await;
+    }
+}
+
+impl SandboxNode {
+    async fn reap(mut self, deadline: tokio::time::Sleep, guest_done: oneshot::Receiver<()>) {
+        use std::os::unix::fs::FileTypeExt;
+
+        let exited = tokio::select! {
+            status = self.child.wait() => status.is_ok(),
+            () = deadline => false,
+            _ = guest_done => false,
+        };
+        if !exited {
+            let _ = self.child.kill().await;
+        }
+        // A crash or forced exit can beat the node's first poll after EOF.
+        let socket = format!("/tmp/okou-node-{}.sock", self.run_id);
+        if std::fs::symlink_metadata(&socket).is_ok_and(|m| m.file_type().is_socket()) {
+            let _ = std::fs::remove_file(socket);
+        }
+    }
+}
+
+impl SandboxNodeShutdown {
+    /// End any remaining network drain as soon as the Run result is ready.
+    /// The Runner needs Guest exit for both completion handoff and sandbox reuse.
+    pub async fn reap(self) {
+        if let Some((finish, task)) = self.pending {
+            let _ = finish.send(());
+            let _ = task.await;
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]

@@ -12,10 +12,10 @@ import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq } from "drizzle-orm";
 
 import { conflict, notFound } from "../../lib/error";
-import { env } from "../../lib/env";
+import { createChatAction$ } from "../services/chat-actions";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf, queryOf } from "../context/request";
+import { bodyResultOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import { startCustomConnectorMcpOAuthReauthorization$ } from "../services/custom-connector-oauth2.service";
@@ -33,10 +33,6 @@ import {
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { runGmailForward$ } from "../services/gmail-forward.service";
 import { runConnectorTool$ } from "../services/connector-tools.service";
-import {
-  answerToolForm$,
-  readToolForm$,
-} from "../services/connector-tool-form.service";
 
 const runMcpAuth$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -197,16 +193,27 @@ const reauthorizeMcpOAuthInner$ = command(
           "MCP reauthorization is unavailable for this run's account",
         );
       }
-      const url = new URL(
-        `/connectors/${encodeURIComponent(target.connectorSlug)}/reconnect/${encodeURIComponent(connectionId)}`,
-        env("APP_URL"),
+      const action = await set(
+        createChatAction$,
+        {
+          schemaVersion: 1,
+          request: {
+            actionType: "connector.connect",
+            arguments: { connectorSlug: target.connectorSlug, connectionId },
+          },
+        },
+        signal,
       );
+      signal.throwIfAborted();
+      if (!action) {
+        return conflict("MCP reauthorization unavailable");
+      }
       return {
         status: 200 as const,
         body: {
           kind: "reconnect" as const,
           connectionId,
-          authorizationUrl: url.toString(),
+          authorizationUrl: action.url,
         },
       };
     }
@@ -275,41 +282,6 @@ const toolAction$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   return set(runConnectorTool$, owner, request, signal);
 });
-const formAuth = {
-  accept: ["session"],
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-} as const;
-const formOwner$ = computed((get) => {
-  const { orgId, userId } = get(organizationAuthContext$);
-  return { orgId, userId };
-});
-const readConfirmation$ = command(({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const { threadId, requestId } = get(queryOf(mcpConnectorsContract.toolForm));
-  return set(
-    readToolForm$,
-    { ...get(formOwner$), chatThreadId: threadId },
-    requestId,
-    signal,
-  );
-});
-const answerConfirmation$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "no-store");
-    const body = await get(bodyResultOf(mcpConnectorsContract.answerToolForm));
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    return set(
-      answerToolForm$,
-      { ...get(formOwner$), chatThreadId: body.data.threadId },
-      body.data,
-      signal,
-    );
-  },
-);
 const requestBodyPolicy = Object.freeze({
   maxBytes: MCP_ELICITATION_MAX_INVOCATION_BYTES,
   tooLargeMessage: "MCP tool input is too large",
@@ -319,15 +291,6 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
     route: mcpConnectorsContract.tools,
     requestBodyPolicy,
     handler: authRoute(agentAuth, toolAction$),
-  },
-  {
-    route: mcpConnectorsContract.toolForm,
-    handler: authRoute(formAuth, readConfirmation$),
-  },
-  {
-    route: mcpConnectorsContract.answerToolForm,
-    requestBodyPolicy,
-    handler: authRoute(formAuth, answerConfirmation$),
   },
   {
     route: mcpConnectorsContract.createElicitation,

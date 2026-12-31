@@ -20,7 +20,6 @@ import { detach, Reason } from "../../../../signals/utils.ts";
 import { GeminiSignInSteps } from "./gemini-sign-in-steps.tsx";
 import {
   DeviceAuthDialogShell,
-  DeviceAuthLoadingContent,
   DeviceAuthStartContent,
 } from "./device-auth-dialog-shell.tsx";
 
@@ -55,17 +54,7 @@ function AntigravitySignInBody({ reconnect }: { readonly reconnect: boolean }) {
   const error = useGet(antigravitySignInError$);
   const restart = useSet(restartAntigravitySignIn$);
   const pageSignal = useGet(pageSignal$);
-  if (start.state === "loading") {
-    return (
-      <DeviceAuthLoadingContent
-        testId="antigravity-sign-in-loading"
-        label={t(($) => {
-          return $.settings.models.deviceAuth.antigravity.preparing;
-        })}
-      />
-    );
-  }
-  if (start.state === "hasError" || !session) {
+  if (start.state !== "loading" && (start.state === "hasError" || !session)) {
     return (
       <DeviceAuthStartContent
         message={
@@ -94,8 +83,7 @@ function AntigravitySignInBody({ reconnect }: { readonly reconnect: boolean }) {
   }
   return (
     <AntigravitySignInForm
-      key={session.sessionToken}
-      browserUrl={session.browserUrl}
+      browserUrl={session?.browserUrl}
       reconnect={reconnect}
     />
   );
@@ -105,7 +93,7 @@ function AntigravitySignInForm({
   browserUrl,
   reconnect,
 }: {
-  readonly browserUrl: string;
+  readonly browserUrl: string | undefined;
   readonly reconnect: boolean;
 }) {
   const { t } = useTranslation();
@@ -152,9 +140,6 @@ function AntigravitySignInForm({
                 return $.settings.models.deviceAuth.antigravity.accountHint;
               })
         }
-        notice={t(($) => {
-          return $.settings.models.deviceAuth.antigravity.usageNotice;
-        })}
         started={step !== "start"}
         onStart={() => {
           showAddress();

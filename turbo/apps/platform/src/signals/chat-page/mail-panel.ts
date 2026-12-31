@@ -1,5 +1,5 @@
 import type { MailDraft } from "@okouai/api-contracts/contracts/mail";
-import { updatePanelParams$ } from "../route.ts";
+import { navigatePanel$ } from "../route.ts";
 import { registerActiveChatEventSignals$ } from "./chat-event-signal-registry.ts";
 import { createThreadMailSignals } from "./thread-mail.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
@@ -18,6 +18,7 @@ import {
 import { threadMailLocation$ } from "./thread-mail-location.ts";
 
 export type MailPanelTarget =
+  | { type: "batch-preview"; threadId: string; signals: MailDraftBatchSignals }
   | { type: "email-batch"; threadId: string; signals: MailDraftBatchSignals }
   | {
       type: "email-draft";
@@ -92,10 +93,13 @@ export const mailPanelTarget$ = computed((get): MailPanelTarget | null => {
     get(resources.batches.values$).find((b) => {
       return b.batchId === batchId;
     });
+  // The toolbar is local. Only expose the review or an individual draft
+  // after the batch has supplied its authorized members.
+  if (batch && !get(batch.memberDrafts$).length) {
+    return { type: "batch-preview", threadId, signals: batch };
+  }
   if (location.view === "batch") {
-    return batch && get(batch.memberDrafts$).length
-      ? { type: "email-batch", threadId, signals: batch }
-      : null;
+    return batch ? { type: "email-batch", threadId, signals: batch } : null;
   }
   if (
     batchId &&
@@ -176,7 +180,8 @@ export const setupMailPanel$ = command(({ get, set }, signal: AbortSignal) => {
 // selection, so a late response cannot start a stream for the old batch.
 const resumePendingPanel$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    if (!get(mailPanelTarget$)) {
+    const target = get(mailPanelTarget$);
+    if (!target || target.type === "batch-preview") {
       await set(selectMailPanel$, false, signal);
     }
   },
@@ -223,11 +228,8 @@ export const selectMailPanel$ = command(
     }
     if (location.view === "detail") {
       const { mailDraftId } = location;
-      const href = "/mail/drafts/" + mailDraftId;
       const draft = set(resources.drafts.register$, {
         mailDraftId,
-        href,
-        originalUrl: new URL(href, window.location.origin).href,
       });
       if (switching) {
         set(draft.reloadDraft$);
@@ -244,7 +246,7 @@ export const backLinkRef$ = onRef(
   }),
 );
 export const closeMailPanel$ = command(({ set }) => {
-  set(updatePanelParams$, new URLSearchParams());
+  set(navigatePanel$, new URLSearchParams());
 });
 export const deleteMailDraft$ = command(
   async (

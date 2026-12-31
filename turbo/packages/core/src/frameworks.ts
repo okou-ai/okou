@@ -15,6 +15,13 @@ export const SUPPORTED_FRAMEWORKS = [
 
 export type SupportedFramework = (typeof SUPPORTED_FRAMEWORKS)[number];
 
+// models-v2.test.ts checks these versions against the sandbox image.
+export const SANDBOX_CLI_VERSIONS = {
+  codex: "0.180.0",
+  "claude-code": "2.1.358",
+  antigravity: "1.6.7",
+} as const satisfies Record<SupportedFramework, string>;
+
 /**
  * Check if a framework is supported
  */

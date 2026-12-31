@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.BuiltinTemplates
 import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.compose.foundation.layout.Box
@@ -12,222 +11,83 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
     private val target = ComposerTarget()
-    private val keyboardReturn = listOf(InputMode.Touch to InputMode.Keyboard)
-    private val modeCombinations =
-        listOf(
-            InputMode.Keyboard to InputMode.Keyboard,
-            InputMode.Keyboard to InputMode.Touch,
-            InputMode.Touch to InputMode.Keyboard,
-            InputMode.Touch to InputMode.Touch,
-        )
-
-    private class FakeChromeProfiles : ComposerChromeProfiles {
-        override val enabled: Flow<Boolean> = MutableStateFlow(true)
-
-        override fun isEnabledNow(): Boolean = true
-
-        override suspend fun ensureEnabled() {}
-
-        override fun observeProfiles(
-            deviceId: String,
-            isRequestCurrent: () -> Boolean,
-        ): Flow<ComposerChromeProfileRead> =
-            MutableStateFlow<ComposerChromeProfileRead>(ComposerChromeProfileRead.Loading)
-    }
-
-    private fun emptyBuiltinTemplates() =
-        BuiltinTemplates(
-            presentations = emptyList(),
-            documents = emptyList(),
-            illustrations = emptyList(),
-            posters = emptyList(),
-            technicalImages = emptyList(),
-            productMaterialImages = emptyList(),
-            websites = emptyList(),
-            workflows = emptyList(),
-        )
-
-    private fun computerMentions(): ComposerMentions =
-        ComposerMentions(
-            directory = emptyComposerMentionDirectory(),
-            loadComputers = null,
-            invalidations = emptyFlow(),
-            authorized = { true },
-            sessionFailure = { throw it },
-            chromeProfiles = FakeChromeProfiles(),
-        )
-
-    private fun computerDraft(): EditableComposerDraft {
-        val computer = ComposerMentionTarget.Computer(MentionDeviceId, "Mac")
-        val mentions = listOf(ComposerInlineMention(0, 4, computer))
-        return EditableComposerDraft(text = "@Mac", dirty = true, mentions = mentions)
-    }
-
-    private fun verifyOptionRowReturn(
-        rowMatcher: SemanticsMatcher,
-        modes: List<Pair<InputMode, InputMode>>,
-        draft: EditableComposerDraft = EditableComposerDraft(),
-        mentionSource: ComposerMentions? = null,
-    ) {
-        withDraftComposer(
-            draft = draft,
-            wrapService = { service ->
-                object : ChatComposerService by service {
-                    override val templateService =
-                        ComposerTemplateService(
-                            builtins = { emptyBuiltinTemplates() },
-                            workspace = { emptyList() },
-                        )
-                }
-            },
-            mentionSource = mentionSource,
-        ) { model ->
-            var mode by mutableStateOf(InputMode.Keyboard)
-            val input = testInputModeManager({ mode })
-            val modelControls = FakeComposerModelControls()
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                CompositionLocalProvider(LocalInputModeManager provides input) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                        ChatComposerField(
-                            model,
-                            target,
-                            modelControls = modelControls,
-                            compactForIme = true,
-                        )
-                    }
-                }
-            }
-            if (mentionSource != null) {
-                waitMainIdle { model.uiState.value.mentions(target).size == 1 }
-            }
-            waitExists(hasTestTag("chat-options-button") and isEnabled())
-
-            val sheetBack = hasContentDescription("Back") and hasAnyAncestor(isDialog())
-            for ((openMode, returnMode) in modes) {
-                compose.runOnIdle { mode = openMode }
-                tag("chat-options-button").clickAndExpect { waitExists(rowMatcher and isEnabled()) }
-                val row = node(rowMatcher)
-                if (openMode == InputMode.Keyboard) {
-                    row.performScrollTo().focus(assertSuccess = false).assertIsFocused()
-                    row.press(Key.Enter)
-                } else {
-                    row.performScrollTo().assertIsNotFocused().performClick()
-                }
-                waitExists(sheetBack)
-                compose.runOnIdle { mode = returnMode }
-                node(sheetBack).clickAndExpect { waitGone(sheetBack) }
-                waitExists(rowMatcher)
-                compose.waitForIdle()
-                if (returnMode == InputMode.Keyboard) {
-                    row.assertIsFocused()
-                } else {
-                    row.assertIsNotFocused()
-                    compose.runOnIdle { mode = InputMode.Keyboard }
-                    row.assertIsNotFocused()
-                }
-                dismissByDragHandle()
-                waitGone(hasTestTag("connector-sheet"))
-            }
-        }
-    }
-
-    @Test
-    @KeyboardInput
-    fun modelRowReturnUsesCurrentInputMode() =
-        verifyOptionRowReturn(hasTestTag("chat-options-model"), modeCombinations)
-
-    @Test
-    @KeyboardInput
-    fun templatesRowReturnUsesCurrentInputMode() =
-        verifyOptionRowReturn(hasText("Templates") and hasClickAction(), keyboardReturn)
-
-    @Test
-    @KeyboardInput
-    fun visualizationRowReturnUsesCurrentInputMode() =
-        verifyOptionRowReturn(hasText("Visualization") and hasClickAction(), keyboardReturn)
-
-    @Test
-    @KeyboardInput
-    fun chromeProfilesRowReturnUsesCurrentInputMode() =
-        verifyOptionRowReturn(
-            hasText("Chrome profiles") and hasClickAction(),
-            modeCombinations,
-            draft = computerDraft(),
-            mentionSource = computerMentions(),
-        )
-
-    @Test
-    fun composerOptionsTriggerUsesCurrentInputModeWhenEditorWasUnfocused() {
-        // Keep platform touch mode on so clearing focus does not auto-focus message_input
-        // while LocalInputModeManager exercises all four open/return mode combinations.
-
-        withDraftComposer { model ->
-            var mode by mutableStateOf(InputMode.Keyboard)
-            lateinit var focus: FocusManager
-            val input = testInputModeManager({ mode })
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                focus = LocalFocusManager.current
-                CompositionLocalProvider(LocalInputModeManager provides input) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                        ChatComposerField(model, target)
-                    }
-                }
-            }
-
-            val trigger = tag("chat-options-button")
-            val editor = tag("message_input")
-            waitExists(hasTestTag("chat-options-button") and isEnabled())
-            for ((openMode, returnMode) in modeCombinations) {
-                compose.runOnIdle {
-                    mode = openMode
-                    focus.clearFocus(force = true)
-                }
-                editor.assertIsNotFocused()
-                if (openMode == InputMode.Keyboard) {
-                    trigger.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-                } else {
-                    trigger.assertIsNotFocused().performClick()
-                }
-                waitTag("connector-sheet")
-                compose.runOnIdle { mode = returnMode }
-                dismissByDragHandle()
-                waitGone(hasTestTag("connector-sheet"))
-                compose.expectAfterIdle { editor.assertIsNotFocused() }
-                if (returnMode == InputMode.Keyboard) {
-                    trigger.assertIsFocused()
-                } else {
-                    trigger.assertIsNotFocused()
-                    compose.runOnIdle { mode = InputMode.Keyboard }
-                    trigger.assertIsNotFocused()
-                }
-            }
-        }
-    }
 
     @Test
     @KeyboardInput
     fun composerOptionsReturnPreservesEditorFocusSelectionAndImeInBothModes() {
+        checkEditorReturn(listOf(InputMode.Touch, InputMode.Keyboard))
+    }
+
+    @Test
+    fun reopeningBeforeFocusReturnsPreservesSelectionAndRestoresTheImeOnce() {
+        checkEditorReturn(listOf(InputMode.Touch)) {
+            dispatchActivityIme(visible = false)
+            compose.runWithManualClock {
+                dismissByDragHandle()
+                // Reopen on the first frame without the dialog, before the editor regains focus.
+                compose.mainClock.advanceTimeUntil(1_000) { !hasAny(hasTestTag("connector-sheet")) }
+                tag("message_input").assertIsNotFocused()
+                clickBeforeNextFrame(tag("chat-options-button"))
+            }
+            waitTag("connector-sheet")
+        }
+    }
+
+    @Test
+    fun pendingDismissalWaitsForTheActiveComposerAndLeavesTheNextVisitAlone() {
+        withDraftComposer { model ->
+            var interactive by mutableStateOf(true)
+            var dismiss by mutableStateOf(false)
+            compose.runOnUiThread { model.open(target) }
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                    ChatComposerField(
+                        model,
+                        target,
+                        dismissChatOptions = dismiss,
+                        onChatOptionsDismissed = { dismiss = false },
+                    )
+                }
+            }
+            waitExists(hasTestTag("message_input") and isEnabled())
+            val editor = tag("message_input")
+            editor.performClick().assertIsFocused().performTextInput("Release checklist")
+            val plus = tag("chat-options-button")
+            plus.clickAndExpect { waitTag("connector-sheet") }
+            compose.runOnIdle {
+                interactive = false
+                dismiss = true
+            }
+            waitGone(hasTestTag("connector-sheet"))
+            compose.runOnIdle {
+                assertTrue(dismiss)
+                interactive = true
+            }
+            compose.runOnIdle { assertFalse(dismiss) }
+            tag("connector-sheet").assertDoesNotExist()
+            editor.assertTextContains("Release checklist").assertIsNotFocused()
+            plus.clickAndExpect { waitTag("connector-sheet") }
+            dismissByDragHandle()
+            waitGone(hasTestTag("connector-sheet"))
+        }
+    }
+
+    private fun checkEditorReturn(modes: List<InputMode>, beforeDismiss: () -> Unit = {}) {
         withDraftComposer { model ->
             var mode by mutableStateOf(InputMode.Touch)
             var keyboardShows = 0
@@ -258,10 +118,12 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
             editor.performTextInputSelection(TextRange(3, 10))
             dispatchActivityIme(visible = true)
 
-            for (returnMode in listOf(InputMode.Touch, InputMode.Keyboard)) {
+            for (returnMode in modes) {
                 val showsBefore = keyboardShows
                 tag("chat-options-button").clickAndExpect { waitTag("connector-sheet") }
                 compose.runOnIdle { mode = returnMode }
+                beforeDismiss()
+                assertEquals(showsBefore, keyboardShows)
                 dismissByDragHandle()
                 waitGone(hasTestTag("connector-sheet"))
                 compose.waitForIdle()

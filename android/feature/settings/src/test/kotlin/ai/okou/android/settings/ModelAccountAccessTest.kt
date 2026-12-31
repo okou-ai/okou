@@ -4,7 +4,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
 import ai.okou.android.state.SettingsDestination
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.viewModelScope
@@ -86,116 +85,20 @@ class ModelAccountAccessTest {
         assertEquals(expected, Json.parseToJsonElement(request.body.readUtf8()))
     }
 
-    private fun chatGptSession(token: String = "first", expiresIn: Int = 60) =
-        """{"sessionToken":"$token","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":$expiresIn,"browserUrl":"https://auth.example/device"}"""
-            .toJsonResponse()
-
     @Test
-    fun chatGptWaitsForThePollIntervalAndRequiresACompletionReceipt() =
-        withAccess { server, access ->
-            server.enqueue(chatGptSession())
-            val jsonText = """{"status":"pending","errorMessage":null}"""
-            server.enqueueJson(jsonText, """{"status":"complete","created":true}""")
-            access.connect(ModelAccountProvider.ChatGPT, null)
-            val session = checkNotNull(access.awaitLink(LinkPhase.Waiting).session)
-            assertEquals("ABCD-EFGH", session.verificationCode)
-            server.expectPost("codex/device-auth/sessions", """{"mode":"add","scope":"personal"}""")
-            advanceTimeBy(3999)
-            assertEquals(1, server.requestCount)
-            access.prompt.first { it == null }
-            assertTrue(testScheduler.currentTime >= 8000L)
-            repeat(2) {
-                val payload = """{"sessionToken":"first"}"""
-                server.expectPost("codex/device-auth/sessions/complete", payload)
-            }
-            assertEquals(listOf<String?>(null), changes)
-        }
-
-    @Test
-    fun supersededChatGptSessionStopsPollingAndClearsTheCode() = withAccess { server, access ->
-        server.enqueue(chatGptSession())
-        val jsonText =
-            """{"status":"pending","errorMessage":"Codex device auth session was superseded"}"""
-        server.enqueueJson(jsonText, """{"status":"cancelled"}""")
+    fun codexRegionRestrictionExplainsWhySignInStopped() = withAccess { server, access ->
+        server.enqueue(
+            """{"error":{"code":"CODEX_UNSUPPORTED_REGION","message":"Region unsupported"}}"""
+                .toJsonResponse(400),
+        )
         access.connect(ModelAccountProvider.ChatGPT, null)
-        access.awaitLink(LinkPhase.Waiting)
-        server.requireRequest()
-        assertNull(access.awaitLink(LinkPhase.Failed).session)
-        assertTrue(changes.isEmpty())
-        runCurrent()
-        val token = """{"sessionToken":"first"}"""
-        server.expectPost("codex/device-auth/sessions/complete", token)
-        server.expectPost("codex/device-auth/sessions/cancel", token)
+        val result =
+            access.prompt.first { it is AccountPrompt.Link && it.phase != LinkPhase.Starting }
+        assertEquals(
+            AccountPrompt.Link(ModelAccountProvider.ChatGPT, null, LinkPhase.UnsupportedRegion),
+            result,
+        )
     }
-
-    private fun retryCrossesExpiry(provider: ModelAccountProvider, retryAfter: Int? = null) =
-        withAccess { server, access ->
-            val polling = provider == ModelAccountProvider.ChatGPT
-            val path =
-                if (polling) "codex/device-auth/sessions" else "antigravity/device-auth/sessions"
-            val token = if (polling) "first" else "g"
-            val account = if (polling) null else google
-            // At 4s the default 3s delay crosses 5s, but only Retry-After reaches 9s.
-            val expiry = if (retryAfter == null) 5 else 9
-            fun session(token: String, expiresIn: Int) =
-                if (polling) chatGptSession(token, expiresIn) else googleSession(token, expiresIn)
-            server.enqueue(session(token, expiry))
-            access.connect(provider, account?.id)
-            access.awaitLink(LinkPhase.Waiting)
-            server.requireRequest()
-            if (retryAfter != null) {
-                server.enqueue(
-                    errorResponse("RATE_LIMITED", "Wait", 429).setHeader("Retry-After", retryAfter),
-                )
-            } else {
-                tokenSteps.add { throw ApiFailure.Network(ConnectException()) }
-            }
-            server.enqueueJson("""{"status":"cancelled"}""")
-            advanceTimeBy(4_000)
-            if (!polling) access.submit("original")
-
-            val expired = access.prompt.first { it !is AccountPrompt.Link || it.session == null }
-            assertEquals(expiry * 1_000L, testScheduler.currentTime)
-            assertEquals(AccountPrompt.Link(provider, account, LinkPhase.Expired), expired)
-            assertTrue(changes.isEmpty())
-            runCurrent()
-            if (retryAfter != null)
-                server.requireRequest("POST", "/api/model-providers/$path/complete")
-            server.expectPost("$path/cancel", """{"sessionToken":"$token"}""")
-
-            server.enqueue(session("new", 60))
-            access.restart()
-            access.awaitLink(LinkPhase.Waiting)
-            server.requireRequest("POST", "/api/model-providers/$path")
-            server.enqueueJson("""{"status":"complete","created":true}""")
-            advanceTimeBy(4_000)
-            if (!polling) access.submit("fresh")
-            access.prompt.first { it == null }
-            val payload =
-                if (polling) """{"sessionToken":"new"}"""
-                else """{"sessionToken":"new","authorizationCode":"fresh"}"""
-            server.expectPost("$path/complete", payload)
-            assertEquals(listOf<String?>(null), changes)
-        }
-
-    @Test
-    fun chatGptExpiresDuringConnectionBackoff() = retryCrossesExpiry(ModelAccountProvider.ChatGPT)
-
-    @Test
-    fun chatGptExpiresDuringRetryAfter() =
-        retryCrossesExpiry(ModelAccountProvider.ChatGPT, retryAfter = 7)
-
-    @Test
-    fun submittedCodeExpiresDuringConnectionBackoff() =
-        retryCrossesExpiry(ModelAccountProvider.GoogleAi)
-
-    @Test
-    fun submittedCodeExpiresDuringRetryAfter() =
-        retryCrossesExpiry(ModelAccountProvider.GoogleAi, retryAfter = 7)
-
-    @Test
-    fun retryAtTheDeadlineDoesNotPollAgain() =
-        retryCrossesExpiry(ModelAccountProvider.ChatGPT, retryAfter = 5)
 
     @Test
     fun tokenResolvedAfterExpiryCannotSubmitTheCode() = withAccess { server, access ->
@@ -242,102 +145,6 @@ class ModelAccountAccessTest {
         assertEquals(listOf<String?>(null), changes)
     }
 
-    @Test
-    fun restrictedGoogleCanRepairItsOwnIdAndCorrectTheRedirectWithoutRestarting() =
-        withAccess { server, access ->
-            access.connect(ModelAccountProvider.GoogleAi, null)
-            assertNull(access.prompt.value)
-            server.enqueue(googleSession())
-            server.enqueue(errorResponse("BAD_REQUEST", "Invalid redirect", 400))
-            server.enqueueJson("""{"status":"complete","created":false}""")
-            access.connect(ModelAccountProvider.GoogleAi, google.id)
-            access.awaitLink(LinkPhase.Waiting)
-            val jsonText = """{"mode":"reconnect","modelProviderId":"${google.id}"}"""
-            server.expectPost("antigravity/device-auth/sessions", jsonText)
-            access.submit("  wrong  ")
-            access.awaitLink(LinkPhase.InvalidCode)
-            assertTrue(changes.isEmpty())
-            val redirect = "http://localhost:1234/callback?code=example&state=test"
-            access.submit(redirect)
-            access.prompt.first { it == null }
-            for (code in listOf("wrong", redirect)) {
-                val payload = """{"sessionToken":"g","authorizationCode":"$code"}"""
-                server.expectPost("antigravity/device-auth/sessions/complete", payload)
-            }
-            assertEquals(listOf<String?>(null), changes)
-        }
-
-    @Test
-    fun cancellingAndRestartingDiscardThePreviousAuthorization() = withAccess { server, access ->
-        val session =
-            """{"sessionToken":"old","type":"claude-code","scope":"personal","status":"pending","expiresIn":5,"browserUrl":"https://claude.example/authorize"}"""
-        server.enqueueJson(session)
-        server.enqueueJson("""{"status":"cancelled"}""")
-        access.connect(ModelAccountProvider.Claude, null)
-        access.awaitLink(LinkPhase.Waiting)
-        val jsonText = """{"mode":"add","scope":"personal"}"""
-        server.expectPost("claude-code/device-auth/sessions", jsonText)
-        advanceTimeBy(5000)
-        runCurrent()
-        assertNull(access.awaitLink(LinkPhase.Expired).session)
-        server.expectPost("claude-code/device-auth/sessions/cancel", """{"sessionToken":"old"}""")
-        server.enqueueJson(session.replace("old", "new"))
-        server.enqueueJson("""{"status":"cancelled"}""")
-        access.restart()
-        access.awaitLink(LinkPhase.Waiting)
-        server.requireRequest()
-        access.dismiss()
-        access.submit("ignored")
-        runCurrent()
-        server.expectPost("claude-code/device-auth/sessions/cancel", """{"sessionToken":"new"}""")
-        assertTrue(changes.isEmpty())
-        assertNull(access.prompt.value)
-    }
-
-    @Test
-    fun refreshRetiresOnlyTheRemovedReconnectTarget() = withAccess { server, access ->
-        server.enqueue(googleSession())
-        server.enqueueJson("""{"status":"cancelled"}""")
-        access.connect(ModelAccountProvider.GoogleAi, google.id)
-        val waiting = access.awaitLink(LinkPhase.Waiting)
-        server.requireRequest()
-        access.reconcileAccounts()
-        assertEquals(waiting, access.prompt.value)
-
-        state = state.copy(accounts = SettingsRead(emptyList()))
-        access.reconcileAccounts()
-        access.submit("stale")
-        runCurrent()
-        assertNull(access.prompt.value)
-        server.expectPost("antigravity/device-auth/sessions/cancel", """{"sessionToken":"g"}""")
-        assertTrue(changes.isEmpty())
-    }
-
-    @Test
-    fun disconnectRequiresTheReviewedIdentityEvenBeforeReconciliation() =
-        withAccess { server, access ->
-            val original = google.copy(accountEmail = "first@example.com")
-            val replacement = google.copy(accountEmail = "second@example.com")
-            state = state.copy(accounts = SettingsRead(listOf(original)))
-            access.requestDisconnect(original.id)
-            state =
-                state.copy(accounts = SettingsRead(listOf(original.copy(needsReconnect = false))))
-            access.reconcileAccounts()
-            assertEquals(AccountPrompt.Disconnect(original), access.prompt.value)
-
-            state = state.copy(accounts = SettingsRead(listOf(replacement)))
-            access.reconcileAccounts()
-            assertNull(access.prompt.value)
-
-            access.requestDisconnect(replacement.id)
-            state = state.copy(accounts = SettingsRead(listOf(original)))
-            access.disconnect()
-            runCurrent()
-            assertNull(access.prompt.value)
-            assertEquals(0, server.requestCount)
-            assertTrue(changes.isEmpty())
-        }
-
     private suspend fun ModelAccountAccess.replaceDuringTokenLookup(submit: () -> Unit) {
         val resolving = CompletableDeferred<Unit>()
         val token = CompletableDeferred<Unit>()
@@ -372,48 +179,6 @@ class ModelAccountAccessTest {
         }
 
     @Test
-    fun reconnectDuringTokenLookupCancelsTheOldSessionWithoutSubmittingTheCode() =
-        withAccess { server, access ->
-            server.enqueue(googleSession())
-            server.enqueueJson("""{"status":"cancelled"}""")
-            access.connect(ModelAccountProvider.GoogleAi, google.id)
-            access.awaitLink(LinkPhase.Waiting)
-            server.requireRequest()
-            access.replaceDuringTokenLookup { access.submit("old") }
-            // Let the owner finish cancellation and launch session cleanup while we wait.
-            withContext(Dispatchers.IO) {
-                server.expectPost(
-                    "antigravity/device-auth/sessions/cancel",
-                    """{"sessionToken":"g"}""",
-                )
-            }
-            assertEquals(2, server.requestCount)
-        }
-
-    private fun refreshDuringDisconnect(status: Int, expectedChanges: List<String?>) =
-        withAccess { server, access ->
-            access.requestDisconnect(google.id)
-            access.disconnect()
-            runCurrent()
-            assertEquals("DELETE", server.requireRequest().method)
-            state = state.copy(accounts = SettingsRead(emptyList()))
-            access.reconcileAccounts()
-            assertEquals(AccountPrompt.Disconnect(google, pending = true), access.prompt.value)
-            assertTrue(changes.isEmpty())
-            server.enqueue(MockResponse().setResponseCode(status))
-            access.prompt.first { it == null }
-            assertEquals(expectedChanges, changes)
-        }
-
-    @Test
-    fun refreshDuringDisconnectStillPublishesTheReceipt() =
-        refreshDuringDisconnect(204, listOf(google.id))
-
-    @Test
-    fun failedDisconnectAfterRemovalDoesNotOfferAStaleRetry() =
-        refreshDuringDisconnect(404, emptyList())
-
-    @Test
     fun disconnectWaitsForConfirmationAndOnlyRemovesAfterSuccess() = withAccess { server, access ->
         access.requestDisconnect(google.id)
         access.dismiss()
@@ -438,44 +203,6 @@ class ModelAccountAccessTest {
 
 internal class ModelAccountRefreshTest {
     @get:Rule val temporary = TemporaryFolder()
-
-    @Test
-    fun disconnectDuringBackoffRemovesImmediatelyAndKeepsTheRemainingAttempts() =
-        withThrottledAccounts { model, attempts ->
-            disconnect(model.accountAccess)
-            assertTrue(checkNotNull(model.uiState.value.accounts.value).isEmpty())
-            advanceUntilIdle()
-            assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
-            val settled = model.uiState.value.accounts
-            assertTrue(checkNotNull(settled.value).isEmpty())
-            assertNotNull(settled.refreshFailure)
-        }
-
-    @Test
-    fun reconnectDuringBackoffKeepsTheRetryOnlyWhileAccountsAreVisible() =
-        withThrottledAccounts { model, attempts ->
-            reconnect(model.accountAccess)
-            advanceTimeBy(9_000)
-            assertEquals(listOf(0L, 9_000L), attempts)
-            model.leaveSettings()
-            advanceUntilIdle()
-            assertEquals(listOf(0L, 9_000L), attempts)
-        }
-
-    private fun withThrottledAccounts(
-        block: suspend TestCoroutineScheduler.(WorkspaceSettingsModel, List<Long>) -> Unit,
-    ) {
-        val attempts = mutableListOf<Long>()
-        withRefreshingAccounts(
-            read = {
-                attempts += currentTime
-                throw httpError(429, retryAfter = 9)
-            },
-        ) { model ->
-            advanceTimeBy(1_000)
-            block(model, attempts)
-        }
-    }
 
     @Test
     fun disconnectReplacesAnEarlierReadAndItsLateResultCannotRestoreTheAccount() =

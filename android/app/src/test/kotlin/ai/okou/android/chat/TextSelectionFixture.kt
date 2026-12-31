@@ -8,7 +8,6 @@ import androidx.compose.foundation.text.contextmenu.data.*
 import androidx.compose.foundation.text.contextmenu.provider.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.*
@@ -151,26 +150,6 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
         return session to readMenuItems(provider)
     }
 
-    protected fun assertSelectionContent(selected: String, expectedContent: List<String>) {
-        val forbiddenLabels =
-            listOf(
-                "Kotlin",
-                "Diagram",
-                "Table",
-                "Diagram source",
-                "Couldn’t render this diagram",
-                "Showing 12 / 16 lines",
-                "View full code",
-            )
-
-        for (token in expectedContent) {
-            assertTrue("Expected '$token' in: $selected", selected.contains(token))
-        }
-        for (label in forbiddenLabels) {
-            assertFalse("Control label '$label' leaked into: $selected", selected.contains(label))
-        }
-    }
-
     protected fun longClickMenu(
         provider: CapturingToolbarProvider,
         label: String,
@@ -188,44 +167,5 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
         onIdle { item.onClick.invoke(session) }
         waitMainIdle(5_000) { provider.dataProvider == null }
         assertTrue(session.closed)
-    }
-
-    protected fun resetClipboard(): Unit = onIdle {
-        compose.activity
-            .clipboardManager()
-            .setPrimaryClip(ClipData.newPlainText("test", "__clipboard_sentinel__"))
-    }
-
-    private fun clipboardText(): String? = onIdle {
-        compose.activity.clipboardManager().primaryClip?.getItemAt(0)?.text?.toString()
-    }
-
-    protected fun awaitClipboardUpdate(): String {
-        var copied: String? = null
-        waitMainIdle(5_000) {
-            copied = clipboardText()?.takeUnless { it == "__clipboard_sentinel__" }
-            copied != null
-        }
-        return checkNotNull(copied)
-    }
-
-    protected fun copySelectedCode(provider: CapturingToolbarProvider, substring: String): String {
-        resetClipboard()
-        node(hasTestTag("conversation_code_source") and hasText(substring, substring = true))
-            .performScrollTo()
-            .performTouchInput { longClick(Offset(16.dp.toPx(), 10.dp.toPx())) }
-        waitMainIdle(5_000) { provider.dataProvider != null }
-        val session = FakeSession()
-        onIdle {
-            readMenuItems(provider)
-                .single { it.key == TextContextMenuKeys.CopyKey }
-                .onClick
-                .invoke(session)
-        }
-        assertTrue(session.closed)
-        val copied = awaitClipboardUpdate()
-        provider.dismiss()
-        waitMainIdle(5_000) { provider.dataProvider == null }
-        return copied
     }
 }

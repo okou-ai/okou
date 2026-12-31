@@ -1,10 +1,19 @@
-import { boolean, jsonb, text, timestamp, varchar } from "drizzle-orm/pg-core";
+import type { ShortcutPreferences } from "@okouai/db/jsonb-contracts/keyboard-shortcuts";
+import {
+  boolean,
+  jsonb,
+  smallint,
+  text,
+  timestamp,
+  varchar,
+} from "drizzle-orm/pg-core";
 import type { ModelSettings } from "@okouai/db/jsonb-contracts/chat-model-settings";
 import type { RecentWorkflowIds } from "@okouai/db/jsonb-contracts/workflow";
 import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type { PresentationOutputFormat } from "@okouai/api-contracts/validators/presentation-output-format";
 import type {
   ColorTheme,
+  ImagePreviewMode,
   ThemePreference,
 } from "@okouai/api-contracts/contracts/user-preferences";
 
@@ -21,11 +30,25 @@ export function orgMembersMetadataColumns() {
     /** Null is eligible for legacy import; an empty array is already initialized. */
     recentWorkflowIds: jsonb("recent_workflow_ids").$type<RecentWorkflowIds>(),
     onboardingRole: text("onboarding_role"),
+    shortcuts: jsonb("shortcuts")
+      .$type<ShortcutPreferences>()
+      .notNull()
+      .default({}),
     sendMode: text("send_mode").notNull().default("enter"),
+    imagePreviewMode: text("image_preview_mode")
+      .$type<ImagePreviewMode>()
+      .notNull()
+      .default("sidebar"),
     theme: text("theme").$type<ThemePreference>(),
     colorTheme: text("color_theme").$type<ColorTheme>(),
     /** Null uses the default For you cover. */
     forYouCoverId: text("for_you_cover_id"),
+    threadRecentsCollapsed: boolean("thread_recents_collapsed")
+      .notNull()
+      .default(true),
+    threadRecentsExpandedRows: smallint("thread_recents_expanded_rows")
+      .notNull()
+      .default(3),
     selectedModel: varchar("selected_model", { length: 255 })
       .default("auto")
       .notNull(),

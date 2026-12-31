@@ -108,26 +108,21 @@ final class AccountEntitlementTests: XCTestCase {
       try Date("2030-12-01T00:00:00Z", strategy: .iso8601))
   }
 
-  func testAResetRequestIsBoundToTheAccountAndIdempotencyKeyInTheCard() async throws {
-    let trace = RequestEvidence()
-    let api = trace.server { req in
-      try req.require("POST", "/api/me/model-provider-accounts/\(fixtureThread)/subscription-reset")
-      return try .init(json: ["outcome": "reset"])
+  func testCodexSignInExplainsAnUnsupportedRegion() async throws {
+    let api = ChatHTTPFixture.api { request in
+      try request.require("POST", "/api/model-providers/codex/device-auth/sessions")
+      return .init(
+        status: 400,
+        body: #"{"error":{"code":"CODEX_UNSUPPORTED_REGION","message":"Region unsupported"}}"#)
     }
-    let url = "/subscriptions/\(fixtureThread)/reset?idempotencyKey=\(fixtureRun)"
-    let card = try XCTUnwrap(ChatSubscriptionResetAction.parse(url, webURL: api.baseURL))
-    let outcome = try await PersonalSubscriptionService(client: api.client).reset(
-      id: card.accountID, idempotencyKey: card.idempotencyKey)
-    XCTAssertEqual(outcome, "reset")
-    XCTAssertEqual(try trace.single().fields()["idempotencyKey"]?.string, fixtureRun)
-  }
-
-  func testAnAmbiguousResetLinkCannotSpendAnAccountCredit() throws {
-    let link = "/subscriptions/\(fixtureThread)/reset?idempotencyKey=\(fixtureRun)"
-    let web = try XCTUnwrap(URL(string: "https://web.example.invalid"))
-    XCTAssertNil(
-      ChatSubscriptionResetAction.parse(link + "&idempotencyKey=" + deletedThread, webURL: web))
-    XCTAssertNil(ChatSubscriptionResetAction.parse("https://other.invalid" + link, webURL: web))
+    do {
+      _ = try await PersonalSubscriptionService(client: api.client).start(
+        type: .codex, accountID: nil)
+      XCTFail("Expected a region restriction")
+    } catch let error as APIClientError {
+      XCTAssertEqual(
+        error.localizedDescription, "This subscription is unavailable in your current region.")
+    }
   }
 
   func testReconnectingCodexTargetsTheExistingPersonalAccount() async throws {

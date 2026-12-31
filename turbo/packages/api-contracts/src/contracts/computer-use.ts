@@ -17,7 +17,11 @@ import {
 } from "../validators/workspaces";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { irohHostTransportSchema, irohRelayUrlSchema } from "./node-tunnel";
+import {
+  irohEndpointIdSchema,
+  irohHostTransportSchema,
+  irohRelayUrlSchema,
+} from "./node-tunnel";
 import { ablyTokenRequestSchema } from "./realtime";
 import {
   computerUseHostKindSchema,
@@ -35,9 +39,6 @@ const hostNameSchema = string().trim().min(1).max(253);
 const hostInstallationIdSchema = string().trim().check(uuid());
 const hostVersionSchema = string().trim().min(1).max(64);
 const hostOsVersionSchema = string().trim().min(1).max(128);
-const authorizationRequestTokenPathParamsSchema = object({
-  requestToken: string().min(1),
-});
 const supportedCapabilitiesSchema = array(string().trim().min(1).max(128)).max(
   50,
 );
@@ -81,6 +82,7 @@ const computerUseRuntimeBodySchema = object({
   appVersion: hostVersionSchema,
   osVersion: hostOsVersionSchema,
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
+  hasLocalAgentSession: boolean().optional(),
   permissions: computerUsePermissionsSchema,
   /** Signed native iroh transport and local bridge metadata for Tunnel v3. */
   irohTransport: irohHostTransportSchema.nullable().optional(),
@@ -122,32 +124,6 @@ export const computerUseHostListResponseSchema = object({
   hosts: array(computerUseHostSchema),
 });
 
-export const computerUseAuthorizationSourceSchema = zEnum([
-  "chat",
-  "slack",
-  "teams",
-]);
-
-export const computerUseAuthorizationRequestResponseSchema = object({
-  id: uuid(),
-  source: computerUseAuthorizationSourceSchema,
-  chatThreadId: uuid().nullable(),
-  expiresAt: string(),
-  completedAt: string().nullable(),
-  computerUseHostId: uuid().nullable(),
-  hosts: array(computerUseHostSchema),
-});
-
-const computerUseAuthorizationRequestApplyBodySchema = object({
-  computerUseHostId: uuid(),
-});
-
-export const computerUseAuthorizationRequestApplyResponseSchema = object({
-  ok: literal(true),
-  source: computerUseAuthorizationSourceSchema,
-  computerUseHostId: uuid(),
-});
-
 const hostPathParamsSchema = object({ hostId: uuid() });
 
 export const computerUseHostsContract = c.router({
@@ -183,62 +159,15 @@ export const computerUseHostsContract = c.router({
   },
 });
 
-export const computerUseAuthorizationRequestsContract = c.router({
-  get: {
-    method: "GET",
-    path: "/api/computer-use/authorization-requests/:requestToken",
-    headers: authHeadersSchema,
-    pathParams: authorizationRequestTokenPathParamsSchema,
-    responses: {
-      503: apiErrorSchema,
-      200: computerUseAuthorizationRequestResponseSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      410: apiErrorSchema,
-    },
-    summary: "Read a Computer Use authorization request",
-  },
-  apply: {
-    method: "POST",
-    path: "/api/computer-use/authorization-requests/:requestToken/apply",
-    headers: authHeadersSchema,
-    pathParams: authorizationRequestTokenPathParamsSchema,
-    body: computerUseAuthorizationRequestApplyBodySchema,
-    responses: {
-      503: apiErrorSchema,
-      200: computerUseAuthorizationRequestApplyResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      410: apiErrorSchema,
-    },
-    summary: "Bind a Computer Use host for a delegated authorization request",
-  },
-});
-
 export type ComputerUseHost = zInfer<typeof computerUseHostSchema>;
 export type ComputerUseHostListResponse = zInfer<
   typeof computerUseHostListResponseSchema
 >;
-export type ComputerUseAuthorizationRequestResponse = zInfer<
-  typeof computerUseAuthorizationRequestResponseSchema
->;
-export type ComputerUseAuthorizationRequestApplyResponse = zInfer<
-  typeof computerUseAuthorizationRequestApplyResponseSchema
->;
-export type ComputerUseAuthorizationSource = zInfer<
-  typeof computerUseAuthorizationSourceSchema
->;
-export type ComputerUseAuthorizationRequestsContract =
-  typeof computerUseAuthorizationRequestsContract;
 export type ComputerUseHostsContract = typeof computerUseHostsContract;
 
-// Native Desktop hosts authenticate with their Clerk session and connection generation.
 const sessionHostPathParamsSchema = object({ hostId: uuid() });
-const sessionHostGenerationSchema = object({
-  connectionGeneration: number().int().positive(),
+const hostRegistrationSchema = object({
+  endpointId: irohEndpointIdSchema,
 });
 const sessionHostResponses = {
   401: apiErrorSchema,
@@ -248,7 +177,7 @@ const sessionHostResponses = {
   503: apiErrorSchema,
 };
 
-const deviceGenerationSchema = sessionHostGenerationSchema
+const deviceRegistrationSchema = hostRegistrationSchema
   .extend(sessionHostPathParamsSchema.shape)
   .strict();
 
@@ -257,9 +186,19 @@ export const deviceNodeContract = c.router({
     method: "POST",
     path: "/api/node-tunnel/v3/register",
     headers: authHeadersSchema,
-    body: computerUseHostStartBodySchema.strict(),
+    body: computerUseHostStartBodySchema
+      .extend({
+        // Installed native builds advertise support to the preceding API.
+        irohTransport: irohHostTransportSchema
+          .extend({
+            endpointRegistration: boolean().optional(),
+          })
+          .nullable()
+          .optional(),
+      })
+      .strict(),
     responses: {
-      200: sessionHostGenerationSchema.extend({
+      200: hostRegistrationSchema.extend({
         hostId: uuid(),
         // Required by the published Desktop registration contract.
         rendezvous: literal(false),
@@ -279,7 +218,7 @@ export const deviceNodeContract = c.router({
     path: "/api/node-tunnel/v3/state",
     headers: authHeadersSchema,
     body: computerUseRuntimeBodySchema
-      .extend(deviceGenerationSchema.shape)
+      .extend(deviceRegistrationSchema.shape)
       .strict(),
     responses: {
       200: computerUseHostStateResponseSchema,
@@ -292,15 +231,15 @@ export const deviceNodeContract = c.router({
     method: "POST",
     path: "/api/node-tunnel/v3/realtime-token",
     headers: authHeadersSchema,
-    body: deviceGenerationSchema,
+    body: deviceRegistrationSchema,
     responses: { 200: ablyTokenRequestSchema, ...sessionHostResponses },
-    summary: "Issue realtime credentials for this authorized host generation",
+    summary: "Issue realtime credentials for this authorized host registration",
   },
   unregister: {
     method: "POST",
     path: "/api/node-tunnel/v3/unregister",
     headers: authHeadersSchema,
-    body: deviceGenerationSchema,
+    body: deviceRegistrationSchema,
     responses: {
       200: computerUseHostStopResponseSchema,
       ...sessionHostResponses,
@@ -336,21 +275,19 @@ export const computerUseSessionHostsContract = c.router({
     ...deviceNodeContract.state,
     path: "/api/computer-use/hosts/:hostId/state",
     pathParams: sessionHostPathParamsSchema,
-    body: computerUseRuntimeBodySchema.extend(
-      sessionHostGenerationSchema.shape,
-    ),
+    body: computerUseRuntimeBodySchema.extend(hostRegistrationSchema.shape),
   },
   v3Access: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/v3-access",
     headers: authHeadersSchema,
     pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema,
+    body: hostRegistrationSchema,
     responses: {
       200: object({
         control: number().int(),
         network: number().int(),
-        generation: number().int().positive(),
+        endpointId: irohEndpointIdSchema,
         members: array(
           object({
             memberId: uuid(),
@@ -361,19 +298,19 @@ export const computerUseSessionHostsContract = c.router({
       }),
       ...sessionHostResponses,
     },
-    summary: "Read current revocation versions for this host generation",
+    summary: "Read current revocation versions for this host registration",
   },
   realtimeToken: {
     ...deviceNodeContract.realtimeToken,
     path: "/api/computer-use/hosts/:hostId/realtime-token",
     pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema,
+    body: hostRegistrationSchema,
   },
   stop: {
     ...deviceNodeContract.unregister,
     path: "/api/computer-use/hosts/:hostId/stop",
     pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema,
+    body: hostRegistrationSchema,
   },
   revoke: {
     method: "POST",
@@ -407,7 +344,7 @@ export const computerUseSessionHostsContract = c.router({
     path: "/api/computer-use/hosts/:hostId/personal-skills",
     headers: authHeadersSchema,
     pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema.extend({
+    body: hostRegistrationSchema.extend({
       skillsHash: string().min(1).max(128),
       skills: array(workspaceSkillSchema).max(500),
     }),
@@ -429,7 +366,7 @@ export const computerUseSessionHostsContract = c.router({
     pathParams: sessionHostPathParamsSchema.extend({
       workspaceId: uuid(),
     }),
-    body: sessionHostGenerationSchema.extend({
+    body: hostRegistrationSchema.extend({
       skillsHash: string().min(1).max(128),
       skills: array(workspaceSkillSchema).max(500),
     }),

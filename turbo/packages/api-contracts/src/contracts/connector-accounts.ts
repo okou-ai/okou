@@ -4,6 +4,7 @@ import {
   coerce,
   enum as zEnum,
   discriminatedUnion,
+  type json,
   literal,
   number,
   object,
@@ -19,6 +20,7 @@ import {
   connectorAccountTargetSchema,
 } from "../validators/connector-accounts";
 import { authHeadersSchema, initContract } from "./base";
+import { CONNECTOR_PROXY_TARGET_HEADER } from "./client-headers";
 import {
   connectorAuthMethodIdSchema,
   connectorSlugSchema,
@@ -67,6 +69,14 @@ export const connectorAccountInspectionAvailableSchema = object({
   connectionStatus: connectorResponseConnectionStatusSchema,
   reconnectReason: connectorReconnectReasonSchema.nullable(),
   supportsReconnectCard: literal(true).optional(),
+  // Only on explicit request. Never persisted in the member directory.
+  setup: connectorAccountConnectionSchema
+    .pick({
+      scopeMismatch: true,
+      tokenExpiresAt: true,
+      oauthScopes: true,
+    })
+    .optional(),
 }).strict();
 
 const connectorAccountInspectionUnavailableSchema = object({
@@ -137,6 +147,30 @@ const connectorAccountPathParamsSchema = object({
   connectionId: uuid(),
 });
 
+const proxy = {
+  path: "/api/connector-accounts/:connectionId/proxy",
+  pathParams: connectorAccountPathParamsSchema,
+  query: connectorAccountTargetQuerySchema,
+  headers: authHeadersSchema.extend({
+    [CONNECTOR_PROXY_TARGET_HEADER]: string(),
+    "content-type": string().optional(),
+  }),
+  responseMode: "proxy",
+  // A provider can return any status, including the same status as a
+  // local error with an entirely different body.
+  responses: { default: c.type<unknown>() },
+  summary:
+    "Call a registered HTTPS URL with the selected account's current connector permissions",
+} as const;
+
+// Use Fetch body types for native payloads. The client serializes JSON values.
+const proxyWithBody = {
+  ...proxy,
+  body: c.type<
+    NonNullable<RequestInit["body"]> | zInfer<ReturnType<typeof json>>
+  >(),
+};
+
 const connectorAccountExactTargetBodySchema = object({
   target: connectorAccountTargetSchema,
 }).strict();
@@ -173,7 +207,10 @@ export const connectorAccountsContract = c.router({
     path: "/api/connector-accounts/inspect",
     headers: authHeadersSchema,
     // Older CLI versions strictly validate the original inspection response.
-    query: object({ includeReconnectAction: literal("true").optional() }),
+    query: object({
+      includeReconnectAction: literal("true").optional(),
+      includeSetup: literal("true").optional(),
+    }),
     body: object({
       oauthAttemptId: uuid().optional(),
       selections: array(connectorAccountSelectionSchema).max(
@@ -224,6 +261,11 @@ export const connectorAccountsContract = c.router({
     },
     summary: "Get one exact connector account",
   },
+  proxyGet: { ...proxy, method: "GET" },
+  proxyPost: { ...proxyWithBody, method: "POST" },
+  proxyPut: { ...proxyWithBody, method: "PUT" },
+  proxyPatch: { ...proxyWithBody, method: "PATCH" },
+  proxyDelete: { ...proxyWithBody, method: "DELETE" },
   scopeDiff: {
     method: "GET",
     path: "/api/connector-accounts/:connectionId/scope-diff",

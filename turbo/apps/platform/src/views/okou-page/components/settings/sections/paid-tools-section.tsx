@@ -1,19 +1,28 @@
-import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { cn, surfaceVariants } from "@okouai/ui";
+import {
+  Button,
+  cn,
+  LoadErrorRow,
+  Skeleton,
+  surfaceVariants,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@okouai/ui";
 import {
   useGet,
   useLastLoadable,
-  useLastResolved,
   useLoadable,
+  useLoadableState,
+  useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { LucideIcon } from "lucide-react";
 import { Switch } from "@okouai/ui/components/ui/switch";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { dataRouterFamilyText } from "@okouai/api-contracts/contracts/data-router-tools";
-import { featureSwitches$ } from "../../../../../signals/external/feature-switch.ts";
+import { pageSignal$ } from "../../../../../signals/page-signal.ts";
+import { reloadPaidToolsCatalog$ } from "../../../../../signals/okou-page/settings/paid-tools-catalog.ts";
 import {
   paidToolsSettings$,
   type DataFamilySettings,
@@ -21,119 +30,214 @@ import {
   type PaidToolsSettings,
   type PaidToolSettings,
 } from "../../../../../signals/okou-page/settings/paid-tools.ts";
-import { settingsActionSignal$ } from "../../../../../signals/okou-page/settings/settings-dialog.ts";
+import {
+  setSettingsActiveSection$,
+  settingsActionSignal$,
+} from "../../../../../signals/okou-page/settings/settings-dialog.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { getToolCapabilityIcon } from "../../../../components/tool-capability-icons.ts";
 import { ImageModelPicker } from "../../image-model-picker.tsx";
-import { ConnectorEntryCard } from "../connector-entry-card.tsx";
+import { connectorCatalogIcon, ConnectorIcon } from "../connector-icons.tsx";
+import { getToolPlatforms, PAID_TOOL_GROUPS } from "./paid-tool-groups.ts";
 
-function useToolToggle(tool: PaidToolSettings | DataFamilySettings) {
+type ToolSettings = PaidToolSettings | DataFamilySettings;
+
+function useToolToggle(tool: ToolSettings) {
   const enabled = useLastLoadable(tool.enabled$);
-  const [save, update] = useLoadableSet(tool.update$);
+  const update = useSet(tool.update$);
+  const target = useGet(tool.target$);
+  const operation = useLoadableState(tool.operation$);
   const signal = useGet(settingsActionSignal$);
-  const pending = save.state === "loading";
-  const toggle = (checked: boolean) => {
-    if (signal) {
-      detach(update(checked, signal), Reason.DomCallback);
-    }
-  };
+  const stored = enabled.state === "hasData" && enabled.data;
+  const saving = operation === "loading";
   return {
-    checked: enabled.state === "hasData" ? enabled.data : false,
-    disabled:
-      enabled.state !== "hasData" || pending || !signal || signal.aborted,
-    pending,
-    failed: save.state === "hasError",
-    toggle,
+    stored,
+    checked: saving && target !== undefined ? target : stored,
+    disabled: enabled.state !== "hasData" || !signal || signal.aborted,
+    saving,
+    // A failed choice stops mattering once the tool reaches that position.
+    failed: operation === "hasError" && target !== stored,
+    toggle: (checked: boolean) => {
+      if (signal) {
+        detach(update(checked, signal), Reason.DomCallback);
+      }
+    },
   };
 }
 
-interface ToolToggleRowProps {
-  readonly tool: PaidToolSettings | DataFamilySettings;
-  readonly icon: LucideIcon;
-  readonly title: string;
-  readonly description: string;
-}
+type ToolToggle = ReturnType<typeof useToolToggle>;
 
-function ToolSaveStatus({
-  pending,
-  failed,
-  errorText,
-  compact = false,
-}: {
-  readonly pending: boolean;
-  readonly failed: boolean;
-  readonly errorText?: string;
-  readonly compact?: boolean;
-}) {
-  const { t } = useTranslation();
-  const textSize = compact ? "text-xs" : "text-sm";
-  if (pending) {
-    return (
-      <p role="status" className={`${textSize} text-muted-foreground`}>
-        {t(($) => {
-          return $.settings.paidTools.saving;
-        })}
-      </p>
-    );
-  }
-  if (!failed) {
-    return null;
-  }
-  return (
-    <p role="alert" className={`${textSize} text-destructive`}>
-      {errorText ??
-        t(($) => {
-          return $.settings.paidTools.saveError;
-        })}
-    </p>
-  );
-}
+/**
+ * One line per tool on a wide frame: name, description, what it works with,
+ * switch. A narrower frame moves the description under the name, and a phone
+ * also moves anything wider than one mark onto its own line.
+ */
+const ROW =
+  "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 border-t border-t-divider/50 py-3 @lg/tools:grid-cols-[minmax(0,1fr)_12rem_auto] @3xl/tools:min-h-11 @3xl/tools:grid-cols-[13.5rem_minmax(0,1fr)_12rem_auto] @3xl/tools:py-1";
+const ROW_NAME = "col-start-1 row-start-1 flex min-w-0 items-center gap-2.5";
+const ROW_DESCRIPTION =
+  "col-start-1 row-start-2 mt-0.5 min-w-0 pl-7.5 text-[13px] @3xl/tools:col-start-2 @3xl/tools:row-start-1 @3xl/tools:mt-0 @3xl/tools:pl-0";
+const ROW_DETAIL =
+  "flex min-w-0 @lg/tools:col-start-2 @lg/tools:row-span-2 @lg/tools:row-start-1 @lg/tools:mt-0 @lg/tools:pl-0 @3xl/tools:col-start-3 @3xl/tools:row-span-1";
+const ROW_DETAIL_BESIDE = "col-start-2 row-start-1";
+const ROW_DETAIL_BELOW = "col-start-1 row-start-3 pl-7.5";
+const ROW_SWITCH =
+  "col-start-3 row-start-1 flex @lg/tools:row-span-2 @3xl/tools:col-start-4 @3xl/tools:row-span-1";
 
-function ToolToggleRow({
+function ToolRow({
   tool,
-  icon: Icon,
+  toggle,
   title,
   description,
-}: ToolToggleRowProps) {
-  const toggle = useToolToggle(tool);
-  const switchControl = (
-    <Switch
-      size="compact"
-      aria-label={title}
-      checked={toggle.checked}
-      disabled={toggle.disabled}
-      onCheckedChange={toggle.toggle}
-    />
-  );
-  const status = (
-    <ToolSaveStatus pending={toggle.pending} failed={toggle.failed} compact />
-  );
+  saving = toggle.saving,
+  error,
+  detail,
+}: {
+  readonly tool: ToolSettings;
+  readonly toggle: ToolToggle;
+  readonly title: string;
+  readonly description: string;
+  readonly saving?: boolean;
+  readonly error?: string;
+  readonly detail?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const Icon = getToolCapabilityIcon(tool.toolId);
+  const off = !toggle.checked;
+  const failure = toggle.failed
+    ? t(($) => {
+        return $.settings.paidTools.saveError;
+      })
+    : error;
   return (
-    <ConnectorEntryCard
-      icon={<Icon size={18} className="text-muted-foreground" />}
-      label={title}
-      description={description}
-      showDescription
-      insetDescription
-      interactive={false}
-      action={null}
-      indicator={switchControl}
-      footer={toggle.pending || toggle.failed ? status : undefined}
-    />
+    <li className={ROW}>
+      <div className={ROW_NAME}>
+        <span className="flex size-5 shrink-0 items-center justify-center">
+          <Icon
+            size={18}
+            aria-hidden
+            className={cn("text-muted-foreground", off && "opacity-50")}
+          />
+        </span>
+        <span
+          className={cn(
+            "min-w-0 text-sm font-medium",
+            off ? "text-muted-foreground" : "text-foreground",
+          )}
+        >
+          {title}
+        </span>
+      </div>
+      <div className={ROW_DESCRIPTION}>
+        {/* The failure takes the description's place, so no row changes height. */}
+        {failure ? (
+          <p role="alert" className="text-destructive">
+            {failure}
+          </p>
+        ) : (
+          <p className={cn("text-muted-foreground", off && "opacity-80")}>
+            {description}
+          </p>
+        )}
+        {saving && (
+          <span role="status" className="sr-only">
+            {t(($) => {
+              return $.settings.paidTools.saving;
+            })}
+          </span>
+        )}
+      </div>
+      {detail}
+      <div className={ROW_SWITCH}>
+        <Switch
+          size="compact"
+          aria-label={title}
+          checked={toggle.checked}
+          disabled={toggle.disabled}
+          readOnly={toggle.saving}
+          onCheckedChange={toggle.toggle}
+        />
+      </div>
+    </li>
   );
 }
 
-function PaidToolRow({ tool }: { readonly tool: PaidToolSettings }) {
+function PlatformMarks({
+  toolId,
+  off,
+}: {
+  readonly toolId: string;
+  readonly off: boolean;
+}) {
   const { t } = useTranslation();
+  const platforms = getToolPlatforms(toolId);
+  if (!platforms) {
+    return null;
+  }
+  const names = platforms.names.join(", ");
+  const single = platforms.marks.length === 1;
+  const more = platforms.names.length - platforms.marks.length;
   return (
-    <ToolToggleRow
+    <div
+      className={cn(
+        ROW_DETAIL,
+        single ? ROW_DETAIL_BESIDE : cn(ROW_DETAIL_BELOW, "mt-2"),
+      )}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span
+              role="img"
+              tabIndex={0}
+              aria-label={t(
+                ($) => {
+                  return $.settings.paidTools.covers;
+                },
+                { platforms: names },
+              )}
+            />
+          }
+          className={cn(
+            "inline-flex h-5 items-center gap-2 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            off && "opacity-40 grayscale",
+          )}
+        >
+          {platforms.marks.map((slug) => {
+            return (
+              <ConnectorIcon
+                key={slug}
+                icon={connectorCatalogIcon(slug)}
+                size={16}
+              />
+            );
+          })}
+          {!single && (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              +{more}
+            </span>
+          )}
+        </TooltipTrigger>
+        <TooltipContent className="max-w-64">{names}</TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
+
+function WebSearchRow({ tool }: { readonly tool: PaidToolSettings }) {
+  const { t } = useTranslation();
+  const toggle = useToolToggle(tool);
+  return (
+    <ToolRow
       tool={tool}
-      icon={getToolCapabilityIcon(tool.toolId)}
+      toggle={toggle}
       title={t(($) => {
-        return $.settings.paidTools.tools[tool.toolId].name;
+        return $.settings.paidTools.tools["web-search"].name;
       })}
       description={t(($) => {
-        return $.settings.paidTools.tools[tool.toolId].description;
+        return toggle.checked
+          ? $.settings.paidTools.tools["web-search"].description
+          : $.settings.paidTools.tools["web-search"].offDescription;
       })}
     />
   );
@@ -142,93 +246,24 @@ function PaidToolRow({ tool }: { readonly tool: PaidToolSettings }) {
 /** Router owns family text; the App only selects the current locale. */
 function DataFamilyRow({ tool }: { readonly tool: DataFamilySettings }) {
   const { i18n } = useTranslation();
+  const toggle = useToolToggle(tool);
   const locale = i18n.resolvedLanguage ?? i18n.language;
   return (
-    <ToolToggleRow
+    <ToolRow
       tool={tool}
-      icon={getToolCapabilityIcon(tool.toolId)}
+      toggle={toggle}
       title={dataRouterFamilyText(tool.family.title, locale, tool.family.id)}
       description={dataRouterFamilyText(
         tool.family.description,
         locale,
         tool.family.id,
       )}
+      detail={<PlatformMarks toolId={tool.toolId} off={!toggle.checked} />}
     />
   );
 }
 
-function DataFamilyRows({
-  settings,
-}: {
-  readonly settings: PaidToolsSettings;
-}) {
-  const families = useLoadable(settings.dataFamilies$);
-  if (families.state !== "hasData") {
-    const status = (
-      <PaidToolsLoadStatus failed={families.state === "hasError"} />
-    );
-    return <div className="sm:col-span-2">{status}</div>;
-  }
-  return families.data.map((tool) => {
-    return <DataFamilyRow key={tool.toolId} tool={tool} />;
-  });
-}
-
-function useImageModelPicker(
-  imageModel: ImageModelSettings,
-  toolEnabled: PaidToolSettings["enabled$"],
-) {
-  const { t } = useTranslation();
-  const selected = useLastLoadable(imageModel.selected$);
-  const enabled = useLastLoadable(toolEnabled);
-  const draft = useGet(imageModel.draft$);
-  const [save, update] = useLoadableSet(imageModel.update$);
-  const signal = useGet(settingsActionSignal$);
-  const label = t(($) => {
-    return $.settings.paidTools.imageModel.label;
-  });
-  const pending = save.state === "loading";
-  // The unsaved choice stays visible independently of the request lifecycle.
-  // A successful save reconciles it with the stored preference.
-  const preferred =
-    draft ?? (selected.state === "hasData" ? selected.data : null);
-  const submit = (model: ImageModel) => {
-    if (signal) {
-      detach(update(model, signal), Reason.DomCallback);
-    }
-  };
-  const toolOn = enabled.state === "hasData" && enabled.data;
-  const disabled = !toolOn || pending || !signal || signal.aborted;
-  const failed = save.state === "hasError" && Boolean(draft);
-  const status =
-    pending || failed ? (
-      <ToolSaveStatus
-        pending={pending}
-        failed={failed}
-        errorText={t(($) => {
-          return $.settings.paidTools.imageModel.saveError;
-        })}
-      />
-    ) : null;
-  const control = (
-    <ImageModelPicker
-      preferred={preferred}
-      label={label}
-      disabled={disabled}
-      onSelect={submit}
-      upgrade={imageModel.upgrade}
-    />
-  );
-  return { control, status };
-}
-
-/**
- * Cards layout: a full-width row with the text on the left and the standard
- * model select before the switch. Below `sm` the select wraps to its own line.
- * Spacing matches the connector-style cards so the title and description line
- * up with the grid below.
- */
-function ImageGenerationCard({
+function ImageGenerationRow({
   tool,
   imageModel,
 }: {
@@ -236,140 +271,260 @@ function ImageGenerationCard({
   readonly imageModel: ImageModelSettings;
 }) {
   const { t } = useTranslation();
-  const features = useLastResolved(featureSwitches$);
-  const showNativeCopy =
-    features?.[FeatureSwitchKey.ImageModelGuidance] === true;
   const toggle = useToolToggle(tool);
-  const picker = useImageModelPicker(imageModel, tool.enabled$);
-  const hasToggleStatus = toggle.pending || toggle.failed;
-  const Icon = getToolCapabilityIcon(tool.toolId);
-  const title = t(($) => {
-    return $.settings.paidTools.tools[tool.toolId].name;
-  });
+  const selected = useLastLoadable(imageModel.selected$);
+  const draft = useGet(imageModel.draft$);
+  const [save, update] = useLoadableSet(imageModel.update$);
+  const signal = useGet(settingsActionSignal$);
+  const saving = save.state === "loading";
+  // The unsaved choice stays visible independently of the request lifecycle.
+  // A successful save reconciles it with the stored preference.
+  const preferred =
+    draft ?? (selected.state === "hasData" ? selected.data : null);
+  const failed = save.state === "hasError" && Boolean(draft);
+  const selectModel = (model: ImageModel) => {
+    if (signal) {
+      detach(update(model, signal), Reason.DomCallback);
+    }
+  };
   return (
-    <div
-      className={cn(
-        surfaceVariants({ interactive: false }),
-        "flex flex-col overflow-hidden text-left",
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
-        <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center">
-            <Icon size={18} className="text-muted-foreground" />
-          </span>
-          <div className="flex min-w-0 flex-col gap-2">
-            <span className="truncate text-sm font-medium text-foreground">
-              {title}
-            </span>
-            <span
-              className={cn(
-                "text-xs text-muted-foreground",
-                !showNativeCopy && "line-clamp-2",
-              )}
-            >
-              {showNativeCopy
-                ? t(($) => {
-                    return $.settings.paidTools.imageGenerationDescription;
-                  })
-                : t(($) => {
-                    return $.settings.paidTools.tools[tool.toolId].description;
-                  })}
-            </span>
+    <ToolRow
+      tool={tool}
+      toggle={toggle}
+      title={t(($) => {
+        return $.settings.paidTools.tools["image-generation"].name;
+      })}
+      description={t(($) => {
+        return toggle.checked
+          ? $.settings.paidTools.tools["image-generation"].description
+          : $.settings.paidTools.tools["image-generation"].offDescription;
+      })}
+      saving={toggle.saving || saving}
+      error={
+        failed
+          ? t(($) => {
+              return $.settings.paidTools.imageModel.saveError;
+            })
+          : undefined
+      }
+      detail={
+        // The trigger's own inset hangs outside the column, so its mark lines
+        // up with the platform marks below it.
+        <div className={cn(ROW_DETAIL, ROW_DETAIL_BELOW, "mt-1")}>
+          <div className="-ml-2 flex min-w-0">
+            <ImageModelPicker
+              preferred={preferred}
+              label={t(($) => {
+                return $.settings.paidTools.imageModel.label;
+              })}
+              disabled={!toggle.stored || saving || !signal || signal.aborted}
+              onSelect={selectModel}
+              upgrade={imageModel.upgrade}
+            />
           </div>
         </div>
-        <div className="order-last w-full sm:order-none sm:w-56">
-          {picker.control}
-        </div>
-        <Switch
-          size="compact"
-          aria-label={title}
-          checked={toggle.checked}
-          disabled={toggle.disabled}
-          onCheckedChange={toggle.toggle}
-        />
-      </div>
-      {(hasToggleStatus || picker.status) && (
-        <div className="flex flex-col gap-2 border-t border-border/50 px-5 py-3">
-          {hasToggleStatus && (
-            <ToolSaveStatus
-              pending={toggle.pending}
-              failed={toggle.failed}
-              compact
-            />
-          )}
-          {picker.status}
-        </div>
-      )}
-    </div>
+      }
+    />
   );
 }
 
-function PaidToolsLoadStatus({
-  failed = false,
+function ToolRowSkeleton({ short }: { readonly short: boolean }) {
+  return (
+    <li aria-hidden className={ROW}>
+      <div className={ROW_NAME}>
+        <Skeleton className="size-5 shrink-0" />
+        <Skeleton className={cn("h-3.5", short ? "w-28" : "w-36")} />
+      </div>
+      <div className={cn(ROW_DESCRIPTION, "flex h-5 items-center")}>
+        <Skeleton className={cn("h-3 max-w-full", short ? "w-56" : "w-44")} />
+      </div>
+      <div className={ROW_SWITCH}>
+        <Skeleton className="h-5 w-9 rounded-full" />
+      </div>
+    </li>
+  );
+}
+
+function ToolGroup({
+  id,
+  children,
 }: {
-  readonly failed?: boolean;
+  // Spelled out so translation extraction finds every heading.
+  readonly id: "everyday" | "customers" | "growth" | "more";
+  readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const headingId = `paid-tools-${id}`;
   return (
-    <div className="flex items-center gap-3">
-      {failed ? (
-        <p role="alert" className="text-sm text-destructive">
-          {t(($) => {
-            return $.settings.paidTools.loadError;
-          })}
-        </p>
-      ) : (
-        <LoadingSkeleton
-          label={t(($) => {
-            return $.settings.paidTools.loading;
-          })}
-        />
-      )}
+    <div className="group/tools">
+      <h3
+        id={headingId}
+        className="flex h-12 items-end pb-2 text-xs font-normal text-muted-foreground group-first/tools:h-9 group-first/tools:items-center group-first/tools:pb-0"
+      >
+        {t(($) => {
+          return $.settings.paidTools.groups[id];
+        })}
+      </h3>
+      <ul aria-labelledby={headingId}>{children}</ul>
     </div>
   );
 }
 
-function PaidToolsCards({
+/** Every tool in one list. Rows that are still loading hold their place. */
+function PaidToolsList({
   settings,
+  families,
 }: {
-  readonly settings: PaidToolsSettings;
+  readonly settings: PaidToolsSettings | null;
+  /** `null` while Router's catalog loads. */
+  readonly families: readonly DataFamilySettings[] | null;
 }) {
-  const loadable = useLastLoadable(settings.disabledTools$);
-  if (loadable.state !== "hasData") {
-    return <PaidToolsLoadStatus failed={loadable.state === "hasError"} />;
-  }
-  return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      {/* The only tool with its own setting gets a full-width row. */}
-      <div className="sm:col-span-2">
-        <ImageGenerationCard
+  const { t } = useTranslation();
+  const row = (toolId: string, index: number) => {
+    if (settings && toolId === settings.imageGeneration.toolId) {
+      return (
+        <ImageGenerationRow
+          key={toolId}
           tool={settings.imageGeneration}
           imageModel={settings.imageModel}
         />
-      </div>
-      <PaidToolRow tool={settings.webSearch} />
-      <DataFamilyRows settings={settings} />
+      );
+    }
+    if (settings && toolId === settings.webSearch.toolId) {
+      return <WebSearchRow key={toolId} tool={settings.webSearch} />;
+    }
+    if (!families) {
+      return <ToolRowSkeleton key={toolId} short={index % 2 === 0} />;
+    }
+    const family = families.find((tool) => {
+      return tool.toolId === toolId;
+    });
+    return family && <DataFamilyRow key={toolId} tool={family} />;
+  };
+  // Router can add a family before Settings files it under a group.
+  const ungrouped = (families ?? []).filter((tool) => {
+    return !PAID_TOOL_GROUPS.some((group) => {
+      return group.toolIds.includes(tool.toolId);
+    });
+  });
+  return (
+    <div
+      className={surfaceVariants({ className: "@container/tools px-5 pb-2" })}
+    >
+      {PAID_TOOL_GROUPS.map((group) => {
+        const rows = group.toolIds.map(row).filter(Boolean);
+        return (
+          rows.length > 0 && (
+            <ToolGroup key={group.id} id={group.id}>
+              {rows}
+            </ToolGroup>
+          )
+        );
+      })}
+      {ungrouped.length > 0 && (
+        <ToolGroup id="more">
+          {ungrouped.map((tool) => {
+            return <DataFamilyRow key={tool.toolId} tool={tool} />;
+          })}
+        </ToolGroup>
+      )}
+      {!families && (
+        <span role="status" className="sr-only">
+          {t(($) => {
+            return $.settings.paidTools.loading;
+          })}
+        </span>
+      )}
     </div>
   );
 }
 
-function PaidToolsSection() {
-  const settings = useLoadable(paidToolsSettings$);
-  if (settings.state !== "hasData" || !settings.data) {
-    return <PaidToolsLoadStatus />;
+function CatalogError() {
+  const { t } = useTranslation();
+  const reload = useSet(reloadPaidToolsCatalog$);
+  return (
+    <div
+      className={surfaceVariants({
+        className: "flex items-center justify-between gap-3 py-2 pl-5 pr-3",
+      })}
+    >
+      <LoadErrorRow
+        message={t(($) => {
+          return $.settings.paidTools.catalogError;
+        })}
+      />
+      <Button variant="outline" size="sm" onClick={reload}>
+        {t(($) => {
+          return $.settings.paidTools.retry;
+        })}
+      </Button>
+    </div>
+  );
+}
+
+function PaidTools({ settings }: { readonly settings: PaidToolsSettings }) {
+  const { t } = useTranslation();
+  const stored = useLastLoadable(settings.disabledTools$);
+  const catalog = useLoadable(settings.dataFamilies$);
+  if (stored.state === "hasError") {
+    return (
+      <LoadErrorRow
+        message={t(($) => {
+          return $.settings.paidTools.loadError;
+        })}
+      />
+    );
   }
-  return <PaidToolsCards key={settings.data.key} settings={settings.data} />;
+  const loaded = stored.state === "hasData";
+  const failed = loaded && catalog.state === "hasError";
+  const families = loaded && catalog.state === "hasData" ? catalog.data : null;
+  // The list keeps its place in the tree when the catalog settles, so a save
+  // that started earlier keeps its row.
+  return (
+    <div className="flex flex-col gap-3">
+      <PaidToolsList
+        settings={loaded ? settings : null}
+        families={failed ? [] : families}
+      />
+      {failed && <CatalogError />}
+    </div>
+  );
+}
+
+/** Leads from the page description to what the tools have cost so far. */
+export function ToolUsageLink() {
+  const { t } = useTranslation();
+  const setActiveSection = useSet(setSettingsActiveSection$);
+  const signal = useGet(pageSignal$);
+  return (
+    <button
+      type="button"
+      className="rounded-sm text-foreground underline decoration-foreground/25 underline-offset-4 outline-none transition-colors hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => {
+        detach(setActiveSection("usage-records", signal), Reason.DomCallback);
+      }}
+    >
+      {t(($) => {
+        return $.settings.paidTools.viewUsage;
+      })}
+    </button>
+  );
 }
 
 export function ToolsSection() {
   const { t } = useTranslation();
-  const title = t(($) => {
-    return $.settings.paidTools.title;
-  });
+  const settings = useLoadable(paidToolsSettings$);
   return (
-    <section aria-label={title}>
-      <PaidToolsSection />
+    <section
+      aria-label={t(($) => {
+        return $.settings.paidTools.title;
+      })}
+    >
+      {settings.state === "hasData" && settings.data ? (
+        <PaidTools key={settings.data.key} settings={settings.data} />
+      ) : (
+        <PaidToolsList settings={null} families={null} />
+      )}
     </section>
   );
 }

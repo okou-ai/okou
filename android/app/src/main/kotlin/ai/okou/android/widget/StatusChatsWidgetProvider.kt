@@ -39,11 +39,6 @@ internal fun selectStatusChatsWidgetSize(widthDp: Int, heightDp: Int): StatusCha
 internal fun formatWidgetClockTime(context: Context, millis: Long): String =
     DateFormat.getTimeFormat(context).format(Date(millis))
 
-internal fun formatWidgetRowTime(context: Context, sortAtMillis: Long, nowMillis: Long): String {
-    if (sortAtMillis <= 0L) return ""
-    return LocalActivityDates.forContext(context, nowMillis).compactTimestamp(sortAtMillis)
-}
-
 internal fun formatWidgetBusySummary(
     context: Context,
     unreadCount: Int,
@@ -86,11 +81,32 @@ private fun styledRowTitle(row: WidgetChatRow): CharSequence =
         row.title
     }
 
-internal fun buildStatusChatsRowRemoteViews(
+internal class StatusChatsWidgetItem(val id: Long, val views: RemoteViews)
+
+internal fun buildStatusChatsItems(
+    context: Context,
+    snapshot: StatusChatsWidgetSnapshot,
+    nowMillis: Long,
+): List<StatusChatsWidgetItem> {
+    val dates by
+        lazy(LazyThreadSafetyMode.NONE) { LocalActivityDates.forContext(context, nowMillis) }
+    return snapshot.chats.map { row ->
+        val time =
+            if (row.state == WidgetChatState.Idle && row.sortAtMillis > 0L)
+                dates.compactTimestamp(row.sortAtMillis)
+            else null
+        StatusChatsWidgetItem(
+            row.threadId.hashCode().toLong(),
+            buildStatusChatsRowRemoteViews(context, snapshot, row, time),
+        )
+    }
+}
+
+private fun buildStatusChatsRowRemoteViews(
     context: Context,
     snapshot: StatusChatsWidgetSnapshot,
     row: WidgetChatRow,
-    nowMillis: Long,
+    time: String?,
 ): RemoteViews =
     RemoteViews(context.packageName, R.layout.widget_status_chats_row).apply {
         setViewVisibility(R.id.widget_sc_item_draft, if (row.hasDraft) View.VISIBLE else View.GONE)
@@ -103,16 +119,8 @@ internal fun buildStatusChatsRowRemoteViews(
             R.id.widget_sc_item_running,
             if (row.state == WidgetChatState.Working) View.VISIBLE else View.GONE,
         )
-        if (row.state == WidgetChatState.Idle) {
-            val timeText = formatWidgetRowTime(context, row.sortAtMillis, nowMillis)
-            setTextViewText(R.id.widget_sc_item_time, timeText)
-            setViewVisibility(
-                R.id.widget_sc_item_time,
-                if (timeText.isNotEmpty()) View.VISIBLE else View.GONE,
-            )
-        } else {
-            setViewVisibility(R.id.widget_sc_item_time, View.GONE)
-        }
+        setTextViewText(R.id.widget_sc_item_time, time)
+        setViewVisibility(R.id.widget_sc_item_time, if (time != null) View.VISIBLE else View.GONE)
         setOnClickFillInIntent(
             R.id.widget_sc_item_root,
             widgetOpenChatFillInIntent(snapshot.userId, snapshot.workspaceId, row.threadId),
@@ -237,11 +245,8 @@ private fun buildListLayout(
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true)
-                for (row in snapshot.chats) {
-                    items.addItem(
-                        row.threadId.hashCode().toLong(),
-                        buildStatusChatsRowRemoteViews(context, snapshot, row, nowMillis),
-                    )
+                for (item in buildStatusChatsItems(context, snapshot, nowMillis)) {
+                    items.addItem(item.id, item.views)
                 }
                 setRemoteAdapter(R.id.widget_sc_list, items.setViewTypeCount(1).build())
             } else {
@@ -400,17 +405,12 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
         }
 
         fun refreshAll(context: Context, snapshot: StatusChatsWidgetSnapshot?) {
-            try {
-                val manager = AppWidgetManager.getInstance(context) ?: return
-                val ids =
-                    manager.getAppWidgetIds(
-                        ComponentName(context, StatusChatsWidgetProvider::class.java),
-                    )
-                if (ids.isEmpty()) return
-                updateWidgets(context, manager, ids, snapshot)
-            } catch (_: RuntimeException) {
-                // Best-effort launcher IPC must never disrupt workspace work or sign-out.
-            }
+            val manager = AppWidgetManager.getInstance(context) ?: return
+            val ids =
+                manager.getAppWidgetIds(
+                    ComponentName(context, StatusChatsWidgetProvider::class.java),
+                )
+            if (ids.isNotEmpty()) updateWidgets(context, manager, ids, snapshot)
         }
     }
 }

@@ -20,19 +20,6 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface ConnectorsApi {
-    @GET("/api/mcp-connectors/tools/form")
-    suspend fun `mcpToolForm`(
-        @Header("Authorization") token: String,
-        @Query("requestId") `queryRequestId`: String,
-        @Query("threadId") `queryThreadId`: String,
-    ): Response<McpToolConfirmation>
-
-    @POST("/api/mcp-connectors/tools/answer")
-    suspend fun `answerMcpToolForm`(
-        @Header("Authorization") token: String,
-        @Body body: McpToolAnswerRequest,
-    ): Response<McpToolCallback>
-
     @GET("/api/connector-catalog/discovery")
     suspend fun `connectorDiscovery`(
         @Header("Authorization") token: String,
@@ -55,6 +42,7 @@ interface ConnectorsApi {
     @GET("/api/connector-account-access")
     suspend fun `memberConnectorOverview`(
         @Header("Authorization") token: String,
+        @Query("directorySlugs") `queryDirectorySlugs`: String? = null,
     ): Response<ConnectorOverview>
 
     @GET("/api/connector-account-access/policies")
@@ -68,13 +56,6 @@ interface ConnectorsApi {
         @Header("Authorization") token: String,
         @Path("connectionId") `pathConnectionId`: String,
         @Body body: ConnectorAccountPolicyRequest,
-    ): Response<ConnectorAccountPolicy>
-
-    @POST("/api/connector-account-access/{connectionId}/approve")
-    suspend fun `approveConnectorAccount`(
-        @Header("Authorization") token: String,
-        @Path("connectionId") `pathConnectionId`: String,
-        @Body body: ApproveConnectorAccountRequest,
     ): Response<ConnectorAccountPolicy>
 
     @GET("/api/connector-permissions")
@@ -221,6 +202,13 @@ interface ConnectorsApi {
         @Path("sessionId") `pathSessionId`: String,
         @Body body: ConnectorExternalCompleteRequest,
     ): Response<ConnectorExternalComplete>
+
+    @GET("/api/connector-sync")
+    suspend fun `syncConnectors`(
+        @Header("Authorization") token: String,
+        @Query("accountsSince") `queryAccountsSince`: Long? = null,
+        @Query("permissionsSince") `queryPermissionsSince`: Long? = null,
+    ): Response<ConnectorSyncPage>
 
     @GET("/api/custom-connectors")
     suspend fun `customConnectors`(
@@ -504,9 +492,13 @@ fun ConnectorAccountInspectQuery.toQueryParameters(): Map<String, String> {
         Json.encodeToJsonElement(ConnectorAccountInspectQuery.serializer(), this) as JsonObject
     require(
         listOf(
-                (value.keys.all { it in setOf("includeReconnectAction") } &&
+                (value.keys.all { it in setOf("includeReconnectAction", "includeSetup") } &&
                     (!value.containsKey("includeReconnectAction") ||
                         value["includeReconnectAction"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "true")
+                        }) &&
+                    (!value.containsKey("includeSetup") ||
+                        value["includeSetup"].let { field ->
                             (field is JsonPrimitive && field.isString && field.content == "true")
                         })),
             )

@@ -109,7 +109,7 @@ mod wasm_client {
     use futures_util::lock::Mutex;
     use iroh::endpoint::{
         Connection, ConnectionError, QuicTransportConfig, ReadError, RecvStream, SendStream,
-        VarInt, presets,
+        VarInt, WriteError, presets,
     };
     use iroh::{
         Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, TransportAddr, Watcher,
@@ -128,20 +128,36 @@ mod wasm_client {
         JsValue::from_str(&message.to_string())
     }
 
-    // Display collapses all ConnectionLost variants to the same string. Keep the
-    // category on this read instead of waiting for the connection to close.
-    fn read_error_cause(error: ReadError) -> &'static str {
+    // Display loses the underlying connection error on reads and writes and
+    // can include peer text on open. Classify it on the failing operation.
+    fn connection_error_cause(error: ConnectionError) -> &'static str {
         match error {
-            ReadError::ConnectionLost(ConnectionError::ApplicationClosed(close)) => {
+            ConnectionError::ApplicationClosed(close) => {
                 super::application_close_cause(close.error_code.into_inner(), &close.reason)
             }
-            ReadError::ConnectionLost(ConnectionError::TimedOut) => "timeout",
-            ReadError::ConnectionLost(ConnectionError::LocallyClosed) => "local_close",
-            ReadError::ConnectionLost(ConnectionError::Reset) => "connection_reset",
-            ReadError::ConnectionLost(_) => "connection_lost",
+            ConnectionError::ConnectionClosed(_) => "peer_aborted",
+            ConnectionError::TimedOut => "timeout",
+            ConnectionError::LocallyClosed => "local_close",
+            ConnectionError::Reset => "connection_reset",
+            _ => "connection_lost",
+        }
+    }
+
+    fn read_error_cause(error: ReadError) -> &'static str {
+        match error {
+            ReadError::ConnectionLost(error) => connection_error_cause(error),
             ReadError::Reset(_) => "stream_reset",
             ReadError::ClosedStream => "closed_stream",
             ReadError::ZeroRttRejected => "zero_rtt_rejected",
+        }
+    }
+
+    fn write_error_cause(error: WriteError) -> &'static str {
+        match error {
+            WriteError::ConnectionLost(error) => connection_error_cause(error),
+            WriteError::Stopped(_) => "stream_stopped",
+            WriteError::ClosedStream => "closed_stream",
+            WriteError::ZeroRttRejected => "zero_rtt_rejected",
         }
     }
 
@@ -198,13 +214,16 @@ mod wasm_client {
             }
             let mut guard = self.send.lock().await;
             let Some(send) = guard.as_mut() else {
-                return Err(js_err("iroh-wasm send stream already closed"));
+                return Err(js_err("iroh-wasm stream write error: closed_stream"));
             };
             self.cancel
                 .run_until_cancelled(send.write_all(&bytes))
                 .await
-                .ok_or_else(|| js_err("stream reset"))?
-                .map_err(|err| js_err(format!("iroh-wasm stream write error: {err}")))
+                .ok_or_else(|| js_err("iroh-wasm stream write error: local_reset"))?
+                .map_err(|err| {
+                    let cause = write_error_cause(err);
+                    js_err(format!("iroh-wasm stream write error: {cause}"))
+                })
         }
 
         /// Half-closes the write side of the QUIC stream (FIN).
@@ -287,11 +306,10 @@ mod wasm_client {
         /// Opens a new native QUIC bidirectional stream.
         #[wasm_bindgen(js_name = openBiStream)]
         pub async fn open_bi_stream(&self) -> Result<WasmIrohBiStream, JsValue> {
-            let (send, recv) = self
-                .conn
-                .open_bi()
-                .await
-                .map_err(|err| js_err(format!("iroh-wasm open_bi failed: {err}")))?;
+            let (send, recv) = self.conn.open_bi().await.map_err(|err| {
+                let cause = connection_error_cause(err);
+                js_err(format!("iroh-wasm open_bi failed: {cause}"))
+            })?;
             Ok(WasmIrohBiStream {
                 cancel: CancellationToken::new(),
                 send: Arc::new(Mutex::new(Some(send))),
@@ -299,10 +317,11 @@ mod wasm_client {
             })
         }
 
-        /// Resolves with a reason string once the QUIC connection closes.
+        /// Report the same bounded cause even if the connection closes before the next stream opens.
         #[wasm_bindgen(js_name = waitClosed)]
         pub async fn wait_closed(&self) -> String {
-            self.conn.closed().await.to_string()
+            let cause = connection_error_cause(self.conn.closed().await);
+            format!("iroh-wasm connection closed: {cause}")
         }
 
         /// Closes the QUIC connection and tears down the ephemeral browser `iroh::Endpoint`.
@@ -386,8 +405,15 @@ mod tests {
             "publication_withdrawn"
         );
         assert_eq!(application_close_cause(403, b"shutdown"), "node_shutdown");
+        assert_eq!(application_close_cause(0, b""), "peer_closed");
+        assert_eq!(application_close_cause(0, b"link closed"), "peer_closed");
+        assert_eq!(application_close_cause(0, b"shutdown"), "peer_closed");
         assert_eq!(
             application_close_cause(403, b"publication_withdrawn"),
+            "peer_closed"
+        );
+        assert_eq!(
+            application_close_cause(403, b"access_revoked"),
             "peer_closed"
         );
         assert_eq!(

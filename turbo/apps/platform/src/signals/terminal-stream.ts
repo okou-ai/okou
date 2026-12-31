@@ -2,18 +2,18 @@ import type {
   NodeTunnelSession,
   NodeTunnelStream,
 } from "@okouai/core/node-tunnel/session";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state, type Command, type State } from "ccstate";
 import { animationFrame } from "signal-timers";
+import type { ITheme } from "ghostty-web";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
+import { terminalTheme$ } from "./terminal-themes.ts";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
   remoteDeviceDirectory$,
   terminalDevice,
 } from "./remote-device-directory.ts";
 import { createResourceMonitor } from "./node-resources.ts";
-import { reverify$ } from "./reverification.ts";
+import { reverifyWithPrompt$ } from "./reverification.ts";
 import {
   detach,
   onRef,
@@ -24,36 +24,56 @@ import {
 
 export const standaloneResources = createResourceMonitor("standalone");
 
-export const revealSession$ = onRef(
-  command((_context, button: HTMLButtonElement, signal: AbortSignal) => {
-    const reveal = () => {
-      button.scrollIntoView({ block: "nearest", inline: "nearest" });
-    };
-    reveal();
-    window.addEventListener("resize", reveal, { signal });
-  }),
-);
+interface TerminalLink {
+  url: URL;
+  x: number;
+  y: number;
+}
+
+interface TerminalSurface {
+  readTheme: () => Required<ITheme>;
+  element: HTMLDivElement;
+  showLink: (link: TerminalLink | null) => void;
+}
 
 export interface TerminalStream {
-  element: HTMLDivElement;
+  surface: TerminalSurface;
   stream: NodeTunnelStream;
   session: NodeTunnelSession;
 }
 
 export type StreamPhase = "connecting" | "disconnected" | "denied";
 
-export function createTerminalStream(
-  target: "agent" | "terminal",
-  location: "standalone" | "sidebar",
-  run$: Command<Promise<void>, [TerminalStream, AbortSignal]>,
-  resetView$: Command<void, [StreamPhase]>,
-) {
-  const reset$ = resetSignal();
-  const resetStream$ = resetSignal();
+function createTerminalLinks() {
+  const link$ = state<TerminalLink | null>(null);
+  return {
+    link$: computed((get) => {
+      return get(link$);
+    }),
+    setLink$: command(({ set }, link: TerminalLink | null) => {
+      set(link$, link);
+    }),
+    dismissLink$: command(({ set }) => {
+      set(link$, null);
+    }),
+  };
+}
+
+function createTerminalElement(host: HTMLDivElement | null) {
+  const element = document.createElement("div");
+  // FitAddon subtracts padding before fitting whole rows. Keep a gap even
+  // when the grid would otherwise fill the height exactly.
+  element.className =
+    "relative flex size-full py-[8px] [&>canvas]:m-auto [&>canvas]:flex-none";
+  host?.append(element);
+  return element;
+}
+
+function createTerminalHost(surface$: State<HTMLDivElement | null>) {
   // A stream owns its screen. React can mount the host before or after the
   // first snapshot, and can replace it without restarting the connection.
   const host$ = state<HTMLDivElement | null>(null);
-  const surface$ = state<HTMLDivElement | null>(null);
+  const { link$, setLink$, dismissLink$ } = createTerminalLinks();
   const mount$ = onRef(
     command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
       set(host$, host);
@@ -66,6 +86,7 @@ export function createTerminalStream(
         () => {
           if (get(host$) === host) {
             set(host$, null);
+            set(dismissLink$);
           }
         },
         { once: true },
@@ -73,17 +94,39 @@ export function createTerminalStream(
     }),
   );
 
+  return {
+    mount$,
+    host$: computed((get) => {
+      return get(host$);
+    }),
+    link$,
+    setLink$,
+    dismissLink$,
+  };
+}
+
+export function createTerminalStream(
+  target: "agent" | "terminal",
+  location: "standalone" | "sidebar",
+  run$: Command<Promise<void>, [TerminalStream, AbortSignal]>,
+  resetView$: Command<void, [StreamPhase]>,
+) {
+  const reset$ = resetSignal();
+  const resetStream$ = resetSignal();
+  const surface$ = state<HTMLDivElement | null>(null);
+  const { mount$, host$, link$, setLink$, dismissLink$ } =
+    createTerminalHost(surface$);
   const connect$ = command(
-    async ({ get, set }, connectionId: string, parent: AbortSignal) => {
+    async (
+      { get, set },
+      connectionId: string,
+      passive: boolean,
+      parent: AbortSignal,
+    ) => {
       parent.throwIfAborted();
       const signal = set(reset$, parent);
-      const element = document.createElement("div");
-      // FitAddon subtracts padding before fitting whole rows. Keep a gap even
-      // when the grid would otherwise fill the height exactly.
-      element.className =
-        "relative flex size-full bg-[#000000] py-[8px] [&>canvas]:m-auto [&>canvas]:flex-none";
+      const element = createTerminalElement(get(host$));
       set(surface$, element);
-      get(host$)?.append(element);
       set(resetView$, "connecting");
       signal.addEventListener(
         "abort",
@@ -98,20 +141,20 @@ export function createTerminalStream(
       let phase: StreamPhase = "disconnected";
       async function open() {
         // Only standalone shells can target a host outside the directory.
-        // Agent links require the same capability and feature switch as the sidebar.
+        // Agent links require the same capability as the sidebar.
         if (target === "agent" || location === "sidebar") {
           const devices = await get(remoteDeviceDirectory$);
           signal.throwIfAborted();
-          const enabled =
-            target === "agent" &&
-            (await get(featureSwitches$))[FeatureSwitchKey.LocalCodingAgents];
-          signal.throwIfAborted();
-          if (!terminalDevice(devices, connectionId, enabled)[target]) {
+          if (!terminalDevice(devices, connectionId)[target]) {
             phase = "denied";
             return;
           }
         }
-        const verified = await set(reverify$, signal);
+        const verified = await set(
+          reverifyWithPrompt$,
+          passive ? "silent" : null,
+          signal,
+        );
         signal.throwIfAborted();
         if (!verified) {
           phase = "denied";
@@ -136,7 +179,19 @@ export function createTerminalStream(
         }
         const owner = set(resetStream$, signal);
         owner.addEventListener("abort", close, { once: true });
-        const reader = set(run$, { element, ...response.body }, owner);
+        const surface: TerminalSurface = {
+          element,
+          readTheme() {
+            return get(terminalTheme$);
+          },
+          showLink(link) {
+            set(setLink$, link);
+          },
+        };
+        owner.addEventListener("abort", () => {
+          set(dismissLink$);
+        });
+        const reader = set(run$, { surface, ...response.body }, owner);
         if (location === "standalone") {
           await Promise.all([
             reader,
@@ -157,12 +212,16 @@ export function createTerminalStream(
 
   return {
     mount$,
+    link$,
+    dismissLink$,
     opened$: computed((get) => {
       return get(surface$) !== null;
     }),
-    open$: command(({ set }, id: string, signal: AbortSignal) => {
-      detach(set(connect$, id, signal), Reason.Daemon);
-    }),
+    open$: command(
+      ({ set }, id: string, signal: AbortSignal, passive?: boolean) => {
+        detach(set(connect$, id, !!passive, signal), Reason.Daemon);
+      },
+    ),
     close$: command(({ get, set }) => {
       if (get(surface$)) {
         set(reset$);
@@ -228,18 +287,43 @@ export function createTerminalInput<T extends { type: string }>() {
   };
 }
 
-async function loadTerminalRuntime() {
-  const { init, Terminal, FitAddon } = await import("ghostty-web");
-  await init();
-  return { Terminal, FitAddon };
+export async function loadTerminalRuntime() {
+  const { Ghostty, Terminal, FitAddon } = await import("ghostty-web");
+  return { Terminal, FitAddon, ghostty: await Ghostty.load() };
 }
 
-// Share initialization (including failures) until the page is reloaded.
+// Shell snapshots share their runtime across redraws.
 export const terminalRuntime$ = computed(loadTerminalRuntime);
 
+// A reattached vt100 screen can retain the printed rows but lose the OSC 8
+// destination. Only offer a link for the user's own full-width selection.
+function selectedTerminalUrl(text: string, cols: number) {
+  if (!/^https?:\/\//iu.test(text) || !text.includes("\n")) {
+    return null;
+  }
+  const lines = text.split("\n");
+  if (
+    lines.some((line, index) => {
+      return (
+        !line ||
+        /\s/u.test(line) ||
+        (index < lines.length - 1 && line.length !== cols) ||
+        (index > 0 && line.includes("://"))
+      );
+    })
+  ) {
+    return null;
+  }
+  return URL.parse(lines.join(""));
+}
+
 function mountScreen(
-  { Terminal, FitAddon }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
-  element: HTMLDivElement,
+  {
+    Terminal,
+    FitAddon,
+    ghostty,
+  }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
+  { element, showLink, readTheme }: TerminalSurface,
   send: (request: TerminalInput) => void,
   {
     controlledId,
@@ -250,10 +334,29 @@ function mountScreen(
   },
   signal: AbortSignal,
 ) {
+  const theme = readTheme();
+  element.style.backgroundColor = theme.background;
   const term = new Terminal({
+    ghostty,
     fontSize: 14,
     cursorBlink: true,
-    theme: { background: "#000000" },
+    theme,
+    // OSC 8 labels and individual printed rows can all point at one URL.
+    linkActivation: "click",
+    onLinkActivate(href, event) {
+      if (!active()) {
+        return;
+      }
+      // Keep Ghostty's modifier shortcut for its allowed protocols.
+      if (event.metaKey || event.ctrlKey) {
+        window.open(href, "_blank", "noopener,noreferrer");
+        return;
+      }
+      const url = URL.parse(href);
+      if (url && (url.protocol === "https:" || url.protocol === "http:")) {
+        showLink({ url, x: event.clientX, y: event.clientY });
+      }
+    },
   });
   signal.addEventListener(
     "abort",
@@ -265,6 +368,32 @@ function mountScreen(
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(element);
+  // Repaint the live buffer and the whole-cell fitting margins together.
+  // A hidden panel can keep its screen while its host is detached.
+  window.addEventListener(
+    "okou-theme-change",
+    () => {
+      const next = readTheme();
+      if (term.options.theme !== next) {
+        term.options.theme = next;
+        element.style.backgroundColor = next.background;
+      }
+    },
+    { signal },
+  );
+  element.addEventListener(
+    "click",
+    (event) => {
+      if (!active() || !term.hasSelection()) {
+        return;
+      }
+      const url = selectedTerminalUrl(term.getSelection(), term.cols);
+      if (url) {
+        showLink({ url, x: event.clientX, y: event.clientY });
+      }
+    },
+    { signal },
+  );
 
   function resize() {
     if (!active()) {
@@ -325,15 +454,18 @@ function mountScreen(
 }
 
 export function createScreen(
-  element: HTMLDivElement,
+  surface: TerminalSurface,
   send: (request: TerminalInput) => void,
   controlledId: () => string | undefined,
   signal: AbortSignal,
 ) {
+  const { element, showLink } = surface;
   let screen: ReturnType<typeof mountScreen> | undefined;
   const active = () => {
     return (
-      !signal.aborted && element.isConnected && !element.closest("[hidden]")
+      !signal.aborted &&
+      element.isConnected &&
+      !element.closest("[hidden], [inert]")
     );
   };
   function resize(focus = false) {
@@ -350,10 +482,11 @@ export function createScreen(
       runtime: Awaited<ReturnType<typeof loadTerminalRuntime>>,
       { cols, rows }: { cols: number; rows: number },
     ) {
+      showLink(null);
       if (!screen) {
         screen = mountScreen(
           runtime,
-          element,
+          surface,
           send,
           { active, controlledId },
           signal,
@@ -365,6 +498,7 @@ export function createScreen(
       screen.term.clear();
     },
     clear() {
+      showLink(null);
       screen?.term.reset();
       screen?.term.clear();
     },

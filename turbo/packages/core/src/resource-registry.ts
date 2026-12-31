@@ -4114,7 +4114,7 @@ const WEBSITE_TEMPLATE_ARCHIVE_SHA256: Record<string, string> = {
   "frame-stack":
     "b00cbbe2a39486545d695986b6d2be2def28916d4d21fc80591c64d326ddaa5a",
   "frosted-scatter":
-    "3aa13240db1b905b8222c3eb7eccacfeec44f93aba30e3f495e0e2f1dc395e58",
+    "d64ee407ac534d0486b4c7199435d6ceb4d7ed6b5505b53d46c73278b1d38b04",
   "gallery-wall":
     "41941dd3c92814efc30a36ec8c4929aecda48335619c8684c2e0d3c3d0cbd1fa",
   "glass-bloom":
@@ -4152,6 +4152,26 @@ const WEBSITE_TEMPLATE_ARCHIVE_SHA256: Record<string, string> = {
     "071c9b9142b93e3d701d77d22431fa02d269df6a51f5ddf1780fc404998e3293",
   "saas-glassline":
     "e67b58084e421d369654303391bc2e6a59a51a67223fd6516f84ff8737391cec",
+  "beauty-pleat":
+    "ff6c1a57bcb91ef736c598a12ffe79c0af876f9cb8f0ae240efe04e55fadd17b",
+  "consumer-penumbra":
+    "a3799e0b47e940cda8bb48245dea094947b1d5b5d1bd60f1984a487467597867",
+  "creator-overprint":
+    "f91f22c184eca0ce68421c7eff18455caf093d83cbe887ce03d8d17f3311d5a6",
+  "health-cadence":
+    "0504cae4b96088c2a7ca15e94ad140fea5ccad21f9d53426a543f7029047a8b5",
+  "hotel-nocturne":
+    "492944c544f96d3837ff4bd1e13d0b7a4c2fbf7a3dce1a1ac1ea43a2441c5d0d",
+  "realestate-loomlight":
+    "198343b3b95f5f364363270b2c32f007b2f7a1ed73f33f745612a743b98d75c4",
+  "realestate-sunprint":
+    "16c2472fd9886edc2ca4d10e7451e67984164799174387fce9cb371dc32e90f6",
+  "restaurant-tideglass":
+    "900a717df80d52e9513f150be3e01ea84df88fc34c76d41cb019bcefd44a9ebc",
+  "saas-beamline":
+    "fa74ae4068f63f5a2073cde608fdab37883ed273399f9e911211363e2bab11f8",
+  "saas-sounding":
+    "7809db4525f9c29e723ad733188e6531224cb8654201c0b9bae5080262e7d213",
   "beauty-mistgallery":
     "7e7ba35324b81ebbb58996fad659016fba91964b7aac04366f4a474b24e090af",
   "consumer-limelight":

@@ -1,0 +1,3 @@
+ALTER TABLE "org_members_metadata" ADD COLUMN "thread_recents_collapsed" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE "org_members_metadata" ADD COLUMN "thread_recents_expanded_rows" smallint DEFAULT 3 NOT NULL;--> statement-breakpoint
+ALTER TABLE "org_members_metadata" ADD CONSTRAINT "chk_org_members_metadata_thread_recents_expanded_rows" CHECK ("org_members_metadata"."thread_recents_expanded_rows" BETWEEN 1 AND 6);

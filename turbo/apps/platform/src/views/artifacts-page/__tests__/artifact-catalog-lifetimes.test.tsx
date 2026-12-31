@@ -1,9 +1,14 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import {
+  artifactSnapshot,
+  serveArtifactDirectory,
+} from "../../../mocks/artifact-snapshot.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
-import { screen, waitFor, within } from "@testing-library/react";
+import { openArtifactCache } from "../../../signals/external/artifact-idb.ts";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
-import { click } from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { waitForAnimationFrame } from "../../../signals/utils.ts";
 import { imageArtifactDetail } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
@@ -44,171 +49,102 @@ function delayedRead() {
   };
 }
 
-test.each([
-  "category switches",
-  "sort reversals",
-  "realtime refreshes",
-] as const)(
-  "The Library keeps the latest first page and cursor after rapid %s",
-  async (change) => {
-    const original = delayedRead();
-    const replacement = delayedRead();
-    let pending: typeof original | undefined = original;
-    const latest = artifact({ title: "Latest launch plan.txt" });
-    const earlier = artifact({
-      id: crypto.randomUUID(),
-      title: "Earlier launch notes.txt",
-    });
-
-    context.mocks.api(
-      artifactCatalogContract.list,
-      async ({ query, respond }) => {
-        const switching = pending === replacement;
-        const images = switching && change === "category switches";
-        expect(query).toStrictEqual({
-          limit: 60,
-          category: images ? "image" : "document",
-          direction: switching && change === "sort reversals" ? "asc" : "desc",
-          keyword: "launch",
-          ...(query.cursor ? { cursor: "earlier" } : {}),
-        });
-        if (pending) {
-          await pending.hold();
-          return respond(200, {
-            artifacts: [
-              images
-                ? artifact({
-                    id: crypto.randomUUID(),
-                    kind: "image",
-                    title: "Old launch sketch.png",
-                  })
-                : artifact({ title: "Outdated launch plan.txt" }),
-            ],
-            nextCursor: "outdated",
-          });
-        }
-        if (query.cursor) {
-          return respond(200, { artifacts: [earlier], nextCursor: null });
-        }
-        return respond(200, { artifacts: [latest], nextCursor: "earlier" });
-      },
-    );
-
-    await setupArtifactCatalogPage(context, {
-      path: "/artifacts?category=document&direction=desc&q=launch",
-    });
-    await screen.findByRole("status", { name: "Loading artifacts" });
-    await waitFor(() => {
-      expect(
-        context.mocks.ably.hasSubscription("artifact:changed"),
-      ).toBeTruthy();
-    });
-
-    const changeQuery = (step: "first" | "second") => {
-      if (change === "category switches") {
-        click(category(step === "second" ? "Documents & PDF" : "Images"));
-      } else if (change === "sort reversals") {
-        click(
-          getButtonByName(
-            step === "second"
-              ? "Created Sort descending"
-              : "Created Sort ascending",
-            getCatalogMain(),
-          ),
-        );
-      } else {
-        context.mocks.ably.trigger("artifact:changed", {
-          artifactId: latest.id,
-        });
+test("A directory refresh survives token renewal and stops when the account changes", async () => {
+  const user = { id: "library-owner", fullName: "Library owner" };
+  const file = artifact({ title: "Private plan.txt" });
+  const pending = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    artifactSyncContract.read,
+    async ({ request, query, respond }) => {
+      const page = artifactSnapshot([file]);
+      if (query.since === undefined) {
+        return respond(200, page);
       }
-    };
+      pending.resolve(request.signal);
+      await release.promise;
+      return respond(200, { ...page, reset: false, upserts: [] });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/artifacts",
+    auth: { user, session: { id: "library-session", token: "original" } },
+  });
+  await findArtifactAction(file.title);
+  window.dispatchEvent(new Event("online"));
+  const request = await pending.promise;
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(user, { id: "library-session", token: "renewed" });
+    clerk.stateChanged();
+  });
+  expect(request.aborted).toBeFalsy();
+  await expect(findArtifactAction(file.title)).resolves.toBeEnabled();
 
-    await original.started;
-    pending = replacement;
-    changeQuery("first");
-    await replacement.started;
-    pending = undefined;
-    changeQuery("second");
-    await findArtifactAction(latest.title);
-
-    // Both obsolete responses arrive late, with the oldest arriving last.
-    await replacement.finish();
-    await original.finish();
-    click(getButtonByName("Load more", getCatalogViewport()));
-    await findArtifactAction(earlier.title);
-    expect(screen.getByText(latest.title)).toBeInTheDocument();
-    expect(
-      screen.queryByText("Outdated launch plan.txt"),
-    ).not.toBeInTheDocument();
-    expect(category("Documents & PDF")).toHaveAttribute(
-      "aria-selected",
-      "true",
+  act(() => {
+    clerk.user(
+      { id: "other", fullName: "Other" },
+      { id: "other-session", token: "new" },
     );
-    expect(new URLSearchParams(location.search).get("direction")).toBe("desc");
-  },
-);
+    clerk.stateChanged();
+  });
+  release.resolve();
+  expect(request.aborted).toBeTruthy();
+  expect(screen.queryByText(file.title)).not.toBeInTheDocument();
+});
 
-test("A delayed Favorites response cannot replace the reopened list", async () => {
+test("A directory-only checkpoint stays readable while Favorites waits for its first snapshot", async () => {
   const reading = delayedRead();
   const plan = artifact({ title: "Work plan.txt" });
   const saved = artifact({
     id: crypto.randomUUID(),
     title: "Updated favorite.txt",
   });
-  const old = { ...saved, title: "Superseded favorite.txt" };
-  let current = old;
-
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [plan], nextCursor: null });
+  const userId = "test-user-123";
+  const orgId = "org_default";
+  const cache = await openArtifactCache({ userId, orgId }, context.signal);
+  await cache.save(undefined, {
+    userId,
+    orgId,
+    throughSeq: 1,
+    rows: [{ artifact: plan, threadId: null }],
   });
-  context.mocks.api(artifactFavoritesContract.list, async ({ respond }) => {
-    const item = current;
-    if (item === old) {
-      await reading.hold();
-    }
-    return respond(200, {
-      favorites: [
-        { artifactId: item.id, createdAt: item.createdAt, artifact: item },
-      ],
-      nextCursor: null,
-    });
+  cache.close();
+  context.mocks.api(artifactSyncContract.read, async ({ query, respond }) => {
+    expect(query.favoritesSince).toBe(-1);
+    await reading.hold();
+    return respond(200, artifactSnapshot([plan, saved], null, [saved.id]));
   });
 
   await setupArtifactCatalogPage(context);
   await findArtifactAction(plan.title);
+  await reading.started;
   const toggle = () => {
     click(getButtonByName("Favorites", getCatalogMain()));
   };
   toggle();
   await screen.findByRole("status", { name: "Loading artifacts" });
-  await reading.started;
-  current = saved;
+  expect(screen.queryByText("No favorites yet")).not.toBeInTheDocument();
   toggle();
   await findArtifactAction(plan.title);
-
-  toggle();
-  await findArtifactAction(saved.title);
   await reading.finish();
-  expect(screen.getByText(saved.title)).toBeVisible();
-  toggle();
-  await findArtifactAction(plan.title);
+  await findArtifactAction(saved.title);
+  expect(screen.getByText(plan.title)).toBeInTheDocument();
   toggle();
   await expect(findArtifactAction(saved.title)).resolves.toBeEnabled();
-  expect(screen.queryByText(old.title)).not.toBeInTheDocument();
-  expect(new URLSearchParams(location.search).get("collection")).toBe(
-    "favorites",
-  );
+  await waitFor(() => {
+    expect(screen.queryByText(plan.title)).not.toBeInTheDocument();
+  });
 });
 
-async function openPreview() {
+async function openSidebarPreview() {
   const image = artifact({ kind: "image", title: "Ridge.png" });
   const note = artifact({ id: crypto.randomUUID(), title: "Trail notes.txt" });
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: [query.category === "document" ? note : image],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    { ...note, category: "document" },
+    { ...image, category: "image" },
+  ]);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(
       200,
@@ -220,7 +156,8 @@ async function openPreview() {
     );
   });
 
-  await setupArtifactCatalogPage(context);
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
+  await setupPage({ context, path: "/artifacts" });
   const trigger = await findArtifactAction(image.title);
   click(trigger);
   const preview = await screen.findByTestId("artifact-sidebar");
@@ -229,7 +166,7 @@ async function openPreview() {
 }
 
 test("An immediate reopen keeps the previous preview's close from stealing focus", async () => {
-  const { trigger, preview, image } = await openPreview();
+  const { trigger, preview, image } = await openSidebarPreview();
   const search = screen.getByRole("searchbox", { name: "Search artifacts" });
   click(getButtonByName("Close artifact", preview));
   click(trigger);
@@ -243,7 +180,7 @@ test("An immediate reopen keeps the previous preview's close from stealing focus
 });
 
 test("Closing a preview focuses the results if its card disappeared after a category change", async () => {
-  const { trigger, preview, note } = await openPreview();
+  const { trigger, preview, note } = await openSidebarPreview();
   click(category("Documents & PDF"));
   await findArtifactAction(note.title);
   expect(trigger).not.toBeInTheDocument();

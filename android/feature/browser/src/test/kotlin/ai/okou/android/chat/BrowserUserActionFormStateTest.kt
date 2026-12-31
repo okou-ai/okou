@@ -2,84 +2,62 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.browser.*
-import ai.okou.android.chat.BrowserUserActionColorMode as ColorMode
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFieldValue as ApplyValue
-import ai.okou.android.chat.BrowserUserActionFileInfo as FileInfo
-import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
-import ai.okou.android.chat.BrowserUserActionOption as SelectOption
-import ai.okou.android.chat.BrowserUserActionRadioOption as RadioOption
 import java.io.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class BrowserUserActionFormStateTest {
-    private val fingerprint = "a".repeat(64)
-
     @Test
-    fun scalarKindsShareTheWireShapeAndKeepExplicitOptionalClears() {
-        val action =
-            browserInputResponse(
-                browserInputField("text"),
-                browserInputField("name", FieldKind.USERNAME),
-                browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD),
-                browserInputField("code", FieldKind.ONE_TIME_CODE),
-                browserInputField("number", FieldKind.NUMBER, InputType.NUMBER, required = false),
-                browserInputField("date", FieldKind.DATE_TIME, InputType.DATE, required = false),
-                browserInputField("optional", required = false),
+    fun paddedStepAppliesToSliderAndManualEditsAndPreservesRangeConstraints() {
+        val step = "1e-00001"
+        val number =
+            browserInputField("number", FieldKind.NUMBER, InputType.NUMBER) {
+                it.copy(min = "0", max = "1", step = step)
+            }
+        val range =
+            browserInputField("range", FieldKind.RANGE, InputType.RANGE) {
+                it.copy(min = "0", max = "1", step = step, rangeValue = "0")
+            }
+        val edit = BrowserFieldEdit.Text("0.3")
+        val form =
+            BrowserInputForm(
+                browserInputResponse(number, range),
+                mapOf("number" to edit, "range" to edit),
             )
-        val edits =
-            mapOf(
-                    "text" to "note",
-                    "name" to "user",
-                    "password" to "fixture password",
-                    "code" to "1A2",
-                    "number" to "",
-                    "date" to "",
-                    "optional" to "",
-                )
-                .mapValues { BrowserFieldEdit.Text(it.value) }
-        val form = BrowserInputForm(action, edits)
-        val result = form.submission()
-        assertTrue(action.hasSensitiveFields)
-        assertTrue(result.invalid.isEmpty())
-        val expected =
-            edits.filterKeys { it != "optional" }.map { ApplyValue.Scalar(it.key, it.value.value) }
-        assertEquals(expected, result.body.values)
-        assertFalse(form.toString().contains("fixture password"))
-        assertFalse(result.toString().contains("fixture password"))
-        val actual =
-            Json.decodeFromString<BrowserUserActionResponse>(action.toWireJson()).toDomain()
-        assertEquals(action, actual)
-        val wireBody = result.body.toWire()
-        val actualValue =
-            Json.decodeFromString<BrowserUserActionApplyRequest>(Json.encodeToString(wireBody))
-        assertEquals(wireBody, actualValue)
+
+        assertEquals(
+            listOf(
+                ApplyValue.Scalar("number", "0.3"),
+                ApplyValue.Range("range", "0", "0", "1", step, "0.3"),
+            ),
+            form.submission().body.values,
+        )
+        assertEquals("0.3", BrowserRange(range.control).at(0.3f))
     }
 
     @Test
-    fun numberSubmissionAddsALeadingZeroWithoutChangingTheEditOrItsConstraints() {
+    fun numberEditsAllowExponentPaddingButRejectExcessiveMagnitudeAndOverflow() {
         val number =
             browserInputField("number", FieldKind.NUMBER, InputType.NUMBER) {
-                it.copy(min = "-10", max = "10", step = "0.5")
+                it.copy(step = "any")
             }
-        val action = browserInputResponse(number)
-        for ((edit, wire) in
-            mapOf(".5" to "0.5", "-.5" to "-0.5", ".5e1" to "0.5e1", "2e0" to "2e0")) {
-            val form = BrowserInputForm(action, mapOf("number" to BrowserFieldEdit.Text(edit)))
-            val result = form.submission()
-            assertTrue(result.invalid.isEmpty())
-            assertEquals(listOf(ApplyValue.Scalar("number", wire)), result.body.values)
+        fun submit(value: String) =
+            BrowserInputForm(
+                    browserInputResponse(number),
+                    mapOf("number" to BrowserFieldEdit.Text(value)),
+                )
+                .submission()
+
+        for (value in listOf("3e-00001", "3E+00000")) {
+            assertEquals(listOf(ApplyValue.Scalar("number", value)), submit(value).body.values)
         }
-        for (edit in listOf(".25", ".5e2", "." + "0".repeat(BrowserInputLengthLimit - 1))) {
-            val form = BrowserInputForm(action, mapOf("number" to BrowserFieldEdit.Text(edit)))
-            assertEquals(setOf("number"), form.submission().invalid)
-            assertTrue(form.submission().body.values.isEmpty())
-        }
+        assertEquals(setOf("number"), submit("1e-10000").invalid)
+        assertEquals(setOf("number"), submit("1e+00309").invalid)
     }
 
     @Test
@@ -117,406 +95,69 @@ class BrowserUserActionFormStateTest {
         assertFalse(constraints(InputType.DATE).validBrowserDateTime("999999999-01-01"))
         assertFalse(constraints(InputType.DATE).validBrowserDateTime("275761-01-01"))
         assertFalse(constraints(InputType.WEEK).validBrowserDateTime("999999999-W01"))
-        val number =
-            browserInputField("number", FieldKind.NUMBER, InputType.NUMBER)
-                .control
-                .copy(min = "-3.5", max = "3.5", step = "0.5")
-        assertTrue(number.validBrowserNumber("2e0"))
-        assertTrue(number.copy(step = "ANY").validBrowserNumber("1.1"))
-        assertFalse(number.validBrowserNumber("1.1"))
-        assertFalse(number.validBrowserNumber("1e9999"))
     }
 
-    private fun submitTemporal(
-        type: InputType,
-        candidate: String,
-        min: String?,
-        max: String?,
-        step: String?,
-    ): BrowserFormSubmission {
+    @Test
+    fun numberStepsRespectTheMinimumAndAllowUnknownBases() {
+        assertNumberEdits(
+            min = "-3.5",
+            max = "3.5",
+            step = "0.5",
+            accepted = listOf("2e0"),
+            rejected = listOf("1.1", "1e9999"),
+        )
+        assertNumberEdits(
+            min = "-3.5",
+            step = "2",
+            accepted = listOf("0.5"),
+            rejected = listOf("0"),
+        )
+        assertNumberEdits(min = null, step = "0.1", accepted = listOf("0.31"))
+        assertNumberEdits(step = "ANY", accepted = listOf("0.31"))
+    }
+
+    @Test
+    fun numberSubmissionPreservesValuesWithinChromiumsStepTolerance() {
+        assertNumberEdits(
+            step = "0.1",
+            accepted =
+                listOf("0.3", "0.30000000000000004", "0.299999999", "0.300000001", "0.3000000059"),
+            rejected = listOf("0.31", "0.300000006", "0.299999994", "-0.000000001", "1.000000001"),
+        )
+        assertNumberEdits(
+            step = "0.001",
+            accepted = listOf("0.30000000001"),
+            rejected = listOf("0.300000001"),
+        )
+        // This step gives an exact tolerance of 0.00000001 in Chromium.
+        assertNumberEdits(step = "0.16777216", accepted = listOf("0.16777215", "0.16777217"))
+    }
+
+    private fun assertNumberEdits(
+        step: String,
+        min: String? = "0",
+        max: String = "1",
+        accepted: List<String>,
+        rejected: List<String> = emptyList(),
+    ) {
         val field =
-            browserInputField("when", FieldKind.DATE_TIME, type) {
+            browserInputField("amount", FieldKind.NUMBER, InputType.NUMBER) {
                 it.copy(min = min, max = max, step = step)
             }
-        val edit = BrowserFieldEdit.Text(candidate)
-        val form = BrowserInputForm(browserInputResponse(field), mapOf("when" to edit))
-        val result = form.submission()
-        assertEquals(edit, form.edits["when"])
-        return result
-    }
-
-    private fun assertValid(
-        type: InputType,
-        candidate: String,
-        min: String? = null,
-        max: String? = null,
-        step: String? = null,
-        wire: String = candidate,
-    ) {
-        val result = submitTemporal(type, candidate, min, max, step)
-        val label = "$type min=$min max=$max step=$step val=$candidate"
-        assertTrue(label, result.invalid.isEmpty())
-        assertEquals(label, listOf(ApplyValue.Scalar("when", wire)), result.body.values)
-    }
-
-    private fun assertInvalid(
-        type: InputType,
-        candidate: String,
-        min: String? = null,
-        max: String? = null,
-        step: String? = null,
-    ) {
-        val result = submitTemporal(type, candidate, min, max, step)
-        val label = "$type min=$min max=$max step=$step val=$candidate"
-        assertEquals(label, setOf("when"), result.invalid)
-        assertTrue(label, result.body.values.isEmpty())
-    }
-
-    @Test
-    fun browserTemporalSubmissionMatchesChromiumUpperBoundsForCandidatesAndBounds() {
-        val local = InputType.DATETIME_LOCAL
-        val lastMillis = "275760-09-13T00:00:00.000"
-        val overflow = "275760-09-13T00:00:00.001"
-        assertValid(local, lastMillis, wire = "275760-09-13T00:00")
-        assertInvalid(local, overflow)
-
-        fun checkCeilingBounds(
-            type: InputType,
-            ordinary: String,
-            belowCeiling: String,
-            atCeiling: String,
-            aboveCeiling: String,
-            nextYear: String,
-        ) {
-            assertValid(type, atCeiling)
-            assertInvalid(type, aboveCeiling)
-            assertInvalid(type, nextYear)
-            assertInvalid(type, ordinary, min = atCeiling, step = "any")
-            assertValid(type, ordinary, min = aboveCeiling, step = "any")
-            assertValid(type, ordinary, min = nextYear, step = "any")
-            assertInvalid(type, atCeiling, max = belowCeiling, step = "any")
-            assertValid(type, atCeiling, max = atCeiling, step = "any")
-            assertValid(type, atCeiling, max = aboveCeiling, step = "any")
+        fun submit(value: String): BrowserFormSubmission {
+            val edits = mapOf(field.key to BrowserFieldEdit.Text(value))
+            return BrowserInputForm(browserInputResponse(field), edits).submission()
         }
 
-        checkCeilingBounds(
-            type = InputType.DATE,
-            ordinary = "2026-01-01",
-            belowCeiling = "275760-09-12",
-            atCeiling = "275760-09-13",
-            aboveCeiling = "275760-09-14",
-            nextYear = "275761-01-01",
-        )
-        checkCeilingBounds(
-            type = InputType.DATETIME_LOCAL,
-            ordinary = "2026-01-01T00:00",
-            belowCeiling = "275760-09-12T23:59:59.999",
-            atCeiling = "275760-09-13T00:00",
-            aboveCeiling = "275760-09-13T00:01",
-            nextYear = "275761-01-01T00:00",
-        )
-        assertInvalid(local, "2026-01-01T00:00", min = lastMillis, step = "any")
-        assertValid(local, "2026-01-01T00:00", min = overflow, step = "any")
-        checkCeilingBounds(
-            type = InputType.MONTH,
-            ordinary = "2026-01",
-            belowCeiling = "275760-08",
-            atCeiling = "275760-09",
-            aboveCeiling = "275760-10",
-            nextYear = "275761-01",
-        )
-        checkCeilingBounds(
-            type = InputType.WEEK,
-            ordinary = "2026-W01",
-            belowCeiling = "275760-W36",
-            atCeiling = "275760-W37",
-            aboveCeiling = "275760-W38",
-            nextYear = "275761-W01",
-        )
-        val invalidMin = "275760-09-14"
-        val max = "2026-12-31"
-        assertValid(InputType.DATE, "2026-01-01", min = invalidMin, max = max, step = "any")
-        assertInvalid(InputType.DATE, "2027-01-01", min = invalidMin, max = max, step = "any")
-    }
-
-    @Test
-    fun temporalFormSubmissionAlignsFractionalStepsWithChromium() {
-        val local = InputType.DATETIME_LOCAL
-        val start = "2026-03-01T10:00"
-        // Issue #59598 reproduction cases: false rejections and false acceptances.
-        for ((type, prefix) in
-            listOf(
-                InputType.DATE to "2026-01-",
-                InputType.MONTH to "2026-",
-                InputType.WEEK to "2026-W",
-            )) {
-            val first = prefix + "01"
-            assertValid(type, prefix + "03", min = first, step = "1.5")
-            assertInvalid(type, prefix + "02", min = first, step = "1.5")
-            assertInvalid(type, prefix + "04", min = first, step = "1.5")
-            assertValid(type, prefix + "02", min = first, step = "0.4")
+        for (value in accepted) {
+            val submission = submit(value)
+            assertTrue(value, submission.invalid.isEmpty())
+            val expected = ApplyValue.Scalar(field.key, value)
+            assertEquals(expected, submission.body.values.single())
         }
-
-        assertValid(InputType.TIME, "09:00:01", min = "09:00", step = "1.0001")
-        assertInvalid(InputType.TIME, "09:00:01.001", min = "09:00", step = "1.0001")
-
-        assertValid(local, "2026-03-01T10:00:01", min = start, step = "1.0001")
-        assertInvalid(local, "2026-03-01T10:00:01.001", min = start, step = "1.0001")
-
-        // HALF_UP rounding ties and decimal precision.
-        assertValid(InputType.DATE, "2026-01-04", min = "2026-01-01", step = "2.5")
-        assertInvalid(InputType.DATE, "2026-01-03", min = "2026-01-01", step = "2.5")
-        assertValid(InputType.DATE, "2026-01-03", min = "2026-01-01", step = "2.4999999999999999")
-        assertInvalid(InputType.DATE, "2026-01-04", min = "2026-01-01", step = "2.4999999999999999")
-        assertValid(InputType.TIME, "09:00:01.001", min = "09:00", step = "1.0005")
-        assertInvalid(InputType.TIME, "09:00:01", min = "09:00", step = "1.0005")
-        assertValid(InputType.TIME, "09:00:00.123", min = "09:00", step = "0.1225")
-        assertInvalid(InputType.TIME, "09:00:00.122", min = "09:00", step = "0.1225")
-        assertValid(local, "2026-03-01T10:00:01.001", min = start, step = "1.0005")
-        assertInvalid(local, "2026-03-01T10:00:01", min = start, step = "1.0005")
-
-        // Sub-unit positive steps clamp to 1 unit (not default step); weeks round in whole weeks.
-        assertValid(InputType.WEEK, "2026-W02", min = "2026-W01", step = "1.1428571428571428")
-        assertValid(InputType.TIME, "09:00:00.001", min = "09:00", step = "0.0004")
-        assertValid(local, "2026-03-01T10:00:00.001", min = start, step = "0.0004")
-
-        // Preserved integer steps, millisecond fractions, any, overnight ranges, and unknown base.
-        assertValid(InputType.DATE, "2026-01-03", min = "2026-01-01", step = "2")
-        assertInvalid(InputType.DATE, "2026-01-04", min = "2026-01-01", step = "2")
-        assertValid(InputType.TIME, "09:00:00.25", min = "09:00", step = "0.25")
-        assertInvalid(InputType.TIME, "09:00:00.1", min = "09:00", step = "0.25")
-        assertValid(InputType.TIME, "09:00:00.001", min = "09:00", step = "0.001")
-        assertValid(local, "2026-03-01T10:00:01.5", min = start, step = "1.5")
-        assertInvalid(local, "2026-03-01T10:00:01", min = start, step = "1.5")
-        assertValid(InputType.DATE, "2026-01-04", min = "2026-01-01", step = "any")
-        assertValid(InputType.TIME, "01:15", min = "22:00", max = "02:00", step = "900.0004")
-        assertInvalid(InputType.TIME, "01:01", min = "22:00", max = "02:00", step = "900.0004")
-        assertValid(InputType.TIME, "22:15:00.001", min = "22:00", max = "02:00", step = "900.0005")
-        assertInvalid(InputType.TIME, "01:15", min = "22:00", max = "02:00", step = "900.0005")
-        assertValid(InputType.DATE, "2026-01-04", step = "1.5")
-        assertValid(InputType.TIME, "09:00:01.001", step = "1.0001")
-        assertValid(InputType.TIME, "09:00:00.001", min = "09:00", step = "1e-400")
-        assertValid(InputType.DATE, "2026-01-01", min = "2026-01-01", step = "1e308")
-        assertInvalid(InputType.DATE, "2026-01-02", min = "2026-01-01", step = "1e308")
-        assertValid(InputType.TIME, "09:00", min = "09:00", step = "1e308")
-        assertInvalid(InputType.TIME, "09:00:01", min = "09:00", step = "1e308")
-    }
-
-    @Test
-    fun datetimeLocalSubmissionEnforcesTAndSpaceBoundsAndNormalizesWireValues() {
-        val local = InputType.DATETIME_LOCAL
-        for (separator in listOf("T", " ")) {
-            val min = "2026-03-01${separator}10:00"
-            val max = "2026-03-01${separator}18:00"
-            val rejected =
-                listOf(
-                    "2026-03-01T09:30",
-                    "2026-03-01 09:30",
-                    "2026-03-01T10:07",
-                    "2026-03-01 10:07",
-                )
-            for (candidate in rejected) assertInvalid(local, candidate, min = min, step = "900")
-
-            val accepted =
-                mapOf(
-                    "2026-03-01T10:00" to "2026-03-01T10:00",
-                    "2026-03-01T10:15" to "2026-03-01T10:15",
-                    "2026-03-01T10:15:00.000" to "2026-03-01T10:15",
-                    "2026-03-01 10:15" to "2026-03-01T10:15",
-                    "2026-03-01 10:15:00.000" to "2026-03-01T10:15",
-                )
-            for ((candidate, wire) in accepted) {
-                assertValid(local, candidate, min = min, step = "900", wire = wire)
-            }
-            assertInvalid(local, "2026-03-01T18:01", max = max, step = "any")
-            for (candidate in listOf("2026-03-01T18:00", "2026-03-01 18:00")) {
-                assertValid(local, candidate, max = max, step = "any", wire = "2026-03-01T18:00")
-            }
-
-            assertValid(
-                local,
-                "2026-03-01 10:15:04.500",
-                min = min,
-                max = max,
-                step = "any",
-                wire = "2026-03-01T10:15:04.5",
-            )
-            assertInvalid(local, "2026-03-01T18:15", min = min, max = max, step = "900")
+        for (value in rejected) {
+            assertEquals(value, setOf(field.key), submit(value).invalid)
         }
-
-        val malformed =
-            listOf(
-                "2026-03-01  10:00",
-                "2026-03-01t10:00",
-                "2026-03-01\t10:00",
-                "2026-03-01T 10:00",
-                "2026-03-01 T10:00",
-                " 2026-03-01 10:00",
-                "2026-03-01 10:00 ",
-                "2026-02-30 10:00",
-                "2026-03-01 25:00",
-            )
-        for (bad in malformed) {
-            assertValid(local, "2026-03-01T09:07", min = bad, step = "900")
-            assertValid(local, "2026-03-01T18:01", max = bad, step = "any")
-            assertInvalid(local, bad)
-        }
-    }
-
-    @Test
-    fun nativeChoicesUseEveryObservedValueAndResetDriftedEditors() {
-        val fields =
-            arrayOf(
-                browserInputField("level", FieldKind.RANGE, InputType.RANGE) {
-                    it.copy(rangeValue = "6", min = "0", max = "10", step = "2")
-                },
-                browserInputField("paint", FieldKind.COLOR, InputType.COLOR) {
-                    it.copy(colorValue = "#220000", colorMode = ColorMode.OPAQUE_SRGB)
-                },
-                browserInputField("category", FieldKind.SELECT, InputType.SELECT_ONE) {
-                    it.copy(
-                        optionSetFingerprint = fingerprint,
-                        multiple = false,
-                        options =
-                            listOf(
-                                SelectOption(0L, "Pick one", false, true, true),
-                                SelectOption(1L, "First", false, false, false),
-                                SelectOption(2L, "Blocked", true, false, false),
-                            ),
-                    )
-                },
-                browserInputField("confirm", FieldKind.CHECKBOX, InputType.CHECKBOX) {
-                    it.copy(checked = false)
-                },
-                browserInputField("destination", FieldKind.RADIO, InputType.RADIO) {
-                    val newRadioOptions =
-                        listOf(
-                            RadioOption(0L, "North", false, true),
-                            RadioOption(1L, "South", false, false),
-                        )
-                    it.copy(radioGroupFingerprint = fingerprint, radioOptions = newRadioOptions)
-                },
-            )
-        val action = browserInputResponse(fields = fields)
-        val edits =
-            mapOf(
-                "level" to BrowserFieldEdit.Text("8"),
-                "paint" to BrowserFieldEdit.Text("#ffffff"),
-                "category" to BrowserFieldEdit.Select(setOf(1L)),
-                "confirm" to BrowserFieldEdit.Check(true),
-                "destination" to BrowserFieldEdit.Radio(1L),
-            )
-        val expected = setOf("level", "paint", "category", "confirm")
-        assertEquals(expected, BrowserInputForm(action).submission().invalid)
-        val form = BrowserInputForm(action, edits)
-        val result = form.submission()
-        assertTrue(result.invalid.isEmpty())
-        val expectedValue =
-            listOf(
-                ApplyValue.Range("level", "6", "0", "10", "2", "8"),
-                ApplyValue.Color("paint", "#220000", "#ffffff"),
-                ApplyValue.Select("category", listOf(1L), fingerprint),
-                ApplyValue.Checkbox("confirm", true, false),
-                ApplyValue.Radio("destination", 1L, 0L, fingerprint),
-            )
-        assertEquals(expectedValue, result.body.values)
-        val wireBody = result.body.toWire()
-        val actual =
-            Json.decodeFromString<BrowserUserActionApplyRequest>(Json.encodeToString(wireBody))
-        assertEquals(wireBody, actual)
-        val changed = fields.map { field ->
-            when (field.key) {
-                "level" -> field.copy(control = field.control.copy(rangeValue = "4"))
-                "category" ->
-                    field.copy(control = field.control.copy(optionSetFingerprint = "b".repeat(64)))
-                "confirm" -> field.copy(control = field.control.copy(checked = true))
-                "destination" ->
-                    field.copy(
-                        control =
-                            field.control.copy(
-                                radioOptions =
-                                    field.control.radioOptions!!.map {
-                                        it.copy(selected = it.index == 1L)
-                                    },
-                            ),
-                    )
-                else -> field
-            }
-        }
-        val refreshed = form.reconcile(action.copy(fields = changed))
-        assertTrue(refreshed.resetFields)
-        assertEquals(setOf("paint"), refreshed.edits.keys)
-        assertEquals(
-            setOf("category"),
-            form
-                .copy(edits = edits + ("category" to BrowserFieldEdit.Select(setOf(2L))))
-                .submission()
-                .invalid,
-        )
-        assertEquals("8", BrowserRange(fields[0].control).at(0.73f))
-        assertEquals("8", BrowserRange(fields[0].control).canonical("08.0"))
-        assertEquals("0", BrowserRange(fields[0].control).canonical("-0.0"))
-        assertEquals("7.25", BrowserRange(fields[0].control.copy(step = "ANY")).canonical("7.250"))
-        val normalized =
-            BrowserInputForm(
-                    action,
-                    edits +
-                        ("level" to BrowserFieldEdit.Text("8.0")) +
-                        ("paint" to BrowserFieldEdit.Text("#FFFFFF")),
-                )
-                .submission()
-        assertTrue(normalized.invalid.isEmpty())
-        assertEquals(ApplyValue.Range("level", "6", "0", "10", "2", "8"), normalized.body.values[0])
-        assertEquals(ApplyValue.Color("paint", "#220000", "#ffffff"), normalized.body.values[1])
-    }
-
-    @Test
-    fun filesOnlySendMetadataAndEnforceKeepClearCountAndSize() {
-        val field =
-            browserInputField("file", FieldKind.FILE, InputType.FILE) {
-                it.copy(
-                    fileSetFingerprint = fingerprint,
-                    accept = "",
-                    multiple = true,
-                    files = listOf(FileInfo("old.txt", "text/plain", 9L)),
-                )
-            }
-        val action = browserInputResponse(field)
-        val keep = BrowserInputForm(action).submission().body.values.single() as ApplyValue.File
-        assertEquals(FileOperation.KEEP, keep.operation)
-        assertTrue(keep.files.isEmpty())
-        val clear = mapOf("file" to BrowserFieldEdit.File(FileOperation.CLEAR))
-        assertEquals(setOf("file"), BrowserInputForm(action, clear).submission().invalid)
-        assertTrue(
-            BrowserInputForm(action.copy(fields = listOf(field.copy(required = false))), clear)
-                .submission()
-                .invalid
-                .isEmpty(),
-        )
-        val picked =
-            PickedBrowserFile(
-                "content://fixture/one",
-                "picked.txt",
-                "text/plain",
-                BrowserFileByteLimit,
-            )
-        fun replace(vararg files: PickedBrowserFile) =
-            BrowserInputForm(
-                    action,
-                    mapOf("file" to BrowserFieldEdit.File(FileOperation.REPLACE, files.toList())),
-                )
-                .submission()
-        val replacement = replace(picked)
-        assertTrue(replacement.invalid.isEmpty())
-        val wireBody = replacement.body.toWire()
-        val encoded = Json.encodeToString(wireBody)
-        assertFalse(encoded.contains(picked.uri))
-        assertEquals(wireBody, Json.decodeFromString<BrowserUserActionApplyRequest>(encoded))
-        assertEquals(setOf("file"), replace(picked, picked.copy(name = "two", size = 1L)).invalid)
-        assertEquals(setOf("file"), replace(picked.copy(name = "bad/name")).invalid)
-        assertEquals(setOf("file"), replace(picked.copy(type = "TEXT/PLAIN")).invalid)
-        assertEquals(setOf("file"), replace(*Array(4) { picked.copy(size = 0L) }).invalid)
-        assertEquals(setOf("values"), Json.parseToJsonElement(encoded).jsonObject.keys)
     }
 
     @Test

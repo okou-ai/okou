@@ -1,3 +1,8 @@
+import { confirmMailAction } from "../../okou-page/__tests__/chat-capability-mail-test-helpers.ts";
+import {
+  mockReview,
+  reviewId,
+} from "../../okou-page/__tests__/chat-action-fixture.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
@@ -10,7 +15,7 @@ import {
 } from "@okouai/api-contracts/contracts/mail";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { desktop } from "../../okou-page/__tests__/desktop-chat-test-helpers.ts";
 
 import {
@@ -32,7 +37,13 @@ import {
 
 const context = testContext();
 const DRAFT_ID = "a0000000-0000-4000-a000-000000000f01";
-const DRAFT_PATH = `/mail/drafts/${DRAFT_ID}`;
+const DRAFT_PATH = "/actions/" + reviewId;
+beforeEach(() => {
+  mockReview(context, {
+    actionType: "email.review",
+    arguments: { draftId: DRAFT_ID },
+  });
+});
 const TIMESTAMP = "2026-11-20T08:00:00.000Z";
 const UNAVAILABLE = "This email is no longer available.";
 
@@ -159,6 +170,7 @@ test("Sending from the standalone page shows the sent email on the same URL", as
   await expect(screen.findByText("Budget review")).resolves.toBeInTheDocument();
 
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
 
   await waitFor(() => {
     expect(button("Send")).toBeUndefined();
@@ -286,6 +298,7 @@ test("Deleting from the standalone page removes the email without opening a chat
   await expect(screen.findByText("Budget review")).resolves.toBeInTheDocument();
 
   click(await findEnabledButton("Delete"));
+  await confirmMailAction(false);
 
   await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
   expect(screen.queryByText("Budget review")).not.toBeInTheDocument();
@@ -308,6 +321,7 @@ test("An uncertain Outlook send offers a status check without resending", async 
   await expect(screen.findByText("Budget review")).resolves.toBeInTheDocument();
 
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
 
   await expect(
     screen.findByText(
@@ -337,7 +351,10 @@ test("An inaccessible mail link cannot expose email actions", async () => {
 
   await setupPage({
     context,
-    path: "/mail/drafts/a0000000-0000-4000-a000-000000000f07",
+    path: mockReview(context, {
+      actionType: "email.review",
+      arguments: { draftId: "a0000000-0000-4000-a000-000000000f07" },
+    }),
   });
 
   await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
@@ -651,6 +668,7 @@ test.each(["expired", "edited"])(
     });
     await openReviewedPage();
     click(await findEnabledButton("Send"));
+    await confirmMailAction();
     if (scenario === "expired") {
       click(await findEnabledButton("Allow once"));
     }
@@ -686,6 +704,7 @@ test.each(["expired", "edited"])(
         : [{ messageId: "message-budget" }],
     );
     click(send);
+    await confirmMailAction();
     await screen.findByText("Approve the new send?");
     expect(writes.at(-1)).toStrictEqual({
       messageId: scenario === "edited" ? "updated-revision" : "message-budget",
@@ -715,6 +734,7 @@ test("retrying a failed Gmail refresh only reads the draft", async () => {
   });
   await openReviewedPage();
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
   await screen.findByText(
     "The email wasn’t sent and the draft couldn’t be refreshed.",
   );
@@ -740,6 +760,7 @@ test("a missing draft replaces the rejected preview instead of offering a retry"
   });
   await openDraftPage();
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
   await screen.findByText(UNAVAILABLE);
   expect(screen.queryByText("Budget review")).not.toBeInTheDocument();
   expect(button("Send")).toBeUndefined();
@@ -770,6 +791,7 @@ test("a stale send cannot reuse read access or turn a fresh read into a send", a
   });
   await openReviewedPage();
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
   await screen.findByText(
     "Your email wasn’t sent. Google needs your permission to refresh the draft.",
   );
@@ -796,6 +818,7 @@ test.each([
   });
   await openReviewedPage();
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
   await waitFor(() => {
     expect(sentry.reports).toContainEqual(
       expect.objectContaining({
@@ -835,6 +858,7 @@ test("a Gmail reply with no files has no attachment section before sending, afte
   await screen.findByText("Approved, thank you.");
   expect(button("Load attachments")).toBeUndefined();
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
   await screen.findByText("Sent");
   expect(button("Load attachments")).toBeUndefined();
   expect(screen.queryByText("No attachments")).not.toBeInTheDocument();
@@ -1322,6 +1346,7 @@ test.each(["revision", "mode", "outlook"] as const)(
       return;
     }
     click(await findEnabledButton("Move to Trash"));
+    await confirmMailAction(false);
     click(await findEnabledButton("Deny"));
     await findEnabledButton("Move to Trash");
     expect(writes).toStrictEqual(["replacement-id", "replacement-id"]);
@@ -1353,6 +1378,7 @@ test.each([
     });
     await openDraftPage();
     click(await findEnabledButton("Move to Trash"));
+    await confirmMailAction(false);
     if (code === "GMAIL_REVIEW_STALE") {
       click(await findEnabledButton("Allow once"));
     }
@@ -1406,8 +1432,10 @@ test("a declined Gmail move stays editable and only a confirmed move shows Trash
   });
   await openDraftPage();
   click(await findEnabledButton("Move to Trash"));
+  await confirmMailAction(false);
   click(await findEnabledButton("Deny"));
   click(await findEnabledButton("Move to Trash"));
+  await confirmMailAction(false);
   click(await findEnabledButton("Allow once"));
   await expect(screen.findByText("Moved to Trash")).resolves.toBeVisible();
   expect(calls).toHaveLength(4);

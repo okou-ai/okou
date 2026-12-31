@@ -56,84 +56,6 @@ internal class WorkflowRepositoryTest {
     }
 
     @Test
-    fun catalogRefreshPublishesNewCommandsWhileRecentsArePending() = runTest {
-        val history = SuspendGate()
-        var commands = listOf(review)
-        var recentReads = 0
-        val loaded =
-            withCatalog(
-                read = { commands },
-                recent = {
-                    recentReads++
-                    history.hold()
-                    confirmed
-                },
-            ) { catalog ->
-                completeOnExit(history.release) {
-                    history.started.await()
-                    assertEquals(
-                        ComposerWorkflowSnapshot(commands, emptyList()),
-                        catalog.state.value.snapshot,
-                    )
-
-                    commands = workflows
-                    catalog.refresh()
-                    val refreshed = catalog.state.first { it.snapshot?.workflows == workflows }
-                    assertEquals(emptyList<String>(), refreshed.snapshot?.recent)
-                }
-            }
-        assertEquals(1, recentReads)
-        assertEquals(ComposerWorkflowSnapshot(workflows, confirmed), loaded.snapshot)
-    }
-
-    @Test
-    fun recordsAnUncachedCommandUsingTheRefreshAlreadyInFlight() = runTest {
-        // Snapshot persisted when the catalog serialized generated API rows directly.
-        file.writeText(
-            """
-            {
-              "workflows": [{"id":"review","name":"review-changes","displayName":null,"description":null}],
-              "recent": ["review"]
-            }
-            """
-                .trimIndent(),
-        )
-        val refresh = SuspendGate()
-        val writes = mutableListOf<List<String>>()
-        var reads = 0
-        val loaded =
-            withCatalog(
-                read = {
-                    reads++
-                    refresh.hold()
-                    workflows
-                },
-                recent = { throw AssertionError("Recording already supplies the recent order") },
-                record = { ids ->
-                    writes += ids
-                    ids + confirmed
-                },
-            ) { catalog ->
-                completeOnExit(refresh.release) {
-                    refresh.started.await()
-                    assertEquals(
-                        ComposerWorkflowSnapshot(listOf(review), confirmed),
-                        catalog.state.value.snapshot,
-                    )
-                    catalog.recordUse(setOf(release.name))
-                    runCurrent()
-                }
-            }
-        assertEquals(1, reads)
-        assertEquals(listOf(listOf(release.id)), writes)
-        assertEquals(
-            ComposerWorkflowSnapshot(workflows, listOf(release.id, review.id)),
-            loaded.snapshot,
-        )
-        assertEquals(loaded.snapshot, savedCatalog())
-    }
-
-    @Test
     fun failedRecentWritePromotesLocallyAndReopensWithTheConfirmedOrder() = runTest {
         val promoted =
             withCatalog(record = { throw httpError(503) }) { catalog ->
@@ -157,36 +79,6 @@ internal class WorkflowRepositoryTest {
                 )
             }
         }
-    }
-
-    @Test
-    fun recordingDuringBackoffSupersedesTheRecentHistoryRetry() = runTest {
-        val firstAttempt = CompletableDeferred<Unit>()
-        val attempts = mutableListOf<Long>()
-        val writes = mutableListOf<List<String>>()
-        val loaded =
-            withCatalog(
-                recent = {
-                    attempts += testScheduler.currentTime
-                    firstAttempt.complete(Unit)
-                    if (attempts.size == 1) throw httpError(503)
-                    confirmed
-                },
-                record = { ids ->
-                    writes += ids
-                    ids
-                },
-            ) { catalog ->
-                firstAttempt.await()
-                catalog.recordUse(setOf(release.name))
-                runCurrent()
-                assertEquals(listOf(listOf(release.id)), writes)
-                assertEquals(listOf(release.id), catalog.state.value.snapshot?.recent)
-                advanceTimeBy(6_000L)
-                runCurrent()
-            }
-        assertEquals(listOf(0L), attempts)
-        assertEquals(listOf(release.id), loaded.snapshot?.recent)
     }
 
     @Test

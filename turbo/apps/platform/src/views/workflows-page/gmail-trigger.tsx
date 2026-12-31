@@ -3,12 +3,12 @@ import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, Skeleton } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   enableGmailTrigger,
   gmailEnableTarget$,
-  selectGmailEnable$,
+  closeGmailEnable$,
   type GmailSelection,
   type GmailOptions,
 } from "../../signals/workflows-page/gmail-trigger.ts";
@@ -115,12 +115,14 @@ export function useGmailMailbox(
 
 function EnableGmailTrigger({
   automationId,
+  surface = "detail",
 }: {
+  readonly surface?: string;
   readonly automationId: string;
 }) {
   const { t } = useTranslation();
-  const page = useGet(pageSignal$);
-  const close = useSet(selectGmailEnable$);
+  const page = useViewSignal();
+  const close = useSet(closeGmailEnable$);
   const [loading, save] = useLoadableSet(setWorkflowAutomationEnabled$);
   const busy = loading.state === "loading";
   const { field, action, selection } = useGmailMailbox(
@@ -139,7 +141,7 @@ function EnableGmailTrigger({
           variant="ghost"
           size="sm"
           onClick={() => {
-            return close(null);
+            return close(surface);
           }}
         >
           {t(($) => {
@@ -171,12 +173,16 @@ function EnableGmailTrigger({
 
 export function GmailEnableCard({
   automationId,
+  surface = "detail",
 }: {
+  readonly surface?: string;
   readonly automationId: string;
 }) {
   const selected = useGet(gmailEnableTarget$);
   const google = useGoogleRemediation();
-  return google && selected?.automationId === automationId ? (
-    <EnableGmailTrigger automationId={automationId} />
+  return google &&
+    selected?.automationId === automationId &&
+    selected.surface === surface ? (
+    <EnableGmailTrigger automationId={automationId} surface={surface} />
   ) : null;
 }

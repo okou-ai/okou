@@ -351,6 +351,7 @@ const embeddedWorker = workerModule.createWorker(embeddedShell);
 const worker = embeddedWorker;
 const expectedClerkCoreScript = clerkCoreScript(builtIndexTemplate);
 const expectedClerkBootstrap = clerkBootstrap(builtIndexTemplate);
+const okouBrandImage = "https://www.okou.ai/og/okou-a37778bc6c62.png";
 const okouTitle = "AI Teammate for Real Work — More Done, Same Team | Okou";
 const okouDescription =
   "An AI teammate that connects to 4,000+ tools: get the right data, run agentic workflows, and deliver finished work with team-wide context.";
@@ -692,7 +693,7 @@ assert.equal(await copperCallback.text(), "");
 
 for (const path of [
   "/connectors/oauth/return",
-  "/connectors/oauth/confirm?attemptId=opaque",
+  "/actions/12345678-aaaa-4444-bbbb-123456789abc",
   "/connectors/github/callback",
   "/integrations/lark/callback",
 ]) {
@@ -915,6 +916,14 @@ assert.equal(
 );
 assert.equal(documentTitle(await posthogCallbackResponse.text()), okouTitle);
 
+assert.equal(
+  metaContent(builtIndexTemplate, "property", "og:image"),
+  okouBrandImage,
+);
+assert.equal(
+  metaContent(builtIndexTemplate, "name", "twitter:image"),
+  okouBrandImage,
+);
 const okouPage = await requestAppPage("https://app.okou.ai");
 assert.equal(okouPage.response.status, 200);
 assert.equal(
@@ -944,8 +953,10 @@ assert.equal(
 assert.equal(metaContent(okouPage.html, "property", "og:image:alt"), okouTitle);
 assert.equal(
   metaContent(okouPage.html, "property", "og:image"),
-  "https://static.okou.io/web/okou-og-image-nov-427x224-ec83aece7b39.png",
+  okouBrandImage,
 );
+assert.equal(metaContent(okouPage.html, "property", "og:image:width"), "2400");
+assert.equal(metaContent(okouPage.html, "property", "og:image:height"), "1260");
 assert.equal(metaContent(okouPage.html, "name", "twitter:title"), okouTitle);
 assert.equal(
   metaContent(okouPage.html, "name", "twitter:description"),
@@ -953,7 +964,7 @@ assert.equal(
 );
 assert.equal(
   metaContent(okouPage.html, "name", "twitter:image"),
-  "https://static.okou.io/web/okou-og-image-nov-427x224-ec83aece7b39.png",
+  okouBrandImage,
 );
 assert.equal(
   tagAttribute(okouPage.html, "link", "rel", "canonical", "href"),
@@ -1824,14 +1835,8 @@ assert.equal(
   metaContent(previewHtml, "property", "og:url"),
   `https://app.okou.ai/share/threads/${sharedThreadId}`,
 );
-assert.equal(
-  metaContent(previewHtml, "property", "og:image"),
-  "https://static.okou.io/web/okou-og-image-nov-427x224-ec83aece7b39.png",
-);
-assert.equal(
-  metaContent(previewHtml, "name", "twitter:image"),
-  "https://static.okou.io/web/okou-og-image-nov-427x224-ec83aece7b39.png",
-);
+assert.equal(metaContent(previewHtml, "property", "og:image"), okouBrandImage);
+assert.equal(metaContent(previewHtml, "name", "twitter:image"), okouBrandImage);
 assert.equal(
   tagAttribute(previewHtml, "link", "rel", "canonical", "href"),
   null,
@@ -1975,10 +1980,8 @@ for (const state of [
       : "https://app.okou.ai/",
   );
   if (state !== "public") {
-    assert.equal(
-      metaContent(html, "property", "og:image"),
-      "https://static.okou.io/web/okou-og-image-nov-427x224-ec83aece7b39.png",
-    );
+    assert.equal(metaContent(html, "property", "og:image"), okouBrandImage);
+    assert.equal(metaContent(html, "name", "twitter:image"), okouBrandImage);
     assert.equal(
       metaContent(html, "property", "og:description"),
       okouDescription,
@@ -2609,4 +2612,5 @@ for (const scenario of [
     assert.equal(passthrough.headers.get("Location"), null, passthroughUrl);
   }
 }
+
 console.log("okou app worker tests passed");

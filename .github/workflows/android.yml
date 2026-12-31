@@ -37,6 +37,7 @@ jobs:
       skip: ${{ steps.release.outputs.skip }}
       android-release: ${{ steps.target.outputs.android }}
       needed: ${{ steps.changes.outputs.needed }}
+      sdk-blob: ${{ steps.sdk.outputs.blob }}
       shallow-discovery: ${{ steps.changes.outputs.shallow-discovery }}
       reused-ci: ${{ steps.reuse.outputs.reused-ci || 'false' }}
       reused-run-id: ${{ steps.reuse.outputs.reused-run-id || '' }}
@@ -63,6 +64,15 @@ jobs:
             /turbo/packages/ui/src/styles/globals.css
             /turbo/apps/platform/src/views/css/index.css
           persist-credentials: false
+      - name: Identify the SDK installer in the trusted cache revision
+        id: sdk
+        env:
+          # PR checkouts are merge commits. Their first parent is the actual tested base.
+          DRIVER: ${{ github.event_name == 'pull_request' && 'HEAD^' || github.event.merge_group.base_sha || github.workflow_sha }}
+        run: |
+          if blob=$(git rev-parse --verify --quiet "$DRIVER:android/scripts/setup-sdk.sh"); then
+            echo "blob=$blob" >> "$GITHUB_OUTPUT"
+          fi
       - uses: ./.github/actions/detect-release
         id: release
       - name: Identify the Android release in the queue
@@ -79,12 +89,6 @@ jobs:
             if [[ -n "$version" ]]; then android=true; fi
           fi
           echo "android=$android" >> "$GITHUB_OUTPUT"
-      - name: Verify change detection and scripts
-        if: steps.release.outputs.skip == 'false' || steps.target.outputs.android == 'true'
-        run: |
-          for script in android/scripts/*.sh; do bash -n "$script"; done
-          shellcheck android/scripts/*.sh
-          python3 android/scripts/ci-changed.test.py
       - name: Verify generated Android palette
         if: steps.release.outputs.skip == 'false' || steps.target.outputs.android == 'true'
         run: python3 android/scripts/sync-design-tokens.py --check
@@ -98,9 +102,24 @@ jobs:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: bash android/scripts/ci-changed.sh >> "$GITHUB_OUTPUT"
-      - name: Verify Android CI reuse script
-        if: steps.changes.outputs.needed == 'true'
-        run: python3 android/scripts/ci-reuse.test.py
+      - name: Verify Android CI scripts
+        if: steps.release.outputs.skip == 'false' || steps.target.outputs.android == 'true'
+        env:
+          NEEDED: ${{ steps.changes.outputs.needed }}
+        run: |
+          set -euo pipefail
+          (
+            for script in android/scripts/*.sh; do bash -n "$script"; done
+            shellcheck android/scripts/*.sh
+            python3 android/scripts/ci-changed.test.py
+          ) &
+          checks=$!
+          status=0
+          if [[ "$NEEDED" == true ]]; then
+            python3 android/scripts/ci-reuse.test.py || status=$?
+          fi
+          wait "$checks"
+          exit "$status"
       - name: Find verified Android CI results for identical tree
         id: reuse
         if: >-
@@ -143,6 +162,7 @@ jobs:
             /rust-toolchain.toml
             /.cargo/**
             /.github/scripts/r2_cache_core.py
+            /.github/scripts/runner/runner-binary-build/stabilize-ci-versions.py
             /android/ndk-version.txt
             /android/scripts/build-node.py
             /android/scripts/node-r2-cache.py
@@ -162,6 +182,9 @@ jobs:
       - name: Validate Gradle Wrapper
         if: steps.android-inputs.outcome == 'success'
         uses: ./.github/actions/validate-android-wrapper
+      - name: Set stable Rust CI versions
+        if: steps.android-inputs.outcome == 'success'
+        run: python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cargo crates
       - name: Probe prebuilt native libraries in R2
         id: node-r2
         if: >-
@@ -223,7 +246,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - &restore-android-r2
-        name: Restore Android dependencies from R2
+        name: Restore Android dependencies from R2 and prepare SDK
         id: gradle-r2
         if: >-
           github.actor != 'dependabot[bot]' &&
@@ -238,8 +261,10 @@ jobs:
           GRADLE_INPUTS: ${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           GH_TOKEN: ${{ github.token }}
           CACHE_DRIVER: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.workflow_sha }}
+          SDK_BLOB: ${{ needs.detect.outputs.sdk-blob }}
           PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          set -euo pipefail
           # Keep the repository credentials out of the target revision's code.
           helper_start=""
           if [[ -r /proc/uptime ]]; then
@@ -274,7 +299,21 @@ jobs:
               fi
             fi
           fi
-          GRADLE_CACHE_HELPER_FETCH_MS="$helper_ms" python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
+          # Keep module-tests' shallow dependency discovery ahead of SDK installation.
+          sdk_pid=""
+          if [[ "$GITHUB_JOB" != module-tests && -n "$SDK_BLOB" &&
+                "$SDK_BLOB" == "$(git hash-object --no-filters android/scripts/setup-sdk.sh)" ]]; then
+            env -u GH_TOKEN -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u R2_BUCKET_NAME -u R2_ACCOUNT_ID \
+              bash android/scripts/setup-sdk.sh --accept-licenses &
+            sdk_pid=$!
+          fi
+          status=0
+          GRADLE_CACHE_HELPER_FETCH_MS="$helper_ms" python3 -I "$RUNNER_TEMP/gradle-cache.py" restore || status=$?
+          if [[ -n "$sdk_pid" ]]; then
+            wait "$sdk_pid"
+            echo 'sdk-installed=true' >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - &start-r2-gradle-cache
         name: Start R2 Gradle build cache proxy
         id: r2-gradle-cache
@@ -291,6 +330,7 @@ jobs:
         run: python3 -I android/scripts/r2-ci-cache.py start-gradle-proxy
       - &android-sdk
         name: Install Android SDK
+        if: steps.gradle-r2.outputs.sdk-installed != 'true'
         run: bash android/scripts/setup-sdk.sh --accept-licenses
       - name: Run Debug JVM test shard
         working-directory: android
@@ -355,7 +395,6 @@ jobs:
           android/core/action-cards/build/test-results/testDebugUnitTest
           android/core/api/build/test-results/test
           android/core/api-artifacts/build/test-results/test
-          android/core/api-banking/build/test-results/test
           android/core/api-browser/build/test-results/test
           android/core/api-common/build/test-results/test
           android/core/api-connectors/build/test-results/test
@@ -366,6 +405,7 @@ jobs:
           android/core/api-workflows/build/test-results/test
           android/core/auth/build/test-results/testDebugUnitTest
           android/core/chat/build/test-results/test
+          android/core/chat-cache/build/test-results/testDebugUnitTest
           android/core/markdown/build/test-results/testDebugUnitTest
           android/core/media/build/test-results/testDebugUnitTest
           android/core/network/build/test-results/test
@@ -469,6 +509,7 @@ jobs:
     uses: ./.github/workflows/android-node.yml
     with:
       source_sha: ${{ github.sha }}
+      ci_stable_version: true
     secrets:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -523,8 +564,7 @@ jobs:
             --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 600)
           echo "::add-mask::$url"
           printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/gmd-avd-url"
-      - name: Install Android SDK
-        run: bash android/scripts/setup-sdk.sh --accept-licenses
+      - *android-sdk
       - name: Enable emulator hardware acceleration
         run: |
           test -c /dev/kvm
@@ -848,7 +888,7 @@ jobs:
   # Refresh only from a clean main runner that never installs the app. Cache
   # maintenance is outside the Android validation gate.
   instrumentation-avd:
-    needs: instrumentation
+    needs: [detect, instrumentation]
     if: >-
       !cancelled() &&
       github.event_name == 'push' &&

@@ -87,8 +87,7 @@ Expand the capsule into the focused [composer](composer.md#input-layout)
 at the same width, keeping its prompt. Dim the scene and collapse the card
 to its heading as the source, layers and preset actions recede. Show any
 required files above the editor with `paperclip`. They cannot be removed.
-Support attachments, slash workflows, mentions and [dictation](composer.md#voice-input)
-without attaching audio.
+Support attachments, slash workflows and mentions. Leave out the microphone.
 
 Back, VoiceOver escape or a tap outside closes an empty editor. With text
 present an outside tap preserves the note and on iOS lowers the keyboard.
@@ -96,8 +95,7 @@ present an outside tap preserves the note and on iOS lowers the keyboard.
 - **Android** shows a read-only `Send to` destination chip (`FloatingControl`
   with an `OnSurface` label) for an existing chat and requires a note or mention
   even with uploads (collapsing keeps the draft; `Add to chat` offers camera,
-  photos, files, and `Clear draft`; holding voice shows `Release to transcribe`
-  without slide targets). Preserve the note and attachments on refresh. If a
+  photos, files, and `Clear draft`). Preserve the note and attachments on refresh. If a
   refresh changes the destination or suggestion context before submission,
   require a fresh `Send` tap (and fresh skip-failed-upload confirmation when
   applicable) and keep `Send` disabled until the destination is verified; if the
@@ -140,6 +138,8 @@ card naming and describing the automation, the optional note
 
 Place filled `Enable` beside secondary `Dismiss`. On iOS, check AI data
 sharing consent before enabling. Keep progress on the initiating action.
+When the card itself confirms activation, bring its new heading into view
+even if the reader scrolled down.
 Confirm success with `Automation enabled` (a `circle-check` toast on iOS).
 
 If enabling succeeds but the reminder stays because dismissal failed, use
@@ -181,10 +181,11 @@ Android phones and iOS except expanded iPad. Allow pull-to-refresh on iOS.
 - Open from an empty or filtered Inbox. Check the unread dot before and
   after viewing the front card and switching workspaces.
 - Check the stack, dock and long content in light and dark themes, large
-  text, reduced motion and a short window above the keyboard.
+  text, reduced motion and a short window above the keyboard. Check that
+  the confirmation is visible after scrolling to the end of a long reminder.
 - Compare draft preparation with immediate send. Verify consent, the
   original destination and a single submission.
-- Check custom direction files, dictation and collapse. On Android compare
+- Check custom direction files and collapse. On Android compare
   denied access, a deleted chat and a rejected send. A changed suggestion
   must prompt again before sending without failed uploads.
 - Dismiss a suggestion and acknowledge expiring credits. A failed action

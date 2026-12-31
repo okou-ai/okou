@@ -18,7 +18,6 @@ import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.workflows.WorkflowDraftOrigin
 import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -428,7 +427,7 @@ internal data class WorkspaceNavigation(
     val searchMessageAnchor: SearchMessageAnchor? = null,
     val forYouReturnThread: String? = null,
     val settingsReturnDirectly: Boolean = false,
-) : WorkflowDraftOrigin
+)
 
 internal const val RetainedExternalImagePreview = "external-image"
 

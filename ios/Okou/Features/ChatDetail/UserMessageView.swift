@@ -29,9 +29,13 @@ struct UserMessageView<SendingIndicator: View>: View {
       if let annotation = document.annotation {
         UserMessageAnnotation(part: annotation, webURL: webURL)
       }
-      if !files.isEmpty || !voiceIDs.isEmpty {
+      let templates = document.leadingTemplates.compactMap(\.templateReference)
+      if !files.isEmpty || !voiceIDs.isEmpty || !templates.isEmpty {
         UserMessageBubbleLayout {
           VStack(alignment: .trailing, spacing: OkouSpace.sm) {
+            ForEach(Array(templates.enumerated()), id: \.offset) { _, part in
+              SentTemplateCard(part: part)
+            }
             if !files.isEmpty {
               MessageAttachmentsView(
                 attachments: message.attachments + followingImages, viewer: viewer,
@@ -202,7 +206,6 @@ struct UserMessageInlineText: View {
         in: part.displayText, range: NSRange(part.displayText.startIndex..., in: part.displayText)
       ) ?? [] {
         if let url = match.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-          !ChatComputerAuthorizationAction.isRetiredLink(url, webURL: webURL),
           let range = Range(match.range, in: part.displayText),
           let start = AttributedString.Index(range.lowerBound, within: text),
           let end = AttributedString.Index(range.upperBound, within: text)

@@ -1,19 +1,22 @@
 import QuickLook
 import SwiftUI
 
-struct ChatAttachmentChips: View {
+/// Everything the next message carries, in one sideways row: its template first, then files.
+struct ChatAttachmentChips<Leading: View>: View {
   let items: [ComposerAttachment]
   var importingCount = 0
   let isDisabled: Bool
   let remove: (UUID) -> Void
   var retry: ((UUID) -> Void)?
-  @ScaledMetric(relativeTo: .caption2) private var chipWidth: CGFloat = 240
+  @ViewBuilder let leading: Leading
+  @ScaledMetric(relativeTo: .subheadline) private var chipWidth: CGFloat = 240
   @State private var previewURL: URL?
   @State private var previewImage: ComposerAttachment?
 
   var body: some View {
     ScrollView(.horizontal) {
       HStack(spacing: OkouSpace.sm) {
+        leading
         ForEach(items) { item in
           chip { attachment(item) }
         }
@@ -26,6 +29,8 @@ struct ChatAttachmentChips: View {
       }
     }
     .scrollIndicators(.hidden)
+    // The cards are glass; the row's bounds would cut their shadows off.
+    .scrollClipDisabled()
     .quickLookPreview($previewURL)
     .sheet(item: $previewImage) { item in
       MessagePreviewSheet(title: item.file.filename, dismiss: closeImagePreview) {
@@ -41,13 +46,10 @@ struct ChatAttachmentChips: View {
   private func closeImagePreview() { previewImage = nil }
 
   private func chip<Content: View>(@ViewBuilder _ body: () -> Content) -> some View {
-    body()
-      .font(.okou(.caption2))
-      .padding(OkouSpace.ten)
+    OkouAttachmentCard(content: body)
       .containerRelativeFrame(.horizontal, alignment: .leading) { availableWidth, _ in
         min(chipWidth, availableWidth)
       }
-      .glassEffect(.regular, in: RoundedRectangle(cornerRadius: OkouRadius.control))
   }
 
   private func attachment(_ item: ComposerAttachment) -> some View {
@@ -82,15 +84,8 @@ struct ChatAttachmentChips: View {
         .disabled(!item.file.url.isFileURL)
         .accessibilityLabel("Preview \(item.file.filename)")
         .accessibilityValue(detail)
-        Button {
-          remove(item.id)
-        } label: {
-          OkouToolbarIcon("circle-x").foregroundStyle(OkouColor.mutedForeground)
-            .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-        }
-        .okouPlainButtonStyle(.circle)
-        .disabled(isDisabled)
-        .accessibilityLabel("Remove \(item.file.filename)")
+        OkouAttachmentRemoveButton(name: item.file.filename) { remove(item.id) }
+          .disabled(isDisabled)
       }
       if case .failed(let message, let recovery) = item.state {
         Text(message).foregroundStyle(OkouColor.destructive).lineLimit(2)
@@ -112,7 +107,7 @@ struct ChatAttachmentChips: View {
   private func label(
     _ title: Text, detail: Text, thumbnail: Data? = nil, showsProgress: Bool
   ) -> some View {
-    HStack(spacing: OkouSpace.sm) {
+    OkouAttachmentLabel(title: title, detail: detail) {
       Group {
         if let thumbnail, let image = UIImage(data: thumbnail) {
           Image(uiImage: image).resizable().scaledToFill()
@@ -120,22 +115,25 @@ struct ChatAttachmentChips: View {
           OkouIcon("file", size: OkouIconSize.standard).foregroundStyle(OkouColor.mutedForeground)
         }
       }
-      .frame(width: 40, height: 40)
       .overlay {
         if showsProgress {
           OkouMediaColor.scrim.opacity(0.55)
             .overlay { ProgressView().controlSize(.small).tint(OkouMediaColor.foreground) }
         }
       }
-      .clipShape(RoundedRectangle(cornerRadius: OkouRadius.thumbnail))
-      .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: OkouSpace.two) {
-        title.font(.okou(.caption)).truncationMode(.middle)
-        detail.foregroundStyle(OkouColor.mutedForeground)
-      }
-      .lineLimit(1)
-      .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .frame(minHeight: OkouControl.minimumTarget)
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+extension ChatAttachmentChips where Leading == EmptyView {
+  init(
+    items: [ComposerAttachment], importingCount: Int = 0, isDisabled: Bool,
+    remove: @escaping (UUID) -> Void, retry: ((UUID) -> Void)? = nil
+  ) {
+    self.init(
+      items: items, importingCount: importingCount, isDisabled: isDisabled, remove: remove,
+      retry: retry
+    ) { EmptyView() }
   }
 }

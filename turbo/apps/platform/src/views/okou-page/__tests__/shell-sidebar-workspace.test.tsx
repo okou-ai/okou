@@ -1,5 +1,5 @@
 import { chatSearchContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { screen, within, waitFor } from "@testing-library/react";
+import { cleanup, screen, within, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import {
@@ -7,6 +7,7 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import {
   chatListThread,
@@ -196,13 +197,37 @@ test("A title query reveals its conversation age and a nonmatching query shows t
   }
 });
 
+test("In a browser the workspace sidebar shows invitations and switches organizations from the account menu", async () => {
+  await directory(
+    context,
+    () => {
+      return Promise.resolve();
+    },
+    { workspaceMode: true },
+  );
+  const account = await findFastControl("button", "Taylor");
+  expect(screen.queryByLabelText("Switch workspace")).toBeNull();
+  await within(account).findByTestId("pending-invitations-badge");
+  click(account);
+  const workspace = await findFastControl("menuitem", "Switch workspace");
+  expect(workspace).toHaveTextContent(acme.name);
+  click(workspace);
+  await screen.findByText(invited.name);
+  click(await findFastControl("menuitem", design.name));
+  await waitFor(() => {
+    expect(mockedClerk.setActive).toHaveBeenCalledWith({
+      organization: design.id,
+    });
+  });
+});
+
 test("org-switcher-002 Workspaces with placeholder logos show the default texture with their initial in the switcher", async () => {
   await directory(
     context,
     () => {
       return Promise.resolve();
     },
-    false,
+    { hasImage: false },
   );
   const trigger = await switchButton();
   const current = await within(trigger).findByRole("img", { name: acme.name });
@@ -263,30 +288,32 @@ test("org-switcher-001 Join an invitation, then choose the existing Design membe
   await expect(within(panel).findByText("Joining…")).resolves.toBeDisabled();
   acceptance.resolve();
   await waitFor(() => {
-    return expect(
-      within(trigger).getByRole("img", { name: invited.name }),
-    ).toBeInTheDocument();
+    expect(mockedClerk.setActive).toHaveBeenCalledWith({
+      organization: invited.id,
+    });
   });
-  await waitFor(() => {
-    return expect(
-      within(trigger).queryByTestId("pending-invitations-badge"),
-    ).toBeNull();
-  });
-  const options = within(panel).getByTestId("org-switcher-options-scroll");
+  original.dispose();
+  cleanup();
+
+  const joined = createTestRuntime(context);
+  await openDirectory(joined, "/");
+  const current = await switchButton();
+  await within(current).findByRole("img", { name: invited.name });
+  expect(within(current).queryByTestId("pending-invitations-badge")).toBeNull();
+  const options = within(await switchMenu()).getByTestId(
+    "org-switcher-options-scroll",
+  );
   expect(within(options).queryByText(invited.name)).toBeNull();
   click(within(options).getByText(design.name));
   await waitFor(() => {
-    return expect(
-      within(trigger).getByRole("img", { name: design.name }),
-    ).toBeInTheDocument();
+    expect(mockedClerk.setActive).toHaveBeenCalledWith({
+      organization: design.id,
+    });
   });
-  expect(panel).not.toBeInTheDocument();
-  expect(window.location.pathname).toBe("/");
-  // A workspace switch navigates the document. Open Settings on the new
-  // runtime with the membership actually selected by the switcher.
-  const path = window.location.pathname;
-  original.dispose();
-  await openDirectory(context, path);
+  joined.dispose();
+  cleanup();
+
+  await openDirectory(context, "/");
   await within(await switchButton()).findByRole("img", { name: design.name });
   const rail = await screen.findByTestId("labeled-nav-rail");
   click(within(rail).getByLabelText("Taylor"));

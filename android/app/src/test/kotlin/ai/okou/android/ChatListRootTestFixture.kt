@@ -24,7 +24,7 @@ open class ChatListApplication : TestOkouApplication() {
         fixture = ChatApi()
         fixture.beforeResponse = { responseGate.await() }
         chatService = fixture.service
-        searchService = fixture.service
+        searchService = fixture.service.search
         cacheSnapshot = ChatCacheSnapshot(noBackupFilesDir.resolve("chat-list"), chatCache)
         super.onCreate()
     }
@@ -44,6 +44,7 @@ internal abstract class ChatListRootTestFixture : MainActivityFixture() {
     override val composeEffectContext = motion
     private var chatJob: Job? = null
     private var historyJob: Job? = null
+    private var chatArtifactsJob: Job? = null
     internal val chatApp: ChatListApplication
         get() = compose.activity.application as ChatListApplication
 
@@ -89,6 +90,8 @@ internal abstract class ChatListRootTestFixture : MainActivityFixture() {
             val ready = sessionReady()
             chatJob = ready.chats.viewModelScope.coroutineContext[Job]
             historyJob = ready.history.viewModelScope.coroutineContext[Job]
+            // Deleting a chat also evicts its catalog on a separate cache writer.
+            chatArtifactsJob = ready.entries.chatArtifacts.viewModelScope.coroutineContext[Job]
         }
     }
 
@@ -98,7 +101,13 @@ internal abstract class ChatListRootTestFixture : MainActivityFixture() {
         app.responseGate.countDown()
         runAllCleanups(
             { compose.activityRule.scenario.close() },
-            { waitMainIdle { chatJob?.isCompleted != false && historyJob?.isCompleted != false } },
+            {
+                waitMainIdle {
+                    chatJob?.isCompleted != false &&
+                        historyJob?.isCompleted != false &&
+                        chatArtifactsJob?.isCompleted != false
+                }
+            },
             { app.fixture.close() },
             { app.cacheSnapshot.restore() },
         )
@@ -247,21 +256,6 @@ internal fun ChatListRootTestFixture.waitFor(
 internal fun ChatListRootTestFixture.waitAnyText(text: String, substring: Boolean = false) =
     waitAny(hasText(text, substring = substring))
 
-internal fun projectJson(
-    id: String = CHAT_PROJECT,
-    name: String = "Research",
-    sortOrder: String? = null,
-    archived: Boolean? = null,
-): String {
-    val rank = sortOrder?.let { ""","sortOrder":"$it"""" }.orEmpty()
-    val archivedField = archived?.let { ""","archived":$it""" }.orEmpty()
-    return """{"id":"$id","name":"$name"$rank$archivedField,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}"""
-}
-
-internal fun projectsSnapshotJson(vararg projects: String): MockResponse =
-    """{"projects":[${projects.joinToString(",")}],"latestEventId":null,"latestSeqId":0}"""
-        .toJsonResponse()
-
 internal fun projectEventJson(
     id: String,
     seq: Long,
@@ -293,10 +287,6 @@ internal fun ChatApi.setInitialEvents(events: String) {
 
 internal fun ChatApi.setInitialEvents(events: List<String>) =
     setInitialEvents(events.joinToString(","))
-
-internal fun ChatApi.setEmptyCatchUp() {
-    historyCatchUp = { emptyCatchUpResponse() }
-}
 
 internal fun ChatApi.interceptThreadHistory(
     threadId: String = CHAT_PERSONAL,

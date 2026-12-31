@@ -29,7 +29,7 @@ final class ClerkSessionSource: DesktopSessionSource {
       active: session?.status == .active,
       identity: identity,
       email: user?.primaryEmailAddress?.emailAddress,
-      organizationName: clerk.organization?.name)
+      organizationName: clerk.organization?.name, expiresAt: session?.expireAt)
   }
 
   func updates() -> AsyncStream<DesktopSessionSnapshot> {

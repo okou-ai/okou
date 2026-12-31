@@ -19,47 +19,31 @@ final class ResultJourneyTests: XCTestCase {
     return Item(resource: file, label: "Item \(serial)", ratio: ratio)
   }
 
-  func testSwipingBackToASeenPhotoReusesItsLargePreviewAndDownloadedBytes() async throws {
+  func testGalleryLoadsNeighborsAndTheDistantTargetAndReusesPhotosOnReturn() async throws {
     let session = try await ArtifactReadFixture.make(owner: self)
     let reads = session.viewer.reads
-    let a = image(1)
-    let b = image(2)
-    let items = [a, b]
-    let initial = reads.galleryFrames(in: items, selected: a, target: b.id)
-    reads.prefetch(initial.values)
-    let prepared = try XCTUnwrap(initial[b.id])
-    let previous = try XCTUnwrap(initial[a.id])
-    let first = try await reads.store.get(previous.value).value
-    let second = try await reads.store.get(prepared.value).value
-    XCTAssertNotNil(UIImage(data: try XCTUnwrap(first.thumbnail)))
-    XCTAssertNotNil(UIImage(data: try XCTUnwrap(second.thumbnail)))
-    let count = session.state.value.withLock { $0.transfers }
-    XCTAssertEqual(count, 2)
-    let forward = reads.galleryFrames(in: items, selected: b, target: nil)
-    XCTAssertTrue(forward[b.id] === prepared)
-    let back = reads.galleryFrames(in: items, selected: a, target: nil)
-    let resumed = try XCTUnwrap(back[a.id])
-    XCTAssertTrue(resumed === previous)
-    let revisit = try await reads.store.get(resumed.value).value
-    XCTAssertEqual(revisit.thumbnail, first.thumbnail)
-    XCTAssertEqual(session.state.value.withLock { $0.transfers }, count)
-  }
-
-  func testWideGalleryKeepsARoomyViewportFromStretchingTheStripOrLoadingEveryPhoto() async throws {
-    let session = try await ArtifactReadFixture.make(owner: self)
     let album = (1...6).map { image($0, ratio: 2) }
-    let lead = try XCTUnwrap(album.first)
-    let card = MessageArtifactCard(
-      resource: lead.resource, label: lead.label, destination: nil, images: album.map(\.resource),
-      group: nil, viewer: session.viewer, loadsContent: false, gallery: album)
-    let screen = UIHostingController(rootView: card)
-    let portrait = screen.sizeThatFits(in: CGSize(width: 360, height: 900))
-    let expected = 180 + OkouSpace.sm + OkouControl.largeHeight + 2 * OkouSpace.xs
-    XCTAssertEqual(portrait.height, expected, accuracy: 1)
-    let frames = session.viewer.reads.galleryFrames(
-      in: album, selected: album[1], target: album[5].id)
-    XCTAssertEqual(Set(frames.keys), Set([album[0].id, album[1].id, album[2].id, album[5].id]))
-    XCTAssertEqual(session.state.value.withLock { $0.transfers }, 0)
+    let selected = album[1]
+    let target = album[5]
+    let frames = reads.galleryFrames(in: album, selected: selected, target: target.id)
+    reads.prefetch(frames.values)
+    for frame in frames.values {
+      let card = try await reads.store.get(frame.value).value
+      XCTAssertNotNil(UIImage(data: try XCTUnwrap(card.thumbnail)))
+    }
+    XCTAssertEqual(
+      session.state.value.withLock { $0.references.sorted() },
+      ["image00001.png", "image00002.png", "image00003.png", "image00006.png"])
+    XCTAssertEqual(session.state.value.withLock { $0.transfers }, 4)
+
+    for photo in [target, selected] {
+      let pages = reads.galleryFrames(in: album, selected: photo, target: nil)
+      let page = try XCTUnwrap(pages[photo.id])
+      let displayed = try await reads.store.get(page.value).value
+      XCTAssertEqual(displayed.artifact.id, photo.id)
+      XCTAssertNotNil(UIImage(data: try XCTUnwrap(displayed.thumbnail)))
+    }
+    XCTAssertEqual(session.state.value.withLock { $0.transfers }, 4)
   }
 
   func testIllustratedReplySeparatesItsInlineReferenceGridAndCaptionInReadingOrder() async throws {
@@ -83,7 +67,7 @@ final class ResultJourneyTests: XCTestCase {
           return nil
         }
         return files[n - 1]
-      }, galleryEnabled: true, markdown: { paragraphs.append(String($0.characters)) },
+      }, markdown: { paragraphs.append(String($0.characters)) },
       card: { card in
         guard let group = card.gallery else { return XCTFail("Unexpected duplicate attachment") }
         groups.append(group)
@@ -112,6 +96,34 @@ final class ResultJourneyTests: XCTestCase {
     } catch { XCTAssertEqual((error as? APIClientError)?.statusCode, 401) }
     XCTAssertEqual(alerts, [401])
     XCTAssertTrue(session.state.value.withLock { $0.transfers == 0 && $0.references.isEmpty })
+  }
+
+  func testRetryingAFailedImageSharesTheOriginalInsteadOfTheThumbnail() async throws {
+    let session = try await ArtifactReadFixture.make(owner: self)
+    let viewer = session.viewer
+    let first = image(1).resource
+    let selected = image(2).resource
+    let thumbnail = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 8)).pngData { _ in }
+    session.state.value.withLock { $0.transferStatus = 503 }
+    viewer.open(selected, images: [first, selected], thumbnail: thumbnail)
+    let page = try XCTUnwrap(viewer.preview)
+    do {
+      _ = try await page.store.get(page.value).value
+      XCTFail("A thumbnail cannot satisfy a failed original download")
+    } catch APIClientError.downloadFailed(let status) {
+      XCTAssertEqual(status, 503)
+    }
+    XCTAssertNil(viewer.sharing)
+
+    session.state.value.withLock { $0.transferStatus = 200 }
+    viewer.retry()
+    let recovered = try XCTUnwrap(viewer.preview)
+    let content = try await recovered.store.get(recovered.value).value
+    XCTAssertEqual(content.artifact.id, selected.id)
+    XCTAssertEqual(content.image(-1)?.id, first.id)
+    viewer.share(try XCTUnwrap(content.shareableFile), previewID: recovered.id)
+    let shared = try XCTUnwrap(viewer.sharing?.file)
+    XCTAssertEqual(try Data(contentsOf: shared.url), session.original)
   }
 
   func testPreviewOnlyImageOpensAtFullSizeWithoutOfferingTheOriginal() async throws {
@@ -206,7 +218,7 @@ final class ResultJourneyTests: XCTestCase {
       context: .init(
         webURL: url,
         action: .init(threadID: storeThreadID, isStreaming: streaming),
-        permissionMember: nil, artifacts: nil))
+        artifacts: nil))
     func leaves(_ unit: MessageRenderPlan.Unit) -> [MessageRenderPlan.Unit] {
       if case .group(let parts, _) = unit { return parts.flatMap { leaves($0) } }
       return [unit]
@@ -240,6 +252,8 @@ private struct ArtifactReadFixture {
 
   let viewer: MessageArtifactStore
   let state: ArtifactReadState
+  let original: Data
+
   func artifact(_ id: String = "image00001.png") -> ChatArtifact {
     ChatArtifact(
       source: .reference(id, fragment: ""), filename: "Message.png", contentType: "image/png")
@@ -263,7 +277,11 @@ private struct ArtifactReadFixture {
       context.fill(CGRect(origin: .zero, size: size))
     }
     let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in
-      state.value.withLock { $0.transfers += 1 }
+      let status = state.value.withLock {
+        $0.transfers += 1
+        return $0.transferStatus
+      }
+      guard status == 200 else { return .init(status: status) }
       return .init(headers: ["Content-Type": "image/png"], body: bytes)
     }
     owner.addTeardownBlock { await server.stop() }
@@ -271,7 +289,9 @@ private struct ArtifactReadFixture {
     let targets = [
       "image00001.png": "87000000-0000-4000-8000-000000000001",
       "image00002.png": "87000000-0000-4000-8000-000000000002",
-      "image00002": "87000000-0000-4000-8000-000000000002"
+      "image00002": "87000000-0000-4000-8000-000000000002",
+      "image00003.png": "87000000-0000-4000-8000-000000000003",
+      "image00006.png": "87000000-0000-4000-8000-000000000006"
     ]
     let http = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
@@ -316,13 +336,14 @@ private struct ArtifactReadFixture {
       commands.artifacts.closeFileCache()
       http.session.invalidateAndCancel()
     }
-    return ArtifactReadFixture(viewer: viewer, state: state)
+    return ArtifactReadFixture(viewer: viewer, state: state, original: bytes)
   }
 }
 
 private final class ArtifactReadState: Sendable {
   struct Value: Sendable {
     var detailStatus = 200
+    var transferStatus = 200
     var references: [String] = []
     var transfers = 0
   }

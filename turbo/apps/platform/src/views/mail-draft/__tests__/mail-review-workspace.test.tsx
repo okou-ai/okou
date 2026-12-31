@@ -1,3 +1,4 @@
+import { mockReview } from "../../okou-page/__tests__/chat-action-fixture.ts";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -15,7 +16,6 @@ import {
   batchGmailDraft,
   batchMailId,
   batchMailPath,
-  batchMailRefPath,
   findMailButton,
   installBatchMailApi,
   mailButton,
@@ -29,7 +29,20 @@ import {
 
 const context = testContext();
 const draftId = batchMailId(1);
-const draftPath = `/mail/drafts/${draftId}?next=https%3A%2F%2Fexample.org#review`;
+function draftReview() {
+  return mockReview(
+    context,
+    { actionType: "email.review", arguments: { draftId } },
+    draftId,
+  );
+}
+function batchReview() {
+  return mockReview(
+    context,
+    { actionType: "email.review", arguments: { batchId: draftId } },
+    draftId,
+  );
+}
 const unavailable = "This review is unavailable in this workspace.";
 
 function workspaceSession(workspaces = [personal, team]) {
@@ -76,7 +89,7 @@ test.each(["single", "batch"])(
       return respond(204);
     });
     const batchPath = batchMailPath(context, [draftId], "Quarterly review");
-    const path = kind === "batch" ? batchPath : draftPath;
+    const path = kind === "batch" ? batchPath : draftReview();
     const missing = { error: { code: "NOT_FOUND", message: "Not found" } };
     context.mocks.api(mailContract.getDraft, ({ request, respond }) => {
       return request.headers.get("authorization") === "Bearer " + team.id
@@ -126,10 +139,8 @@ test.each(["single", "batch"])(
     await waitFor(() => {
       expect(send).toBeEnabled();
     });
-    if (kind === "batch") {
-      click(send);
-      await screen.findByRole("dialog", { name: "Send 1 email?" });
-    }
+    click(send);
+    await screen.findByRole("dialog", { name: "Send 1 email?" });
     expect(mailbox.sends).toStrictEqual([]);
     expect(mailbox.discards).toStrictEqual([]);
   },
@@ -147,7 +158,7 @@ test.each(["single", "batch"])(
       return respond(403, { error });
     });
     const path =
-      kind === "batch" ? batchMailPath(context, [draftId]) : draftPath;
+      kind === "batch" ? batchMailPath(context, [draftId]) : draftReview();
     const reload = vi.spyOn(window.location, "reload");
     const original = createTestRuntime(context);
     await open(original, path);
@@ -176,7 +187,7 @@ test("A missing batch stays private after a switch and never probes other worksp
       error: { code: "NOT_FOUND", message: "Mail draft batch not found" },
     });
   });
-  const path = batchMailRefPath(draftId);
+  const path = batchReview();
   const reload = vi.spyOn(window.location, "reload");
   const original = createTestRuntime(context);
   await open(original, path);
@@ -202,32 +213,34 @@ test("A missing batch stays private after a switch and never probes other worksp
   expect(mailbox.sends).toStrictEqual([]);
 });
 
-test("A failed switch leaves no retry for a later workspace change", async () => {
+test("A failed switch stays private and a later workspace change revalidates the same approval", async () => {
   const open = workspaceSession();
   installBatchMailApi(context, []);
   mockedClerk.setActive.mockRejectedValueOnce(new Error("Private failure"));
   const reload = vi.spyOn(window.location, "reload");
-  await open(context, draftPath);
+  await open(context, draftReview());
   click(await findMailButton("Switch workspace"));
   click(within(await screen.findByRole("menu")).getByText(team.name));
   await screen.findByText("Couldn’t switch workspaces. Try again.");
   expect(screen.queryByText("Private failure")).toBeNull();
   expect(mailButton("Switch workspace")).toBeEnabled();
-  expect(location.href).toBe(`https://app.okou.ai${draftPath}`);
+  expect(location.href).toBe(`https://app.okou.ai/actions/${draftId}`);
 
+  expect(reload).not.toHaveBeenCalled();
   const sdk = context.mocks.clerk();
   sdk.organization({ activeOrg: team, memberships: [{ id: team.id }] });
   sdk.stateChanged();
   await waitFor(() => {
-    expect(location.pathname).toBe("/");
+    expect(reload).toHaveBeenCalledOnce();
   });
-  expect(reload).not.toHaveBeenCalled();
+  expect(location.pathname).toBe("/actions/" + draftId);
+  expect(mockedClerk.setActive).toHaveBeenCalledOnce();
 });
 
 test("Dismissing the workspace menu returns focus without opening a workspace", async () => {
   const open = workspaceSession();
   installBatchMailApi(context, []);
-  await open(context, draftPath);
+  await open(context, draftReview());
   const trigger = await findMailButton("Switch workspace");
   const user = userEvent.setup();
   await user.click(trigger);
@@ -244,7 +257,7 @@ test.each(["single", "batch"])(
   async (kind) => {
     const open = workspaceSession();
     installBatchMailApi(context, []);
-    const path = kind === "batch" ? batchMailRefPath(draftId) : draftPath;
+    const path = kind === "batch" ? batchReview() : draftReview();
     await open(context, path, false);
     await screen.findByText("This email is no longer available.");
     expect(mailButton("Switch workspace")).toBeNull();

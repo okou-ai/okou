@@ -3,7 +3,6 @@ package ai.okou.android.artifacts
 import ai.okou.android.LatchGate
 import ai.okou.android.releaseLatches
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -40,47 +39,6 @@ class ArtifactLinkEvictionTest {
             evictDuringSave(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
         assertNull(catalog.usable)
         assertTrue(catalog.accessUnconfirmed)
-        assertEquals(ArtifactLinkState(), favorite)
-    }
-
-    @Test
-    fun evictionDuringRolePrecheckDiscardsThePendingRoleChange() = runTest {
-        val patches = AtomicInteger()
-        val (favorite, catalog) =
-            evictDuringSave(ArtifactAudience.PUBLIC) { api, writer, gate ->
-                api.onVisibility(artifactId) { request ->
-                    if (request.method == "PATCH") {
-                        patches.incrementAndGet()
-                        sitePolicy(artifactId, "public", "editor", address)
-                    } else {
-                        gate.hold(5)
-                        sitePolicy(artifactId, "public", "viewer", address)
-                    }
-                }
-                writer.selectRole(ArtifactAudienceRole.EDITOR)
-            }
-        assertEquals(0, patches.get())
-        assertEquals(ArtifactAudienceRole.VIEWER, catalog.usable?.audienceRole)
-        assertEquals(ArtifactLinkState(), favorite)
-    }
-
-    @Test
-    fun rateLimitedSaveIsNotRetriedAfterEviction() = runTest {
-        val patches = AtomicInteger()
-        val (favorite, catalog) =
-            evictDuringSave(ArtifactAudience.PRIVATE) { api, writer, gate ->
-                api.onVisibility(artifactId) { request ->
-                    if (request.method != "PATCH")
-                        sitePolicy(artifactId, "private", "viewer", address)
-                    else if (patches.incrementAndGet() == 1) {
-                        gate.hold(5)
-                        MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
-                    } else sitePolicy(artifactId, "public", "viewer", address)
-                }
-                writer.select(ArtifactAudience.PUBLIC)
-            }
-        assertEquals(1, patches.get())
-        assertEquals(ArtifactAudience.PRIVATE, catalog.usable?.audience)
         assertEquals(ArtifactLinkState(), favorite)
     }
 

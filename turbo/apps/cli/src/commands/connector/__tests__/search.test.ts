@@ -1,17 +1,12 @@
+import {
+  stubChatActions,
+  issuedActions,
+  actionPath,
+} from "../../../test/fixtures/chat-actions";
 import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
-/**
- * Tests for okou connector search command
- *
- * Tests command-level behavior via parseAsync() following CLI testing principles:
- * - Entry point: command.parseAsync()
- * - Mock (external): Web API via MSW
- * - Real (internal): All CLI code and formatters
- */
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
@@ -31,6 +26,15 @@ import {
   stubRunConnectorAccountInventory,
   writeRunConnectorAccountContext,
 } from "../../__tests__/helpers/run-connector-accounts";
+stubChatActions();
+/**
+ * Tests for okou connector search command
+ *
+ * Tests command-level behavior via parseAsync() following CLI testing principles:
+ * - Entry point: command.parseAsync()
+ * - Mock (external): Web API via MSW
+ * - Real (internal): All CLI code and formatters
+ */
 
 const RUN_CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
 const THREAD_UUID = "22222222-2222-4222-8222-222222222222";
@@ -273,11 +277,13 @@ describe("okou connector search command", () => {
         ],
         actions: [
           {
-            url: expect.stringContaining(
-              `/connectors/github/reconnect/${RUN_CONNECTION_ID}`,
-            ),
+            url: expect.stringContaining(actionPath),
           },
         ],
+      });
+      expect(issuedActions[0]?.request).toMatchObject({
+        actionType: "connector.connect",
+        arguments: { connectorSlug: "github", connectionId: RUN_CONNECTION_ID },
       });
     });
 
@@ -343,12 +349,18 @@ describe("okou connector search command", () => {
       );
       expect(json).toMatchObject({
         actions: [
-          { supportsCallback: true, url: expect.stringContaining(THREAD_UUID) },
+          { supportsCallback: true, url: expect.stringContaining(actionPath) },
         ],
       });
-      expect(json).toMatchObject({
-        actions: [{ url: expect.stringContaining("Continue") }],
-      });
+      expect(issuedActions).toMatchObject([
+        {
+          resumePrompt: "Continue issue review",
+          request: {
+            actionType: "connector.connect",
+            arguments: { connectorSlug: "github" },
+          },
+        },
+      ]);
       expect(mockConsoleLog).toHaveBeenCalledTimes(1);
     });
   });
@@ -527,9 +539,7 @@ describe("okou connector search command", () => {
 
       const output = mockConsoleLog.mock.calls.flat().join("\n");
       expect(output).toContain("(no saved accounts)");
-      expect(output).toContain(
-        "http://localhost:3000/connectors/github/connect",
-      );
+      expect(output).toContain(`http://localhost:3000${actionPath}`);
     });
 
     it("does not infer health, defaults, scopes, or authorization from directory membership", async () => {
@@ -578,9 +588,7 @@ describe("okou connector search command", () => {
           const customCard =
             kind === "custom" && reconnectReason === "configuration_invalid";
           const supportsCallback = kind === "builtin" || customCard;
-          const actionPath = supportsCallback
-            ? `/connectors/${kind === "builtin" ? "openai" : `custom:${custom.id}`}/reconnect/${RUN_CONNECTION_ID}`
-            : "/connectors";
+          const expectedPath = supportsCallback ? actionPath : "/connectors";
           vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
           vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
           vi.stubEnv("OKOU_TOKEN", capturedRunToken());
@@ -642,7 +650,7 @@ describe("okou connector search command", () => {
             ],
             actions: [
               {
-                url: `http://localhost:3000${actionPath}${supportsCallback ? `?callbackPrompt=Resume+the+task&threadId=${THREAD_UUID}` : ""}`,
+                url: "http://localhost:3000" + expectedPath,
                 supportsCallback,
               },
             ],
@@ -708,9 +716,7 @@ describe("okou connector search command", () => {
       expect(text).toContain("ACCOUNT USED BY THIS RUN");
       expect(text).toContain("Run account B");
       expect(text).toContain("no (reconnect needed)");
-      expect(text).toContain(
-        `http://localhost:3000/connectors/github/reconnect/${RUN_CONNECTION_ID}`,
-      );
+      expect(text).toContain(`http://localhost:3000${actionPath}`);
     });
 
     it("matches a custom run account by custom connector ID", async () => {
@@ -870,6 +876,8 @@ describe("okou connector search command", () => {
     ["slides", "google-workspace-slides-mcp", "Google Slides"],
     ["docs", "google-workspace-docs-mcp", "Google Docs"],
     ["sheets", "google-workspace-sheets-mcp", "Google Sheets"],
+    ["calendar", "google-workspace-calendar-mcp", "Google Calendar"],
+    ["contacts", "google-workspace-people-mcp", "Google Contacts"],
   ])(
     "directs an opted-in member to the %s account without suggesting a legacy skill",
     async (keyword, slug, label) => {
@@ -915,7 +923,7 @@ describe("okou connector search command", () => {
         ],
         actions: [
           {
-            url: `http://localhost:3000/connectors/${slug}/connect`,
+            url: `http://localhost:3000${actionPath}`,
           },
         ],
       });
@@ -964,9 +972,7 @@ describe("okou connector search command", () => {
             skillCommand: "okou connector skill google-drive",
           },
         ],
-        actions: [
-          { url: "http://localhost:3000/connectors/google-drive/connect" },
-        ],
+        actions: [{ url: `http://localhost:3000${actionPath}` }],
       });
       if (target) {
         expect(result).toHaveProperty(
@@ -1099,7 +1105,7 @@ describe("okou connector search command", () => {
         ],
         actions: [
           {
-            url: `http://localhost:3000/connectors/google-gmail-mcp/reconnect/${RUN_CONNECTION_ID}?callbackPrompt=Resume+search&threadId=${THREAD_UUID}`,
+            url: `http://localhost:3000${actionPath}`,
           },
         ],
       });
@@ -1209,9 +1215,7 @@ describe("okou connector search command", () => {
           },
           { slug: "gmail", hasSavedAccounts: true },
         ],
-        actions: [
-          { url: "http://localhost:3000/connectors/google-gmail-mcp/connect" },
-        ],
+        actions: [{ url: `http://localhost:3000${actionPath}` }],
       });
       expect(result).not.toHaveProperty("connectors.0.skillCommand");
     });
@@ -1311,10 +1315,10 @@ describe("okou connector search command", () => {
       expect(link).not.toBeNull();
       const url = new URL(link![1]!);
       expect(url.origin).toBe("https://app.example.com");
-      expect(url.pathname).toBe("/connectors/google-sheets/connect");
-      expect(Object.fromEntries(url.searchParams)).toEqual({
-        threadId: THREAD_UUID,
-        callbackPrompt,
+      expect(url.pathname + url.search).toBe(actionPath);
+      expect(issuedActions[0]).toMatchObject({
+        resumePrompt: callbackPrompt,
+        request: { arguments: { connectorSlug: "google-sheets" } },
       });
       expect(output).not.toContain("/connectors/sheetdb/");
     });
@@ -1397,7 +1401,7 @@ describe("okou connector search command", () => {
         ],
         actions: [
           {
-            url: `http://localhost:3000/connectors/custom:${connector.id}/reconnect/${RUN_CONNECTION_ID}?callbackPrompt=Resume+export&threadId=${THREAD_UUID}`,
+            url: `http://localhost:3000${actionPath}`,
             supportsCallback: true,
           },
         ],
@@ -1430,7 +1434,7 @@ describe("okou connector search command", () => {
       await searchCommand.parseAsync(["node", "cli", "feishu"]);
       const text = mockConsoleLog.mock.calls.flat().join("\n");
       expect(text).toContain(
-        `[Connect Feishu-Okou](http://localhost:3000/connectors/${connector.slug}/connect)`,
+        `[Connect Feishu-Okou](http://localhost:3000${actionPath})`,
       );
 
       mockConsoleLog.mockClear();
@@ -1457,7 +1461,7 @@ describe("okou connector search command", () => {
       ).toMatchObject({
         actions: [
           {
-            url: `http://localhost:3000/connectors/${connector.slug}/connect?callbackPrompt=Continue+Feishu+lookup&threadId=${THREAD_UUID}`,
+            url: `http://localhost:3000${actionPath}`,
             supportsCallback: true,
           },
         ],
@@ -1523,7 +1527,7 @@ describe("okou connector search command", () => {
       ).toMatchObject({
         actions: [
           {
-            url: `http://localhost:3000/connectors/custom:${connector.id}/reconnect/${RUN_CONNECTION_ID}?callbackPrompt=Resume+Feishu+task&threadId=${THREAD_UUID}`,
+            url: `http://localhost:3000${actionPath}`,
             supportsCallback: true,
           },
         ],

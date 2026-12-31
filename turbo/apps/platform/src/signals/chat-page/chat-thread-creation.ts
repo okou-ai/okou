@@ -1,5 +1,10 @@
 import { command, state, type Command } from "ccstate";
-import { detach, Reason } from "../utils.ts";
+import {
+  createDeferredPromise,
+  type DeferredPromise,
+  detach,
+  Reason,
+} from "../utils.ts";
 import {
   finishThreadCreation$,
   isAwaitingThreadCreation$,
@@ -14,6 +19,44 @@ interface DraftStart {
 }
 
 const mounted$ = state<readonly DraftStart[]>([]);
+
+// Only a live POST can release a pin. Failed messages keep awaitingCreation
+// for retry, but a retry must never replay a previous attempt's pin.
+const creating$ = state<ReadonlyMap<string, DeferredPromise<boolean> | null>>(
+  new Map(),
+);
+
+export const startThreadCreation$ = command(({ get, set }, id: string) => {
+  set(creating$, new Map(get(creating$)).set(id, null));
+});
+
+export const finishPinWait$ = command(
+  ({ get, set }, id: string, created: boolean) => {
+    const attempts = new Map(get(creating$));
+    const pin = attempts.get(id);
+    attempts.delete(id);
+    set(creating$, attempts);
+    if (pin && !pin.settled()) {
+      pin.resolve(created);
+    }
+  },
+);
+
+export const waitToPinThread$ = command(
+  ({ get, set }, id: string, signal: AbortSignal) => {
+    const previous = get(creating$).get(id);
+    if (previous === undefined) {
+      return !set(isAwaitingThreadCreation$, id);
+    }
+    // Keep only the latest intent for this chat. Each caller owns its own edit.
+    if (previous && !previous.settled()) {
+      previous.resolve(false);
+    }
+    const pin = createDeferredPromise<boolean>(signal);
+    set(creating$, new Map(get(creating$)).set(id, pin));
+    return pin.promise;
+  },
+);
 
 export const deferDraftUntilCreated$ = command(
   (

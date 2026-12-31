@@ -1,3 +1,10 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import {
+  approvalFields,
+  requestChatAction,
+  trustedActionUrl,
+} from "../../lib/api/domains/chat-actions";
+import { approvalOption } from "../../lib/approval";
 import { randomUUID } from "node:crypto";
 
 import chalk from "chalk";
@@ -24,7 +31,6 @@ import {
 } from "@okouai/api-contracts/contracts/mcp-tool-errors";
 import {
   MCP_ELICITATION_MAX_SOURCE_LENGTH,
-  buildElicitationActionUrl,
   mcpElicitationActionSchema,
   normalizeRequestedSchema,
   truncateUtf16Safe,
@@ -50,7 +56,6 @@ import {
 } from "../../lib/api/core/client-factory";
 import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
 import { getOkouChatThreadId } from "../../lib/okou-env";
-import { getPlatformOrigin } from "../../lib/platform-url";
 import {
   formatLinkInstruction,
   printLinkInstruction,
@@ -84,6 +89,7 @@ interface ServerOptions extends JsonOptions {
 }
 
 interface CallOptions extends ServerOptions {
+  approval?: ApprovalPresentation;
   readonly input?: string;
   readonly inputFile?: string;
   readonly uploadFile?: string;
@@ -286,13 +292,13 @@ async function emitPendingElicitation(
     readonly connector: McpConnector;
     readonly toolName: string;
     readonly input: JSONObject;
+    readonly approval?: ApprovalPresentation;
     readonly elicitation: McpPendingFormElicitation;
     readonly jsonOutput: boolean;
   },
   signal: AbortSignal,
 ): Promise<void> {
-  const threadId = resolveCurrentChatThreadId();
-  const origin = await getPlatformOrigin();
+  resolveCurrentChatThreadId();
   const requestId = randomUUID();
   const rawSource = args.connector.displayName.trim() || args.connector.slug;
   const source = truncateUtf16Safe(
@@ -302,21 +308,6 @@ async function emitPendingElicitation(
   const normalizedSchema = normalizeRequestedSchema(
     args.elicitation.requestedSchema,
   );
-  const actionUrl = buildElicitationActionUrl({
-    origin,
-    requestId,
-    threadId,
-    payload: {
-      v: 1,
-      source,
-      ...(args.elicitation.title !== undefined
-        ? { title: args.elicitation.title }
-        : {}),
-      message: args.elicitation.message,
-      requestedSchema: normalizedSchema,
-    },
-  });
-
   const api = initClient(mcpConnectorsContract, await getClientConfig());
   const saved = await api.createElicitation({
     fetchOptions: { signal },
@@ -336,6 +327,26 @@ async function emitPendingElicitation(
   if (saved.status !== 201) {
     handleError(saved, "Unable to save the pending MCP form");
   }
+
+  const actionUrl = await requestChatAction(
+    {
+      actionType: "mcp.elicitation",
+      arguments: {
+        elicitationId: requestId,
+        payload: {
+          v: 1,
+          source,
+          ...(args.elicitation.title !== undefined
+            ? { title: args.elicitation.title }
+            : {}),
+          message: args.elicitation.message,
+          requestedSchema: normalizedSchema,
+        },
+      },
+    },
+    undefined,
+    args.approval,
+  );
 
   const selector = args.connector.server
     ? " --server " + shellQuoteArg(args.connector.server)
@@ -437,6 +448,8 @@ async function runAccountTool(request: ToolRequest, signal: AbortSignal) {
     const { code, message } = response.body.error;
     throw new McpCallFailure("client", code, message, false);
   }
+  if (response.body.kind === "approval")
+    await trustedActionUrl(response.body.actionUrl);
   return response.body;
 }
 
@@ -451,6 +464,7 @@ function showApproval(result: ToolResult, options: CallOptions) {
   }
   if (result.kind !== "approval")
     throw new Error("Unexpected tool confirmation response");
+
   if (options.json) {
     console.log(
       JSON.stringify({
@@ -527,6 +541,7 @@ async function prepareAccountTool(
     return runAccountTool(
       toolRequestSchema.parse({
         ...account,
+        presentation: options.approval,
         action: "forward",
         server: selected.server,
         arguments: input,
@@ -536,6 +551,7 @@ async function prepareAccountTool(
   }
   const request = toolRequestSchema.parse({
     ...account,
+    presentation: options.approval,
     action: "call",
     server: selected.server,
     arguments: input,
@@ -582,10 +598,11 @@ async function callAccountTool(
     throw new Error("A saved confirmation already identifies its MCP server");
   checkFileRoute(routes, toolName, options);
   const upload = await readUpload(options.uploadFile, signal);
+  const { presentation } = await approvalFields(options.approval);
   const result = await prepareAccountTool(
     routes,
     toolName,
-    options,
+    { ...options, approval: presentation },
     upload,
     signal,
   );
@@ -664,6 +681,7 @@ async function callAccountTool(
       slug: route.slug,
       connectionId: route.connectionId,
       toolName,
+      presentation,
       action: "confirm",
       arguments: upload ? result.arguments : outcome.value.input,
       server: result.server,
@@ -828,6 +846,7 @@ export function createMcpCallCommand(
 
   return new Command()
     .name("call")
+    .addOption(approvalOption("mcp.elicitation"))
     .description("Call one tool on an authorized MCP connector")
     .argument(
       "<selector>",
@@ -933,6 +952,7 @@ export function createMcpCallCommand(
                   toolName,
                   input: result.value.input,
                   elicitation: result.value.elicitation,
+                  approval: options.approval,
                   jsonOutput: Boolean(options.json),
                 },
                 signal,
@@ -984,7 +1004,7 @@ Examples:
   Upload a Drive file:           okou mcp call google-workspace-drive-mcp create_file --server drive --upload-file report.pdf --input '{"title":"report.pdf","contentMimeType":"application/pdf"}' --json
   Download a Drive file:         okou mcp call google-workspace-drive-mcp download_file_content --server drive --output-file report.pdf --input '{"fileId":"<id>"}' --json
   Resume an elicitation:         okou mcp call _acme-mcp search --elicitation-id <uuid> --elicitation-action accept --elicitation-content '{"choice":"ALLOW_ONCE"}' --json
-  Build a form card URL:         okou mcp elicitation-url --source gmail --message "Allow search?" --schema '{"type":"object","properties":{"choice":{"type":"string","enum":["ALLOW_ONCE","DENY_ONCE"]}},"required":["choice"]}'
+  Build a form card URL:         okou mcp elicitation-url --message "Which region?" --schema '{"type":"object","properties":{"region":{"type":"string"}},"required":["region"]}'
 
 Notes:
   - Select by full slug, custom UUID, builtin:<selector>, custom:<selector>, or an exact unique display name

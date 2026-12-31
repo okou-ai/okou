@@ -32,21 +32,12 @@ final class ComposerDraftStore {
   let store: CCState.Store
   let signals: ComposerDraftSignals
   let mentionSearch: ComposerMentionSearch
-  var presentation: Computed<ComposerDraftPresentation> { signals.presentation }
-  var unsentContent: Computed<Bool> { signals.unsentContent }
-  var focusRequest: EditorFocusRequest? { signals.snapshot.focusRequest }
-  var editorGeneration: UUID { signals.snapshot.generation }
-  var editorBlocks: [EditorBlock] { signals.editorBlocks }
 
   private func resetEditors(with document: ChatDraftDocument) {
     editor.dismissMentions()
     editor.workflows.dismiss()
     signals.resetEditors(with: document)
   }
-
-  func requestEditorFocus(_ id: UUID) { signals.requestFocus(id) }
-
-  func consumeFocusRequest(_ request: EditorFocusRequest) { signals.consumeFocus(request) }
 
   @discardableResult func addFeedback(_ selection: ChatFeedbackSelection) -> UUID? {
     guard let id = signals.addFeedback(selection) else { return nil }
@@ -89,17 +80,6 @@ final class ComposerDraftStore {
     ComposerDraftRules.canEditDocument(signals.snapshot, signals.statusSnapshot)
   }
 
-  func insertVoiceText(_ text: String, id: UUID, at target: ComposerEditor.VoiceInsertion) -> Bool {
-    guard canEditVoice else { return false }
-    if consumedVoiceID == id { return true }
-    let previous = consumedVoiceID
-    consumedVoiceID = id
-    guard editor.insertVoiceText(text, at: target) else {
-      consumedVoiceID = previous
-      return false
-    }
-    return true
-  }
   var error: String? { localError ?? syncError }
   var hasLocalFailure: Bool { localError != nil }
   var canRetryLocalSave: Bool { !localReadFailed }
@@ -125,13 +105,6 @@ final class ComposerDraftStore {
     get { signals.statusSnapshot.conflictingRemote }
     set { signals.updateStatus { $0.conflictingRemote = newValue } }
   }
-  var contextLabels: [String] { document.contextLabels }
-  var canSend: Bool {
-    ComposerDraftRules.canSend(
-      signals.snapshot, signals.statusSnapshot, attachments.snapshot, voice?.snapshot)
-  }
-  var hasContent: Bool { ComposerDraftRules.hasContent(signals.snapshot, attachments.snapshot) }
-  var currentPresentation: ComposerDraftPresentation { signals.currentPresentation }
   var isDurable: Bool {
     ComposerDraftRules.isDurable(
       persistent: storage != nil, signals.statusSnapshot, attachments.snapshot)
@@ -198,8 +171,6 @@ final class ComposerDraftStore {
     repository: ChatDraftRepository? = nil,
     storage: ChatDraftStorage? = nil, localDraft: LocalRead? = nil,
     voiceStorage: VoiceDraftStorage? = nil,
-    allowsVoiceMessages: Bool = true,
-    featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil,
     didFail: @escaping @MainActor (Error) -> Void,
     voiceCapture: (any VoiceAudioCapture)? = nil,
     syncSleep: @escaping @Sendable (Duration) async throws -> Void = {
@@ -226,8 +197,7 @@ final class ComposerDraftStore {
       ComposerVoiceInputStore(
         client: commands.voiceInput, storage: $0,
         capture: voiceCapture ?? NativeVoiceAudioCapture(), store: store,
-        lifecycleTasks: lifecycleTasks, allowsVoiceMessages: allowsVoiceMessages,
-        featureSwitches: featureSwitches, didRequireUpgrade: didFail)
+        lifecycleTasks: lifecycleTasks, didRequireUpgrade: didFail)
     }
     self.voice = voice
     let attachments = AttachmentDraftStore(commands: commands, store: store, didFail: didFail)
@@ -238,6 +208,7 @@ final class ComposerDraftStore {
       let restored = localDraft ?? LocalRead { try storage?.load(target.key, as: LocalRecord.self) }
       if let saved = try restored.get() {
         resetEditors(with: saved.value.draftUserMessage ?? ChatDraftDocument())
+        if let options = saved.creation { signals.setCreation(options) }
         metadata = saved.value.draftAttachments ?? []
         baseline = saved.baseline
         submitted = saved.submitted
@@ -292,6 +263,21 @@ final class ComposerDraftStore {
     if let debounceTask { lifecycleTasks.track(debounceTask) }
   }
 
+  /// The task and its settings stay on this device; only the template syncs with the draft.
+  func setCreation(_ options: ChatCreationOptions) {
+    guard canEditDocument, options != signals.snapshot.creation else { return }
+    signals.setCreation(options)
+    persist()
+  }
+
+  /// One template at a time, chosen together with the task it belongs to.
+  func setTemplate(_ template: MessageJSON?, creation: ChatCreationOptions) {
+    guard canEditDocument else { return }
+    editor.commitComposition()
+    signals.replaceTemplates(with: template, creation: creation)
+    changed()
+  }
+
   private func persist() {
     guard !closed, !localReadFailed else { return }
     do {
@@ -299,7 +285,8 @@ final class ComposerDraftStore {
         LocalRecord(
           value: value, files: attachments.savedItems,
           baseline: baseline, dirty: dirty, cleared: cleared,
-          consumedVoiceID: consumedVoiceID, submitted: submitted), key: target.key)
+          consumedVoiceID: consumedVoiceID, submitted: submitted,
+          creation: signals.snapshot.creation), key: target.key)
       localError = nil
     } catch {
       localError = "Cannot save this draft on the device. " + error.localizedDescription
@@ -390,6 +377,7 @@ final class ComposerDraftStore {
     localReadFailed = false
     cleared = true
     applying = true
+    signals.setCreation(ChatCreationOptions())
     resetEditors(with: ChatDraftDocument())
     metadata = []
     attachments.reset()
@@ -412,6 +400,7 @@ final class ComposerDraftStore {
 
   func move(to destination: ComposerDraftStore) {
     destination.applying = true
+    destination.signals.setCreation(signals.snapshot.creation)
     destination.metadata = value.draftAttachments ?? []
     destination.resetEditors(with: value.draftUserMessage ?? ChatDraftDocument())
     attachments.moveReadyFiles(to: destination.attachments)

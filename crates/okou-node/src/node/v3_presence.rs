@@ -1,4 +1,4 @@
-//! One Ably subscription per host generation. Only the authenticated host API
+//! One Ably subscription per registered endpoint. Only the authenticated host API
 //! supplies credentials and revocation versions.
 use super::ticket::{AccessVersion, TicketClaims};
 use ably_subscriber::{Event, SubscribeConfig};
@@ -24,6 +24,7 @@ pub(crate) struct Request {
 pub(super) type Subscription = (Arc<Client>, mpsc::Receiver<Request>, AbortOnDropHandle<()>);
 
 pub(crate) struct Client {
+    presence: watch::Sender<bool>,
     requests: mpsc::Sender<Request>,
     attached: AtomicBool,
     versions: watch::Sender<Option<Snapshot>>,
@@ -37,7 +38,8 @@ struct Snapshot {
 
 #[derive(Deserialize)]
 struct Versions {
-    generation: u64,
+    #[serde(rename = "endpointId")]
+    endpoint_id: String,
     control: u64,
     network: u64,
     #[serde(default)]
@@ -55,13 +57,14 @@ struct Member {
 pub(super) struct Access {
     versions: watch::Receiver<Option<Snapshot>>,
     expected: AccessVersion,
+    endpoint_id: String,
     control: bool,
     network: bool,
 }
 
 impl Access {
     fn valid(&self, versions: &Versions) -> bool {
-        if versions.generation != self.expected.generation {
+        if versions.endpoint_id != self.endpoint_id {
             return false;
         }
         let (control, network) = if let Some(id) = &self.expected.member_id {
@@ -151,7 +154,7 @@ pub(crate) async fn listen(
     Ok(())
 }
 
-pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Event>) {
+pub(crate) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Event>) {
     let device = match host {
         Host::Device(client) => Some(*client),
         Host::Run(..) => None,
@@ -176,11 +179,19 @@ pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Ev
             }
         };
         match event {
-            None | Some(Event::Error { .. }) => return,
+            None => {
+                tracing::warn!("V3 presence stream ended unexpectedly");
+                return;
+            }
+            Some(Event::Error { code, .. }) => {
+                tracing::warn!(code, "V3 presence subscription terminated with error");
+                return;
+            }
             Some(Event::Disconnected { .. }) => {
                 tracing::info!("V3 presence disconnected");
                 host.attached().store(false, Ordering::Release);
                 if let Some(client) = device {
+                    client.presence.send_replace(false);
                     client.notify("v3Offline");
                 }
             }
@@ -188,6 +199,7 @@ pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Ev
                 tracing::info!("V3 presence attached");
                 host.attached().store(true, Ordering::Release);
                 if let Some(client) = device {
+                    client.presence.send_replace(true);
                     client.notify("v3Ready");
                     client.notify("accessChanged");
                     client.check_access().await;
@@ -231,6 +243,7 @@ impl Client {
         let (requests, rx) = mpsc::channel(64);
         let client = Arc::new(Self {
             requests,
+            presence: watch::channel(false).0,
             attached: AtomicBool::new(false),
             versions: watch::channel(None).0,
             refresh: tokio::sync::Mutex::new(()),
@@ -238,12 +251,17 @@ impl Client {
         (client, rx)
     }
 
+    pub(crate) fn presence(&self) -> watch::Receiver<bool> {
+        self.presence.subscribe()
+    }
+
     pub fn disconnect(&self) {
+        self.presence.send_replace(false);
         self.attached.store(false, Ordering::Release);
         self.versions.send_replace(None);
     }
 
-    async fn request(&self, route: &'static str) -> Option<Value> {
+    pub(crate) async fn request(&self, route: &'static str) -> Option<Value> {
         let (reply, rx) = oneshot::channel();
         self.requests.try_send(Request { route, reply }).ok()?;
         tokio::time::timeout(Duration::from_secs(10), rx)
@@ -306,7 +324,7 @@ impl Client {
         let versions = serde_json::from_value(self.request("v3-access").await?).ok()?;
         self.versions
             .send_if_modified(|current| {
-                // A retired generation clears its snapshot. A late response
+                // A disconnected host clears its snapshot. A late response
                 // must not restore it while a session is waiting for updates.
                 if current.is_none() && !self.attached.load(Ordering::Acquire) {
                     return false;
@@ -325,6 +343,7 @@ impl Client {
         let access = Access {
             versions: self.versions.subscribe(),
             expected,
+            endpoint_id: claims.endpoint_id.clone()?,
             control: claims.uses_control_grant(),
             network: claims.uses_network_grant(),
         };
@@ -347,14 +366,43 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[tokio::test]
+    async fn a_replacement_endpoint_retires_an_existing_grant_even_with_matching_counters() {
+        let (client, mut requests) = Client::new();
+        client.attached.store(true, Ordering::Release);
+        let access = Access {
+            versions: client.versions.subscribe(),
+            endpoint_id: "local".into(),
+            expected: AccessVersion {
+                member_id: None,
+                control: 0,
+                network: 0,
+            },
+            control: true,
+            network: false,
+        };
+        for endpoint in ["local", "replacement"] {
+            tokio::join!(client.check_access(), async {
+                requests
+                    .recv()
+                    .await
+                    .unwrap()
+                    .reply
+                    .send(json!({"endpointId":endpoint,"control":0,"network":0}))
+                    .unwrap();
+            });
+            assert_eq!(access.valid_until().is_some(), endpoint == "local");
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn transient_access_read_failure_cannot_extend_the_last_grant() {
         let (client, mut requests) = Client::new();
         client.attached.store(true, Ordering::Release);
         let access = Access {
             versions: client.versions.subscribe(),
+            endpoint_id: "local".into(),
             expected: AccessVersion {
-                generation: 1,
                 member_id: None,
                 control: 0,
                 network: 0,
@@ -368,7 +416,7 @@ mod tests {
                 .await
                 .unwrap()
                 .reply
-                .send(json!({"generation":1,"control":0,"network":0}))
+                .send(json!({"endpointId":"local","control":0,"network":0}))
                 .unwrap();
         });
         let active = tokio::spawn(access.revoked());
@@ -392,7 +440,7 @@ mod tests {
             client.disconnect();
             request
                 .reply
-                .send(json!({"generation":1,"control":0,"network":0}))
+                .send(json!({"endpointId":"local","control":0,"network":0}))
                 .unwrap();
         });
         assert!(result.is_none());

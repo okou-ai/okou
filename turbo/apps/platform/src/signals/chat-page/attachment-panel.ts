@@ -59,7 +59,10 @@ export function createAttachmentPanel(
 ) {
   const diagram = /^diagram:(\d+):(.+)$/u.exec(id);
   if (diagram) {
-    return createDiagramPanel(threadId, diagram[2]!, Number(diagram[1]));
+    return {
+      ...createDiagramPanel(threadId, diagram[2]!, Number(diagram[1])),
+      id,
+    };
   }
   const directUrl = attachmentReference(id);
   const reads = createMessageArtifactReads(threadId, directUrl);
@@ -154,5 +157,5 @@ export function createAttachmentPanel(
       signal,
     );
   });
-  return { ref$, setup$, reads };
+  return { id, ref$, setup$, reads };
 }

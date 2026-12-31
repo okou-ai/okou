@@ -16,7 +16,7 @@ const val QuestionAnswerContextPrefix = "Okou question answer v1:\n"
 
 internal val workspaceElicitationSource =
     Regex(
-        "^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$",
+        "^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets|calendar|people)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$",
     )
 
 data class HistoryQuestionAnswerItem(
@@ -34,14 +34,11 @@ data class ChatQuestionAnswerLabels(
     val yes: String = "Yes",
     val no: String = "No",
     val skipped: String = "Skipped",
-    val approved: String = "I approved this request.",
-    val declined: String = "I declined this request.",
 )
 
 val McpElicitationPayload.isChatQuestion: Boolean
     get() =
-        !requiresMemberConfirmation &&
-            schema.fields.isNotEmpty() &&
+        schema.fields.isNotEmpty() &&
             !(source != null &&
                 workspaceElicitationSource.matches(source) &&
                 ("decision" in schema.fields || "approval_choice" in schema.fields))

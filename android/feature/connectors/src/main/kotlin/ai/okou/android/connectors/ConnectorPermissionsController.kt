@@ -2,7 +2,6 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.markContentReadStart
 import kotlin.time.Clock
@@ -26,7 +25,6 @@ internal class ConnectorPermissionsController(
     private val wallClock: Clock,
     private val authorized: () -> Boolean,
     private val canLoad: () -> Boolean,
-    private val onPermissionsSaved: () -> Unit,
     private val reportSessionFailure: (Exception, Job?) -> Unit,
     private val updateRecentService:
         (ConnectorTarget, (ServiceReadSnapshot) -> ServiceReadSnapshot) -> Unit,
@@ -56,7 +54,6 @@ internal class ConnectorPermissionsController(
                 val slug = mutableState.value.slug ?: return@CoalescedRead null
                 service.firewall.catalog(slug)
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { catalog ->
                 if (catalogRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -120,7 +117,6 @@ internal class ConnectorPermissionsController(
                 permissionGrantsInvalidated = false
                 service.firewall.grants(slug)
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { grants ->
                 if (grantsRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -191,8 +187,7 @@ internal class ConnectorPermissionsController(
     fun hide(target: ConnectorTarget?, discardDraft: Boolean) {
         if (mutableState.value.target != target) return
         permissionsRequested = false
-        catalogRead.cancel()
-        grantsRead.cancel()
+        cancelReads()
         if (!discardDraft) {
             mutableState.update { if (it.permissionsOpen) it.copy(permissionsOpen = false) else it }
             return
@@ -229,7 +224,12 @@ internal class ConnectorPermissionsController(
             permissionWriteJobs[slug]?.isActive != true
     }
 
-    fun invalidate(confirmedWrite: Boolean) {
+    private fun CoalescedRead<*>.replaceAfterWrite() {
+        // While paused, replace() would cancel the wait that resume() can still join.
+        if (canLoad()) replace(keepScheduledRetry = true)
+    }
+
+    fun invalidate() {
         // A member's grants can add personal tools to the catalog or remove them on reset.
         clearRecentPermissions()
         mutableState.update {
@@ -239,13 +239,8 @@ internal class ConnectorPermissionsController(
             )
         }
         permissionGrantsInvalidated = true
-        if (confirmedWrite) {
-            grantsRead.replace(keepScheduledRetry = true)
-            catalogRead.replace(keepScheduledRetry = true)
-        } else {
-            grantsRead.refresh()
-            catalogRead.refresh()
-        }
+        grantsRead.refresh()
+        catalogRead.refresh()
     }
 
     fun forgetGrants(target: ConnectorTarget) {
@@ -278,7 +273,7 @@ internal class ConnectorPermissionsController(
         grantsRead.cancel(keepScheduledRetry = true)
         permissionGrantsInvalidated = true
         if (catalogRead.running || state.permissions.failure != null) {
-            catalogRead.replace(keepScheduledRetry = true)
+            catalogRead.replaceAfterWrite()
         }
     }
 
@@ -399,7 +394,6 @@ internal class ConnectorPermissionsController(
                         }
                     }
                     refreshCatalog = plan.replace
-                    onPermissionsSaved()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: ApiFailure) {
@@ -468,7 +462,7 @@ internal class ConnectorPermissionsController(
                         else current.copy(permissionSave = ConnectorPermissionSave.Idle)
                     }
                     if (refreshCatalog && mutableState.value.slug == slug) {
-                        catalogRead.replace(keepScheduledRetry = true)
+                        catalogRead.replaceAfterWrite()
                     }
                     val current = mutableState.value
                     val needsInitialGrants =
@@ -490,9 +484,9 @@ internal class ConnectorPermissionsController(
         catalogRead.cancel()
     }
 
-    fun cancelReads() {
-        catalogRead.cancel()
-        grantsRead.cancel()
+    fun cancelReads(keepScheduledRetry: Boolean = false) {
+        catalogRead.cancel(keepScheduledRetry)
+        grantsRead.cancel(keepScheduledRetry)
     }
 
     fun cancelWritesExcept(callerJob: Job?) {

@@ -2,6 +2,7 @@ import { command, computed, state } from "ccstate";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { resetSignal } from "./utils.ts";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
+import { reconcileDirectory$ } from "./artifacts-page/owned-artifacts.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/client/artifact-catalog";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { animationFrame } from "signal-timers";
@@ -29,11 +30,16 @@ import {
   selectGalleryEntry,
 } from "./chat-page/image-panel.ts";
 import { closeDeletedThreadArtifact$ } from "./chat-page/panel-coordinator.ts";
+import {
+  closeLightboxWithDialogExit$,
+  lightboxUrl$,
+} from "./okou-page/attachment-chips.ts";
 import { toolPanel$ } from "./chat-page/tool-panel.ts";
 import {
   detachedNavigateTo$,
+  panelSearchParams$,
   pathParams$,
-  updatePanelParams$,
+  navigatePanel$,
 } from "./route.ts";
 
 // A viewer can still read and download the artifact if management is unavailable.
@@ -69,7 +75,7 @@ export const ownedAttachment$ = computed(async (get) => {
   const gallery = location ? get(imageGallery$) : null;
   const attachment = location
     ? gallery
-      ? selectGalleryEntry(await gallery, location.imageId, false).current
+      ? selectGalleryEntry(await gallery, location.imageId).current
           ?.artifactReads
       : undefined
     : get(toolPanel$)?.panel.attachment?.reads;
@@ -77,6 +83,15 @@ export const ownedAttachment$ = computed(async (get) => {
     return null;
   }
   const id = (await get(attachment.detail$))?.owner?.artifactId;
+  return id ? ownedArtifact(get(apiClient$), id) : null;
+});
+
+export const ownedDialogImage$ = computed(async (get) => {
+  const preview = get(lightboxUrl$);
+  if (!preview?.gallery || !preview.artifactReads) {
+    return null;
+  }
+  const id = (await get(preview.artifactReads.detail$))?.owner?.artifactId;
   return id ? ownedArtifact(get(apiClient$), id) : null;
 });
 
@@ -106,7 +121,8 @@ export const ownedSharedArtifact$ = computed(async (get) => {
     : null;
 });
 
-export type ArtifactDeletionOrigin = "row" | "sidebar" | "page";
+export type ArtifactDeletionOrigin =
+  "row" | "sidebar" | "dialog" | "page" | "workspace";
 
 export type DeletionTarget = Pick<ArtifactSummary, "id" | "title" | "kind"> & {
   readonly origin: ArtifactDeletionOrigin;
@@ -171,6 +187,17 @@ export const deleteArtifact$ = command(
       }),
     );
     set(reloadCatalog$);
+    set(reconcileDirectory$);
+    if (origin === "dialog") {
+      set(closeLightboxWithDialogExit$, pageSignal);
+      return;
+    }
+    if (origin === "workspace") {
+      if (get(panelSearchParams$).get("pnl_artifactId") === artifactId) {
+        set(navigatePanel$, new URLSearchParams());
+      }
+      return;
+    }
     if (origin === "page") {
       set(detachedNavigateTo$, "/artifacts");
       return;
@@ -197,7 +224,7 @@ export const deleteArtifact$ = command(
     if (thread && !pageSignal.aborted) {
       set(closeDeletedThreadArtifact$, thread, pageSignal);
     } else {
-      set(updatePanelParams$, new URLSearchParams());
+      set(navigatePanel$, new URLSearchParams());
     }
   },
 );

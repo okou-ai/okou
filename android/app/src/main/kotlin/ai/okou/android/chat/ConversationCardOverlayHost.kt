@@ -4,8 +4,7 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.chat.ConversationCardOverlay.ExternalReview
 import ai.okou.android.chat.ConversationCardOverlay.RecoveryReset
-import ai.okou.android.chat.ConversationCardOverlay.Reset
-import ai.okou.android.settings.CodexResetModel
+import ai.okou.android.feature.settings.R as SettingsR
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,30 +24,9 @@ internal fun ConversationCardOverlayHost(
     key(target) {
         when (target) {
             is ExternalReview -> ExternalCardReview(cards, target, onBrowserUnavailable)
-            is Reset -> ResetConfirmation(cards, target)
             is RecoveryReset -> RecoveryResetConfirmation(cards, target)
             else -> target.Content(onBrowserUnavailable) { cards.closeOverlay(target) }
         }
-    }
-}
-
-@Composable
-private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
-    val model = checkNotNull(cards.codexResets)
-    val entry = model.activeEntry(target.request)
-    if (entry.phase == CodexResetModel.Phase.Unavailable) return
-    val displayLabel = target.account.visibleName ?: stringResource(R.string.recovery_account)
-    OkouConfirmationDialog(
-        title = stringResource(R.string.recovery_reset_title),
-        confirm = stringResource(R.string.recovery_reset_title),
-        onDismiss = { cards.closeOverlay(target) },
-        onConfirm = {
-            if (cards.closeOverlay(target)) model.reset(target.request, target.account)
-        },
-        confirmEnabled = entry.canConfirm(target.account),
-        destructive = true,
-    ) {
-        Text(stringResource(R.string.recovery_reset_confirmation, displayLabel))
     }
 }
 
@@ -69,7 +47,7 @@ private fun RecoveryResetConfirmation(cards: ConversationActionCards, target: Re
     val entry = input.entry(composerTarget)
     val busy = input.journal == null || composerTarget.key in input.busy
     OkouConfirmationDialog(
-        title = stringResource(R.string.recovery_reset_title),
+        title = stringResource(SettingsR.string.recovery_reset_title),
         confirm = stringResource(R.string.recovery_reset),
         onDismiss = { cards.closeOverlay(target) },
         onConfirm = {
@@ -83,7 +61,7 @@ private fun RecoveryResetConfirmation(cards: ConversationActionCards, target: Re
         Text(
             stringResource(
                 R.string.recovery_reset_confirmation,
-                account.visibleName ?: stringResource(R.string.recovery_account),
+                account.visibleName ?: stringResource(SettingsR.string.recovery_account),
             ),
         )
     }

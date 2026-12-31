@@ -133,15 +133,13 @@ interface ComputerUseHostTarget {
   readonly userId: string;
   readonly orgId: string;
   readonly connectionId: string;
-  readonly connectionGeneration: number;
+  readonly endpointId: string;
 }
 
-// Standalone credentials can only join their own generation. The channel
-// and the Ably client ID are both visible to the computer.
 export function computerUseHostRealtime(target: ComputerUseHostTarget) {
   if (target.hostKind === "standalone") {
     return {
-      channelName: `computer-use-node:${target.connectionId}:${target.connectionGeneration}`,
+      channelName: `computer-use-node:${target.connectionId}:${target.endpointId}`,
       clientId: target.connectionId,
     };
   }
@@ -150,7 +148,7 @@ export function computerUseHostRealtime(target: ComputerUseHostTarget) {
       target.userId,
       target.orgId,
       target.connectionId,
-      target.connectionGeneration,
+      target.endpointId,
     ),
     clientId: target.userId,
   };
@@ -206,7 +204,7 @@ export const computerUseHostPresence$ = command(
       () => {
         L.warn("Computer-use presence unavailable", {
           connectionId: target.connectionId,
-          connectionGeneration: target.connectionGeneration,
+          endpointId: target.endpointId,
           outcome: "unavailable",
           durationMs: performance.now() - started,
         });
@@ -215,7 +213,7 @@ export const computerUseHostPresence$ = command(
     const present = items.length > 0;
     L.debug("Computer-use presence queried", {
       connectionId: target.connectionId,
-      connectionGeneration: target.connectionGeneration,
+      endpointId: target.endpointId,
       outcome: "ok",
       present,
       durationMs: performance.now() - started,
@@ -486,7 +484,7 @@ const publishComputerUseHostEventSafely$ = command(
   },
 );
 
-// Only the server can publish to the current host generation. Never send
+// Only the server can publish to the current endpoint. Never send
 // an executable, URL or installer arguments from the browser.
 export const requestComputerUpdate$ = command(
   async ({ get }, target: ComputerUseHostTarget) => {
@@ -524,10 +522,18 @@ export const publishComputerUseWorkspacesChangedSafely$ = command(
 
 /** Notify an online host immediately when its remote device access changes. */
 export const publishComputerUseAccessChangedSafely$ = command(
-  ({ set }, target: ComputerUseHostTarget): void => {
+  (
+    { set },
+    target: Omit<ComputerUseHostTarget, "endpointId"> & {
+      readonly endpointId: string | null;
+    },
+  ): void => {
+    if (!target.endpointId) {
+      return;
+    }
     set(
       publishComputerUseHostEventSafely$,
-      target,
+      { ...target, endpointId: target.endpointId },
       computerUseAccessChangedEvent,
       null,
       "Unable to publish computer-use access change",
@@ -804,17 +810,6 @@ export const publishPresentationTemplatesChangedForMemberSafely$ = command(
 export const publishPresentationTemplatesChangedForOrgSafely$ = command(
   ({ set }, orgId: string): Promise<void> => {
     return set(publishOrgSignalSafely$, orgId, "presentationTemplatesChanged");
-  },
-);
-
-/** Re-read authorization card eligibility after a committed thread/run change. */
-export const publishDesktopShellAuthorizationChangedSafely$ = command(
-  ({ set }, target: RealtimeMember): Promise<void> => {
-    return set(
-      publishMemberSignal$,
-      target,
-      "desktopShellAuthorizationChanged",
-    );
   },
 );
 

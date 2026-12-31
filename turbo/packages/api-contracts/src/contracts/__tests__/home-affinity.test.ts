@@ -186,10 +186,15 @@ describe("canonical home affinity contracts", () => {
           runnerId: canonicalHeartbeat().runnerId,
           heartbeatGeneration: 7,
         },
-        tier: "homeCache",
+        tier: "predecessorHome",
+        predecessorRunId: "33333333-3333-4333-8333-333333333333",
         expiresAt: "2099-01-01T00:00:00Z",
+        home: { evidence: "advertised" },
       }),
-    ).toMatchObject({ tier: "homeCache" });
+    ).toMatchObject({
+      tier: "predecessorHome",
+      home: { evidence: "advertised" },
+    });
     expect(
       runnerPreferenceSchema.safeParse({
         kind: "preference",

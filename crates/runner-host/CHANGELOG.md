@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.14.7](https://github.com/okou-ai/okou/compare/runner-host-v0.14.6...runner-host-v0.14.7) (2026-12-31)
+
+## [0.14.6](https://github.com/okou-ai/okou/compare/runner-host-v0.14.5...runner-host-v0.14.6) (2026-12-30)
+
+
+### Performance Improvements
+
+* **runner:** stop read-only lock churn, retire locks on eviction, and batch gc scans ([#61484](https://github.com/okou-ai/okou/issues/61484)) ([79f7120](https://github.com/okou-ai/okou/commit/79f712034a2483418e368d6965c2b62e5ba759ce))
+
+## [0.14.5](https://github.com/okou-ai/okou/compare/runner-host-v0.14.4...runner-host-v0.14.5) (2026-12-30)
+
 ## [0.14.4](https://github.com/okou-ai/okou/compare/runner-host-v0.14.3...runner-host-v0.14.4) (2026-12-29)
 
 ## [0.14.3](https://github.com/okou-ai/okou/compare/runner-host-v0.14.2...runner-host-v0.14.3) (2026-12-28)

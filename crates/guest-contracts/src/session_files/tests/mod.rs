@@ -595,3 +595,67 @@ fn a_damaged_transaction_cannot_silently_drop_a_later_wal_commit() {
     assert!(source.copy_to(home.path(), out.path()).is_err());
     assert_eq!(out.path().read_dir().unwrap().count(), 0);
 }
+
+#[test]
+fn has_present_files_verifies_presence_type_and_sidecars() {
+    let home = tempfile::tempdir().unwrap();
+    let pi_source = SessionSource::Pi {
+        id: "native".into(),
+        file: format!("/home/user/{PI}").into(),
+    };
+    let pi_file = home.path().join(PI);
+    // Reproduces Pi SDK lazy creation: session directory exists before the file is flushed.
+    fs::create_dir_all(pi_file.parent().unwrap()).unwrap();
+    assert!(!pi_source.has_present_files(home.path()));
+
+    fs::write(&pi_file, b"").unwrap();
+    assert!(!pi_source.has_present_files(home.path()));
+
+    fs::remove_file(&pi_file).unwrap();
+    fs::create_dir(&pi_file).unwrap();
+    assert!(!pi_source.has_present_files(home.path()));
+
+    fs::remove_dir(&pi_file).unwrap();
+    let other = home.path().join("other.jsonl");
+    fs::write(&other, b"non-empty").unwrap();
+    symlink(&other, &pi_file).unwrap();
+    assert!(!pi_source.has_present_files(home.path()));
+
+    fs::remove_file(&pi_file).unwrap();
+    fs::hard_link(&other, &pi_file).unwrap();
+    assert!(!pi_source.has_present_files(home.path()));
+
+    fs::remove_file(&pi_file).unwrap();
+    fs::write(&pi_file, br#"{"type":"session","id":"native"}"#).unwrap();
+    assert!(pi_source.has_present_files(home.path()));
+
+    let claude = SessionSource::ClaudeCode("current".into());
+    assert!(!claude.has_present_files(home.path()));
+    write(&home, CLAUDE, br#"{"sessionId":"current"}"#);
+    assert!(claude.has_present_files(home.path()));
+
+    let codex = SessionSource::Codex(ID.into());
+    assert!(!codex.has_present_files(home.path()));
+    write(&home, CODEX, codex_rollout().as_bytes());
+    assert!(codex.has_present_files(home.path()));
+    let duplicate = format!(
+        ".codex/sessions/2026/12/15/rollout-2026-12-15T10-00-00-{}.jsonl",
+        ID.replace('-', "")
+    );
+    write(&home, &duplicate, codex_rollout().as_bytes());
+    assert!(!codex.has_present_files(home.path()));
+
+    let antigravity = SessionSource::Antigravity(ID.into());
+    assert!(!antigravity.has_present_files(home.path()));
+    write(&home, DB, b"sqlite-bytes");
+    assert!(antigravity.has_present_files(home.path()));
+    let journal = write(&home, &format!("{DB}-journal"), b"");
+    let wal = write(&home, &format!("{DB}-wal"), b"wal-bytes");
+    assert!(antigravity.has_present_files(home.path()));
+    fs::write(&journal, b"pending").unwrap();
+    assert!(!antigravity.has_present_files(home.path()));
+    fs::remove_file(&journal).unwrap();
+    fs::remove_file(&wal).unwrap();
+    symlink(&other, &wal).unwrap();
+    assert!(!antigravity.has_present_files(home.path()));
+}

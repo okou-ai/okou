@@ -1,5 +1,5 @@
 import { resetSignal } from "../utils.ts";
-import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
+import { panelSearchParams$, navigatePanel$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
 
 const capacityDialog$ = state<AbortSignal | null>(null);
@@ -65,6 +65,6 @@ export const closeComputerCapacityDialog$ = command(({ set }) => {
 export const closeQueuePanel$ = command(({ get, set }) => {
   set(closeComputerCapacityDialog$);
   if (get(queuePanelOpen$)) {
-    set(updatePanelParams$, new URLSearchParams());
+    set(navigatePanel$, new URLSearchParams());
   }
 });

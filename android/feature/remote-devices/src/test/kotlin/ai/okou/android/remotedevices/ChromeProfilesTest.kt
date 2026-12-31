@@ -108,7 +108,6 @@ internal class ChromeProfilesTest {
             RemoteDeviceItem(
                 id = id,
                 displayName = "Mac",
-                accessAllowed = true,
                 connections = listOf(terminalOnly, desktopConnection),
                 services =
                     listOf(

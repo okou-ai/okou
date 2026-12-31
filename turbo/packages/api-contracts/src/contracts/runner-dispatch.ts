@@ -18,10 +18,12 @@ export const runnerDispatchEnvelopeSchema = object({
   profile: string(),
   notAfter: number().int().nonnegative(),
   executionContext: executionContextSchema,
-  // The API has seen this Run terminate. Only extends the wait for that local producer.
+  // Fence disk and backup reads even when no timed checkout was requested.
+  // Only a matching local producer can use this to extend a live handoff.
   completedPredecessorRunId: uuid().optional(),
   preferredHomeCheckout: object({
     predecessorRunId: uuid(),
+    // Absolute checkout deadline. Expiry does not relax the source check.
     waitUntil: number().int().nonnegative(),
   }).nullish(),
 });

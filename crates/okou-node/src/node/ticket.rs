@@ -61,7 +61,6 @@ impl Service {
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessVersion {
-    pub generation: u64,
     pub member_id: Option<String>,
     pub control: u64,
     pub network: u64,
@@ -107,7 +106,7 @@ impl TicketClaims {
     pub(super) fn same_grant(&self, next: &Self) -> bool {
         match (&self.access_version, &next.access_version) {
             (Some(a), Some(b)) => {
-                a.generation == b.generation
+                self.endpoint_id == next.endpoint_id
                     && a.member_id == b.member_id
                     && (!self.uses_control_grant() || a.control == b.control)
                     && (!self.uses_network_grant() || a.network == b.network)
@@ -225,10 +224,10 @@ impl StreamGrant {
             } else {
                 Service::Control.operation(&self.operation) == Some(scope)
             })
-            && claims.access_version.as_ref().is_some_and(|current| {
-                current.generation == self.access_version.generation
-                    && current.member_id == self.access_version.member_id
-            })
+            && claims
+                .access_version
+                .as_ref()
+                .is_some_and(|current| current.member_id == self.access_version.member_id)
     }
 }
 

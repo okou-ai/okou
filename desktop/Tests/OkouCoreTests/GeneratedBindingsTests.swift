@@ -67,12 +67,12 @@ final class GeneratedBindingsTests: XCTestCase {
       ComputerUseHostRegistration.self,
       #"""
       {
-        "hostId":"00000000-0000-0000-0000-000000000001","connectionGeneration":3,
+        "hostId":"00000000-0000-0000-0000-000000000001","endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "v3Channel":"host-channel"
       }
       """#)
     XCTAssertEqual(registration.v3Channel, "host-channel")
-    XCTAssertEqual(registration.connectionGeneration, 3)
+    XCTAssertEqual(registration.endpointId, String(repeating: "a", count: 64))
   }
 
   func testStateAndUpgradeRequiredDecode() throws {
@@ -112,29 +112,6 @@ final class GeneratedBindingsTests: XCTestCase {
     XCTAssertEqual(enabledSwitches.enabled, ["_debug", "desktopShell"])
     let failure = try decode(ApiError.self, #"{"error":{"code":"CONFLICT","message":"Done"}}"#)
     XCTAssertEqual(failure.error.code, "CONFLICT")
-    let upsert = try decode(
-      PersonalModelProviderUpsertResult.self,
-      #"""
-      {
-        "provider": {
-          "id": "00000000-0000-0000-0000-000000000001",
-          "type": "antigravity",
-          "framework": "claude-code",
-          "accountEmail": "member@example.test",
-          "planType": "Google AI Pro",
-          "needsReconnect": false,
-          "lastRefreshErrorCode": null,
-          "createdAt": "2026-01-01T00:00:00.000Z",
-          "updatedAt": "2026-01-01T00:00:00.000Z"
-        },
-        "created": true
-      }
-      """#)
-    XCTAssertTrue(upsert.created)
-    XCTAssertEqual(upsert.provider.id, "00000000-0000-0000-0000-000000000001")
-    XCTAssertEqual(upsert.provider.type, .antigravity)
-    XCTAssertEqual(upsert.provider.accountEmail, "member@example.test")
-    XCTAssertEqual(upsert.provider.planType, "Google AI Pro")
   }
 
   func testDecodeFailuresNameTheMissingField() {

@@ -1,3 +1,4 @@
+import { useMainTabLink } from "../okou-page/use-main-tab-link.ts";
 import { ProjectIcon } from "./project-icon.tsx";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
@@ -37,6 +38,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  ShortcutTooltipGroup,
   TooltipHint,
   cn,
 } from "@okouai/ui";
@@ -57,7 +59,7 @@ import {
   setProjectExpandedWithMotion$,
   toggleProjectWithMotion$,
 } from "../../signals/projects/project-fold.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ChatThreadMenuShortcut } from "../okou-page/chat-thread-menu-shortcut.tsx";
 import { HoverScrollTitle } from "../okou-page/hover-scroll-title.tsx";
 import { useTitleReveal } from "../okou-page/use-title-reveal.ts";
@@ -67,6 +69,10 @@ import {
 } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { selectedProjectId$ } from "../../signals/projects/project-navigation.ts";
+import {
+  sidebarRowClass,
+  SIDEBAR_ICON_SLOT_CLASS,
+} from "../okou-page/sidebar-surface.ts";
 import { Link } from "../router/link.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -89,12 +95,13 @@ function ProjectFoldMenuItem({
   project: Project;
   expanded: boolean;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const fold = useSet(setProjectExpandedWithMotion$);
   const signal = useGet(pageSignal$);
   const shortcut = expanded
-    ? GLOBAL_KEYBOARD_SHORTCUTS.collapseProject
-    : GLOBAL_KEYBOARD_SHORTCUTS.expandProject;
+    ? shortcuts.collapseProject
+    : shortcuts.expandProject;
   const label = expanded
     ? t(($) => {
         return $.projects.collapse;
@@ -119,6 +126,7 @@ function ProjectFoldMenuItem({
 }
 
 function ProjectMoveMenuItems({ project }: { project: Project }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const enabled = useGet(projectReorderEnabled$);
   const projects = useGet(unarchivedProjects$);
@@ -132,9 +140,7 @@ function ProjectMoveMenuItems({ project }: { project: Project }) {
   });
   return ([-1, 1] as const).map((direction) => {
     const shortcut =
-      direction < 0
-        ? GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinUp
-        : GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinDown;
+      direction < 0 ? shortcuts.moveChatPinUp : shortcuts.moveChatPinDown;
     const label =
       direction < 0
         ? t(($) => {
@@ -246,6 +252,8 @@ function ProjectMenuTrigger({
           iconSize="md"
           className={cn(
             "group/project-menu pointer-events-auto shrink-0",
+            indicator === null &&
+              "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 data-popup-open:opacity-100",
             touch && "min-h-11 min-w-11 pointer-coarse:before:inset-0",
           )}
           aria-label={t(
@@ -282,10 +290,11 @@ function ProjectMenuContent({
   expanded,
   device,
 }: ProjectPopupProps & { device?: RemoteDirectoryDevice }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const editor = useSet(openProjectEditor$);
   const setArchived = useSet(setProjectArchived$);
-  const { rename, toggleArchive } = GLOBAL_KEYBOARD_SHORTCUTS;
+  const { rename, toggleArchive } = shortcuts;
   const signal = useGet(pageSignal$);
   const open = useSet(setProjectDialog$);
   return (
@@ -357,9 +366,7 @@ function ProjectActions({
   active: boolean;
 }) {
   const { t } = useTranslation();
-  // The state glyph stands where the menu dots would, so it keeps the menu
-  // visible at rest and only the other actions wait for hover or focus.
-  const resting = indicator !== null;
+  const openTab = useMainTabLink({ type: "project", projectId: project.id });
   const label = t(
     ($) => {
       return $.projects.openHome;
@@ -369,8 +376,7 @@ function ProjectActions({
   return (
     <div
       className={cn(
-        "group/project-actions pointer-events-none col-start-1 row-start-1 flex items-center justify-self-end group-hover/project:opacity-100 group-focus-within/project:opacity-100 has-[[data-popup-open]]:opacity-100",
-        !resting && "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0",
+        "pointer-events-none col-start-1 row-start-1 flex items-center justify-self-end",
         layout === "list" ? "gap-1" : "gap-0.5",
       )}
     >
@@ -378,6 +384,7 @@ function ProjectActions({
         render={
           <Link
             pathname="/projects/:projectId"
+            onClick={openTab}
             options={{ pathParams: { projectId: project.id } }}
             aria-label={label}
             aria-current={active ? "page" : undefined}
@@ -387,10 +394,8 @@ function ProjectActions({
                 size: "icon-sm",
                 iconSize: "md",
               }),
-              "pointer-events-auto shrink-0",
+              "pointer-events-auto shrink-0 md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100",
               touch && "min-h-11 min-w-11 pointer-coarse:before:inset-0",
-              resting &&
-                "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 group-has-[[data-popup-open]]/project:opacity-100",
             )}
           >
             <Plus />
@@ -424,6 +429,7 @@ function ProjectTrigger({
   readonly active: boolean;
   readonly indicator: ProjectIndicatorState | null;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const toggle = useSet(toggleProjectWithMotion$);
   const signal = useGet(pageSignal$);
@@ -431,8 +437,8 @@ function ProjectTrigger({
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const stateId = `project-state-${layout}-${project.id}`;
   const shortcut = expanded
-    ? GLOBAL_KEYBOARD_SHORTCUTS.collapseProject
-    : GLOBAL_KEYBOARD_SHORTCUTS.expandProject;
+    ? shortcuts.collapseProject
+    : shortcuts.expandProject;
   return (
     <button
       {...titleReveal}
@@ -451,19 +457,19 @@ function ProjectTrigger({
         detach(toggle(project.id, signal), Reason.DomCallback);
       }}
       className={cn(
-        "group/project-fold col-start-1 row-start-1 flex min-w-0 items-center rounded-lg text-left text-sm text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        layout === "list" ? "h-14 gap-2 text-base leading-5" : "h-8",
+        "group/project-fold col-start-1 row-start-1 flex h-full min-w-0 items-center rounded-lg text-left text-sm text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        layout === "list" && "gap-2 text-base leading-5",
         touch
           ? "pr-24"
-          : "pr-18 md:[@media(hover:hover)_and_(pointer:fine)]:pr-8 group-hover/project:pr-18 group-focus-within/project:pr-18 group-has-[[data-popup-open]]/project:pr-18",
+          : "pr-18 md:[@media(hover:hover)_and_(pointer:fine)]:pr-8 group-hover/project:pr-18 group-has-[a:focus-visible]/project:pr-18",
         active && "font-medium",
       )}
     >
       <span
         aria-hidden="true"
         className={cn(
-          "flex shrink-0 items-center justify-center",
-          layout === "list" ? "w-10 pl-3 pr-1" : "w-8 px-1",
+          SIDEBAR_ICON_SLOT_CLASS,
+          layout === "list" ? "w-10 pl-3 pr-1" : "px-1",
         )}
       >
         <span className="md:group-hover/project:hidden group-focus-visible/project-fold:hidden">
@@ -507,8 +513,9 @@ export function ProjectRow({
   return (
     <div
       className={cn(
-        "group/project grid min-w-0 grid-cols-[minmax(0,1fr)] items-center rounded-lg motion-safe:transition-colors motion-safe:duration-[180ms]",
-        active ? "bg-state-selected" : "hover:bg-state-hover",
+        sidebarRowClass(active),
+        "group/project grid grid-cols-[minmax(0,1fr)]",
+        layout === "list" && "h-14",
       )}
     >
       <ProjectTrigger
@@ -532,14 +539,16 @@ export function ProjectRow({
 }
 
 export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
 
   const open = useSet(openProjectEditor$);
-
+  const { newProject } = shortcuts;
+  const enabled = newProject.binding !== "";
   const label = t(($) => {
     return $.projects.create;
   });
-  return (
+  const trigger = (
     <Button
       type="button"
       variant="quiet"
@@ -551,7 +560,8 @@ export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
       )}
       data-project-create=""
       aria-label={label}
-      showTooltip
+      aria-keyshortcuts={enabled ? newProject.ariaKeyShortcuts : undefined}
+      showTooltip={!enabled}
       tooltipSide="bottom"
       onClick={() => {
         return open();
@@ -559,5 +569,10 @@ export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
     >
       <FolderPlus />
     </Button>
+  );
+  return enabled ? (
+    <ShortcutTooltipGroup items={[{ shortcut: newProject.binding, trigger }]} />
+  ) : (
+    trigger
   );
 }

@@ -1,4 +1,9 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
+import { matchFirewallRequestDecision } from "@okouai/connectors/firewall-rule-matcher";
+import type {
+  Firewall,
+  NetworkPolicy,
+} from "@okouai/connectors/firewall-types";
 import { Buffer } from "node:buffer";
 
 import {
@@ -592,29 +597,45 @@ async function fetchTeamsGraphJson<T>(
   return { kind: "ok", data: parsed.data };
 }
 
+export interface TeamsGraphFileAccess {
+  readonly accessToken: string;
+  readonly firewall: Firewall;
+  readonly policy: NetworkPolicy;
+}
+
 async function resolveTeamsGraphFileUrl(
-  args: { readonly tenantId: string; readonly url: string },
+  sharedUrl: string,
+  access: TeamsGraphFileAccess | null,
   signal: AbortSignal,
 ): Promise<
   { readonly kind: "ok"; readonly downloadUrl: string } | TeamsApiErrorResult
 > {
-  const accessToken = await fetchTeamsGraphAccessToken(
-    { tenantId: args.tenantId },
-    signal,
-  );
-  if (accessToken.kind === "teams-error") {
-    return accessToken;
+  const url = teamsGraphShareContentUrl(sharedUrl);
+  if (
+    !access ||
+    matchFirewallRequestDecision(
+      [access.firewall],
+      "GET",
+      url,
+      { [access.firewall.name]: access.policy },
+      { status: "present", value: access.firewall.name },
+    ).kind !== "allow"
+  ) {
+    return teamsApiError(404, "Microsoft Teams file unavailable");
   }
   const result = await fetchTeamsGraphGet(
     {
-      url: teamsGraphShareContentUrl(args.url),
-      accessToken: accessToken.accessToken,
+      url,
+      accessToken: access.accessToken,
       redirect: "manual",
       okStatuses: [302],
       onHttpError: async (error, s) => {
         const status = error.response.status;
         await error.response.body?.cancel();
         s.throwIfAborted();
+        if (status === 401 || status === 403) {
+          return teamsApiError(404, "Microsoft Teams file unavailable");
+        }
         return teamsApiError(
           status >= 200 && status < 300 ? 502 : status,
           `Microsoft Graph returned an invalid file redirect (HTTP ${status})`,
@@ -645,12 +666,12 @@ async function resolveTeamsGraphFileUrl(
 
 export async function fetchTeamsFile(
   args: {
-    readonly tenantId: string;
     readonly url: string;
     readonly downloadMode?: "graph";
     readonly downloadInfo?: true;
     readonly returnDownloadUrl?: true;
   },
+  graphAccess: TeamsGraphFileAccess | null,
   signal: AbortSignal,
 ): Promise<FetchTeamsFileResult> {
   const headers: Record<string, string> = {
@@ -668,7 +689,7 @@ export async function fetchTeamsFile(
     }
     headers.authorization = `Bearer ${accessToken.accessToken}`;
   } else if (kind === "graph") {
-    const resolved = await resolveTeamsGraphFileUrl(args, signal);
+    const resolved = await resolveTeamsGraphFileUrl(url, graphAccess, signal);
     if (resolved.kind === "teams-error") {
       return resolved;
     }

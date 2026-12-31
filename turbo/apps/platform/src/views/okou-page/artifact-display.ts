@@ -225,8 +225,12 @@ function translateKind(
  * Fullscreen exists to make a picture bigger. An audio player has no picture,
  * so offering the control there only produces a larger empty stage.
  */
-export function artifactSupportsFullscreen(kind: ArtifactDisplayKind): boolean {
-  return kind !== "audio";
+export function artifactSupportsFullscreen(
+  kind: ArtifactDisplayKind,
+  active = false,
+): boolean {
+  // A preview expanded before metadata arrived must always offer Exit.
+  return active || kind !== "audio";
 }
 
 export function artifactFallbackSubtitle(

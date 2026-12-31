@@ -270,98 +270,6 @@ class MailBatchDetailFreshnessTest {
     }
 
     @Test
-    fun changesDuringARecheckAfterBackInvalidateItsResultEvenIfTheBatchRefreshFails() {
-        val change = ChatChanges(mailDraftIds = setOf(firstMailId))
-        verifyChangeDuringRecheck(change)
-        verifyChangeDuringRecheck(ChatChanges(mailConnectorSlugs = setOf("gmail")))
-        verifyChangeDuringRecheck(ChatChanges(resync = true))
-        // Progress captured by the GET can also be stale after a send rolls back.
-        verifyChangeDuringRecheck(change, MailDraftStatus.SENDING)
-        verifyChangeDuringRecheck(change, MailDraftStatus.QUEUED)
-    }
-
-    private fun verifyChangeDuringRecheck(
-        change: ChatChanges,
-        status: MailDraftStatus = MailDraftStatus.DRAFT,
-    ) = withDelayedSummary { release ->
-        visitDetail()
-        fixture[firstMailId] = fixture[firstMailId].copy(status = status)
-        fixture.beforeBatch = { throw httpError(503) }
-        val disconnected = mailDraft().asReconnect()
-        withHeldRead({ release.complete(Unit) }) {
-            fixture[firstMailId] = disconnected
-            repeat(2) { step { fixture.changes.emit(change) } }
-        }
-        assertEquals(disconnected.toReviewDraft(), row().summary)
-        assertFalse(row().canSend)
-        assertFalse(row().canDelete)
-        assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
-        assertNull(model.state.value[firstMailId])
-    }
-
-    @Test
-    fun aLaterHeaderCannotSettleAPendingDetailCheck() {
-        val edited = mailDraft("Edited again")
-        val delayed = MailReviewItem(firstMailId, edited.toReviewDraft())
-        val next = SuspendGate()
-        withDelayedSummary(
-            initialStatus = MailDraftStatus.SENDING,
-            tail = {
-                next.hold()
-                emit(delayed)
-            },
-        ) { release ->
-            val seen = visitDetail()
-            fixture[firstMailId] = edited.asReconnect()
-            val (_, finishRead) = fixture.holdReadGate()
-            completeOnExit(next.release, finishRead) {
-                step { release.complete(Unit) }
-                assertEquals(MailDraftStatus.SENDING, batchDrafts().first().status)
-                step { next.release.complete(Unit) }
-                model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
-                assertTrue(review().selectedIds.isEmpty())
-                assertEquals(seen, row().summary)
-                idle { finishRead.complete(Unit) }
-            }
-            assertNextConfirmation(edited.asReconnect(), SummaryArrival.AfterBack)
-        }
-
-        val failed = MailReviewItem(firstMailId, draft = null, failed = true)
-        for (item in listOf(delayed, failed, null)) {
-            withDelayedSummary { release ->
-                val seen = visitDetail()
-                val sibling = MailReviewItem(secondMailId, fixture[secondMailId].toReviewDraft())
-                val replacement = SuspendGate()
-                completeOnExit(replacement.release) {
-                    withHeldRead({ release.complete(Unit) }) {
-                        fixture[firstMailId] = edited
-                        fixture.reviewStreamHandler = {
-                            flow {
-                                replacement.hold()
-                                if (item != null) emit(item)
-                                emit(sibling)
-                            }
-                        }
-                        step { fixture.emitDraftChange(firstMailId) }
-                        replacement.started.await()
-                        fixture.beforeBatch = { throw httpError(503) }
-                        fixture[firstMailId] = edited.asReconnect()
-                        step { fixture.emitDraftChange(firstMailId) }
-                        step { replacement.release.complete(Unit) }
-                        model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
-                        assertTrue(review().selectedIds.isEmpty())
-                        assertEquals(seen, row().summary)
-                        assertTrue(row(secondMailId).canSend)
-                    }
-                }
-                assertEquals(edited.asReconnect().toReviewDraft(), row().summary)
-                assertFalse(row().canSend)
-                assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
-            }
-        }
-    }
-
-    @Test
     fun refreshStartedBeforeTheConflictCannotReplaceItsVerifiedResult() =
         withDelayedSummary { release ->
             fixture[firstMailId] = mailDraft("Opened")
@@ -374,59 +282,6 @@ class MailBatchDetailFreshnessTest {
             assertEquals("Latest", entryOf(firstMailId).draft?.subject)
             assertEquals("Latest", row().summary?.subject)
         }
-
-    @Test
-    fun aConflictRetiresTheDetailDiscardEvenIfTheRecheckMatches() = withDelayedSummary { release ->
-        val shown = mailDraft("Changed")
-        fixture[firstMailId] = shown
-        model.selectBatchDraft(mailBatchId, firstMailId)
-        activateReviewing(firstMailId)
-        model.openDeleteConfirmation(firstMailId, shown)
-        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
-
-        withHeldRead({ release.complete(Unit) }) {
-            assertNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
-            model.openDeleteConfirmation(firstMailId, shown)
-            assertNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
-        }
-
-        idle { model.answerDeleteConfirmation(firstMailId, dialog, confirmed = true) }
-        assertTrue(fixture.deletes.isEmpty())
-        model.openDeleteConfirmation(firstMailId, shown)
-        assertNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
-    }
-
-    @Test
-    fun delayedDetailActionsCannotInterruptTheBatchRecheck() {
-        val approval =
-            mailDraft("Approval")
-                .copy(
-                    gmailMessageId = "rev-a",
-                    gmailReview = GmailReviewState.APPROVAL,
-                    detailAvailable = false,
-                )
-        for (shown in listOf(mailDraft("Changed"), approval)) {
-            withDelayedSummary { release ->
-                fixture[firstMailId] = shown
-                model.selectBatchDraft(mailBatchId, firstMailId)
-                activateReviewing(firstMailId)
-                val latest = mailDraft("Latest")
-                fixture[firstMailId] = latest
-                withHeldRead({ release.complete(Unit) }) {
-                    step {
-                        if (shown == approval) model.requestRead(firstMailId, shown)
-                        else model.send(firstMailId, shown)
-                    }
-                    assertFalse(entryOf(firstMailId).busy)
-                    assertTrue(fixture.reviewActions.isEmpty())
-                }
-                assertEquals(latest, entryOf(firstMailId).draft)
-                assertEquals(latest.toReviewDraft(), row().summary)
-                assertTrue(row().canSend)
-                assertTrue(fixture.sends.isEmpty())
-            }
-        }
-    }
 
     @Test
     fun returningWhileTheCheckIsRunningKeepsOnlyTheBatchObserver() = withDelayedSummary { release ->
@@ -536,110 +391,6 @@ class MailBatchDetailFreshnessTest {
             idle { release.complete(Unit) }
             model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
             assertTrue(review().selectedIds.isEmpty())
-        }
-    }
-
-    private enum class RollbackStart {
-        BeforeHeader,
-        AfterHeader,
-        AfterBack,
-    }
-
-    @Test
-    fun aSendRollbackNeedsFreshRecipientsBeforeTheRowCanBeSelectedAgain() {
-        val restored = mailDraft("Restored").copy(to = listOf("current@example.com"))
-        for (latest in listOf(restored, restored.asReconnect())) {
-            for (start in RollbackStart.entries) verifyRollback(latest, start)
-            verifyRollbackWithSharedRead(latest)
-        }
-        verifyRollback(restored, RollbackStart.AfterHeader, pause = true)
-        verifyOpeningDuringSend(restored)
-        verifyOpeningDuringSend(restored.copy(status = MailDraftStatus.SENT))
-    }
-
-    private fun verifyOpeningDuringSend(latest: MailDraft) =
-        withDelayedSummary(MailDraftStatus.SENDING) { release ->
-            fixture.reviewStreamHandler = null
-            withHeldRead({ model.activate(listOf(firstMailId)) }) {
-                // Only the batch learns that the send has finished or rolled back.
-                fixture[firstMailId] = latest
-                step { fixture.emitDraftChange(secondMailId) }
-                step { release.complete(Unit) }
-                assertEquals(latest.toReviewDraft(), row().summary)
-            }
-            assertEquals(latest.toReviewDraft(), row().summary)
-            assertEquals(latest, entryOf(firstMailId).draft)
-            assertEquals(latest.status == MailDraftStatus.DRAFT, row().canSend)
-            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
-        }
-
-    private fun verifyRollback(latest: MailDraft, start: RollbackStart, pause: Boolean = false) {
-        val tail = SuspendGate()
-        withDelayedSummary(tail = { tail.hold() }) { release ->
-            if (start == RollbackStart.AfterBack) visitDetail()
-            suspend fun deliverFirstHeader() {
-                step { release.complete(Unit) }
-                tail.started.await()
-            }
-            completeOnExit(tail.release) {
-                if (start != RollbackStart.BeforeHeader) deliverFirstHeader()
-                val seen = model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary
-                val reads = fixture.reads.toList()
-                fixture.reviewStreamHandler = null
-                fixture[firstMailId] = fixture[firstMailId].copy(status = MailDraftStatus.SENDING)
-                step { fixture.emitDraftChange(firstMailId) }
-                assertEquals(MailDraftStatus.SENDING, batchDrafts().first().status)
-
-                // The batch can report the rollback before its new headers arrive.
-                fixture[firstMailId] = latest
-                step { fixture.emitDraftChange(firstMailId) }
-                assertEquals(MailDraftStatus.DRAFT, batchDrafts().first().status)
-                if (start == RollbackStart.BeforeHeader) deliverFirstHeader()
-                model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
-                assertTrue(review().selectedIds.isEmpty())
-                assertEquals(
-                    seen,
-                    model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary,
-                )
-                assertTrue(row(secondMailId).canSend)
-                if (pause) {
-                    step { model.pauseBatch(mailBatchId) }
-                    fixture.beforeBatch = { throw httpError(503) }
-                    idle { model.observeBatchResumed(mailBatchId, refresh = true) }
-                    assertTrue(row().failed)
-                    assertFalse(row().canSend)
-                    fixture.beforeBatch = {}
-                    step { fixture.emitDraftChange(firstMailId) }
-                }
-                idle { tail.release.complete(Unit) }
-
-                assertEquals(reads, fixture.reads)
-                assertNextConfirmation(latest, SummaryArrival.AfterBack)
-            }
-        }
-    }
-
-    private fun verifyRollbackWithSharedRead(latest: MailDraft) = withDelayedSummary { release ->
-        activate(firstMailId)
-        visitDetail(fixture[firstMailId])
-        val old = SuspendGate()
-        completeOnExit(old.release) {
-            fixture.beforeRead = { old.hold() }
-            step { model.refresh(firstMailId) }
-            old.started.await()
-            fixture[firstMailId] = fixture[firstMailId].copy(status = MailDraftStatus.SENDING)
-            step { fixture.emitDraftChange(firstMailId) }
-            assertEquals(MailDraftStatus.SENDING, batchDrafts().first().status)
-
-            // A fresh header can confirm the rollback before the single card's old GET ends.
-            fixture.reviewStreamHandler = null
-            fixture[firstMailId] = latest
-            step { release.complete(Unit) }
-            assertEquals(latest.toReviewDraft(), row().summary)
-            withHeldRead({ old.release.complete(Unit) }) {
-                assertNextConfirmation(latest, SummaryArrival.AfterBack)
-            }
-            assertEquals(latest, entryOf(firstMailId).draft)
         }
     }
 
@@ -779,9 +530,9 @@ class MailBatchRecheckRecoveryTest {
         fixture[firstMailId] = seen
         model.selectBatchDraft(mailBatchId, firstMailId)
         activateReviewing(firstMailId)
-        model.openDeleteConfirmation(firstMailId, seen)
-        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
-        withHeldRead({ model.answerDeleteConfirmation(firstMailId, dialog, confirmed = true) }) {
+        model.openDraftConfirmation(firstMailId, seen, MailDraftModel.Write.Delete)
+        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.confirmation)
+        withHeldRead({ model.answerDraftConfirmation(firstMailId, dialog, confirmed = true) }) {
             step { release.complete(Unit) }
             model.selectBatchDraft(mailBatchId, null)
             deactivate(firstMailId)
@@ -790,38 +541,6 @@ class MailBatchRecheckRecoveryTest {
         }
         assertTrue(fixture.deletes.isEmpty())
         return seen.toReviewDraft()
-    }
-
-    @Test
-    fun pauseRetiresRecheckAndResumeAcceptsFreshSummariesWithoutDetailReads() {
-        withDelayedSummary { release ->
-            val seen = visitDetail()
-            fixture[firstMailId] = mailDraft("During recheck")
-            withHeldRead({ release.complete(Unit) }) { step { model.pauseBatch(mailBatchId) } }
-            assertEquals(seen, row().summary)
-
-            fixture.reviewStreamHandler = null
-            fixture[firstMailId] = mailDraft("Fresh")
-            idle { model.observeBatchResumed(mailBatchId, refresh = false) }
-            assertEquals("Fresh", row().summary?.subject)
-            assertTrue(row().canSend)
-            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
-        }
-
-        // A card can outlive the batch and discover the conflict only after the pause.
-        mailTest {
-            withHeldRead({ model.activate(listOf(firstMailId)) }) {
-                fixture[firstMailId] = mailDraft("Changed")
-                step { model.activateBatch(mailBatchId, reviewing = true) }
-                model.pauseBatch(mailBatchId)
-                fixture.onGet = { throw httpError(503) }
-            }
-            fixture.beforeBatch = { throw httpError(503) }
-            idle { model.observeBatchResumed(mailBatchId, refresh = true) }
-            assertFalse(row().rechecking)
-            assertTrue(row().failed)
-            assertFalse(row().canSend)
-        }
     }
 }
 

@@ -1,3 +1,4 @@
+import { actionPath } from "../../../test/fixtures/chat-actions";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -554,7 +555,7 @@ describe("okou mcp command", () => {
       const prompt = {
         kind: "approval",
         source: "provider",
-        actionUrl: "https://example.com/confirm",
+        actionUrl: "http://localhost:3000" + actionPath,
         requestId,
       };
       const replies = [prompt, { kind: "forwarded", message }];
@@ -659,7 +660,7 @@ describe("okou mcp command", () => {
   });
 
   it("does not ask the member to grant an unknown tool missing from the server", async () => {
-    const actionUrl = "https://example.com/request";
+    const actionUrl = "http://localhost:3000" + actionPath;
     stubAccountTool(() => {
       return HttpResponse.json({
         kind: "approval",
@@ -775,7 +776,7 @@ describe("okou mcp command", () => {
         kind: "approval",
         source: "provider",
         requestId,
-        actionUrl: "https://example.com/confirmation",
+        actionUrl: "http://localhost:3000" + actionPath,
       },
       { ...ready, replay },
       { ...ready, replay },
@@ -838,13 +839,34 @@ describe("okou mcp command", () => {
       file,
       "--json",
     ];
-    await mcpCommand.parseAsync([...command, "--input", JSON.stringify(input)]);
-    expect(bodies[0]).toMatchObject({ action: "call", arguments: args });
-    expect(bodies[1]).toMatchObject({ action: "confirm", arguments: args });
+    server.use(
+      http.get("*/api/feature-switches/enabled", () => {
+        return HttpResponse.json({ enabled: ["approvalPresentation"] });
+      }),
+    );
+    const presentation = { title: "Upload the weekly report" };
+    await mcpCommand.parseAsync([
+      ...command,
+      "--input",
+      JSON.stringify(input),
+      "--approval",
+      JSON.stringify(presentation),
+    ]);
+    expect(bodies[0]).toMatchObject({
+      action: "call",
+      arguments: args,
+      presentation,
+    });
+    expect(bodies[1]).toMatchObject({
+      action: "confirm",
+      arguments: args,
+      presentation,
+    });
+    expect(JSON.stringify(args)).not.toContain(presentation.title);
     expect(JSON.stringify(bodies)).not.toContain(file);
     expect(JSON.stringify(bodies).length).toBeLessThan(2000);
     expect(outputText(consoleLog)).toContain(
-      "https://example.com/confirmation",
+      "http://localhost:3000" + actionPath,
     );
     const resume = [...command, "--elicitation-id", requestId];
     await writeFile(file, Buffer.alloc(data.length, 4));
@@ -1019,7 +1041,7 @@ describe("okou mcp command", () => {
       kind: "approval",
       source: "provider",
       requestId,
-      actionUrl: "https://example.com/confirmation",
+      actionUrl: "http://localhost:3000" + actionPath,
     };
     const ready = { kind: "ready", server: "mail", arguments: input };
     const replies = [approval, { ...ready, replay: { ...prompt, answer } }];
@@ -1891,7 +1913,7 @@ describe("okou mcp command", () => {
           requestedScopes = await request.json();
           return HttpResponse.json({
             kind: "oauth",
-            authorizationUrl: "https://authorize.example.test/consent",
+            authorizationUrl: "http://localhost:3000" + actionPath,
             expiresAt: "2026-09-03T12:15:00.000Z",
           });
         },
@@ -1913,7 +1935,7 @@ describe("okou mcp command", () => {
     ).toHaveLength(1);
     const errors = outputText(consoleError);
     expect(errors).toContain(
-      "[Authorize MCP connector](https://authorize.example.test/consent)",
+      "[Authorize MCP connector](http://localhost:3000" + actionPath + ")",
     );
     expect(errors).toContain("The failed MCP request was not retried");
     expect(errors).toContain("Start a new run after authorization");
@@ -2014,7 +2036,7 @@ describe("okou mcp command", () => {
         return insufficientScopeResponse("write");
       },
     });
-    const authorizationUrl = `https://app.okou.ai/connect/catalog-service?connectionId=${connectionId}`;
+    const authorizationUrl = "http://localhost:3000" + actionPath;
     let requestedBody: unknown;
     server.use(
       http.post(
@@ -2110,7 +2132,7 @@ describe("okou mcp command", () => {
           await call.expire(request);
           return HttpResponse.json({
             kind: "oauth",
-            authorizationUrl: "https://authorize.example.test/consent",
+            authorizationUrl: "http://localhost:3000" + actionPath,
             expiresAt: "2026-09-03T12:15:00.000Z",
           });
         },
@@ -2157,7 +2179,7 @@ describe("okou mcp command", () => {
           apiCalls += 1;
           return HttpResponse.json({
             kind: "oauth",
-            authorizationUrl: "https://authorize.example.test/consent",
+            authorizationUrl: "http://localhost:3000" + actionPath,
             expiresAt: "2026-09-03T12:15:00.000Z",
           });
         },

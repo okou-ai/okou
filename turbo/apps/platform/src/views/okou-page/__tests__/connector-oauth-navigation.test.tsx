@@ -1,3 +1,4 @@
+import { mockAuthorization } from "./chat-action-fixture.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -361,10 +362,7 @@ test("after switching accounts the preview still requires an explicit click for 
       });
     },
   );
-  await switchBackToOriginalAccount(
-    "/connectors/oauth/confirm",
-    `?attemptId=${attemptId}`,
-  );
+  await switchBackToOriginalAccount(mockAuthorization(context, attemptId), "");
   await screen.findByText("read:user");
   expect(navigation.calls).toStrictEqual([]);
   click(await findEnabledButton("Connect"));
@@ -844,7 +842,7 @@ test("Delegated reconnect names the exact account and reviews changed scopes bef
   });
   await setupPage({
     context,
-    path: "/connectors/oauth/confirm?attemptId=" + attemptId,
+    path: mockAuthorization(context, attemptId),
   });
   await screen.findByText("Personal");
   expect(screen.getByText("repo")).toBeInTheDocument();

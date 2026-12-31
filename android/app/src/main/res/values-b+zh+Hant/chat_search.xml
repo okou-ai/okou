@@ -28,4 +28,5 @@
     <plurals name="chat_search_matches">
         <item quantity="other">%d 個匹配</item>
     </plurals>
+    <string name="chat_search_skills">技能</string>
 </resources>

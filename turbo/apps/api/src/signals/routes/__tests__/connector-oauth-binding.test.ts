@@ -1,3 +1,5 @@
+import { chatActionsRoutes } from "../chat-actions";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import { http, HttpResponse } from "msw";
@@ -38,6 +40,9 @@ import {
 import { automaticMcpCatalogFixture } from "./helpers/connector-automatic-catalog";
 
 const context = testContext();
+const actions = setupApp({ context, routes: chatActionsRoutes })(
+  chatActionsContract,
+);
 const bdd = createBddApi(context);
 const connectors = createConnectorBddApi(context);
 const origin = "https://app.okou.ai";
@@ -233,15 +238,36 @@ test("a CLI attempt exposes only a confirmation link and expires without a new d
     [200],
   );
   const id = body.oauthAttemptId;
-  expect(body.authorizationUrl).toBe(
-    `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+  expect(body.authorizationUrl).toMatch(
+    new RegExp("^" + origin + "/actions/[0-9a-f-]{36}$", "u"),
   );
+  expect(body.authorizationUrl).not.toContain(id);
+  const read = () => {
+    return accept(
+      actions.get({
+        headers,
+        params: { actionId: new URL(body.authorizationUrl).pathname.slice(9) },
+      }),
+      [200],
+    );
+  };
+  const pending = await read();
+  expect(pending.body.request).toStrictEqual({
+    actionType: "connector.authorize",
+    arguments: { attemptId: id },
+  });
+  expect(pending.body.dialog.connectorTarget).toStrictEqual(github);
+  expect(pending.body.dialog.details[0]).toBe("github");
+  expect(pending.body.dialog.actions).toHaveLength(0);
   const preview = await accept(
     accounts.inspect({ headers, body: { selections: [], oauthAttemptId: id } }),
     [200],
   );
   expect(preview.body.pendingAuthorization?.source).toBe("cli");
   await withMockNowForTest(now() + 16 * 60 * 1000, async () => {
+    const expired = await read();
+    expect(expired.body.status).toBe("expired");
+    expect(expired.body.dialog.connectorTarget).toBeUndefined();
     await accept(
       builtin.start({
         ...request,
@@ -280,9 +306,10 @@ test("automatic confirmation only identifies an account when reconnecting", asyn
       throw new Error("Expected a confirmation link");
     }
     const id = pending.oauthAttemptId;
-    expect(pending.authorizationUrl).toBe(
-      `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+    expect(pending.authorizationUrl).toMatch(
+      new RegExp("^" + origin + "/actions/[0-9a-f-]{36}$", "u"),
     );
+    expect(pending.authorizationUrl).not.toContain(id);
     const approved = await accept(
       automatic.start({
         headers,
@@ -453,9 +480,10 @@ test("pinned iOS uses browser Strava parameters for ten minutes while native cli
     expect(response.body.nativeAppAuthorization).toBeUndefined();
     const id = response.body.oauthAttemptId;
     expect(response.body.nativeCallbackUrl).toContain(id);
-    expect(response.body.authorizationUrl).toBe(
-      `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+    expect(response.body.authorizationUrl).toMatch(
+      new RegExp("^" + origin + "/actions/[0-9a-f-]{36}$", "u"),
     );
+    expect(response.body.authorizationUrl).not.toContain(id);
     return id;
   };
   const id = await start();
@@ -545,11 +573,22 @@ test.each(["success", "error"] as const)(
     );
     const { oauthAttemptId: id, authorizationUrl } = started.body;
     expect(started.body.connectionId).toBe(id);
-    expect(authorizationUrl).toBe(
-      `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+    expect(authorizationUrl).toMatch(
+      new RegExp("^" + origin + "/actions/[0-9a-f-]{36}$", "u"),
     );
+    expect(authorizationUrl).not.toContain(id);
     expect(started.body.nativeAppAuthorization).toBeUndefined();
     expect(started.body.nativeCallbackUrl).toContain(id);
+    const action = (user: ApiTestUser) => {
+      return actions.get({
+        headers: bdd.authenticate(user),
+        params: { actionId: new URL(authorizationUrl).pathname.slice(9) },
+      });
+    };
+    await accept(action(other), [404]);
+    const before = await accept(action(actor), [200]);
+    expect(before.body.status).toBe("pending");
+    expect(before.body.dialog.connectorTarget).toStrictEqual(github);
     const inspect = (user: ApiTestUser) => {
       return accept(
         accounts.inspect({
@@ -621,6 +660,12 @@ test.each(["success", "error"] as const)(
     await expect(receipt(actor, id, github)).resolves.toBe(
       connected ? id : undefined,
     );
+    if (connected) {
+      const after = await accept(action(actor), [200]);
+      expect(after.body.status).toBe("completed");
+    } else {
+      await accept(action(actor), [404]);
+    }
     expect(codes).toHaveLength(connected ? 1 : 0);
   },
 );

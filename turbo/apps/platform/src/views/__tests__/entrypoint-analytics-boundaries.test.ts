@@ -401,3 +401,50 @@ test("sentry-reporting-009 The reporting SDK drops migrated client-side noise er
     await expect(isDropped(candidate)).resolves.toBeFalsy();
   }
 });
+
+test("Sentry drops injected in-app browser errors but keeps the same failure in app code", async () => {
+  const { sentry } = prepareSignedOutDocument(
+    context,
+    "https://app.okou.ai/sign-up",
+  );
+  startPlatformEntrypoint();
+  await expect(
+    screen.findByTestId("clerk-sign-up"),
+  ).resolves.toBeInTheDocument();
+
+  // The page mock records initialization without running the SDK's URL filters.
+  const sdk = await vi.importActual<typeof import("@sentry/react")>(
+    import.meta.resolve("@sentry/react"),
+  );
+  const client = new sdk.BrowserClient({
+    ...sentry.initializations[0]?.options,
+    enabled: true,
+    dsn: "https://public@example.invalid/1",
+    stackParser: sdk.defaultStackParser,
+    integrations: [sdk.eventFiltersIntegration()],
+    transport(options) {
+      return sdk.createTransport(options, () => {
+        return Promise.resolve({ statusCode: 200 });
+      });
+    },
+  });
+  const deliveredIds: (string | undefined)[] = [];
+  client.on("beforeSendEvent", (event) => {
+    deliveredIds.push(event.event_id);
+  });
+  client.init();
+
+  const injected = "iabjs://navigation_performance_logger_android";
+  function report(source: string) {
+    const error = new Error("Error invoking postMessage: Java object is gone");
+    error.stack = `Error: ${error.message}
+    at sendDataToNative (${source}:1:11722)
+    at sendJsBlockingTimeMessage (${injected}:1:16303)`;
+    return client.captureException(error);
+  }
+  report(injected);
+  report("IABJS://logger");
+  const appEvent = report("https://app.okou.ai/assets/app.js");
+  await client.close();
+  expect(deliveredIds).toStrictEqual([appEvent]);
+});

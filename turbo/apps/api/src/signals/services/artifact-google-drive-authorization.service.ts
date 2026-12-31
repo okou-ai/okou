@@ -38,7 +38,7 @@ const driveFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
 export const driveArtifactRestriction$ = computed(async (get) => {
   if (
     get(organizationAuthContext$).tokenType === "session" ||
-    !workspaceMcpOnly(await get(driveFeatures$), DRIVE_MCP)
+    !workspaceMcpOnly(await get(driveFeatures$))
   ) {
     return null;
   }
@@ -86,7 +86,7 @@ export const chatGoogleDriveAccount$ = command(
       auth.userId === userId &&
       auth.orgId === orgId &&
       args.featureSwitchContext !== undefined &&
-      workspaceMcpOnly(args.featureSwitchContext, DRIVE_MCP);
+      workspaceMcpOnly(args.featureSwitchContext);
     const rows = await set(writeDb$)
       .select()
       .from(
@@ -243,7 +243,7 @@ export const ownedGoogleDriveThreadContext$ = command(
 export interface OwnedGoogleDriveArtifact {
   readonly runId: string | null;
   readonly threadId: string | null;
-  readonly source: string;
+  readonly source: "private-file" | "web" | "hosted";
   readonly externalId: string;
   readonly filename: string | null;
   readonly contentType: string | null;
@@ -373,17 +373,21 @@ const ownedDriveFileById$ = command(
     if (!file?.storageKey || !file.filename) {
       return null;
     }
-    const url =
-      args.sourceUrl ??
-      (await set(
-        resolveFileUrl$,
-        { id: file.id, storageKey: file.storageKey, filename: file.filename },
-        signal,
-      ));
+    // An owned private file already has an identity. Its public-facing URL
+    // would require reading the reference store just to recover that same ID.
+    const isPrivate = file.storageKey.startsWith("private-artifacts/");
+    const url = isPrivate
+      ? null
+      : (args.sourceUrl ??
+        (await set(
+          resolveFileUrl$,
+          { id: file.id, storageKey: file.storageKey, filename: file.filename },
+          signal,
+        )));
     return {
       runId: null,
       threadId: args.threadId,
-      source: "web",
+      source: isPrivate ? "private-file" : "web",
       externalId: file.id,
       filename: file.filename,
       contentType: file.contentType,

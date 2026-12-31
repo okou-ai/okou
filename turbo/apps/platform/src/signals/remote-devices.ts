@@ -31,7 +31,10 @@ import {
 } from "./remote-device-directory.ts";
 export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
 
+export type DeviceMenuSurface = "sidebar" | "panel" | "directory";
+
 const renameDraft$ = state<{
+  readonly surface: DeviceMenuSurface;
   readonly deviceId: string;
   readonly name: string | null;
   readonly open: boolean;
@@ -47,10 +50,10 @@ export const remoteDeviceRenameRequest$ = computed((get) => {
 });
 
 export const openRemoteDeviceRename$ = command(
-  ({ get, set }, deviceId: string) => {
+  ({ get, set }, deviceId: string, surface: DeviceMenuSurface) => {
     const previous = get(renameDraft$);
     const name = previous?.deviceId === deviceId ? previous.name : null;
-    set(renameDraft$, { deviceId, name, open: true, request: null });
+    set(renameDraft$, { deviceId, surface, name, open: true, request: null });
   },
 );
 
@@ -84,10 +87,12 @@ export const finishRemoteDeviceRenameClose$ = command(({ get, set }) => {
 export const mountRemoteDeviceRename$ = onRef(
   command(({ get, set }, element: HTMLButtonElement, signal: AbortSignal) => {
     const id = element.dataset.deviceId;
+    const surface = element.dataset.menuSurface;
     signal.addEventListener(
       "abort",
       () => {
-        if (get(renameDraft$)?.deviceId === id) {
+        const draft = get(renameDraft$);
+        if (draft && draft.deviceId === id && draft.surface === surface) {
           set(renameDraft$, null);
         }
       },

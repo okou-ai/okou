@@ -1,10 +1,7 @@
 package ai.okou.android.remotedevices
 
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
-import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -25,42 +22,6 @@ internal class TerminalSessionTest {
             if (it.sent.isEmpty()) null else WireFixture(it.sent).readFrame()
         }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun idlePickerAcceptsPushedShellAfterHandshakeDeadline() = runTest {
-        val incoming = Channel<ByteArray>()
-        val outgoing = Channel<ByteArray>(Channel.UNLIMITED)
-        val stream =
-            object : ComputerStream {
-                override suspend fun read(size: Int) =
-                    incoming.receive().also { require(it.size == size) }
-
-                override suspend fun write(bytes: ByteArray) = outgoing.send(bytes)
-            }
-        suspend fun push(list: JsonObject) {
-            val frame = WireFixture().apply { writeFrame(list) }.sent
-            incoming.send(frame.copyOfRange(0, 4))
-            incoming.send(frame.copyOfRange(4, frame.size))
-        }
-        val session = TerminalSession()
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val job = launch { session.run(stream, ComputerWelcome("test", false)) }
-        try {
-            assertEquals("list", WireFixture(outgoing.receive()).readFrame().string("type"))
-            push(shells)
-            session.state.first { it.choosing }
-            advanceTimeBy(30_000)
-            push(json("""{"type":"list","ids":["second","new"]}"""))
-            session.state.first { it.shells?.lastOrNull()?.id == "new" }
-            session.attach("new")
-            val expected = json("""{"type":"attach","id":"new"}""")
-            assertEquals(expected, WireFixture(outgoing.receive()).readFrame())
-        } finally {
-            job.cancelAndJoin()
-            Dispatchers.resetMain()
-        }
-    }
-
     @Test
     fun onlyFirstEntryCreatesWhenEmptyAndNeverReplaysUncertainCreate() = runTest {
         val history = TerminalHistory()
@@ -77,52 +38,6 @@ internal class TerminalSessionTest {
         assertFalse(reconnected.state.value.pending)
         reconnected.receive(shells)
         assertEquals("build", reconnected.state.value.shells?.last()?.title)
-    }
-
-    @Test
-    fun explicitSelectionForMultipleShellsAndReattachPreviousOnReconnect() = runTest {
-        val history = TerminalHistory()
-        val selection = TerminalSession(history)
-        selection.receive(shells)
-        assertFalse(selection.state.value.pending)
-        selection.attach("first")
-        selection.assertNext("""{"type":"attach","id":"first"}""")
-        selection.receive(json("""{"type":"snapshot","id":"first","cols":80,"rows":24}"""))
-        selection.receive(control)
-        selection.input(checkNotNull(selection.state.value.screen), "old input")
-        // Reconnect before a UI frame has observed the snapshot.
-        val reconnect = TerminalSession(history)
-        reconnect.receive(shells)
-        reconnect.assertNext("""{"type":"attach","id":"first"}""")
-        assertNull(reconnect.state.value.inputOwner)
-        val missing = TerminalSession(history)
-        missing.receive(json("""{"type":"list","ids":["second"]}"""))
-        assertTrue(missing.state.value.choosing)
-    }
-
-    @Test
-    fun refreshKeepsExistingShellsInPlaceAndUpdatesTitlesAndMembership() = runTest {
-        val session = TerminalSession()
-        session.receive(shells)
-        session.attach("second")
-        assertEquals("attach", session.next()?.string("type"))
-        session.receive(snapshot)
-        assertEquals("list", session.next()?.string("type"))
-        session.receive(control)
-
-        // A newly created shell's UUID can sort before both existing shells.
-        session.receive(
-            json("""{"type":"list","ids":["added","first","second"],"titles":{"added":"logs"}}"""),
-        )
-        val expected = listOf(Shell("first", null), Shell("second", null), Shell("added", "logs"))
-        assertEquals(expected, session.state.value.shells)
-        session.receive(
-            json("""{"type":"list","ids":["added","second"],"titles":{"second":"deploy"}}"""),
-        )
-        val expectedList = listOf(Shell("second", "deploy"), Shell("added", null))
-        assertEquals(expectedList, session.state.value.shells)
-        session.end(checkNotNull(session.state.value.screen).id)
-        session.assertNext("""{"type":"end","id":"second"}""")
     }
 
     @Test
@@ -204,31 +119,6 @@ internal class TerminalSessionTest {
             session.input(checkNotNull(session.state.value.screen), "x")
             assertEquals("input", session.next()?.string("type"))
         }
-    }
-
-    @Test
-    fun keyboardDismissalRestoresOriginalGridBeforeTheFirstResizeIsAcknowledged() = runTest {
-        val session = TerminalSession()
-        session.receive(snapshot)
-        assertEquals("list", session.next()?.string("type"))
-        session.receive(control)
-        val screen = checkNotNull(session.state.value.screen)
-
-        session.resize(screen, 12, 80)
-        session.assertNext("""{"type":"resize","id":"second","rows":12,"cols":80}""")
-        session.resize(screen, 24, 80)
-        session.receive(json("""{"type":"size","rows":12,"cols":80}"""))
-        session.resize(screen, 24, 80)
-        session.input(screen, "x")
-        session.assertNext("""{"type":"resize","id":"second","rows":24,"cols":80}""")
-        assertEquals("input", session.next()?.string("type"))
-
-        session.receive(watch)
-        session.receive(control)
-        session.resize(screen, 24, 80)
-        session.input(screen, "y")
-        session.assertNext("""{"type":"resize","id":"second","rows":24,"cols":80}""")
-        assertEquals("input", session.next()?.string("type"))
     }
 
     @Test

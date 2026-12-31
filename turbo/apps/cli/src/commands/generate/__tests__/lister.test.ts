@@ -1,3 +1,7 @@
+import {
+  actionPath,
+  stubChatActions,
+} from "../../../test/fixtures/chat-actions";
 import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +22,8 @@ import {
   stubRunConnectorAccountInspection,
   writeRunConnectorAccountContext,
 } from "../../__tests__/helpers/run-connector-accounts";
+
+stubChatActions();
 
 const generateCommand = createGenerateCommand();
 
@@ -311,7 +317,7 @@ describe("okou generate lister", () => {
     expect(text).toContain("connected, reconnect required");
     expect(text).not.toContain("Connect and authorize Luma AI");
     expect(text).toContain(
-      `[Reconnect OpenAI](http://localhost:3000/connectors/openai/reconnect/${RUN_CONNECTION_ID})`,
+      `[Reconnect OpenAI](http://localhost:3000${actionPath})`,
     );
     expect(text).toContain("start a new run");
   });

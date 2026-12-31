@@ -19,7 +19,6 @@
     <string name="artifact_favorite">Añadir a favoritos</string>
     <string name="artifact_unfavorite">Quitar de favoritos</string>
     <string name="artifact_favorites_empty">Aún no hay favoritos</string>
-    <string name="artifact_unavailable">No disponible</string>
     <string name="artifact_actions">Acciones del artefacto</string>
     <string name="artifact_actions_failed">No se pudo comprobar el acceso al artefacto.</string>
     <string name="artifact_favorite_failed">No se pudieron actualizar los favoritos.</string>
@@ -200,4 +199,6 @@
     <string name="artifact_details_kind">Tipo</string>
     <string name="artifact_details_created">Creado</string>
     <string name="artifact_details_source">Conversación de origen</string>
+    <string name="chat_resources_skills">Skills activadas anteriormente</string>
+    <string name="chat_resources_skills_load_failed">No se pueden cargar las skills relacionadas en este momento</string>
 </resources>

@@ -1,3 +1,8 @@
+import {
+  stubChatActions,
+  issuedActions,
+  actionPath,
+} from "../../test/fixtures/chat-actions";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,8 +17,9 @@ import {
 import { server } from "../../mocks/server";
 import { capturedRunToken } from "../../test/fixtures/captured-run-token";
 import { createRemoteCommand, remoteCommand } from "../remote";
-
 import { daemonKey } from "../../lib/remote/daemon";
+stubChatActions();
+
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
 const desktopConnectionId = "c0000000-0000-4000-8000-000000000002";
 const buildConnectionId = "c0000000-0000-4000-8000-000000000003";
@@ -61,70 +67,6 @@ afterEach(() => {
   process.exitCode = undefined;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-});
-
-it("requests standalone Control access and reads the decision without Chat", async () => {
-  vi.stubEnv("OKOU_TOKEN", "vm0_remote_agent_test");
-  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  const received: unknown[] = [];
-  server.use(
-    http.get("http://localhost:3000/api/remote-devices/agent-directory", () => {
-      return HttpResponse.json({ devices });
-    }),
-    http.post(
-      "http://localhost:3000/api/remote-devices/approval-requests",
-      async ({ request }) => {
-        received.push(await request.json());
-        return new HttpResponse(null, { status: 204 });
-      },
-    ),
-    http.get(
-      "http://localhost:3000/api/remote-devices/approval-requests/:actionId",
-      ({ params }) => {
-        return HttpResponse.json({
-          actionId: params.actionId,
-          items: "[]",
-          status: "approved",
-        });
-      },
-    ),
-  );
-  const log = vi.spyOn(console, "log").mockImplementation(() => {});
-  await createRemoteCommand().parseAsync(
-    [
-      "request-access",
-      buildConnectionId,
-      "--reason",
-      "Build project",
-      "--json",
-    ],
-    { from: "user" },
-  );
-  const result = JSON.parse(String(log.mock.lastCall?.[0]));
-  expect(received).toEqual([
-    {
-      actionId: result.actionId,
-      items: JSON.stringify([
-        {
-          deviceId: buildConnectionId,
-          service: "control",
-          reason: "Build project",
-          operations: ["exec"],
-        },
-      ]),
-    },
-  ]);
-  const link = new URL(result.authorizationUrl);
-  expect(link.pathname + link.search).toBe(
-    "/remote/permissions/batch?actionId=" + result.actionId,
-  );
-  await createRemoteCommand().parseAsync(["access-status", result.actionId], {
-    from: "user",
-  });
-  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
-    actionId: result.actionId,
-    status: "approved",
-  });
 });
 
 it("reports Run directory kinds in list and show output", async () => {
@@ -247,9 +189,10 @@ it("shows a phone alongside computers with standard Control and Network services
   expect(approval.connectionId).toBe(id);
   expect(approval.displayName).toBe(displayName);
   const approvalUrl = new URL(approval.authorizationUrl);
-  expect(approvalUrl.pathname).toBe(`/chats/${chatThreadId}`);
-  expect(approvalUrl.searchParams.get("remoteConnectionApproval")).toBe(id);
-  expect(approvalUrl.searchParams.get("remoteService")).toBe("control");
+  expect(approvalUrl.pathname + approvalUrl.search).toBe(actionPath);
+  expect(issuedActions[0]?.request).toMatchObject({
+    arguments: { items: [{ deviceId: id, service: "control" }] },
+  });
 });
 
 it("prints exact connection IDs and builds a Chat-scoped approval link from the Run directory", async () => {
@@ -259,6 +202,11 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   server.use(
     http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
       return HttpResponse.json({ chatThreadId, devices });
+    }),
+  );
+  server.use(
+    http.get("*/api/feature-switches/enabled", () => {
+      return HttpResponse.json({ enabled: ["approvalPresentation"] });
     }),
   );
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -273,6 +221,12 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
       "Check build + test logs",
       "--callback-prompt",
       "Continue checking logs",
+      "--approval",
+      JSON.stringify({
+        title: "Check the last build",
+        details: ["Compare the test logs"],
+        groups: [{ title: "Checks", items: [{ label: "Release build" }] }],
+      }),
       "--json",
     ],
     { from: "user" },
@@ -282,14 +236,27 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   };
   const url = new URL(action.authorizationUrl);
   expect(url.origin).toBe("https://app.okou.ai");
-  expect(url.pathname).toBe(`/chats/${chatThreadId}`);
-  expect(url.searchParams.get("remoteConnectionApproval")).toBe(
-    buildConnectionId,
-  );
-  expect(url.searchParams.get("remoteService")).toBe("control");
-  expect(url.searchParams.get("reason")).toBe("Check build + test logs");
-  expect(url.searchParams.get("callbackPrompt")).toBe("Continue checking logs");
-  expect(url.searchParams.get("threadId")).toBe(chatThreadId);
+  expect(url.pathname + url.search).toBe(actionPath);
+  expect(issuedActions[0]).toMatchObject({
+    presentation: {
+      title: "Check the last build",
+      details: ["Compare the test logs"],
+      groups: [{ title: "Checks", items: [{ label: "Release build" }] }],
+    },
+    resumePrompt: "Continue checking logs",
+    request: {
+      actionType: "remote.access",
+      arguments: {
+        items: [
+          {
+            deviceId: buildConnectionId,
+            service: "control",
+            reason: "Check build + test logs",
+          },
+        ],
+      },
+    },
+  });
 
   log.mockClear();
   await createRemoteCommand().parseAsync(
@@ -308,6 +275,44 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
     "Return the exact callback URL above verbatim, without rewriting, shortening, reconstructing, or omitting any query parameters. Then end the current turn. When the user completes the action, Okou will automatically start the next round with the callback prompt.",
   );
 });
+
+it.each([
+  { title: "Allow", actions: [{ id: "approve" }] },
+  { title: "Allow", reviewRequired: false },
+  { title: "Allow", durations: ["forever"] },
+  {
+    title: "Group",
+    groups: [{ title: "Devices", items: [{ label: "A", groups: [] }] }],
+  },
+  { title: "Check \u202e order" },
+])(
+  "rejects invalid approval copy before requesting access: %j",
+  async (copy) => {
+    const command = createRemoteCommand().commands.find((subcommand) => {
+      return subcommand.name() === "request-access";
+    })!;
+    const help = command.helpInformation();
+    expect(help).toContain("--approval <json>");
+    expect(help).toContain("Control or Network");
+    expect(help).not.toContain("merchant");
+    command.exitOverride().configureOutput({ writeErr: () => {} });
+    await expect(
+      command.parseAsync(
+        [
+          buildConnectionId,
+          "--reason",
+          "Check usage",
+          "--callback-prompt",
+          "Continue the check",
+          "--approval",
+          JSON.stringify(copy),
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("Invalid approval copy");
+    expect(issuedActions).toHaveLength(0);
+  },
+);
 
 it.each([[], ["--callback-prompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"]])(
   "rejects a device approval without a real next step (%s)",
@@ -359,7 +364,6 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     "show",
     "rename",
     "delete",
-    "access-status",
     "request-access",
     "exec",
     "upload",
@@ -958,11 +962,15 @@ it.each([true, false])(
       const action = JSON.parse(String(log.mock.lastCall?.[0])) as {
         authorizationUrl: string;
       };
-      const params = new URL(action.authorizationUrl).searchParams;
-      expect(params.get("callbackPrompt")).toBe("Build the app");
-      expect(params.get("threadId")).toBe(chatThreadId);
-      expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
-      expect(params.get("remoteService")).toBe("control");
+      expect(new URL(action.authorizationUrl).pathname).toBe(actionPath);
+      expect(issuedActions.at(-1)).toMatchObject({
+        resumePrompt: "Build the app",
+        request: {
+          arguments: {
+            items: [{ deviceId: desktopConnectionId, service: "control" }],
+          },
+        },
+      });
     }
   },
 );
@@ -1008,9 +1016,12 @@ it.each(["network", "forward"])(
     const action = JSON.parse(String(log.mock.lastCall?.[0])) as {
       authorizationUrl: string;
     };
-    const params = new URL(action.authorizationUrl).searchParams;
-    expect(params.get("remoteService")).toBe("network");
-    expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
+    expect(new URL(action.authorizationUrl).pathname).toBe(actionPath);
+    expect(issuedActions.at(-1)?.request).toMatchObject({
+      arguments: {
+        items: [{ deviceId: desktopConnectionId, service: "network" }],
+      },
+    });
   },
 );
 
@@ -1310,22 +1321,24 @@ it("registers the same deduplicated, scoped remote request it links to", async (
     );
     const { authorizationUrl } = JSON.parse(String(log.mock.lastCall?.[0]));
     const url = new URL(authorizationUrl);
-    expect(url.pathname).toBe("/remote/permissions/batch");
-    expect(posted).toEqual(Object.fromEntries(url.searchParams));
-    expect(JSON.parse(url.searchParams.get("items") ?? "")).toEqual([
-      {
-        deviceId: buildConnectionId,
-        service: "control",
-        reason: "Check + build",
-        operations: ["exec", "fs"],
-      },
-      {
-        deviceId: buildConnectionId,
-        service: "network",
-        reason: "Transfer",
-        operations: ["forward"],
-      },
-    ]);
+    expect(url.pathname + url.search).toBe(actionPath);
+    expect(posted).toBeUndefined();
+    expect(issuedActions[0]?.request.arguments).toEqual({
+      items: [
+        {
+          deviceId: buildConnectionId,
+          service: "control",
+          reason: "Check + build",
+          operations: ["exec", "fs"],
+        },
+        {
+          deviceId: buildConnectionId,
+          service: "network",
+          reason: "Transfer",
+          operations: ["forward"],
+        },
+      ],
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

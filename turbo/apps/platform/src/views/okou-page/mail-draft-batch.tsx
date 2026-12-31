@@ -1,3 +1,7 @@
+import {
+  MailConfirmationHeading,
+  MailRecipientLines,
+} from "./mail-confirmation.tsx";
 import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import { useGoogleRemediation } from "./google-approval.tsx";
@@ -20,10 +24,7 @@ import {
   cn,
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Skeleton,
 } from "@okouai/ui";
 import {
@@ -60,7 +61,6 @@ import type {
   MailResult,
 } from "../../signals/chat-page/thread-mail.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { smoothMailDraftExpansion$ } from "../../signals/external/feature-switch.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
@@ -143,7 +143,7 @@ export function MailDraftBatchPanel({
       aria-label={title}
       data-testid="mail-draft-batch-panel"
       data-chat-thread-container-id={signals.threadId}
-      data-mail-draft-batch-panel={signals.href}
+      data-mail-draft-batch-panel={signals.batchId}
       tabIndex={-1}
       className="outline-none"
     >
@@ -186,11 +186,11 @@ export function MailDraftBatchPanel({
   );
 }
 
-function mailDraftBatchPanelElement(href: string): HTMLElement | undefined {
+function mailDraftBatchPanelElement(batchId: string): HTMLElement | undefined {
   return [
     ...document.querySelectorAll<HTMLElement>("[data-mail-draft-batch-panel]"),
   ].find((element) => {
-    return element.dataset.mailDraftBatchPanel === href;
+    return element.dataset.mailDraftBatchPanel === batchId;
   });
 }
 
@@ -406,10 +406,9 @@ function useBatchExpansion(
   discarded: boolean,
 ) {
   const expanded = useGet(signals.expanded$).has(row.mailDraftId) && !discarded;
-  const preload = useGet(smoothMailDraftExpansion$) && expanded;
   // Base UI measures on mount, before even a cached Promise can resolve in the panel.
   const detail = useLastLoadable<MailDraft | null | undefined>(
-    preload ? row.signals.draft$ : idleBatchDetail$,
+    expanded ? row.signals.draft$ : idleBatchDetail$,
   );
   let initialDetail: Loadable<MailDraft | null> | undefined;
   if (detail.state === "hasError") {
@@ -420,7 +419,7 @@ function useBatchExpansion(
   return {
     expanded,
     initialDetail,
-    loading: preload && !initialDetail,
+    loading: expanded && !initialDetail,
   };
 }
 
@@ -854,40 +853,6 @@ function MailDraftBatchEmailActions({
   );
 }
 
-function BatchRecipientLines({ draft }: { readonly draft: MailReviewDraft }) {
-  const { t } = useTranslation();
-  return (
-    <>
-      {draft.to.length > 0 ? (
-        <span className="block">
-          {t(
-            ($) => {
-              return $.chat.mail.toRecipients;
-            },
-            { recipients: draft.to.join(", ") },
-          )}
-        </span>
-      ) : null}
-      {draft.cc.length > 0 ? (
-        <span className="block">
-          {t(($) => {
-            return $.chat.mail.cc;
-          })}{" "}
-          {draft.cc.join(", ")}
-        </span>
-      ) : null}
-      {draft.bcc.length > 0 ? (
-        <span className="block">
-          {t(($) => {
-            return $.chat.mail.bcc;
-          })}{" "}
-          {draft.bcc.join(", ")}
-        </span>
-      ) : null}
-    </>
-  );
-}
-
 function BatchMessageHeader({ draft }: { readonly draft: MailDraft }) {
   const { t } = useTranslation();
   return (
@@ -905,7 +870,7 @@ function BatchMessageHeader({ draft }: { readonly draft: MailDraft }) {
         )}
       </div>
       {draft.to.length > 1 || draft.cc.length > 0 || draft.bcc.length > 0 ? (
-        <BatchRecipientLines draft={draft} />
+        <MailRecipientLines draft={draft} />
       ) : null}
       <MailBounceNotice draft={draft} className="mt-1" />
     </div>
@@ -1283,61 +1248,6 @@ function BatchFooterProgress({
   );
 }
 
-function BatchConfirmationHeading({
-  sending,
-  quantity,
-  singleDraft,
-  trash,
-}: {
-  readonly trash: boolean;
-  readonly sending: boolean;
-  readonly quantity: number;
-  readonly singleDraft: MailReviewDraft | null | undefined;
-}) {
-  const { t } = useTranslation();
-  return (
-    <DialogHeader>
-      <DialogTitle>
-        {sending
-          ? t(
-              ($) => {
-                return $.chat.mail.batch.sendTitle;
-              },
-              { count: quantity },
-            )
-          : t(
-              ($) => {
-                return $.chat.mail.batch.discardTitle;
-              },
-              { count: quantity },
-            )}
-      </DialogTitle>
-      <DialogDescription className="break-words">
-        {sending ? (
-          singleDraft ? (
-            <BatchRecipientLines draft={singleDraft} />
-          ) : (
-            t(($) => {
-              return $.chat.mail.batch.separateEmails;
-            })
-          )
-        ) : trash ? (
-          t(($) => {
-            return $.chat.mail.gmailTrashDescription;
-          })
-        ) : (
-          t(
-            ($) => {
-              return $.chat.mail.manager.deleteDescription;
-            },
-            { quantity },
-          )
-        )}
-      </DialogDescription>
-    </DialogHeader>
-  );
-}
-
 function MailDraftBatchConfirmation({
   signals,
   confirming,
@@ -1387,10 +1297,12 @@ function MailDraftBatchConfirmation({
           // A confirmed queue disables the control that opened the dialog, so
           // focus moves to the batch panel instead of falling to the page.
           // The dialog renders inside that panel, so it is mounted here.
-          return confirming ? mailDraftBatchPanelElement(signals.href) : true;
+          return confirming
+            ? mailDraftBatchPanelElement(signals.batchId)
+            : true;
         }}
       >
-        <BatchConfirmationHeading
+        <MailConfirmationHeading
           sending={sending}
           quantity={quantity}
           singleDraft={singleDraft}

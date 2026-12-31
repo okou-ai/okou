@@ -1,10 +1,22 @@
 # Okou Desktop
 
-Native SwiftUI/AppKit application for Apple silicon Macs running macOS 14 or
-later. The app hosts Computer Use and account/permission settings. Authentication
-uses Clerk's native macOS SDK.
+Okou is one macOS app for Apple silicon Macs running macOS 14 or later.
+Electron owns the application lifecycle and sandboxed chat. The in-process
+Swift module provides the native welcome window, Clerk authentication, Computer
+Use, permissions, native viewers and Sparkle updates.
 
 ## Open Okou
+
+A signed-out Mac shows a native welcome window. Choose **Sign in or sign up**
+to use an existing account or create one. Clerk handles authentication and any
+required workspace selection. Google uses the system browser’s authentication
+session and can reuse an account signed in to that browser profile. Desktop
+creates its own session and leaves the Web app signed in. For Apple, choose
+**Sign in with Apple in your browser** on the welcome screen and select Apple
+in the private sign-in window. A returning session skips sign-in. Desktop verifies the
+account and workspace before selecting a window. If workspace settings cannot
+be loaded on first use, choose **Try again**. A temporary connection failure
+keeps the last window choice for the same verified session and workspace.
 
 With `desktopWebChat` enabled for the verified workspace, foreground launch,
 Dock reopen and **Open Okou** go straight to one sandboxed chat window.
@@ -12,26 +24,41 @@ Closing chat leaves the host running. Sign-in, required updates and startup
 recovery stay native. With the switch off, Desktop keeps
 its native Status page and opens the configured Web app in the default browser.
 
-In the chat window, Command-W returns to the home page (`/`). On the home
-page, Command-W closes the window. The red close button works from any page.
-The File menu follows the same rule. The chat and native windows share one
-Dock entry, and macOS controls menu bar visibility in full screen. Command-Q
-in chat quits just the chat window. Use **Quit Okou** in the status menu to
-stop the host as well.
+If the chat session ends, Desktop checks the native account and workspace
+before trying one fresh transfer. An expired native session returns to the
+welcome window. Choose **Sign in or sign up** to authenticate again.
 
-Choose a workspace in the upper-left menu to switch directly. Desktop checks
-membership, drains the previous host and opens the verified workspace. A Mac
-that was manually offline stays offline. **Sign out** in the avatar menu signs
-out of Desktop and closes chat. Neither action opens the native settings panel.
+In the chat window, Command-W closes the active main tab and selects the tab
+to its right, or the one to its left if it was last in the row. Closing the
+only chat or project tab returns to Home (`/`). Command-W closes the window
+only when Home is the sole tab. The File menu follows the same rule.
+The red close button works from any page. The chat and native windows share one
+Dock entry, and macOS controls menu bar visibility in full screen. Command-Q,
+**Quit Okou** and Dock Quit all quit the entire app. Okou drains local work
+and stops Computer Use before exiting. Closing a viewer leaves independent
+remote shells and agents running.
+
+Desktop connects this Mac automatically once it verifies your workspace and
+has both macOS permissions. If the connection drops, choose **Reconnect** in
+**App → General** or the menu bar.
+
+With the workspace sidebar enabled, the window buttons share the sidebar
+header. Open the avatar menu at the bottom left and choose the current
+workspace to see your other workspaces. The original navigation rail keeps
+its workspace menu at the top left. Desktop checks
+membership, drains the previous host and connects to the verified workspace.
+**Sign out** in the avatar menu signs out of Desktop and closes chat. Neither
+action opens the native settings panel.
 
 Press **⌘,** or choose **Settings…** from the app menu, menu bar icon or
 chat account menu. The first visit opens **App → General** just below
 **Personal**. Later visits resume the last section in the same chat session.
 
-- **General** shows this Mac’s status, online and offline controls, the
-  keep-awake switch, command logs, available subscription sync, version and updates.
+- **General** shows this Mac’s status, the keep-awake switch, command logs,
+  version and updates.
 - **Computer use** shows agent access and macOS permissions, even before
-  registration. Choose access duration in the native menu.
+  registration. The access menu uses the same device policy and identity
+  checks as Remote devices.
 - **Chrome extension** appears when enabled. Install the extension, manage
   connected profiles and stop active tasks here.
 
@@ -42,15 +69,23 @@ alongside other devices. When this Mac is online, you can open its
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
-Going online or offline, syncing a subscription and stopping Chrome tasks
-require native confirmation. Account actions require a trusted activation of
-the matching menu item. Only a trusted click can change the keep-awake
-preference. Chat receives display state over the private pipe. It never
-receives native session credentials.
+**Reconnect** starts a connection attempt immediately. Stopping tasks in one
+or all Chrome profiles requires confirmation inside Settings.
+Electron requires a trusted activation of the matching control and profile.
+Account actions require a trusted activation of the matching menu item.
+Only a trusted click can change the keep-awake preference. Chat receives
+display state through a window-scoped preload. Native credentials stay in Swift.
 
-The helper uses an in-memory partition and redeems a single-use Clerk transfer
-over a private pipe. Never log the transfer URL. Command-R refreshes the Web
-app. A hidden, idle window can reload a new Web version after ten minutes.
+The Web app keeps per-user, per-workspace IndexedDB across launches. A verified
+account, native session and workspace match lets Desktop attempt to reuse the
+Web session. The page must still verify its identity before display. A fresh
+transfer clears only cookies before redeeming a single-use Clerk URL in the
+Electron main process. Never log the transfer URL. Command-R refreshes the Web app.
+A hidden, idle window can reload a new Web version after ten minutes.
+Each full page load has 60 seconds to verify the account and workspace.
+If a reload fails while chat is hidden, the window stays hidden. Open Okou
+again and choose **Try again** to start a fresh chat window. A failure while
+chat is visible or opening shows the retry prompt immediately.
 Sparkle updates the enclosing app, including the bundled Electron runtime.
 
 Run `node --test desktop/Chat/policy.test.cjs` for the navigation, identity
@@ -60,8 +95,8 @@ and refresh policy. The packaged smoke test starts the sandbox offline.
 
 When the signed Mac app is online and has both Screen Recording and
 Accessibility permissions, you and authorized sharing recipients can view and
-control the main display through ScreenCaptureKit. Go offline or revoke either
-system permission to stop native access.
+control the main display through ScreenCaptureKit. Choose **Quit Okou** in
+the menu bar or revoke either system permission to stop native access.
 The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent input.
 
 ### Connect to another computer
@@ -77,7 +112,7 @@ to launch the native viewer. Shared links ask for confirmation before
 connecting. Closing the panel or viewer disconnects it and leaves shell
 tasks running.
 
-With `localCodingAgents` enabled, **Open in a new window** on an active
+**Open in a new window** on an active
 **Agent** tab attaches the native terminal to that named session. Manage
 sessions in the panel. Viewers share input and window size. Closing the
 window disconnects the viewer and leaves the agent running.
@@ -173,16 +208,20 @@ Earlier Desktop builds can still use their matching direct Worker URL.
 
 ## Okou Chrome Extension
 
-1. Install Desktop in Applications, sign in, grant Screen Recording and
-   Accessibility, and go online. The `okouChromeExtension` beta is on by
+1. Install Desktop in Applications, sign in and grant Screen Recording and
+   Accessibility. Wait for **Online**. The `okouChromeExtension` beta is on by
    default in staff workspaces. In other workspaces, enable it in Lab.
-2. Open **Settings → Chrome → Install…**. In the floating guide, click
-   **Copy address** and paste it into the Chrome profile you want to connect.
+2. Open **Settings → Chrome extension → Set up Chrome**. Copy
+   `chrome://extensions` and paste it into the Chrome profile you want to connect.
 3. Press Return, turn on **Developer mode**, then click **Load unpacked**.
    With the folder picker open, click **Show in Finder** in the guide.
 4. Drag the selected `ChromeExtension` folder into the picker and click **Open**.
    Leave the folder in place. The guide shows the new profile when it connects.
-   Use **Add profile…** in Settings to repeat setup in another Chrome profile.
+   Use **Add profile** in Settings to repeat setup in another Chrome profile.
+
+The pencil edits the profile name in place. Return saves it and Escape cancels.
+When Chrome disconnects, reopen the profile with Okou enabled. An empty list
+shows connection guidance because the app can only see active profiles.
 
 Keep **Developer mode** on. After Desktop updates, the unpacked extension
 checks for a newer version while idle. It waits for tasks to finish or expire
@@ -302,9 +341,14 @@ agent-browser plugin run okou changes.list --payload "$profile"
 
 ## Development
 
-Use Xcode 26 or later. `Okou.xcodeproj` builds the application and packages the
-Clerk resource bundle and Sparkle framework. The root Swift package contains the
-transport, command executor, host lifecycle, and preferences. `desktop/scripts/build.py`
+Use Xcode 26 or later and Node.js with its Node-API headers. Build with
+`desktop/scripts/build.py` to supply the pinned Electron Framework to Xcode.
+The app executable links the `OkouNative` Swift library and calls `ElectronMain`.
+Only the main process loads `OkouNative.node`, which forwards lifecycle and
+window events to `NativeDesktop` on the AppKit thread. The renderer has no
+Node access. The app target keeps the artwork, Clerk resources and Sparkle
+framework. The root Swift package contains the transport, command executor,
+host lifecycle and preferences. `desktop/scripts/build.py`
 downloads, SHA-256 verifies, and bundles the pinned `vercel-labs/agent-desktop`
 release binaries (`agent-desktop` and `agent-desktop-macos-helper`) into
 `Contents/Helpers/`, which Desktop Shell prepends to `PATH`.
@@ -364,15 +408,8 @@ process below.
 
 ### Error diagnostics
 
-Desktop keeps the five-second Sentry hang threshold. The `desktopHang` context
-records the last known AppKit activation state, the current Sparkle phase and
-seconds since the last observed wake, if any. While a main-queue request is
-still pending, a utility queue takes up to three earlier snapshots. Only the
-last 32 main-thread frames per sample are retained as image names and offsets.
-Use the event's matching binary UUIDs when resolving those offsets. Compare the
-samples with the watchdog stack before attributing the delay to a single call.
-The sample delay measures time since the queue request, not the duration of
-the function at the top of the stack.
+Desktop disables Sentry App Hang tracking on macOS. Crash reporting, uncaught
+Objective-C exception reporting and explicit error events remain enabled.
 
 Host state synchronization failures upload a correlated episode to the Desktop Sentry project.
 The first retryable failed attempt emits an info event; recovery, stopping the host,
@@ -566,10 +603,10 @@ a separately provisioned release signing key and manifest signature metadata;
 do not enable mandatory EdDSA verification without coordinating those inputs.
 Unsigned development and CI apps keep production updates disabled.
 
-Stopping, changing workspace, signing out, quitting, and installing updates close
+Changing workspace, signing out, quitting, and installing updates close
 command admission and drain claimed work before retiring the host connection. Native
 input is never replayed after a timeout. Signed builds silently check for optional
-updates when chat becomes available and every six hours thereafter. A missed
+updates when chat becomes available and every 24 hours thereafter. A missed
 check runs once on wake. The sidebar offers the native update dialog. Installing
 an optional release requires local confirmation or an explicit remote request
 from the owner. Remote installs wait for active

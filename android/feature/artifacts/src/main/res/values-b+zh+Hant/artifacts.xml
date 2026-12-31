@@ -19,7 +19,6 @@
     <string name="artifact_favorite">收藏</string>
     <string name="artifact_unfavorite">取消收藏</string>
     <string name="artifact_favorites_empty">尚無收藏</string>
-    <string name="artifact_unavailable">已失效</string>
     <string name="artifact_actions">成果操作</string>
     <string name="artifact_actions_failed">無法檢查成果的存取權限。</string>
     <string name="artifact_favorite_failed">無法更新收藏。</string>
@@ -184,4 +183,6 @@
     <string name="artifact_details_kind">類型</string>
     <string name="artifact_details_created">建立時間</string>
     <string name="artifact_details_source">來源對話</string>
+    <string name="chat_resources_skills">曾觸發的技能</string>
+    <string name="chat_resources_skills_load_failed">暫時無法載入關聯的技能</string>
 </resources>

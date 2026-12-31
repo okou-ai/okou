@@ -1,4 +1,11 @@
 import {
+  artifactSnapshot,
+  serveArtifactDirectory,
+} from "../../../mocks/artifact-snapshot.ts";
+import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
+import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import {
   artifactCatalogContract,
   type ArtifactCatalogCategory,
   type ArtifactCatalogKind,
@@ -6,18 +13,26 @@ import {
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import {
   click,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
-import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { mockNow } from "../../../lib/time.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "../../okou-page/__tests__/chat-composer-test-helpers.ts";
 import {
   continuityThread,
@@ -28,6 +43,7 @@ import { mockChatLifecycle } from "../../okou-page/__tests__/chat-test-helpers.t
 import { project } from "../../okou-page/__tests__/project-editor-fixtures.ts";
 import {
   artifact,
+  acrossPages,
   findArtifactAction,
   getButtonByName,
   getCatalogMain,
@@ -128,6 +144,7 @@ test.each(["workspace", "project"] as const)(
     const first = artifact({
       id: FIRST_ID,
       title,
+      createdAt: "2026-05-01T00:00:00Z",
       chatReference: { projectId },
     });
     const second = artifact({
@@ -135,9 +152,7 @@ test.each(["workspace", "project"] as const)(
       title,
       chatReference: { projectId },
     });
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, { artifacts: [first, second], nextCursor: null });
-    });
+    serveArtifactDirectory(context, [first, second]);
     context.mocks.api(
       artifactCatalogContract.get,
       ({ params, query, respond }) => {
@@ -193,12 +208,9 @@ test.each(["workspace", "project"] as const)(
 
 test("Add to chat stays in the Library when the selected reference has become unavailable", async () => {
   const title = "Deleted report.txt";
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ title, chatReference: { projectId: null } })],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifact({ title, chatReference: { projectId: null } }),
+  ]);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(404, {
       error: { code: "NOT_FOUND", message: "Artifact not found" },
@@ -270,171 +282,64 @@ const CATEGORIES = [
   readonly kind: ArtifactCatalogKind;
 }[];
 
-test.each(["Grid view", "List view"])(
-  "Returning to a category starts at its fresh first page in %s",
-  async (view) => {
-    const first = artifact({ id: FIRST_ID, title: "Current brief.txt" });
-    const second = artifact({ id: SECOND_ID, title: "Earlier brief.txt" });
-    const third = artifact({ id: THIRD_ID, title: "Archived brief.txt" });
-    const image = artifact({
-      id: FOURTH_ID,
-      title: "Cover.png",
+test("Returning to a category resets local pagination", async () => {
+  const docs = acrossPages(
+    artifact({ category: "document", title: "Current.txt" }),
+    artifact({ id: SECOND_ID, category: "document", title: "Archived.txt" }),
+  );
+  serveArtifactDirectory(context, [
+    ...docs,
+    artifact({
+      id: THIRD_ID,
+      category: "image",
+      title: "launch-cover.png",
       kind: "image",
-    });
-    const documentCursors: (string | undefined)[] = [];
-    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-      if (query.category === "image") {
-        return respond(200, { artifacts: [image], nextCursor: null });
-      }
-      documentCursors.push(query.cursor);
-      if (query.cursor === "archive") {
-        return respond(200, { artifacts: [third], nextCursor: null });
-      }
-      return respond(200, {
-        artifacts: [query.cursor ? second : first],
-        nextCursor: query.cursor ? "archive" : "earlier",
-      });
-    });
-    await setupLibraryPage("/artifacts?category=document");
-    await findArtifactAction(first.title);
-    click(getRadioByName(view, getCatalogMain()));
-    await waitFor(() => {
-      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-    });
-    const viewport = getCatalogViewport();
-    click(getButtonByName("Load more", viewport));
-    await findArtifactAction(second.title);
-    Object.defineProperties(viewport, {
-      scrollHeight: { configurable: true, value: 5000 },
-      clientHeight: { configurable: true, value: 500 },
-    });
-    viewport.scrollTop = 480;
-    fireEvent.scroll(viewport);
-    click(categoryTab("Images"));
-    await findArtifactAction(image.title);
-    expect(getCatalogViewport().scrollTop).toBe(0);
-    click(categoryTab("Documents & PDF"));
-    await findArtifactAction(first.title);
-    expect(screen.queryByText(second.title)).toBeNull();
-    expect(getCatalogViewport().scrollTop).toBe(0);
-    expect(documentCursors).toStrictEqual([undefined, "earlier", undefined]);
-    click(getButtonByName("Load more", getCatalogViewport()));
-    await findArtifactAction(second.title);
-    click(getButtonByName("Load more", getCatalogViewport()));
-    await findArtifactAction(third.title);
-    expect(documentCursors).toStrictEqual([
-      undefined,
-      "earlier",
-      undefined,
-      "earlier",
-      "archive",
-    ]);
-  },
-);
+    }),
+  ]);
+  await setupLibraryPage("/artifacts?category=document");
+  await findArtifactAction("Current.txt");
+  click(getButtonByName("Load more", getCatalogViewport()));
+  await findArtifactAction("Archived.txt");
+  click(categoryTab("Images"));
+  await findArtifactAction("launch-cover.png");
+  click(categoryTab("Documents & PDF"));
+  await findArtifactAction("Current.txt");
+  expect(screen.queryByText("Archived.txt")).toBeNull();
+});
 
-test("Semantic categories request server-filtered pages while legacy kind URLs and the search query remain usable", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    expect(query).toStrictEqual({
-      limit: 60,
-      ...(query.category ? { category: query.category } : {}),
-      ...(query.kind ? { kind: "file" } : {}),
-      keyword: "launch",
-      direction: "asc",
-      ...(query.cursor ? { cursor: "older-images" } : {}),
-    });
-    if (query.category) {
-      const choice = CATEGORIES.find((candidate) => {
-        return candidate.category === query.category;
-      });
-      if (!choice) {
-        throw new Error("Expected a supported browsing category");
-      }
-      return respond(200, {
-        artifacts: [
-          artifact({
-            id: query.cursor ? THIRD_ID : SECOND_ID,
-            kind: choice.kind,
-            category: choice.category,
-            title: query.cursor ? "launch-archived-cover.png" : choice.title,
-          }),
-        ],
-        nextCursor:
-          query.category === "image" && !query.cursor ? "older-images" : null,
-      });
-    }
-    return respond(200, {
-      artifacts: [
-        artifact({
-          id: FIRST_ID,
-          title: query.kind
-            ? "launch-legacy-file.txt"
-            : "launch-all-results.txt",
-        }),
-      ],
-      nextCursor: query.kind ? "unloaded-legacy-page" : null,
-    });
-  });
-
-  await setupLibraryPage("/artifacts?tab=file&q=launch&direction=asc");
-
-  await expect(
-    findArtifactAction("launch-legacy-file.txt"),
-  ).resolves.toBeInTheDocument();
+test("Category changes keep the search term in the URL", async () => {
+  serveArtifactDirectory(
+    context,
+    CATEGORIES.map(({ category, title, kind }) => {
+      return artifact({ id: crypto.randomUUID(), category, title, kind });
+    }),
+  );
+  await setupLibraryPage("/artifacts?category=document");
+  await findArtifactAction("launch-report.pdf");
+  fireEvent.change(
+    screen.getByRole("searchbox", { name: "Search artifacts" }),
+    { target: { value: "launch" } },
+  );
   for (const choice of CATEGORIES) {
     click(categoryTab(choice.label));
-
-    await expect(findArtifactAction(choice.title)).resolves.toBeInTheDocument();
-    expect(categoryTab(choice.label)).toHaveAttribute("aria-selected", "true");
-    const params = new URLSearchParams(window.location.search);
+    await findArtifactAction(choice.title);
+    const params = new URLSearchParams(location.search);
     expect(params.get("category")).toBe(choice.category);
-    expect(params.has("tab")).toBeFalsy();
     expect(params.get("q")).toBe("launch");
-    expect(params.get("direction")).toBe("asc");
   }
-  click(categoryTab("Images"));
-  await expect(
-    findArtifactAction("launch-cover.png"),
-  ).resolves.toBeInTheDocument();
-  click(getButtonByName("Load more", getCatalogViewport()));
-  await expect(
-    findArtifactAction("launch-archived-cover.png"),
-  ).resolves.toBeInTheDocument();
-  expect(
-    getButtonByName("Preview launch-cover.png", getCatalogViewport()),
-  ).toBeInTheDocument();
-  click(categoryTab("All"));
-
-  await expect(
-    findArtifactAction("launch-all-results.txt"),
-  ).resolves.toBeInTheDocument();
-  expect(categoryTab("All")).toHaveAttribute("aria-selected", "true");
-  expect(
-    new URLSearchParams(window.location.search).has("category"),
-  ).toBeFalsy();
 });
 
 test("Category deep links and browser history restore the selected semantic tab and its results", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    expect(query).toStrictEqual({
-      limit: 60,
-      category: query.category,
-      keyword: "launch",
-      direction: "asc",
-    });
-    return respond(200, {
-      artifacts: [
-        artifact({
-          id: FIRST_ID,
-          title: `launch-${query.category}.txt`,
-          category: query.category,
-        }),
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(
+    context,
+    CATEGORIES.map(({ category }) => {
+      return artifact({
+        id: crypto.randomUUID(),
+        category,
+        title: "launch-" + category + ".txt",
+      });
+    }),
+  );
 
   await setupLibraryPage("/artifacts?category=document&q=launch&direction=asc");
 
@@ -472,12 +377,9 @@ test("Category deep links and browser history restore the selected semantic tab 
 });
 
 test("A chosen list or grid view survives actual sidebar navigation away from and back to the Library", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ id: FIRST_ID, title: "Remembered view.txt" })],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifact({ id: FIRST_ID, title: "Remembered view.txt" }),
+  ]);
 
   await setupLibraryPage();
 
@@ -543,79 +445,46 @@ test("View preferences belong to the active workspace and are restored after swi
   const memberships = [alpha, beta].map((organization) => {
     return { id: `membership-${organization.id}`, organization };
   });
-  const clerk = context.mocks.clerk();
-  mockedClerk.setActive.mockImplementation(({ organization }) => {
-    const next = [alpha, beta].find((candidate) => {
-      return candidate.id === organization;
-    });
-    if (!next) {
-      throw new Error("Expected a Library workspace selection");
-    }
-    mockedClerk.sessionGetToken.mockResolvedValue(next.id);
-    clerk.organization({ activeOrg: next, memberships });
-    clerk.stateChanged();
-    return Promise.resolve();
-  });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ id: FIRST_ID, title: "Workspace view.txt" })],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifact({ id: FIRST_ID, title: "Workspace view.txt" }),
+  ]);
 
-  await setupPage({
-    context,
-    path: "/artifacts",
-    auth: {
-      user: { id: "library-reader", fullName: "Library Reader" },
-      session: { token: alpha.id },
-      organization: { activeOrg: alpha, memberships },
-    },
-  });
-
-  await expect(
-    findArtifactAction("Workspace view.txt"),
-  ).resolves.toBeInTheDocument();
-  click(getRadioByName("List view", getCatalogMain()));
-  await expect(screen.findByRole("table")).resolves.toBeInTheDocument();
-  for (const workspace of [beta, alpha]) {
-    click(getButtonByName("Switch workspace"));
-    const menu = await screen.findByRole("menu");
-    click(within(menu).getByText(workspace.name));
-
-    await waitFor(() => {
-      expect(window.location.pathname).toBe("/");
-      expect(menu).not.toBeInTheDocument();
-      expect(
-        within(getButtonByName("Switch workspace")).getByRole("img", {
-          name: workspace.name,
-        }),
-      ).toBeInTheDocument();
+  async function visit(activeOrg: typeof alpha) {
+    const runtime = createTestRuntime(context, {
+      preserveStorageOnDispose: true,
     });
-    click(
-      linkByName(
-        "Artifacts",
-        screen.getByRole("navigation", { name: "Sidebar" }),
-      ),
-    );
-
-    const view = workspace.id === beta.id ? "Grid view" : "List view";
-    await waitFor(() => {
-      expect(window.location.pathname).toBe("/artifacts");
-      expect(
-        getButtonByName("Preview Workspace view.txt", getCatalogViewport()),
-      ).toBeInTheDocument();
-      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-      expect(
-        screen.getByRole(view === "List view" ? "table" : "article", {
-          name: view === "List view" ? undefined : "Workspace view.txt",
-        }),
-      ).toBeInTheDocument();
+    await setupPage({
+      context: runtime,
+      path: "/artifacts",
+      auth: {
+        user: { id: "library-reader", fullName: "Library Reader" },
+        organization: { activeOrg, memberships },
+      },
     });
+    await findArtifactAction("Workspace view.txt");
+    return runtime;
   }
+
+  const first = await visit(alpha);
+  click(getRadioByName("List view", getCatalogMain()));
+  await screen.findByRole("table");
+  first.dispose();
+  cleanup();
+
+  const second = await visit(beta);
+  expect(getRadioByName("Grid view", getCatalogMain())).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  second.dispose();
+  cleanup();
+
+  await visit(alpha);
+  expect(getRadioByName("List view", getCatalogMain())).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  expect(screen.getByRole("table")).toBeInTheDocument();
 });
 
 test.each(["Grid view", "List view"] as const)(
@@ -644,11 +513,11 @@ test.each(["Grid view", "List view"] as const)(
       title: "source-unavailable.txt",
     });
     let deleted = false;
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, {
-        artifacts: deleted ? [summary] : [summary, unavailable],
-        nextCursor: null,
-      });
+    context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+      return respond(
+        200,
+        artifactSnapshot(deleted ? [summary] : [summary, unavailable]),
+      );
     });
     context.mocks.api(artifactCatalogContract.delete, ({ params, respond }) => {
       expect(params.artifactId).toBe(SECOND_ID);
@@ -749,43 +618,34 @@ test.each(["Grid view", "List view"] as const)(
   },
 );
 
-test("Local date groups combine accumulated pages in both views without page-local or UTC-date groups", async () => {
+test("Both views group artifacts by local date", async () => {
   mockNow(new Date("2026-11-26T01:00:00Z"), context.signal);
   context.mocks.data.userPreferences({
     timezone: "America/Los_Angeles",
     locale: "en-US",
   });
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: query.cursor
-        ? [
-            artifact({
-              id: SECOND_ID,
-              title: "Earlier today.txt",
-              createdAt: "2026-11-25T20:00:00Z",
-            }),
-            artifact({
-              id: THIRD_ID,
-              title: "Yesterday locally.txt",
-              createdAt: "2026-11-25T07:30:00Z",
-            }),
-            artifact({
-              id: FOURTH_ID,
-              title: "Older locally.txt",
-              createdAt: "2026-11-24T07:30:00Z",
-            }),
-          ]
-        : [
-            artifact({
-              id: FIRST_ID,
-              title: "Latest today.txt",
-              createdAt: "2026-11-26T00:30:00Z",
-            }),
-          ],
-      nextCursor: query.cursor ? null : "earlier-dates",
-    });
-  });
-
+  serveArtifactDirectory(context, [
+    artifact({
+      id: FIRST_ID,
+      title: "Latest today.txt",
+      createdAt: "2026-11-26T00:30:00Z",
+    }),
+    artifact({
+      id: SECOND_ID,
+      title: "Earlier today.txt",
+      createdAt: "2026-11-25T20:00:00Z",
+    }),
+    artifact({
+      id: THIRD_ID,
+      title: "Yesterday locally.txt",
+      createdAt: "2026-11-25T07:30:00Z",
+    }),
+    artifact({
+      id: FOURTH_ID,
+      title: "Older locally.txt",
+      createdAt: "2026-11-24T07:30:00Z",
+    }),
+  ]);
   await setupLibraryPage();
 
   await expect(
@@ -794,7 +654,6 @@ test("Local date groups combine accumulated pages in both views without page-loc
   expect(screen.getByRole("region", { name: "Today" })).toContainElement(
     itemFor("Latest today.txt"),
   );
-  click(getButtonByName("Load more", getCatalogViewport()));
 
   await expect(
     findArtifactAction("Older locally.txt"),
@@ -829,167 +688,14 @@ test("Local date groups combine accumulated pages in both views without page-loc
   }
 });
 
-test("A date group continued by a whole later page stays one section until the next date", async () => {
-  mockNow(new Date("2026-11-26T20:00:00Z"), context.signal);
-  context.mocks.data.userPreferences({ timezone: "UTC", locale: "en-US" });
-  const pages = new Map([
-    [
-      undefined,
-      {
-        artifacts: [
-          artifact({
-            id: FIRST_ID,
-            title: "Evening.txt",
-            createdAt: "2026-11-26T18:00:00Z",
-          }),
-        ],
-        nextCursor: "afternoon",
-      },
-    ],
-    [
-      "afternoon",
-      {
-        artifacts: [
-          artifact({
-            id: SECOND_ID,
-            title: "Afternoon.txt",
-            createdAt: "2026-11-26T14:00:00Z",
-          }),
-        ],
-        nextCursor: "morning",
-      },
-    ],
-    [
-      "morning",
-      {
-        artifacts: [
-          artifact({
-            id: THIRD_ID,
-            title: "Morning.txt",
-            createdAt: "2026-11-26T08:00:00Z",
-          }),
-          artifact({
-            id: FOURTH_ID,
-            title: "Last night.txt",
-            createdAt: "2026-11-25T22:00:00Z",
-          }),
-        ],
-        nextCursor: null,
-      },
-    ],
-  ]);
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    const page = pages.get(query.cursor);
-    if (!page) {
-      throw new Error(`Unexpected Library cursor ${String(query.cursor)}`);
-    }
-    return respond(200, page);
-  });
-
-  await setupLibraryPage();
-
-  await expect(findArtifactAction("Evening.txt")).resolves.toBeInTheDocument();
-  click(getButtonByName("Load more", getCatalogViewport()));
-  await expect(
-    findArtifactAction("Afternoon.txt"),
-  ).resolves.toBeInTheDocument();
-  click(getButtonByName("Load more", getCatalogViewport()));
-  await expect(
-    findArtifactAction("Last night.txt"),
-  ).resolves.toBeInTheDocument();
-
-  for (const view of ["Grid view", "List view"]) {
-    click(getRadioByName(view, getCatalogMain()));
-    await waitFor(() => {
-      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-    });
-    expect(
-      screen.getAllByRole("heading", { name: "Today", level: 2 }),
-    ).toHaveLength(1);
-    const today = screen.getByRole("region", { name: "Today" });
-    for (const title of ["Evening.txt", "Afternoon.txt", "Morning.txt"]) {
-      expect(today).toContainElement(itemFor(title));
-    }
-    expect(screen.getByRole("region", { name: "Yesterday" })).toContainElement(
-      itemFor("Last night.txt"),
-    );
-  }
-});
-
-test("a category switch cancels paging and leaves the cursor usable on return", async () => {
-  const pending = context.mocks.deferred<AbortSignal>();
-  const release = context.mocks.deferred<void>();
-  const cursors: string[] = [];
-  context.mocks.api(
-    artifactCatalogContract.list,
-    async ({ query, request, respond }) => {
-      if (query.category === "image") {
-        return respond(200, {
-          artifacts: [
-            artifact({ id: THIRD_ID, kind: "image", title: "Cover.png" }),
-          ],
-          nextCursor: null,
-        });
-      }
-      if (!query.cursor) {
-        return respond(200, {
-          artifacts: [artifact({ id: FIRST_ID, title: "Current.txt" })],
-          nextCursor: "older",
-        });
-      }
-      cursors.push(query.cursor);
-      if (!pending.settled()) {
-        pending.resolve(request.signal);
-        await release.promise;
-        return respond(200, {
-          artifacts: [artifact({ id: FOURTH_ID, title: "Stale.txt" })],
-          nextCursor: null,
-        });
-      }
-      return respond(200, {
-        artifacts: [artifact({ id: SECOND_ID, title: "Retried.txt" })],
-        nextCursor: null,
-      });
-    },
-  );
-  await setupLibraryPage("/artifacts?category=document");
-  await findArtifactAction("Current.txt");
-  click(getButtonByName("Load more", getCatalogViewport()));
-  const signal = await pending.promise;
-  try {
-    click(categoryTab("Images"));
-    await findArtifactAction("Cover.png");
-    expect(signal.aborted).toBeTruthy();
-    click(categoryTab("Documents & PDF"));
-    await findArtifactAction("Current.txt");
-    click(getButtonByName("Load more", getCatalogViewport()));
-    await findArtifactAction("Retried.txt");
-    expect(cursors).toStrictEqual(["older", "older"]);
-  } finally {
-    release.resolve();
-  }
-  expect(screen.queryByText("Stale.txt")).toBeNull();
-});
-
 test("Scrolling within two viewport heights of the end loads the next Library page", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(
-      200,
-      query.cursor === "older"
-        ? {
-            artifacts: [artifact({ id: SECOND_ID, title: "Older.txt" })],
-            nextCursor: null,
-          }
-        : {
-            artifacts: [artifact({ id: FIRST_ID, title: "Newest.txt" })],
-            nextCursor: "older",
-          },
-    );
-  });
-
+  serveArtifactDirectory(
+    context,
+    acrossPages(
+      artifact({ title: "Newest.txt" }),
+      artifact({ id: SECOND_ID, title: "Older.txt" }),
+    ),
+  );
   await setupLibraryPage();
   await expect(findArtifactAction("Newest.txt")).resolves.toBeInTheDocument();
 
@@ -1006,25 +712,20 @@ test("Scrolling within two viewport heights of the end loads the next Library pa
 
 test("Missing and broken thumbnails retain meaningful file or media fallbacks and usable preview actions", async () => {
   const brokenUrl = "https://images.example.test/unavailable-cover.png";
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [
-        artifact({
-          id: FIRST_ID,
-          title: "No cover report.pdf",
-          category: "document",
-        }),
-        artifact({
-          id: SECOND_ID,
-          title: "Broken image.png",
-          kind: "image",
-          category: "image",
-          thumbnail: { url: brokenUrl },
-        }),
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifact({
+      id: FIRST_ID,
+      title: "No cover report.pdf",
+      category: "document",
+    }),
+    artifact({
+      id: SECOND_ID,
+      title: "Broken image.png",
+      kind: "image",
+      category: "image",
+      thumbnail: { url: brokenUrl },
+    }),
+  ]);
 
   await setupLibraryPage();
 
@@ -1050,4 +751,198 @@ test("Missing and broken thumbnails retain meaningful file or media fallbacks an
   ).resolves.toBeInTheDocument();
   expect(getButtonByName("Preview Broken image.png", image)).toBeEnabled();
   expect(within(image).getByText("Broken image.png")).toBeInTheDocument();
+});
+
+test("The library uses no catalog requests on cold start, search, filtering or reconnect", async () => {
+  const photo = artifact({
+    id: FIRST_ID,
+    kind: "image",
+    category: "image",
+    title: "Offline photo.png",
+    thumbnail: { url: artifactReferencePath(FIRST_ID, "cover.png") },
+  });
+  const document = artifact({
+    id: SECOND_ID,
+    category: "document",
+    title: "Offline notes.txt",
+  });
+  const requests: unknown[] = [];
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    requests.push(query);
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  let renamed = false;
+  const replacement = { ...photo, title: "Renamed photo.png" };
+  const cover = "https://covers.example.test/preview.png";
+  context.mocks.api(artifactLibraryPreviewsContract.resolve, ({ respond }) => {
+    return respond(200, {
+      previews: [
+        {
+          artifactId: FIRST_ID,
+          url: cover,
+          expiresAt: "2099-01-01T00:00:00Z",
+          contentType: "image/png",
+        },
+      ],
+    });
+  });
+  context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
+    const upserts = [];
+    if (query.since === undefined) {
+      upserts.push(
+        { artifact: photo, threadId: null },
+        { artifact: document, threadId: null },
+      );
+    } else if (renamed && Number(query.since) === 2) {
+      upserts.push({ artifact: replacement, threadId: null });
+    }
+    return respond(200, {
+      ...artifactSnapshot([]),
+      throughSeq: renamed ? 3 : 2,
+      reset: query.since === undefined,
+      upserts,
+      deletes: [],
+    });
+  });
+  await setupLibraryPage();
+  await findArtifactAction(document.title);
+  const card = screen.getByRole("article", { name: photo.title });
+  await expect(
+    within(card).findByTestId("artifact-catalog-thumbnail"),
+  ).resolves.toHaveAttribute("src", cover);
+  const search = screen.getByRole("searchbox", { name: "Search artifacts" });
+  fireEvent.change(search, { target: { value: "PHOTO" } });
+  await waitFor(() => {
+    expect(getCatalogMain()).not.toHaveTextContent(document.title);
+    expect(getCatalogMain()).toHaveTextContent(photo.title);
+  });
+  fireEvent.change(search, { target: { value: "" } });
+  await findArtifactAction(document.title);
+  click(categoryTab("Images"));
+  await findArtifactAction(photo.title);
+  await waitFor(() => {
+    return expect(getCatalogMain()).not.toHaveTextContent(document.title);
+  });
+  renamed = true;
+  window.dispatchEvent(new Event("online"));
+  await findArtifactAction(replacement.title);
+  expect(getCatalogMain()).not.toHaveTextContent(photo.title);
+  expect(requests).toHaveLength(0);
+});
+
+test("Try again restores the local artifact list and live changes after storage recovers", async () => {
+  const open = indexedDB.open.bind(indexedDB);
+  let unavailable = true;
+  vi.spyOn(indexedDB, "open").mockImplementation((name, version) => {
+    if (unavailable && name.startsWith("okou-artifacts-")) {
+      throw new DOMException("Storage unavailable", "InvalidStateError");
+    }
+    return open(name, version);
+  });
+  const recovered = artifact({
+    id: FIRST_ID,
+    title: "Recovered local notes.txt",
+  });
+  const files = [recovered];
+  serveArtifactDirectory(context, files);
+  await setupLibraryPage();
+  const alert = await screen.findByRole("alert");
+  unavailable = false;
+  click(getButtonByName("Try again", alert));
+  await expect(
+    findArtifactAction(recovered.title),
+  ).resolves.toBeInTheDocument();
+
+  const added = artifact({ id: SECOND_ID, title: "Added after retry.txt" });
+  files.push(added);
+  context.mocks.ably.trigger("artifact:changed", { artifactId: added.id });
+  await expect(findArtifactAction(added.title)).resolves.toBeInTheDocument();
+});
+
+test.each(["first read", "directory write", "favorites write"] as const)(
+  "Try again restores the directory and stars after IndexedDB aborts its %s",
+  async (operation) => {
+    const transaction = IDBDatabase.prototype.transaction;
+    let unavailable = true;
+    vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
+      this: IDBDatabase,
+      ...args
+    ) {
+      const tx = transaction.apply(this, args);
+      if (
+        unavailable &&
+        this.name.startsWith("okou-artifacts-") &&
+        (operation === "first read"
+          ? tx.mode === "readonly"
+          : tx.mode === "readwrite" &&
+            tx.objectStoreNames.contains("artifacts") ===
+              (operation === "directory write"))
+      ) {
+        queueMicrotask(() => {
+          tx.abort();
+        });
+      }
+      return tx;
+    });
+    const recovered = artifact({
+      id: FIRST_ID,
+      title: "Recovered from cache.txt",
+    });
+    context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+      return respond(200, {
+        ...artifactSnapshot([recovered]),
+        favorites: {
+          reset: true,
+          throughSeq: 1,
+          more: false,
+          upserts: [
+            { artifactId: FIRST_ID, createdAt: "2026-12-01T10:10:10.000000Z" },
+          ],
+          deletes: [],
+        },
+      });
+    });
+    await setupLibraryPage();
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText("Couldn't load artifacts."),
+    ).toBeInTheDocument();
+    unavailable = false;
+    click(getButtonByName("Try again", alert));
+    await findArtifactAction(recovered.title);
+    await waitFor(() => {
+      expect(
+        getButtonByName("Remove from favorites", getCatalogViewport()),
+      ).toBeEnabled();
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  },
+);
+
+test("Try again recovers a failed first personal sync without a reconnect", async () => {
+  const legacyRequests: unknown[] = [];
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    legacyRequests.push(query);
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  let unavailable = true;
+  const recovered = artifact({ id: FIRST_ID, title: "Recovered notes.txt" });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    if (unavailable) {
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Directory unavailable" },
+      });
+    }
+    return respond(200, artifactSnapshot([recovered]));
+  });
+  await setupLibraryPage();
+  const alert = await screen.findByRole("alert");
+  expect(
+    within(alert).getByText("Couldn't load artifacts."),
+  ).toBeInTheDocument();
+  unavailable = false;
+  click(getButtonByName("Try again", alert));
+  await findArtifactAction(recovered.title);
+  expect(legacyRequests).toHaveLength(0);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

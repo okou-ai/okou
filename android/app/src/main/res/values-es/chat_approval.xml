@@ -1,0 +1,21 @@
+<resources>
+    <string name="chat_approval_title">Solicitud de aprobación</string>
+    <string name="chat_approval_loading">Cargando…</string>
+    <string name="chat_approval_review">Revisar</string>
+    <string name="chat_approval_allow">Permitir</string>
+    <string name="chat_approval_deny">Denegar</string>
+    <string name="chat_approval_approved">Aprobada</string>
+    <string name="chat_approval_denied">Denegada</string>
+    <string name="chat_approval_expired">Caducada</string>
+    <string name="chat_approval_completed">Completada</string>
+    <string name="chat_approval_cancelled">Cancelada</string>
+    <string name="chat_approval_unavailable">Solicitud no disponible.</string>
+    <string name="chat_approval_failed">Decisión sin confirmar. Consulta el estado.</string>
+    <string name="chat_approval_check">Ver estado</string>
+    <string name="chat_approval_reset">Usar 1 reinicio</string>
+    <string name="chat_approval_changed">Las opciones han cambiado. Revísalas.</string>
+    <string name="chat_approval_queued">Tarea en cola</string>
+    <string name="chat_approval_details">Detalles</string>
+    <string name="chat_approval_more">Mostrar más</string>
+    <string name="chat_approval_less">Mostrar menos</string>
+</resources>

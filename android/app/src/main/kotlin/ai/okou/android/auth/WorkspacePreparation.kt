@@ -8,6 +8,7 @@ import ai.okou.android.preferences.MemberPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,7 @@ internal class WorkspacePreparation(
     private val foreground: StateFlow<Boolean>,
     private val current: () -> Boolean,
     private val onFailure: (Exception, Boolean) -> Boolean,
+    private val retryStartup: Boolean = true,
 ) {
     private val session = checkNotNull(snapshot.session)
 
@@ -46,21 +48,31 @@ internal class WorkspacePreparation(
                 CompletableDeferred<Unit>,
             ) -> PreparedWorkspace,
         onChanged: (WorkspaceIdentity, VerifiedWorkspaceAccess) -> Unit,
+        onUnavailable: (Exception) -> Unit = {},
     ): VerifiedWorkspaceAccess? {
         ensureCurrent()
         if (checking != null) local.restorePreferences(checking.identity)
         if (verified != null) return verified
 
         val known = snapshot.membershipAccess?.firstOrNull { it.hasPermissionsFor(identity) }
-        if (identity == null || known == null) return refresh()
+        if (identity == null || known == null) return readStartup { refresh() }
         val scoped = identity.withAccess(known.role, known)
         local.prepareList(scoped)
-        val draft = checking?.draftComposer ?: return refresh()
+        val draft = checking?.draftComposer ?: return readStartup { refresh() }
 
-        val gate = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
+        val gateParent = SupervisorJob(currentCoroutineContext()[Job])
+        val gate = CompletableDeferred<Unit>(gateParent)
         try {
             val prepared = showCached(scoped, known.role, draft, gate)
-            val refreshed = read { refresh() } ?: return null
+            val refreshed = read { refresh() }
+            if (refreshed == null) {
+                if (current()) {
+                    val unavailable = IllegalStateException("Workspace startup unavailable")
+                    gate.completeExceptionally(unavailable)
+                    onUnavailable(unavailable)
+                }
+                return null
+            }
             if (refreshed.membership != known) {
                 onChanged(scoped, refreshed)
                 return null
@@ -69,6 +81,7 @@ internal class WorkspacePreparation(
             return VerifiedWorkspaceAccess(known, prepared)
         } finally {
             if (!gate.isCompleted) gate.cancel()
+            gateParent.complete()
         }
     }
 
@@ -83,18 +96,24 @@ internal class WorkspacePreparation(
         identity: WorkspaceIdentity?,
         launchMemberships: List<WorkspaceMembership>?,
         cachedMembership: WorkspaceMembership?,
-    ): Selection {
+    ): Selection? {
         val fastAccess = refreshed?.takeIf { it.hasPermissionsFor(identity) }
         val memberships =
             when {
                 launchMemberships != null -> launchMemberships.withSelectedRole(refreshed)
                 fastAccess != null -> listOfNotNull(cachedMembership)
-                else -> authentication.memberships(session)
+                else -> readStartup { authentication.memberships(session) } ?: return null
             }
         ensureCurrent()
         val role =
             fastAccess?.role ?: memberships.firstOrNull { it.id == identity?.workspaceId }?.role
         return Selection(memberships, role, fastAccess != null)
+    }
+
+    suspend fun organization(owner: WorkspaceSession): Organization? = readStartup {
+        val resolved = owner.organization()
+        ensureCurrent()
+        resolved
     }
 
     internal class Selection(
@@ -127,10 +146,24 @@ internal class WorkspacePreparation(
                         confirmed = it
                         onOrganization(it)
                     }
-            val preferences = owner.preferences()
+            val preferences = owner.memberPreferences.preferences()
             ensureCurrent()
             WorkspaceMetadata(resolved, preferences)
         }
+    }
+
+    private suspend fun <T : Any> readStartup(block: suspend () -> T): T? {
+        if (!retryStartup) return block()
+        return retryContinuousForegroundRead(
+            canRead = current,
+            foreground = foreground,
+            clock = MemorySnapshotClock,
+            onFailure = { error, retryable ->
+                if (!retryable) throw error
+                onFailure(error, true)
+            },
+            read = block,
+        )
     }
 
     private suspend fun <T : Any> read(block: suspend () -> T): T? =

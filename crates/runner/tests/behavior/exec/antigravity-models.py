@@ -430,7 +430,7 @@ async def check_executor_failures(server, endpoint):
         (
             200,
             "SAFETY",
-            "A response attempt was blocked by content safety filters",
+            "The response was blocked by content safety filters.",
         ),
         (
             200,
@@ -454,6 +454,9 @@ async def check_executor_failures(server, endpoint):
         final = updates[-1]
         assert final["sessionUpdate"] == "agent_message_chunk", (failure, updates)
         warning = final["content"]["text"]
+        if failure == "SAFETY":
+            assert warning == f"\n⚠ {expected}\n", (failure, warning)
+            continue
         detail = warning.removeprefix(notice_prefix).removeprefix(
             "generating and executing: "
         )

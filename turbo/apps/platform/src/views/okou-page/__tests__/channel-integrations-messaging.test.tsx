@@ -234,7 +234,9 @@ test("agentphone-connect-page-010 A live phone connection replaces the code dial
     "data-sms-href",
     sms + "?body=" + agentPhoneCode.code,
   );
-  click(dialog.getByText("Open Messages"));
+  const messagesLink = dialog.getByText("Open Messages", { selector: "a" });
+  expect(messagesLink).toHaveAttribute("data-mac-app-link");
+  click(messagesLink);
   expect(messages).toStrictEqual([sms + "?body=" + agentPhoneCode.code]);
   linkedAgentPhone(agentPhoneRequested);
   context.mocks.ably.trigger("agentphone:changed");
@@ -622,7 +624,9 @@ test("adds an email from the Works card with a short code and updates the open d
   await expect(
     within(dialog).findByText("33334444"),
   ).resolves.toBeInTheDocument();
-  expect(emailControl("link", "Open email", dialog)).toHaveAttribute(
+  const emailLink = emailControl("link", "Open email", dialog);
+  expect(emailLink).toHaveAttribute("data-mac-app-link");
+  expect(emailLink).toHaveAttribute(
     "href",
     `mailto:${OKOU_ADDRESS}?subject=33334444&body=33334444`,
   );
@@ -678,7 +682,11 @@ const teamsAccount = Object.freeze({
 const teamsSettingsPath = "/settings/teams";
 
 test("teams-connect-page-001 a bare return displays the verified Teams connection without opening a tab", async () => {
-  mockTeams(context, { isConnected: true, linkedAccounts: [teamsAccount] });
+  mockTeams(context, {
+    isConnected: true,
+    linkedAccounts: [teamsAccount],
+    connectUrl: null,
+  });
   const browser = context.mocks.browser.open();
   await setupPage({
     context,
@@ -693,6 +701,26 @@ test("teams-connect-page-001 a bare return displays the verified Teams connectio
   expect(link).toHaveAttribute("target", "_blank");
   expect(browser.calls).toStrictEqual([]);
   expect(screen.queryByText(/False team|False bot/u)).toBeNull();
+  expect(screen.queryByText("Update permissions")).toBeNull();
+});
+
+test("a linked Teams account can explicitly authorize file access from its connection page", async () => {
+  const browser = context.mocks.browser.open();
+  const connectUrl = "https://teams.example.test/authorize?connectState=linked";
+  mockTeams(context, {
+    isConnected: true,
+    linkedAccounts: [teamsAccount],
+    connectUrl,
+  });
+  await setupPage({ context, path: teamsSettingsPath });
+  const update = await findAction("button", "Update permissions");
+  expect(browser.calls).toStrictEqual([]);
+  click(update);
+  const opened = new URL(browser.calls.at(-1)?.url ?? "");
+  expect(opened.origin + opened.pathname).toBe(
+    "https://teams.example.test/authorize",
+  );
+  expect(opened.searchParams.get("connectState")).toBe("linked");
 });
 
 test("teams-connect-page-005 the caller cannot use a different member's connected identity", async () => {
@@ -700,6 +728,7 @@ test("teams-connect-page-005 the caller cannot use a different member's connecte
     isConnected: true,
     linkedAccounts: [teamsAccount],
     tenantId: teamsAccount.tenantId,
+    connectUrl: "https://teams.example.test/authorize?connectState=linked",
   });
   await setupPage({
     context,
@@ -707,6 +736,7 @@ test("teams-connect-page-005 the caller cannot use a different member's connecte
       teamsSettingsPath + "?tenantId=harbor-tenant&teamsUserId=another-member",
   });
   await screen.findByText("Connect Microsoft Teams");
+  expect(screen.queryByText("Update permissions")).toBeNull();
   expect(
     screen.getByText(
       "The requested Teams account or workspace does not match the current connection.",

@@ -1,5 +1,13 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
+import {
+  artifactSnapshot,
+  serveArtifactDirectory,
+} from "../../../mocks/artifact-snapshot.ts";
+import { artifact } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
 import type {
   ChatThreadSnapshotProjection,
@@ -36,7 +44,9 @@ async function openProjectChat({
   projects,
   chat,
   threads,
+  rankArtifacts,
 }: {
+  readonly rankArtifacts?: boolean;
   readonly caseId: number;
   readonly projects: readonly Project[];
   readonly chat: ChatThreadSnapshotProjection & { readonly projectId: string };
@@ -56,6 +66,9 @@ async function openProjectChat({
   await setupPage({
     context,
     path: "/chats/" + chat.id,
+    featureSwitches: {
+      [FeatureSwitchKey.ArtifactMentionRanking]: rankArtifacts ?? false,
+    },
     ...workspace.pageOptions,
     auth: {
       ...workspace.pageOptions.auth,
@@ -98,31 +111,20 @@ function planWorkspace(caseId: number) {
 test("a project chat offers chats and artifacts without offering the matching project", async () => {
   const pending = context.mocks.deferred<undefined>();
   const workspace = planWorkspace(952);
-  context.mocks.api(
-    artifactMentionCandidatesContract.search,
-    async ({ query, respond }) => {
-      await pending.promise;
-      return respond(200, {
-        artifacts:
-          query.keyword === "plan"
-            ? [
-                {
-                  id: crypto.randomUUID(),
-                  title: "Plan report",
-                  sourceChatThread: {
-                    id: workspace.threads[1]!.id,
-                    title: "Elsewhere",
-                  },
-                },
-              ]
-            : [],
-      });
-    },
-  );
+  context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
+    await pending.promise;
+    return respond(
+      200,
+      artifactSnapshot(
+        [artifact({ title: "Plan report" })],
+        workspace.threads[1]!.id,
+      ),
+    );
+  });
   const editor = await openProjectChat(workspace);
   await fill(editor, "@plan");
   const panel = await screen.findByTestId("chat-thread-suggestion-menu");
-  await within(panel).findByTestId("chat-thread-suggestion-loading");
+  expect(within(panel).getByRole("listbox").children).toHaveLength(2);
   expect(choiceTitles(panel)).toStrictEqual(["Plan A", "Team plan"]);
   pending.resolve(undefined);
   await within(panel).findByText("Plan report");
@@ -134,12 +136,17 @@ test("a project chat offers chats and artifacts without offering the matching pr
 });
 
 test("a query with no match keeps the menu open to say so, and Escape dismisses it", async () => {
+  const pending = context.mocks.deferred<undefined>();
+  context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
+    await pending.promise;
+    return respond(200, artifactSnapshot([]));
+  });
   const editor = await openProjectChat(planWorkspace(953));
   await fill(editor, "@zzqx");
   const panel = await screen.findByTestId("chat-thread-suggestion-menu");
-  await expect(within(panel).findByRole("status")).resolves.toHaveTextContent(
-    "No results found",
-  );
+  expect(within(panel).getByRole("status")).toHaveTextContent("Searching...");
+  pending.resolve(undefined);
+  await within(panel).findByText("No results found");
   expect(choices(panel)).toHaveLength(0);
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   await waitFor(() => {
@@ -225,7 +232,7 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
       title: "Quarterly chart",
       sourceChatThread: {
         id: finance.id,
-        title: finance.title,
+        title: finance.title ?? "",
       },
     },
     {
@@ -233,7 +240,7 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
       title: "Quarterly chart",
       sourceChatThread: {
         id: sales.id,
-        title: sales.title,
+        title: sales.title ?? "",
       },
     },
   ];
@@ -247,13 +254,11 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
       sent.resolve(body);
     },
   });
-  context.mocks.api(
-    artifactMentionCandidatesContract.search,
-    ({ query, respond }) => {
-      return respond(200, {
-        artifacts: query.keyword === "quarterly" ? candidates : [],
-      });
-    },
+  serveArtifactDirectory(
+    context,
+    candidates.map((candidate) => {
+      return artifact(candidate);
+    }),
   );
   const editor = await openProjectChat({
       caseId: 949,
@@ -306,10 +311,10 @@ test("shared computers rank alongside personal computers in the mention menu and
   const devices = [
     { displayName: "Plan shared Mac", kind: "desktop" as const },
     { displayName: "Team plan Mac", kind: "desktop" as const },
-    { displayName: "Plan laptop", kind: "standalone" as const },
-    { displayName: "Plan Pixel", kind: "android" as const },
-    { displayName: "Plan desktop", kind: "desktop" as const },
-    { displayName: "Plan fourth", kind: "desktop" as const },
+    { displayName: "Plan studio", kind: "standalone" as const },
+    { displayName: "Plan tablet", kind: "android" as const },
+    { displayName: "Plan workstation", kind: "desktop" as const },
+    { displayName: "Plan zoom", kind: "desktop" as const },
   ].map(({ displayName, kind }) => {
     const id = crypto.randomUUID();
     return {
@@ -328,8 +333,8 @@ test("shared computers rank alongside personal computers in the mention menu and
       ],
     };
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
   const sent = context.mocks.deferred<{ userMessage?: UserMessageDocument }>();
   mockChatLifecycle(context, {
@@ -352,8 +357,8 @@ test("shared computers rank alongside personal computers in the mention menu and
     expect(choiceTitles(panel)).toStrictEqual([
       "Plan A",
       "Plan shared Mac",
-      "Plan laptop",
-      "Plan Pixel",
+      "Plan studio",
+      "Plan tablet",
       "Team plan",
     ]);
   });
@@ -370,40 +375,120 @@ test("shared computers rank alongside personal computers in the mention menu and
   });
 });
 
-test("a late artifact response cannot replace results for the latest keyword", async () => {
-  const first = context.mocks.deferred<undefined>();
-  const release = context.mocks.deferred<undefined>();
-  const workspace = planWorkspace(959);
+test("artifact suggestions wait for the first personal directory and use visible chats", async () => {
+  const pending = context.mocks.deferred<undefined>();
+  const workspace = planWorkspace(956);
+  const legacy: unknown[] = [];
   context.mocks.api(
     artifactMentionCandidatesContract.search,
-    async ({ query, respond }) => {
-      if (query.keyword === "old") {
-        first.resolve(undefined);
-        await release.promise;
-      }
-      return respond(200, {
-        artifacts: [
-          {
-            id: crypto.randomUUID(),
-            title: query.keyword === "old" ? "Old chart" : "New chart",
-            sourceChatThread: {
-              id: workspace.chat.id,
-              title: workspace.chat.title,
-            },
-          },
-        ],
-      });
+    ({ query, respond }) => {
+      legacy.push(query);
+      return respond(200, { artifacts: [] });
     },
   );
-  const editor = await openProjectChat(workspace);
-  await fill(editor, "@old");
-  await first.promise;
-  await fill(editor, "@new");
-  const panel = await screen.findByTestId("chat-thread-suggestion-menu");
-  await within(panel).findByText("New chart");
-  release.resolve(undefined);
-  await userEvent.setup({ delay: null }).keyboard("{Enter}");
-  await waitFor(() => {
-    expect(editor).toHaveTextContent("New chart");
+  context.mocks.api(artifactSyncContract.read, async ({ query, respond }) => {
+    await pending.promise;
+    const photo = {
+      id: crypto.randomUUID(),
+      title: "Plan photo",
+      kind: "image" as const,
+      thumbnail: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    return respond(200, {
+      ...artifactSnapshot([]),
+      throughSeq: 2,
+      reset: query.since === undefined,
+      upserts:
+        query.since === undefined
+          ? [
+              { artifact: photo, threadId: workspace.threads[1]!.id },
+              {
+                artifact: {
+                  ...photo,
+                  id: crypto.randomUUID(),
+                  title: "Plan detached",
+                },
+                threadId: null,
+              },
+            ]
+          : [],
+      deletes: [],
+    });
   });
+  const editor = await openProjectChat(workspace);
+  await fill(editor, "@plan");
+  const panel = await screen.findByTestId("chat-thread-suggestion-menu");
+  await within(panel).findByText("Plan A");
+  pending.resolve(undefined);
+  await within(panel).findByText("Plan photo");
+  expect(choiceTitles(panel)).toStrictEqual([
+    "Plan A",
+    "Plan photo",
+    "Team plan",
+  ]);
+  expect(legacy).toHaveLength(0);
 });
+
+test.each([false, true])(
+  "local artifact mentions respect ranking=%s before taking three results",
+  async (rankArtifacts) => {
+    const workspace = planWorkspace(957);
+    const current = workspace.chat;
+    const related = { ...workspace.threads[0]!, projectId: current.projectId };
+    const other = workspace.threads[1]!;
+    function row(
+      chat: ChatThreadSnapshotProjection,
+      title: string,
+      category: ArtifactCatalogCategory,
+      day: number,
+      updated = day,
+    ) {
+      return artifact({
+        id: crypto.randomUUID(),
+        title,
+        category,
+        sourceChatThread: { id: chat.id, title: chat.title ?? "" },
+        createdAt: new Date(Date.UTC(2026, 0, day)).toISOString(),
+        updatedAt: new Date(Date.UTC(2026, 0, updated)).toISOString(),
+      });
+    }
+    serveArtifactDirectory(context, [
+      row(current, "Weekly brief.md", "document", 1, 6),
+      row(current, "Weekly notes.pdf", "document", 2),
+      row(related, "Weekly budget.xlsx", "spreadsheet", 3),
+      row(other, "Weekly slides.pptx", "presentation", 4),
+      row(other, "Brief site", "website", 5),
+      row(current, "Weekly chart.png", "image", 7),
+      row(current, "Weekly audio.mp3", "audio", 8),
+      row(current, "Weekly demo.mp4", "video", 9),
+    ]);
+    const editor = await openProjectChat({
+      ...workspace,
+      threads: [related, other],
+      rankArtifacts,
+    });
+    async function expectSuggestions(keyword: string, titles: string[]) {
+      await fill(editor, "@" + keyword);
+      const panel = await screen.findByTestId("chat-thread-suggestion-menu");
+      await waitFor(() => {
+        expect(choiceTitles(panel)).toStrictEqual(titles);
+      });
+    }
+    const topThree = rankArtifacts
+      ? ["Weekly brief.md", "Weekly notes.pdf", "Weekly budget.xlsx"]
+      : ["Weekly demo.mp4", "Weekly audio.mp3", "Weekly chart.png"];
+    await expectSuggestions("", [
+      "Plan A",
+      "Team plan",
+      "Writing desk",
+      ...topThree,
+    ]);
+    await expectSuggestions("weekly", topThree);
+    await expectSuggestions("BRIEF", ["Brief site", "Weekly brief.md"]);
+    await expectSuggestions("slides", ["Weekly slides.pptx"]);
+    await userEvent.setup({ delay: null }).keyboard("{Enter}");
+    expect(editor).toHaveTextContent("Weekly slides.pptx");
+  },
+);

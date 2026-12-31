@@ -1,8 +1,4 @@
-import { useLoadableSet } from "ccstate-react/experimental";
-import {
-  openDesktopFile$,
-  type DesktopFilePreview,
-} from "../../signals/okou-page/desktop-file.ts";
+import { previewAndShareDesktopFile$ } from "../../signals/artifact-preview-sessions.ts";
 import { useSet } from "ccstate-react";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { MouseEvent } from "react";
@@ -66,14 +62,14 @@ interface FileTarget {
   label?: string;
   image?: boolean;
   threadId?: string;
-  preview?: DesktopFilePreview | (() => unknown);
+  preview?: (mode?: "sidebar") => unknown;
   shareAvailable?: boolean;
 }
 
 export function useDesktopFileMenu() {
   const signal = useViewSignal();
   const download = useSet(downloadAttachment$);
-  const [opening, open] = useLoadableSet(openDesktopFile$);
+  const share = useSet(previewAndShareDesktopFile$);
   const quote = useSet(quoteMedia$);
   const canQuote = useChatMediaQuoteEnabled();
   return (event: MouseEvent, target: FileTarget) => {
@@ -92,27 +88,22 @@ export function useDesktopFileMenu() {
             );
           }
         : undefined;
-    const openPreview =
-      typeof preview === "function"
-        ? preview
-        : preview
-          ? () => {
-              return open(preview, undefined, signal);
-            }
-          : undefined;
     const shareFile =
-      typeof preview !== "function" &&
-      opening.state !== "loading" &&
-      target.shareAvailable !== false &&
-      isShareableArtifactReference(url)
+      target.shareAvailable !== false && isShareableArtifactReference(url)
         ? () => {
-            return open(preview, url, signal);
+            return share(url, preview, signal);
           }
         : undefined;
     desktopMenu(
       event,
       [
-        { preview: openPreview },
+        {
+          preview: preview
+            ? () => {
+                return preview("sidebar");
+              }
+            : undefined,
+        },
         image
           ? {
               copyImage: transfer,

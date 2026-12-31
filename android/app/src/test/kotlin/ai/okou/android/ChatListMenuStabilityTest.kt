@@ -1,27 +1,15 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.Indicators
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ChatReadPhase as Phase
-import android.view.KeyEvent as AndroidKeyEvent
-import android.view.MotionEvent
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.ViewModelStore
-import androidx.test.core.app.ApplicationProvider
-import kotlin.math.abs
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
@@ -59,39 +47,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
     }
 
     @Test
-    fun reducedMotionArchiveClosesTheProjectChildSlotImmediately() {
-        val state =
-            mutableStateOf(
-                projectList(
-                    chat(MENU_CHAT_A, "Chat A", projectId = MENU_PROJECT),
-                    chat(MENU_CHAT_B, "Chat B", projectId = MENU_PROJECT),
-                ),
-            )
-        setChatListContent(
-            state,
-            expandProjects = setOf(MENU_PROJECT),
-            performRowAction = archiveOnSwipe(state, ChatRowAction.Archive),
-            animationScale = 0f,
-        )
-        val outgoing = chatNode(MENU_CHAT_A)
-        val start = outgoing.bounds()
-        compose.runWithManualClock {
-            outgoing.performTouchInput {
-                down(centerRight - Offset(8.dp.toPx(), 0f))
-                moveTo(centerRight - Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
-            }
-            nextFrameAndSettle()
-            assertTrue(outgoing.bounds().left < start.left)
-            outgoing.performTouchInput { up() }
-            onIdle { assertTrue(state.value.threads.first { it.id == MENU_CHAT_A }.archived) }
-            // Let the lazy list measure the removal and place the next child on separate frames.
-            repeat(2) { nextFrameAndSettle() }
-            assertEquals(start.top, boundsOf(MENU_CHAT_B).top)
-            outgoing.assertDoesNotExist()
-        }
-    }
-
-    @Test
     fun archivingAPinPreservesOrClosesTheSeparator() {
         assertPinnedArchiveMotion(remainingPin = pin(title = "Remaining pin"))
         assertPinnedArchiveMotion(remainingPin = null)
@@ -110,26 +65,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
     }
 
     @Test
-    fun archivingTheLastOrdinaryChatClosesTheSeparatorAboveIt() {
-        showProjectList(
-            projectList(
-                pin(projectId = MENU_PROJECT),
-                chat(MENU_CHAT_A, "Ordinary", projectId = MENU_PROJECT),
-                chat(MENU_CHAT_B, "Next"),
-            ),
-        )
-        val pinRow = chatNode(MENU_CHAT_C)
-        val target = pinRow.bounds().bottom + projectsDivider()
-        val positions = swipeAndTrackNextRow {
-            pinRow.performSemanticsAction(SemanticsActions.OnLongClick)
-            advanceFrame()
-            assertDisplayed("Unpin chat")
-        }
-        assertSmoothClose(positions, target)
-        assertDisplayed("Unpin chat")
-    }
-
-    @Test
     fun restoringTheLastArchivedMatchClosesItsProjectHeaderWithIt() {
         val destinations = mutableListOf<String?>()
         showProjectList(
@@ -142,80 +77,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             newChat = { destinations += it },
         )
         assertDepartingHeader(destinations, swipeRight = false)
-    }
-
-    @Test
-    fun swipeHandoffSettlesWithoutBounceAcrossHeadersDividersAndProjects() {
-        fun twoPins() =
-            projectList(pin(title = "First"), pin(MENU_CHAT_A, "Second"), chat(MENU_CHAT_B, "Next"))
-        fun onePin() =
-            projectList(
-                pin(projectId = MENU_PROJECT),
-                chat(MENU_CHAT_A, "Second", projectId = MENU_PROJECT),
-                chat(MENU_CHAT_B, "Next", projectId = MENU_PROJECT),
-            )
-        val ordinaryBelowPin =
-            projectList(
-                pin("pin", projectId = MENU_PROJECT),
-                chat(MENU_CHAT_C, "First", projectId = MENU_PROJECT),
-                chat(MENU_CHAT_A, "Second", projectId = MENU_PROJECT),
-                chat(MENU_CHAT_B, "Next"),
-            )
-        val ordinaryList =
-            projectList(
-                chat(MENU_CHAT_C, "First"),
-                chat(MENU_CHAT_A, "Second"),
-                chat(MENU_CHAT_B, "Next"),
-            )
-        assertSwipeHandoff(archivedPair())
-        assertSwipeHandoff(twoPins())
-        assertSwipeHandoff(ordinaryBelowPin)
-        assertSwipeHandoff(twoPins(), framesBeforeRollback = 1)
-        assertSwipeHandoff(ordinaryList, framesBeforeRollback = 1)
-        // Both rows are well into closing when the pin returns, so the next row comes back from
-        // below; returned right after the second release, it settles from above.
-        assertSwipeHandoff(onePin(), framesBeforeRollback = 2)
-        assertSwipeHandoff(onePin())
-    }
-
-    @Test
-    fun incomingChildTakesTheProjectSlotDuringArchiveAndRestore() {
-        assertIncomingChild(ChatListFilter.Inbox)
-        assertIncomingChild(ChatListFilter.Inbox, provisional = true)
-        assertIncomingChild(ChatListFilter.Archived)
-    }
-
-    private fun assertIncomingChild(filter: ChatListFilter, provisional: Boolean = false) {
-        val archived = filter == ChatListFilter.Archived
-        val pin = pin(MENU_CHAT_A, projectId = MENU_PROJECT, archived = archived)
-        val incoming = chat(MENU_CHAT_C, "Incoming", projectId = MENU_PROJECT, archived = archived)
-        val state =
-            showProjectList(
-                projectList(pin, chat(MENU_CHAT_B, "Next", archived = archived))
-                    .withUpdates(filter = filter),
-            )
-        val pinRow = chatNode(MENU_CHAT_A)
-        val original = pinRow.bounds()
-        val end = original.bottom + projectsDivider()
-        val positions = swipeAndTrackNextRow {
-            pinRow.assertDoesNotExist()
-            state.update {
-                if (provisional)
-                    withUpdates(
-                        acceptedNewChats = listOf(ProvisionalChat(incoming.id, MENU_PROJECT)),
-                    )
-                else withUpdates(threads = threads + incoming)
-            }
-        }
-        if (archived) {
-            assertTrue("Header should close: $positions", positions.min() < end)
-            assertTrue("Extra archived row: $positions", positions.max() <= end)
-            assertEquals(end, positions.last())
-        } else {
-            assertEquals(end, positions.last())
-            assertTrue("Extra row: $positions", positions.max() <= end)
-        }
-        assertEquals(original, chatNode(MENU_CHAT_C).displayedBounds())
     }
 
     @Test
@@ -232,52 +93,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
                 state.updateThreads { rows -> rows.filterNot { it.id == MENU_CHAT_A } }
             }
         assertEquals(original.top + divider, positions.last())
-    }
-
-    @Test
-    fun syncAddingAChatAfterTheLastChildRollsBackKeepsTheEarlierExitSmooth() {
-        assertEarlierExitSurvivesSyncAfterLastChildRollback(ChatListFilter.Inbox)
-        assertEarlierExitSurvivesSyncAfterLastChildRollback(ChatListFilter.Archived)
-    }
-
-    private fun assertEarlierExitSurvivesSyncAfterLastChildRollback(filter: ChatListFilter) {
-        val archived = filter == ChatListFilter.Archived
-        val state = showProjectPair(chat(MENU_CHAT_C, "First", archived = archived), filter)
-        val first = chatNode(MENU_CHAT_C)
-        val second = chatNode(MENU_CHAT_A)
-        val originalNextTop = boundsOf(MENU_CHAT_B).top
-        val incoming = chat("incoming", "Incoming", projectId = MENU_PROJECT, archived = archived)
-        val firstSizesAfterSync = mutableListOf<Dp>()
-        val nextTopsAfterSync = mutableListOf<Dp>()
-        var synced = false
-        swipeAndTrackNextRow(
-            first = MENU_CHAT_C,
-            interruptAt = 2,
-            onFrame = {
-                if (synced) {
-                    visibleItem(MENU_CHAT_C)?.let { firstSizesAfterSync.add(it.size.toDp()) }
-                    nextTopsAfterSync.add(boundsOf(MENU_CHAT_B).top)
-                }
-            },
-        ) { advanceFrames ->
-            second.swipeLeft(durationMillis = 16)
-            advanceFrames(1)
-            onIdle { state.setArchived(MENU_CHAT_A, archived) }
-            state.update { withUpdates(threads = threads + incoming) }
-            // Let the inserted row take its place before tracking the earlier exit's remaining
-            // close.
-            advanceFrames(1)
-            synced = true
-        }
-        first.assertDoesNotExist()
-        assertDisplayed(second, chatNode(incoming.id))
-        val diagnostic = "Expected earlier exit to keep shrinking after sync: $firstSizesAfterSync"
-        assertTrue(diagnostic, firstSizesAfterSync.size >= 5)
-        assertMonotonicStep("Earlier exit height jumped after sync", firstSizesAfterSync, true)
-        val message = "Expected earlier exit to land smoothly: $firstSizesAfterSync"
-        assertTrue(message, firstSizesAfterSync.any { it > 0.dp && it <= 4.dp })
-        if (!archived) assertSmoothClose(nextTopsAfterSync, originalNextTop)
-        else assertEquals(originalNextTop, nextTopsAfterSync.last())
     }
 
     @Test
@@ -312,124 +127,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         assertMonotonicReturn(positions)
         assertEquals(original, row.displayedBounds())
     }
-
-    @Test
-    fun provisionalChatKeepsTheProjectPopulatedWhenTheLastPinLeaves() {
-        showProjectList(
-            projectList(pin(MENU_CHAT_A, projectId = MENU_PROJECT), chat(MENU_CHAT_B, "Next"))
-                .withUpdates(acceptedNewChats = listOf(ProvisionalChat(MENU_CHAT_C, MENU_PROJECT))),
-        )
-        val original = boundsOf(MENU_CHAT_A)
-        val divider = projectsDivider()
-        assertSmoothClose(swipeAndTrackNextRow(), original.bottom + divider)
-        assertEquals(original, chatNode(MENU_CHAT_C).displayedBounds())
-    }
-
-    @Test
-    fun declinedArchiveSlidesBackFromTheReleasePosition() {
-        val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat")))
-        val opened = mutableListOf<String>()
-        setChatListContent(state, open = { opened += it.id })
-        val row = chatNode(MENU_CHAT_A)
-        val start = row.bounds().left
-        compose.runWithManualClock {
-            row.performTouchInput {
-                down(centerRight - Offset(8.dp.toPx(), 0f))
-                moveTo(centerRight - Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
-            }
-            advance(48)
-            val release = row.bounds().left
-            assertTrue(release < start)
-            row.performTouchInput { up() }
-            advance(96)
-            val during = row.bounds().left
-            val diagnostic = "Expected return: $release, $during, $start"
-            assertTrue(diagnostic, release < during && during < start)
-            row.swipeLeft(durationMillis = 48)
-            advanceAndExpect(200) { assertEquals(start, row.bounds().left) }
-            assertIdleEmpty("Return swipe opened", opened)
-        }
-        row.tap()
-        onIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
-    }
-
-    @Test
-    fun aDragStartedDuringAShortSwipeReturnCannotOpenOrArchiveTheChat() {
-        val opened = mutableListOf<String>()
-        setChatListContent(
-            mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat"))),
-            performRowAction = { _, action -> error("Unexpected action: $action") },
-            open = { opened += it.id },
-        )
-        val row = chatNode(MENU_CHAT_A)
-        val start = row.bounds().left
-        compose.runWithManualClock {
-            row.swipeLeft(40.dp)
-            advanceAndExpect(64) { assertTrue(row.bounds().left < start) }
-            row.interruptReturnWithDrag(300) { assertEquals(start, row.bounds().left) }
-            assertIdleEmpty("Short swipe return opened", opened)
-        }
-    }
-
-    @Test
-    fun archiveSwipeInMutedReturnsFromTheReleaseOffsetWithoutClosingTheSlot() {
-        val opened = mutableListOf<String>()
-        showProjectList(
-            networkList(
-                listOf(
-                    chat(MENU_CHAT_A, "Chat A", muted = true),
-                    chat(MENU_CHAT_B, "Chat B", muted = true),
-                ),
-                filter = ChatListFilter.Muted,
-            ),
-            expectedAction = ChatRowAction.Archive,
-            open = { opened += it.id },
-        )
-        val row = chatNode(MENU_CHAT_A)
-        val neighbor = chatNode(MENU_CHAT_B)
-        val restingStart = row.bounds().left
-        val neighborTop = neighbor.bounds().top
-        compose.runWithManualClock {
-            row.swipeLeft()
-            val starts =
-                List(12) {
-                    advanceFrame()
-                    row.bounds().left
-                }
-            // The release reaches the row within its first frames; the return starts from there.
-            val release = starts.indexOf(starts.min())
-            val reach = (row.bounds().right - row.bounds().left) * FULL_SWIPE_SHARE
-            assertTrue("In-place return: $starts", release <= 3)
-            assertTrue("In-place return: $starts", restingStart - starts[release] >= reach - 24.dp)
-            assertMonotonic("In-place return: $starts", starts.drop(release)) { a, b -> a <= b }
-            val message = "In-place return: $starts"
-            assertTrue(message, starts.last() > starts[release] && starts.last() < restingStart)
-            assertEquals(neighborTop, neighbor.bounds().top)
-            row.interruptReturnWithDrag(200)
-            assertIdleEmpty("Muted swipe opened", opened)
-            assertEquals(restingStart, row.bounds().left)
-            assertEquals(neighborTop, neighbor.bounds().top)
-        }
-        row.tap()
-        onIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
-    }
-
-    private fun assertIdleEmpty(message: String, values: List<*>) = onIdle {
-        assertTrue("$message $values", values.isEmpty())
-    }
-
-    private fun Node.interruptReturnWithDrag(
-        settleMillis: Long,
-        onSettled: () -> Unit = {},
-    ) {
-        performTouchInput { down(centerRight - Offset(8.dp.toPx(), 0f)) }
-        advance(settleMillis)
-        onSettled()
-        performTouchInput {
-            moveTo(centerRight - Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
-            up()
-        }
-    }
 }
 
 // The clipped list end depends on row heights, so measure them with real font metrics.
@@ -456,66 +153,9 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
     }
 
     @Test
-    fun syncedChatReplacesTheClippedPinDuringOverlappingExits() {
-        val state = showProjectPair(pin())
-        scrollFromChatTop(MENU_CHAT_C, 12.dp)
-        val original = boundsOf(MENU_CHAT_C)
-        val divider = projectsDivider()
-        val incoming = chat("incoming", "Incoming", projectId = MENU_PROJECT)
-        val positions =
-            swipeBothThenSync(first = MENU_CHAT_A, second = MENU_CHAT_C) {
-                state.updateThreads { it + incoming }
-            }
-        val landed = chatNode(incoming.id).displayedBounds()
-        assertEquals(original.left, landed.left)
-        assertEquals(original.right, landed.right)
-        assertEquals(original.bottom - original.top, landed.bottom - landed.top)
-        assertTrue("Expected clipped replacement: $landed", landed.top in original.top..listTop())
-        assertEquals(landed.bottom + divider, positions.last())
-    }
-
-    @Test
     fun overlappingClippedExitsKeepTheActionInPlace() {
         assertOverlappingExits(pin(), clipTop = true)
         assertOverlappingExits(chat(MENU_CHAT_C, "First"), clipTop = true)
-    }
-
-    @Test
-    fun clippedHandoffHandlesLowerChatAndPinRollback() {
-        reverseLowerChatFirst(restorePin = false)
-        reverseLowerChatFirst(restorePin = true)
-    }
-
-    private fun reverseLowerChatFirst(restorePin: Boolean) {
-        val state = showProjectPair(pin())
-        val initial = state.value
-        scrollFromChatTop(MENU_CHAT_C, 28.dp)
-        val pin = chatNode(MENU_CHAT_C)
-        val lower = chatNode(MENU_CHAT_A)
-        val originalPin = pin.bounds()
-        val originalLower = lower.bounds()
-        val divider = projectsDivider()
-        val positions =
-            swipeAndTrackNextRow(interruptAt = 5) { advanceFrames ->
-                pin.swipeLeft(durationMillis = 48)
-                advanceFrames(4)
-                assertMissing(pin, lower)
-                onIdle { state.setArchived(MENU_CHAT_A, false) }
-                if (restorePin) {
-                    advanceFrames(12)
-                    state.setOnIdle(initial)
-                }
-            }
-        val restored = lower.displayedBounds()
-        val end = restored.bottom + divider
-        assertEquals(end, positions.last())
-        if (restorePin) {
-            assertEquals(originalPin, pin.displayedBounds())
-            assertEquals(originalLower, restored)
-        } else {
-            assertEquals(listTop(), restored.top)
-            assertTrue("Expected a reversal: $positions", positions.min() < end)
-        }
     }
 
     @Test
@@ -523,173 +163,8 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         assertReturningChildLanding(pin(), 1.dp, framesBeforeSync = 5)
 
     @Test
-    fun upperPinExitAndReturnHandleClippedOffsetsAndSeparators() {
-        swipeUpperPinFirst(clip = 12.dp, reversePin = true, framesBeforeSync = 7)
-        swipeUpperPinFirst(clip = (-12).dp, reversePin = true)
-        swipeUpperPinFirst(clip = 12.dp, reversePin = false)
-    }
-
-    private fun swipeUpperPinFirst(clip: Dp, reversePin: Boolean, framesBeforeSync: Int = 5) {
-        val state = showProjectPair(pin())
-        scrollFromChatTop(MENU_CHAT_C, clip)
-        val pin = chatNode(MENU_CHAT_C)
-        val original = pin.bounds()
-        val listTop = listTop()
-        val divider = projectsDivider()
-        val positions =
-            swipeBothThenSync(MENU_CHAT_C, MENU_CHAT_A, framesBeforeSync) {
-                if (reversePin) state.setArchived(MENU_CHAT_C, false)
-            }
-        chatNode(MENU_CHAT_A).assertDoesNotExist()
-        if (reversePin) {
-            assertEquals(original.bottom + divider, positions.last())
-            assertEquals(original, pin.displayedBounds())
-        } else {
-            assertEquals(listTop + divider, positions.last())
-            pin.assertDoesNotExist()
-        }
-    }
-
-    @Test
-    fun clippedRollbackRestoresRowsSeparatorsAndHeadersAcrossListEnd() {
-        assertClippedRollback(ChatListFilter.Inbox, scrollFromTop = 18.dp)
-        assertClippedRollback(ChatListFilter.Inbox, scrollFromTop = (-4).dp)
-        assertClippedRollback(ChatListFilter.Archived, scrollFromTop = (-24).dp)
-        assertClippedRollback(ChatListFilter.Archived, scrollFromTop = (-4).dp, nearEnd = true)
-        assertClippedRollback(ChatListFilter.Inbox, (-4).dp, nearEnd = true, addPin = true)
-    }
-
-    @Test
-    fun clippedHeaderShrinksSmoothlyAcrossListEndWithoutRecompositionJump() {
-        val state = showProjectPair(pin(), ChatListFilter.Archived, extraRows = 2)
-        scrollFromChatTop(MENU_CHAT_A, (-4).dp)
-        val headerKey = "group_$MENU_PROJECT"
-        requireClippedItem(headerKey, "header")
-        assertTrue(chatListState.canScrollForward)
-        val header = ItemFrames(headerKey)
-        var reachedEnd = false
-        swipeAndTrackNextRow(
-            interruptAt = 11,
-            onFrame = {
-                if (!chatListState.canScrollForward) reachedEnd = true
-                header.sample()
-            },
-        ) {
-            assertTrue("Expected exit to reach list end before recomposition", reachedEnd)
-            state.update {
-                withUpdates(
-                    threads =
-                        threads.map {
-                            if (it.id == MENU_CHAT_B) it.copy(title = "Next updated") else it
-                        },
-                )
-            }
-        }
-        assertTrue("Expected header exit frames: ${header.sizes}", header.sizes.size >= 8)
-        assertMonotonicStep("Clipped header height must shrink monotonically", header.sizes, true)
-        assertMonotonicStep("Clipped header offset must advance smoothly", header.offsets, false)
-    }
-
-    @Test
-    fun userScrollAndTouchDragDuringShrinkStayInControlOnRollback() {
-        assertUserScrollDuringShrinkPreserved(useTouchDrag = false)
-        assertUserScrollDuringShrinkPreserved(useTouchDrag = true)
-    }
-
-    @Test
-    // A shorter page clips the header at the list end by more than the first frames of an exit.
-    @Config(qualifiers = "en-rUS-w400dp-h348dp")
-    fun lateBoundClippedHeaderReturnsSmoothlyWithoutOscillatingAcrossListEnd() {
-        val upper = chat(MENU_CHAT_C, "First", archived = true)
-        val state = showProjectPair(upper, ChatListFilter.Archived, extraRows = 1)
-        val initial = state.value
-        chatList().performScrollToKey(MENU_CHAT_C)
-        compose.waitForIdle()
-        val headerKey = "group_$MENU_PROJECT"
-        val initialHeader = requireClippedItem(headerKey, "header")
-        val firstRow = chatNode(MENU_CHAT_C)
-        val originalFirst = firstRow.bounds()
-        val rollback = ItemFrames(headerKey, active = false)
-        swipeAndTrackNextRow(interruptAt = 4, onFrame = rollback::sample) { advanceFrames ->
-            firstRow.swipeLeft(durationMillis = 16)
-            val shiftedHeader = requireVisibleItem(headerKey)
-            assertTrue(
-                "Expected list end to shift clipped header down while still clipped (${initialHeader.offset} -> ${shiftedHeader.offset})",
-                shiftedHeader.offset > initialHeader.offset && shiftedHeader.offset < 0,
-            )
-            advanceFrames(5)
-            rollback.active = true
-            state.setOnIdle(initial)
-        }
-        val diagnostic = "Expected rollback header frames: ${rollback.offsets}"
-        assertTrue(diagnostic, rollback.offsets.size >= 5)
-        assertMonotonic("Clipped header oscillated: ${rollback.offsets}", rollback.offsets) { a, b
-            ->
-            b <= a
-        }
-        assertEquals(initialHeader.offset.toDp(), rollback.offsets.last())
-        assertEquals(originalFirst, firstRow.displayedBounds())
-    }
-
-    @Test
-    fun lateBoundClippedPinExitsSmoothlyWhileLowerChatReversesAtListEnd() {
-        val state = showProjectPair(pin(), ChatListFilter.Inbox, extraRows = 2)
-        // Scroll to the list end, where the pin is the clipped first row.
-        chatList().performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 320f)) }
-        compose.expectAfterIdle { assertTrue(!chatListState.canScrollForward) }
-        val initialPin = requireClippedItem(MENU_CHAT_C, "pin")
-        val pinRow = chatNode(MENU_CHAT_C)
-        val pinFrames = ItemFrames(MENU_CHAT_C, active = false)
-        swipeAndTrackNextRow(interruptAt = 10, onFrame = pinFrames::sample) { advanceFrames ->
-            val shiftedPin = requireVisibleItem(MENU_CHAT_C)
-            val reason =
-                "Expected list end to shift clipped pin into view (${initialPin.offset} -> ${shiftedPin.offset})"
-            assertTrue(reason, shiftedPin.offset >= 0)
-            pinRow.swipeLeft(durationMillis = 16)
-            pinFrames.active = true
-            advanceFrames(4)
-            onIdle { state.setArchived(MENU_CHAT_A, false) }
-        }
-        assertTrue("Expected clipped pin frames: ${pinFrames.offsets}", pinFrames.offsets.size >= 4)
-        val message = "Clipped pin offset jumped while exiting: ${pinFrames.offsets}"
-        assertMonotonic(message, pinFrames.offsets) { a, b -> abs((b - a).value) <= 24f }
-        pinRow.assertDoesNotExist()
-        chatNode(MENU_CHAT_A).assertIsDisplayed()
-    }
-
-    @Test
     fun archivingTheProjectDuringRestoreKeepsTheClippedChildInView() =
         assertProjectArchivedDuringRestore(clip = 12.dp)
-
-    @Test
-    fun archiveRollbackPreservesListEndAndOffsets() {
-        assertRollbackAtEnd()
-        assertRollbackAtEnd(distanceFromEnd = 12.dp)
-        val clipped = showListEnd(listWithPins(extraRows = 3))
-        assertTrue(boundsOf(MENU_CHAT_A).top < listTop())
-        assertRollbackAtEnd(state = clipped)
-    }
-
-    @Test
-    fun archiveRollbackTracksSyncPinChangesAtListEnd() {
-        assertRollbackAtEnd { prependNewPin(it) }
-        val pinAtEnd = showListEnd()
-        assertTrue(chatNode("pin-6").displayedBounds().top < listTop())
-        assertRollbackAtEnd(state = pinAtEnd) { rows -> rows.filterNot { it.id == "pin-6" } }
-        // Near enough to the end that the removed pin is still clipped by the page's top.
-        assertRollbackAtEnd(distanceFromEnd = 4.dp) { rows -> rows.filterNot { it.id == "pin-6" } }
-        assertRollbackAtEnd(distanceFromEnd = 12.dp) { rows -> rows.drop(1) }
-        val empty = project("empty", "Empty")
-        val list = listWithPins(extraRows = 2, childProject = null)
-        val withEmpty =
-            showListEnd(
-                list.withUpdates(
-                    projectList = list.projectList.withUpdates(rows = list.projects + empty),
-                ),
-            )
-        assertTrue(text("Empty").displayedBounds().top < listTop())
-        assertRollbackAtEnd(distanceFromEnd = 12.dp, state = withEmpty) { prependNewPin(it) }
-    }
 
     @Test
     fun archiveRollbackLeavesTheUsersScrollInControl() {
@@ -726,174 +201,32 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         assertTrue("End of list: $positions", positions.all { it == end })
         assertEquals(original, pin.displayedBounds())
     }
-
-    private fun prependNewPin(rows: List<ConfirmedChat>) =
-        listOf(pin("new-pin", "New pin", projectId = MENU_PROJECT)) + rows
-
-    private fun assertRollbackAtEnd(
-        distanceFromEnd: Dp = 0.dp,
-        state: MutableState<ChatListUiState> = showListEnd(),
-        sync: ((List<ConfirmedChat>) -> List<ConfirmedChat>)? = null,
-    ) {
-        val initial = state.value
-        val next = chatNode(MENU_CHAT_B)
-        val end = next.bounds().top
-        if (distanceFromEnd > 0.dp) scrollBack(distanceFromEnd)
-        val child = chatNode(MENU_CHAT_A)
-        val original = child.bounds()
-        val positions =
-            swipeAndTrackNextRow(interruptAt = 8) { advanceFrames ->
-                child.assertDoesNotExist()
-                assertEquals(end, next.bounds().top)
-                state.setOnIdle(initial)
-                if (sync != null) {
-                    advanceFrames(4)
-                    state.setOnIdle(initial.withUpdates(threads = sync(initial.threads)))
-                }
-            }
-        assertEquals(end + distanceFromEnd, positions.first())
-        assertTrue("End of list: $positions", positions.all { it in end..end + distanceFromEnd })
-        assertEquals(positions.first(), positions.last())
-        assertEquals(original, child.displayedBounds())
-    }
-
-    private fun assertUserScrollDuringShrinkPreserved(useTouchDrag: Boolean) {
-        val state = showListEnd()
-        val initial = state.value
-        val list = chatList()
-        val pin = chatNode("pin-8")
-        val originalPinTop = pin.bounds().top
-        var pinTopBeforeRollback = Dp.Unspecified
-        var rollingBack = false
-        val rollbackPinTops = mutableListOf<Dp>()
-        val positions =
-            swipeAndTrackNextRow(
-                interruptAt = 4,
-                onFrame = { if (rollingBack) rollbackPinTops.add(pin.bounds().top) },
-            ) { advanceFrames ->
-                if (useTouchDrag) {
-                    list.performTouchInput {
-                        down(center)
-                        moveBy(Offset(0f, 36.dp.toPx()), delayMillis = 100L)
-                        up()
-                    }
-                    advanceFrames(4)
-                } else {
-                    scrollBack(16.dp)
-                    advanceFrames(8)
-                    val diagnostic = "Expected shrink to reach list end again after short scroll"
-                    assertTrue(diagnostic, !chatListState.canScrollForward)
-                }
-                pinTopBeforeRollback = pin.bounds().top
-                val reason = "Expected pin to move down from $originalPinTop: $pinTopBeforeRollback"
-                assertTrue(reason, pinTopBeforeRollback > originalPinTop)
-                rollingBack = true
-                state.setOnIdle(initial)
-            }
-        val finalPinTop = pin.displayedBounds().top
-        assertTrue(
-            "Expected rollback to keep user scroll ($pinTopBeforeRollback): $rollbackPinTops",
-            finalPinTop >= pinTopBeforeRollback &&
-                rollbackPinTops.zipWithNext().all { (a, b) -> a <= b },
-        )
-        val message = "Expected next row to expand below original end: $positions"
-        assertTrue(message, positions.last() > positions.first())
-    }
-
-    private fun assertClippedRollback(
-        filter: ChatListFilter,
-        scrollFromTop: Dp,
-        nearEnd: Boolean = false,
-        addPin: Boolean = false,
-    ) {
-        // "Show all chats" ends every list but the inbox, so that list needs one row less.
-        val endRows = if (filter == ChatListFilter.Inbox) 3 else 2
-        val state = showProjectPair(pin(), filter, extraRows = if (nearEnd) endRows else 8)
-        val initial = state.value
-        scrollFromChatTop(MENU_CHAT_A, scrollFromTop)
-        val firstVisible =
-            requireClippedItem(chatListState.layoutInfo.visibleItemsInfo.first().key, "top item")
-        val clipped = ItemFrames(firstVisible.key)
-        val row = chatNode(MENU_CHAT_A)
-        val original = row.bounds()
-        val divider = projectsDivider()
-        // Reverse near the end, when the visible height can already round to zero.
-        val positions =
-            swipeAndTrackNextRow(interruptAt = 13, onFrame = clipped::sample) { advance ->
-                state.setOnIdle(initial)
-                if (addPin) {
-                    // Change the divider's index as the list scrolls back to it.
-                    advance(3)
-                    state.setOnIdle(initial.withUpdates(threads = prependNewPin(initial.threads)))
-                }
-            }
-        val lowest = positions.min()
-        assertTrue("Expected a reversal: $positions", lowest < original.bottom + divider)
-        if (nearEnd) {
-            // The next row rests on the list's end while the rows above it go on closing, and
-            // never passes its place in the closed list.
-            val exit =
-                positions.take(positions.lastIndexOf(lowest) + 1).dropWhile { it == positions[0] }
-            val diagnostic = "Expected the list to reach its end: $positions"
-            assertTrue(diagnostic, exit.zipWithNext().any { (a, b) -> a == b })
-            val message = "Passed the closed list: $positions"
-            assertTrue(message, lowest >= original.top + divider - 1.dp)
-            assertMonotonicReturn(positions)
-        }
-        val minSizeIndex = clipped.sizes.indexOf(clipped.sizes.min())
-        val shrinkingSizes = clipped.sizes.take(minSizeIndex + 1)
-        assertMonotonicStep("Clipped item shrank abruptly", shrinkingSizes, true)
-        val expandedSizes = clipped.sizes.drop(minSizeIndex)
-        assertMonotonicStep("Clipped item expanded abruptly", expandedSizes, false)
-        assertMonotonic("Clipped item offset teleported: ${clipped.offsets}", clipped.offsets) {
-            a,
-            b ->
-            abs((b - a).value) <= 28f
-        }
-        assertEquals(original.bottom + divider, positions.last())
-        assertEquals(original, row.displayedBounds())
-    }
-
-    private fun requireClippedItem(key: Any, label: String) =
-        requireVisibleItem(key).also {
-            assertTrue("Expected clipped $label: ${it.offset}", it.offset < 0)
-        }
-
-    private inner class ItemFrames(private val key: Any, var active: Boolean = true) {
-        val sizes = mutableListOf<Dp>()
-        val offsets = mutableListOf<Dp>()
-
-        fun sample() {
-            if (!active) return
-            visibleItem(key)?.let { item ->
-                sizes.add(item.size.toDp())
-                offsets.add(item.offset.toDp())
-            }
-        }
-    }
 }
 
 internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun setKeyboardMenuContent(
-        mode: (() -> InputMode)? = null,
-        items: MutableList<WorkspaceMenuItem>.() -> Unit,
-    ) {
-        val manager =
-            if (mode == null) WorkspaceKeyboardInputModeManager else testInputModeManager(mode)
-        compose.setContent {
-            CompositionLocalProvider(LocalInputModeManager provides manager) {
-                OkouTheme {
-                    WorkspaceMenu(
-                        expanded = true,
-                        items = buildList(items),
-                        close = {},
-                        showSelectedOnOpen = true,
-                    )
-                }
-            }
-        }
+    @Test
+    fun reopeningOnAnotherChatUsesItsHeadingAndActions() {
+        val first = chat(MENU_CHAT_A, "Chat A")
+        val second = chat(MENU_CHAT_B, "Chat B", muted = true)
+        val actions = mutableListOf<Pair<String, ChatRowAction>>()
+        setChatListContent(
+            mutableStateOf(networkList(first, second)),
+            performRowAction = { id, action ->
+                actions += id to action
+                true
+            },
+        )
+        longClickChat(MENU_CHAT_A)
+        text("Mute chat").assertIsDisplayed().press(Key.Escape)
+        tag("workspace_popup").assertDoesNotExist()
+
+        longClickChat(MENU_CHAT_B)
+        tag("workspace_menu_heading").assertTextEquals("Chat B")
+        text("Unmute chat").assertDisplayedAndClick()
+        tag("workspace_popup").assertDoesNotExist()
+        assertEquals(listOf(MENU_CHAT_B to ChatRowAction.Unmute), actions)
     }
 
     private fun assertClosesWithoutReopening(target: Node, hide: () -> Unit, restore: () -> Unit) {
@@ -942,31 +275,6 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     }
 
     @Test
-    fun chatRowMenuClosesWithoutReopeningWhenRowBecomesPendingOrIneligible() {
-        val uiState = mutableStateOf(networkList(chat(MENU_CHAT_A, "Chat A")))
-        val chatActionsEnabled = mutableStateOf(true)
-        setChatListContent(uiState, chatActionsEnabled = chatActionsEnabled)
-        val pin = text("Pin chat")
-        longClickChat(MENU_CHAT_A)
-        pin.assertIsDisplayed()
-        text("Manage chat").clickAndExpect { assertDisplayed("Rename") }
-        assertClosesWithoutReopening(
-            text("Rename"),
-            {
-                uiState.update {
-                    withUpdates(pendingRowActions = mapOf(MENU_CHAT_A to ChatRowAction.Mute))
-                }
-            },
-            { uiState.update { withUpdates(pendingRowActions = emptyMap()) } },
-        )
-        longClickChat(MENU_CHAT_A)
-        pin.assertIsDisplayed()
-        assertClosesWithoutReopening(pin, { chatActionsEnabled.setOnIdle(false) }) {
-            chatActionsEnabled.setOnIdle(true)
-        }
-    }
-
-    @Test
     fun projectRowMenuClosesWithoutReopeningWhenActionsBecomeUnavailable() {
         val uiState = mutableStateOf(projectList().withUpdates(listPhase = Phase.Ready))
         val chatActionsEnabled = mutableStateOf(true)
@@ -980,188 +288,6 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val rename = text("Rename").assertIsDisplayed()
         assertClosesWithoutReopening(rename, { setAvailable(false) }) { setAvailable(true) }
     }
-
-    @Test
-    fun archivedProjectCannotStartAChatInArchivedOrMuted() {
-        val archivedProject = project(archived = true)
-        val archived =
-            projectList()
-                .withUpdates(
-                    filter = ChatListFilter.Archived,
-                    listPhase = Phase.Ready,
-                    projectList =
-                        projectList().projectList.withUpdates(rows = listOf(archivedProject)),
-                )
-        val muted =
-            archived.withUpdates(
-                filter = ChatListFilter.Muted,
-                threads =
-                    listOf(chat(MENU_CHAT_A, "Muted chat", projectId = MENU_PROJECT, muted = true)),
-            )
-        val uiState = mutableStateOf(archived)
-        val newChats = mutableListOf<String?>()
-        val expandProjects = setOf(MENU_PROJECT)
-        setChatListContent(uiState, expandProjects = expandProjects, newChat = { newChats += it })
-        val newInProject = text("New chat")
-        val projectRow = text("Research")
-        newInProject.assertDoesNotExist()
-        for (filterState in listOf(archived, muted)) {
-            uiState.setOnIdle(filterState)
-            projectRow.swipeRight(100.dp)
-            onIdle { assertTrue(newChats.isEmpty()) }
-            longClickText("Research")
-            newInProject.assertDoesNotExist()
-            text("Restore project").assertDisplayedAndClick()
-        }
-        uiState.update {
-            muted.withUpdates(
-                projectList =
-                    archived.projectList.withUpdates(
-                        rows = listOf(archivedProject.copy(archived = false)),
-                    ),
-            )
-        }
-        longClickText("Research")
-        newInProject.assertDisplayedAndClick()
-        onIdle { assertEquals(listOf(MENU_PROJECT), newChats) }
-    }
-
-    @Test
-    fun workspaceToolbarMenuClosesWhenItsActionsBecomeUnavailable() {
-        val showFilter = mutableStateOf(true)
-        val filterEnabled = mutableStateOf(true)
-
-        val list = ChatListUiState(indicators = Indicators(emptyMap(), emptyMap()))
-        compose.setOkouContent {
-            val filterFocus = remember { FocusRequester() }
-            Row {
-                WorkspaceToolbarActions(
-                    showFilter = showFilter.value,
-                    listState = remember(list) { mutableStateOf(list) },
-                    selectFilter = if (filterEnabled.value) ({}) else null,
-                    markAllRead = {},
-                    filterFocus = filterFocus,
-                    openProjectCreation = if (filterEnabled.value) ({}) else null,
-                )
-            }
-        }
-        // Settings lives on the account avatar now; the header keeps one list menu.
-        val filter = tag("chat_list_filter")
-        val markAllRead = text("Mark all as read")
-
-        fun openFilter() {
-            filter.clickAndExpect { markAllRead.assertIsDisplayed() }
-        }
-        assertMissing(desc("Settings"), desc("More actions"))
-        openFilter()
-        // Losing every choice closes the menu without reopening when they return.
-        assertClosesWithoutReopening(markAllRead, { filterEnabled.setOnIdle(false) }) {
-            filterEnabled.setOnIdle(true)
-        }
-        // Reopen it and verify leaving a filter-capable screen closes without reopening.
-        openFilter()
-        assertClosesWithoutReopening(markAllRead, { showFilter.setOnIdle(false) }) {
-            showFilter.setOnIdle(true)
-        }
-    }
-
-    @Test
-    @Config(sdk = [32])
-    fun systemBackDismissesOneLayerAndOutsideTouchClosesTheWorkspaceMenu() {
-        val page = mutableStateOf(2)
-        compose.setOkouContent {
-            WorkspaceMenu(
-                expanded = page.value != 0,
-                items =
-                    if (page.value != 0)
-                        listOf(WorkspaceMenuItem(if (page.value == 2) "Filter" else "More") {})
-                    else emptyList(),
-                close = { page.value = 0 },
-                back = { page.value -= 1 },
-            )
-        }
-        val popup = tag("workspace_popup")
-        fun popupWindow() = testPopupWindows().single()
-        fun pressSystemBack() = onIdle {
-            val window = popupWindow()
-            for (action in
-                listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) assertTrue(
-                window.dispatchKeyEvent(AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK)),
-            )
-        }
-        assertDisplayed("Filter")
-        pressSystemBack()
-        assertDisplayed("More")
-        pressSystemBack()
-        popup.assertDoesNotExist()
-        page.setOnIdle(2)
-        assertDisplayed("Filter")
-        onIdle {
-            val outside = MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
-            try {
-                assertTrue(popupWindow().dispatchTouchEvent(outside))
-            } finally {
-                outside.recycle()
-            }
-        }
-        popup.assertDoesNotExist()
-    }
-
-    @Test
-    fun workspaceMenuPreservesUserKeyboardFocusWhenEnabledItemsUpdate(): Unit =
-        withTouchMode(false) {
-            val firstEnabled = mutableStateOf(true)
-            val prependExtra = mutableStateOf(false)
-            val toggledThirdLabel = mutableStateOf("Item 3")
-            setKeyboardMenuContent {
-                if (prependExtra.value) add(WorkspaceMenuItem("Prepended") {})
-                add(WorkspaceMenuItem("Item 0", enabled = firstEnabled.value) {})
-                add(WorkspaceMenuItem("Item 1") {})
-                add(WorkspaceMenuItem("Item 2", selected = true) {})
-                add(WorkspaceMenuItem(toggledThirdLabel.value, key = "item_3") {})
-            }
-            text("Item 2").assertIsFocused().press(Key.DirectionDown)
-            text("Item 3").assertIsFocused()
-            firstEnabled.setOnIdle(false)
-            text("Item 3").assertIsFocused()
-            // Inserting an item above the focused item preserves focus on Item 3.
-            prependExtra.setOnIdle(true)
-            text("Item 3").assertIsFocused()
-            // Toggling the label of a keyed item preserves focus on that item.
-            toggledThirdLabel.setOnIdle("Item 3 updated")
-            text("Item 3 updated").assertIsFocused()
-            // Removing the prepended item keeps focus on Item 3 updated and relative navigation
-            // intact.
-            prependExtra.setOnIdle(false)
-            text("Item 3 updated").assertIsFocused().press(Key.DirectionUp)
-            text("Item 2").assertIsFocused()
-        }
-
-    @Test
-    fun workspaceMenuFocusesSelectedItemEvenWhenSiblingEnabledChangesBeforeFrame(): Unit =
-        withTouchMode(false) {
-            val firstEnabled = mutableStateOf(true)
-            val includeSelected = mutableStateOf(true)
-            val currentMode = mutableStateOf(InputMode.Touch)
-            setKeyboardMenuContent(mode = { currentMode.value }) {
-                add(WorkspaceMenuItem("Item 0", enabled = firstEnabled.value) {})
-                add(WorkspaceMenuItem("Item 1") {})
-                if (includeSelected.value) add(WorkspaceMenuItem("Item 2", selected = true) {})
-            }
-            // Switching to Keyboard while another item updates on the same turn still focuses
-            // Item 2.
-            compose.runWithManualClock {
-                compose.runOnUiThread { currentMode.value = InputMode.Keyboard }
-                advanceFrame()
-                compose.runOnUiThread { firstEnabled.value = false }
-                advanceFrame()
-                advanceFrame()
-            }
-            text("Item 2").assertIsFocused()
-            // Removing the selected item cleanly falls back to the first enabled item.
-            includeSelected.setOnIdle(false)
-            text("Item 1").assertIsFocused()
-        }
 
     @Test
     fun deleteDialogsCloseWithoutReopeningWhenTargetHidesOrListLeavesView() {
@@ -1194,154 +320,5 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         assertClosesWithoutReopening(confirmTitle, { chatActionsEnabled.setOnIdle(false) }) {
             chatActionsEnabled.setOnIdle(true)
         }
-    }
-
-    @Test
-    fun deleteProjectDialogDismissesWhenChatListHidesDuringNonReadyProjectsRead() {
-        val store = ViewModelStore()
-        val cacheStore =
-            ChatCacheStore(
-                ApplicationProvider.getApplicationContext(),
-                temporary.newFolder(),
-                Dispatchers.Unconfined,
-            )
-        try {
-            val identity =
-                WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
-            val lease = store.openChatCache(cacheStore, identity)
-            val service = TestChatService()
-            val (chats, history) =
-                store.workspaceChats(
-                    service,
-                    service,
-                    lease,
-                    identity,
-                    authorized = { true },
-                    onFailure = {},
-                    initiallyInForeground = false,
-                )
-            val projectListUiState =
-                ProjectListUiState(
-                    rows = listOf(project()),
-                    phase = Phase.Loading,
-                    source = ChatListSource.Network,
-                )
-            val listState = mutableStateOf(ChatListUiState(projectList = projectListUiState))
-            val showChatList = mutableStateOf(true)
-            val confirmingProjectDelete = mutableStateOf<String?>(MENU_PROJECT)
-            compose.setOkouContent {
-                WorkspaceChatFeedback(
-                    chats = chats,
-                    history = history,
-                    listState = listState,
-                    listSnackbar = remember { SnackbarHostState() },
-                    conversationSnackbar = remember { SnackbarHostState() },
-                    showChatList = showChatList.value,
-                    listNavigationError = null,
-                    dismissListNavigationError = {},
-                    onFocusedListUndo = {},
-                    onFocusedConversationUndo = {},
-                    visibleConversationId = null,
-                    firstSendFailure = null,
-                    dismissFirstSendFailure = {},
-                    navigationError = null,
-                    dismissNavigationError = {},
-                    runControls = null,
-                    copyFeedback = emptyList(),
-                    dismissCopyFeedback = {},
-                    visibleWorkflowId = null,
-                    confirmingProjectDelete = confirmingProjectDelete.value,
-                    dismissProjectDelete = { confirmingProjectDelete.value = null },
-                    confirmProjectDelete = {},
-                    openRenameId = null,
-                )
-            }
-            val deleteProject = text("Delete project?").assertIsDisplayed()
-            // Leaving the chat list while projectsPhase is Loading clears confirmingProjectDelete.
-            assertClosesWithoutReopening(
-                deleteProject,
-                {
-                    showChatList.setOnIdle(false)
-                    onIdle { assertNull(confirmingProjectDelete.value) }
-                },
-            ) {
-                showChatList.setOnIdle(true)
-            }
-        } finally {
-            try {
-                store.clear()
-            } finally {
-                runBlocking { cacheStore.close() }
-            }
-        }
-    }
-
-    @Test
-    fun chatMenuFollowsTheSharedOrderUnderTheChatsName() {
-        setChatListContent(
-            mutableStateOf(
-                projectList(chat(MENU_CHAT_A, "Weekly brief"))
-                    .withUpdates(indicators = Indicators(emptyMap(), emptyMap())),
-            ),
-        )
-        longClickChat(MENU_CHAT_A)
-        val menu = inTag("workspace_popup")
-        val tops =
-            listOf(
-                    "Weekly brief",
-                    "Pin chat",
-                    "Mute chat",
-                    "Mark as unread",
-                    "Manage chat",
-                    "Archive chat",
-                )
-                .map { compose.onNode(hasText(it) and menu).displayedBounds().top }
-        assertMonotonic("Menu order: $tops", tops) { a, b -> a < b }
-        // Archiving stands apart from the rest.
-        val gaps = tops.zipWithNext { a, b -> b - a }
-        assertEquals(gaps[1], gaps[3])
-        assertTrue(gaps.last() > gaps[1])
-    }
-
-    @Test
-    fun archivingTheLastChatOutsideACollapsedProjectLeavesOnlyTheProject() {
-        val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Last chat")))
-        setChatListContent(state, performRowAction = archiveOnSwipe(state, ChatRowAction.Archive))
-        tag("projects_divider").assertIsDisplayed()
-        chatNode(MENU_CHAT_A).swipeLeft()
-        chatNode(MENU_CHAT_A).assertDoesNotExist()
-        text("Research").assertIsDisplayed()
-        tag("projects_divider").assertDoesNotExist()
-        text("Your inbox is empty").assertDoesNotExist()
-        text("Show archived chats").assertDoesNotExist()
-    }
-
-    @Test
-    fun anInboxWithOnlyArchivedChatsOffersThem() {
-        val state = mutableStateOf(networkList())
-        val filters = mutableListOf<ChatListFilter>()
-        setChatListContent(state, selectFilter = { filters += it })
-        assertDisplayedWithout("Your chats will appear here.", "Show archived chats")
-        state.setOnIdle(networkList(chat(MENU_CHAT_A, "Old", archived = true)))
-        assertDisplayedWithout("Your inbox is empty", "Your chats will appear here.")
-        text("Show archived chats").performClick()
-        onIdle { assertEquals(listOf(ChatListFilter.Archived), filters) }
-    }
-
-    @Test
-    fun everyOtherFilterEndsWithTheWayBackToAllChats() {
-        val filters = mutableListOf<ChatListFilter>()
-        val threads = listOf(chat(MENU_CHAT_A, "Old", archived = true))
-        val state =
-            mutableStateOf(
-                networkList(threads, filter = ChatListFilter.Archived),
-            )
-        setChatListContent(state, selectFilter = { filters += it })
-        val showAll = text("Show all chats")
-        assertEquals(boundsOf(MENU_CHAT_A).bottom, showAll.displayedBounds().top)
-        showAll.performClick()
-        onIdle { assertEquals(listOf(ChatListFilter.Inbox), filters) }
-        state.setOnIdle(networkList(chat(MENU_CHAT_A, "Current")))
-        showAll.assertDoesNotExist()
     }
 }

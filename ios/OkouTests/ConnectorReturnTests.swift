@@ -13,16 +13,164 @@ final class ConnectorReturnTests: XCTestCase {
   private let action = ChatConnectorAction.configuration(target: .builtin("slack"), threadID: nil)
   private let ticket = String(repeating: "t", count: 43)
 
+  func testExistingBrowserConfirmationKeepsTheAccountHintAndExactAttempt() async throws {
+    let origin = try XCTUnwrap(URL(string: "https://app.example.invalid"))
+    let path = "/actions/01aa2222-1111-4111-8111-333333333333"
+    let url = origin.absoluteString + path
+    let markdown = MessageMarkdownCache(baseURL: origin)
+    let content = await markdown.content(
+      for: "[Choose **Drive** account second@example.invalid](\(url))")
+    let blocks = MessageActionBody.blocks(
+      content, webURL: origin, threadID: storeThreadID)
+    guard case .markdown(let hint) = blocks.first,
+      case .chatAction(let actionID, let destination) = blocks.last
+    else { return XCTFail("Expected an account hint followed by a browser confirmation") }
+    XCTAssertEqual(String(hint.characters), "Choose Drive account second@example.invalid")
+    XCTAssertEqual(destination.absoluteString, url)
+    XCTAssertNil(hint.runs.first?.link)
+    XCTAssertEqual(actionID.uuidString.lowercased(), "01aa2222-1111-4111-8111-333333333333")
+  }
+
+  func testStreamingConfirmationWaitsForTheEndOfABareURL() async throws {
+    let origin = try XCTUnwrap(URL(string: "https://app.example.invalid"))
+    let id = "01aa2222-1111-4111-8111-333333333333"
+    let path = "/actions/\(id)"
+    let url = try XCTUnwrap(URL(string: origin.absoluteString + path))
+    let markdown = MessageMarkdownCache(baseURL: origin)
+    func destination(_ source: String, streaming: Bool) async throws -> URL? {
+      let plan = await markdown.renderPlan(
+        for: source,
+        context: .init(
+          webURL: origin, action: .init(threadID: storeThreadID, isStreaming: streaming),
+          artifacts: nil))
+      guard case .group(let parts, _) = try XCTUnwrap(plan).root else {
+        XCTFail("Expected a rendered reply")
+        return nil
+      }
+      for case .chatAction(_, let destination) in parts { return destination }
+      return nil
+    }
+    for source in [path, path + ".", url.absoluteString] {
+      let partial = try await destination(source, streaming: true)
+      XCTAssertNil(partial)
+      let final = try await destination(source, streaming: false)
+      XCTAssertEqual(final, url)
+    }
+    let terminated = try await destination(path + ". Next", streaming: true)
+    XCTAssertEqual(terminated, url)
+    let labeled = try await destination("[Choose Drive](\(url.absoluteString))", streaming: true)
+    XCTAssertEqual(labeled, url)
+  }
+
+  func testGroupedApprovalRespectsRequiredReview() async throws {
+    let id = try XCTUnwrap(UUID(uuidString: API.threadID))
+    for required in [true, false] {
+      let http = ChatHTTPFixture.api { request in
+        guard
+          matchesChatRequest(
+            request, method: "GET", path: "/api/chat/actions/\(API.threadID)",
+            query: ["details": "grouped"])
+        else { throw URLError(.unsupportedURL) }
+        return .init(
+          body: """
+            {"actionId":"\(API.threadID)","schemaVersion":1,"status":"pending","continued":false,
+             "request":{"actionType":"remote.access"},
+             "dialog":{"title":"Access","description":"Inspect","details":[],"reviewRequired":\(required),
+               "groups":[{"type":"group","title":"Machines","previewCount":0,"items":[{"label":"Mac"}]}],
+               "actions":[{"id":"approve","durations":["1h"]}]}}
+            """)
+      }
+      let api = ChatActionClient(client: http.client, id: id, threadID: storeThreadID)
+      let view = try await api.read()
+      XCTAssertFalse(view.allowsInlineApproval)
+      XCTAssertEqual(view.dialog.groups?.first?.items.first?.label, "Mac")
+    }
+  }
+
+  func testConfirmationIconsReadOnlyTheAuthenticatedActionsTarget() async throws {
+    let actionID = try XCTUnwrap(UUID(uuidString: API.threadID))
+    let http = ChatHTTPFixture.api { request in
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat/actions/\(API.threadID)",
+        query: ["details": "grouped"])
+      {
+        return .init(
+          body: """
+            {"actionId":"\(API.threadID)","schemaVersion":1,"status":"pending","continued":false,
+             "request":{"actionType":"connector.authorize","arguments":{"attemptId":"\(API.attemptID)"}},
+             "dialog":{"title":"Connect account","description":"Review","details":[],"actions":[],
+               "connectorTarget":{"kind":"builtin","connectorSlug":"google-workspace-drive-mcp"}}}
+            """)
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/connector-catalog/google-workspace-drive-mcp")
+      {
+        return .init(body: API.catalog(slug: "google-workspace-drive-mcp"))
+      }
+      XCTFail("Loading a logo must not start authorization")
+      throw URLError(.unsupportedURL)
+    }
+    let api = ChatActionClient(client: http.client, id: actionID, threadID: storeThreadID)
+    let view = try await api.read()
+    XCTAssertTrue(view.isConnectorAuthorization)
+    XCTAssertNil(view.approval)
+    let icon = try await api.confirmationIcon(for: view)
+    guard case .catalog(let image) = icon else { return XCTFail("Expected the Drive logo") }
+    XCTAssertEqual(image.url.lastPathComponent, "google-workspace-drive-mcp.svg")
+  }
+
+  func testCustomConfirmationRejectsTheWrongConnectorAndSkipsExpiredTargets() async throws {
+    let actionID = try XCTUnwrap(UUID(uuidString: API.threadID))
+    for status in ["pending", "expired"] {
+      let http = ChatHTTPFixture.api { request in
+        if matchesChatRequest(
+          request, method: "GET", path: "/api/chat/actions/\(API.threadID)",
+          query: ["details": "grouped"])
+        {
+          return .init(
+            body: """
+              {"actionId":"\(API.threadID)","schemaVersion":1,"status":"\(status)","continued":false,
+               "request":{"actionType":"connector.authorize","arguments":{"attemptId":"\(API.attemptID)"}},
+               "dialog":{"title":"Connect account","description":"Review","details":[],"actions":[],
+                 "connectorTarget":{"kind":"custom","customConnectorId":"\(API.accountID)"}}}
+              """)
+        }
+        XCTAssertEqual(status, "pending")
+        XCTAssertTrue(
+          matchesChatRequest(
+            request, method: "GET", path: "/api/custom-connectors/\(API.accountID)"))
+        return .init(
+          body: """
+            {"id":"\(API.threadID)","iconDataUrl":"data:image/png;base64,iVBORw0KGgo="}
+            """)
+      }
+      let api = ChatActionClient(client: http.client, id: actionID, threadID: storeThreadID)
+      let view = try await api.read()
+      let icon = try await api.confirmationIcon(for: view)
+      XCTAssertNil(icon)
+    }
+  }
+
   func testRepairReviewsScopesForTheNamedAccountBeforeBrowserLaunch() async throws {
     let http = ChatHTTPFixture.api { request in
-      let path = request.url?.path
-      if path == "/api/connector-accounts/\(API.accountID)" {
+      let accountPath = "/api/connector-accounts/\(API.accountID)"
+      if matchesChatRequest(
+        request, method: "GET", path: accountPath,
+        query: ["kind": "builtin", "connectorSlug": "slack"])
+      {
         return .init(body: API.account(isDefault: false, label: "Personal", scopeMismatch: true))
       }
-      if path == "/api/connector-accounts/\(API.accountID)/scope-diff" {
-        return .init(body: #"{"addedScopes":["read:org"],"removedScopes":["repo"]}"#)
+      if matchesChatRequest(
+        request, method: "GET", path: "\(accountPath)/scope-diff", query: ["connectorSlug": "slack"]
+      ) {
+        let current = ["read:org"]
+        let stored = ["repo"]
+        return try .init(json: [
+          "currentScopes": current, "storedScopes": stored,
+          "addedScopes": current, "removedScopes": stored
+        ])
       }
-      if path == "/api/connector-catalog/slack" {
+      if request.url?.path == "/api/connector-catalog/slack" {
         return .init(body: API.catalog(grantKind: "auth-code"))
       }
       XCTFail("Unexpected request before consent")
@@ -45,7 +193,10 @@ final class ConnectorReturnTests: XCTestCase {
 
   func testRepairUsesSavedMethodEvenWhenNewAccountsCanChooseAToken() async throws {
     let http = ChatHTTPFixture.api { request in
-      if request.url?.path == "/api/connector-accounts/\(API.accountID)" {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/connector-accounts/\(API.accountID)",
+        query: ["kind": "builtin", "connectorSlug": "slack"])
+      {
         return .init(body: API.account(connected: false, isDefault: false))
       }
       if request.url?.path == "/api/connector-catalog/slack" {

@@ -40,6 +40,7 @@ import {
   deviceLink,
   matchesRemoteDevice,
   RemoteDeviceLoadError,
+  SavedComputers,
   RemoteDevicePolicyControl,
 } from "./remote-device-directory.tsx";
 
@@ -230,9 +231,15 @@ function DeviceList({
   };
   return (
     <section>
-      {load.state === "hasError" && <RemoteDeviceLoadError />}
+      {load.state === "hasError" && (
+        <SavedComputers error={load.error} term={term}>
+          <RemoteDeviceLoadError />
+        </SavedComputers>
+      )}
       {load.state === "loading" && !devices && (
-        <Skeleton className="h-20 w-full" />
+        <SavedComputers term={term}>
+          <Skeleton className="h-20 w-full" />
+        </SavedComputers>
       )}
       {load.state === "hasData" && !matches.length && (
         <p className="p-2 text-sm text-muted-foreground">
@@ -241,7 +248,7 @@ function DeviceList({
           })}
         </p>
       )}
-      {matches.length > 0 && (
+      {load.state !== "hasError" && matches.length > 0 && (
         <div className="min-w-0">
           <ComputerGroups devices={matches} surface="panel" searching={!!term}>
             {renderDevice}

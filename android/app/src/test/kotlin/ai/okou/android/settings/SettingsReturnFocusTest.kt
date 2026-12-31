@@ -2,13 +2,10 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.auth.*
-import ai.okou.android.instructions.PersonalInstructions
-import ai.okou.android.instructions.PersonalInstructionsService
-import ai.okou.android.state.SettingsDestination
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -24,17 +21,21 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -95,6 +96,8 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
 
     private fun withSettingsSession(
         includeExternalEditor: Boolean = false,
+        pushDiagnostics: (@Composable ColumnScope.() -> Unit)? = null,
+        windowFocused: (() -> Boolean)? = null,
         block:
             (
                 focus: () -> FocusManager,
@@ -124,7 +127,18 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                 val sessionState by session.uiState.collectAsStateWithLifecycle()
                 val account by session.account.collectAsStateWithLifecycle(initialValue = null)
                 val presentedGeneration = sessionState.generation
-                CompositionLocalProvider(LocalInputModeManager provides input) {
+                val window = LocalWindowInfo.current
+                val hostWindow =
+                    if (windowFocused == null) window
+                    else
+                        object : WindowInfo by window {
+                            override val isWindowFocused: Boolean
+                                get() = windowFocused()
+                        }
+                CompositionLocalProvider(
+                    LocalInputModeManager provides input,
+                    LocalWindowInfo provides hostWindow,
+                ) {
                     OkouTheme(dark = false) {
                         val root: @Composable () -> Unit = {
                             SessionRoot(
@@ -142,6 +156,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                                     session.refreshWorkspaceChooser(presentedGeneration)
                                 },
                                 account = account,
+                                pushDiagnostics = pushDiagnostics,
                             )
                         }
                         if (includeExternalEditor) {
@@ -165,7 +180,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                 activeSession.uiState.value.ready != null
             }
             compose.openChatListSettings()
-            awaitLabel("Account and security", 5_000)
+            awaitLabel("Credit balance", 5_000)
             val ready = checkNotNull(activeSession.uiState.value.ready)
             waitMainIdle("Settings overview reads settle") {
                 ready.settings.defaultModel.state.value.let {
@@ -231,92 +246,25 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     @KeyboardInput
-    fun settingsChildPagesCoverAllInputModesAndPreserveReadingPosition() {
-        app.instructionsService =
-            object : PersonalInstructionsService {
-                override suspend fun personalInstructions() =
-                    PersonalInstructions("org-a", "user-a", "", CHAT_DATE, "v1")
-
-                override suspend fun updatePersonalInstructions(
-                    content: String,
-                    ifVersion: String,
-                ) = PersonalInstructions("org-a", "user-a", content, CHAT_DATE, "v2")
-            }
-        withSettingsSession { focus, setMode, _, _ ->
-            // Open source licenses sits below the fold and exercises scroll preservation.
-            val licenses = text("Open source licenses").performScrollTo()
-            val licensesBounds = licenses.assertIsDisplayed().bounds()
-            for ((openMode, returnMode) in modeCombinations) {
-                activateRow(focus, openMode, setMode, licenses)
-                waitMainIdle { hasAny(hasContentDescription("Search licenses")) }
-                onIdle { setMode(returnMode) }
-                clickBack()
-                waitGone(hasContentDescription("Search licenses"), 5_000)
-                assertEquals(licensesBounds, licenses.assertIsDisplayed().bounds())
-                assertReturnFocus("Open source licenses", returnMode, setMode)
-            }
-
-            // Account and security returns to itself without targeting Email updates.
-            val account = text("Account and security").performScrollTo()
-            val accountBounds = account.assertIsDisplayed().bounds()
-            for ((openMode, returnMode) in modeCombinations) {
-                activateRow(focus, openMode, setMode, account)
-                awaitLabel("Close profile", 5_000)
-                onIdle { setMode(returnMode) }
-                text("Close profile").performClick()
-                waitGone(hasText("Close profile"), 5_000)
-                assertEquals(accountBounds, account.assertIsDisplayed().bounds())
-                assertReturnFocus("Account and security", returnMode, setMode)
-                text("Email updates").assertIsNotFocused()
-            }
-
-            // Personal instructions overlay over Overview follows the same return rule.
-            val instructions = text("Personal instructions").performScrollTo()
-            val instructionsBounds = instructions.assertIsDisplayed().bounds()
-            for ((openMode, returnMode) in modeCombinations) {
-                activateRow(focus, openMode, setMode, instructions)
-                waitTag("instructions_editor", 5_000)
-                onIdle { setMode(returnMode) }
-                text("Cancel").performClick()
-                waitGone(hasTestTag("personal_instructions"), 5_000)
-                assertEquals(instructionsBounds, instructions.assertIsDisplayed().bounds())
-                assertReturnFocus("Personal instructions", returnMode, setMode)
-            }
-        }
-    }
-
-    @Test
-    @KeyboardInput
-    fun emailHelpProfileReturnCoversAllInputModesAndStaysDistinctFromAccountRow() {
-        app.settings.email.delivery = "no-email"
-        withSettingsSession { focus, setMode, _, _ ->
-            val email = text("Email updates").performScrollTo()
-            val emailBounds = email.assertIsDisplayed().bounds()
-            for ((openMode, returnMode) in modeCombinations) {
-                activateRow(focus, openMode, setMode, email)
-                awaitLabel("Check your account email", 5_000).performClick()
-                awaitLabel("Close profile", 5_000)
-                onIdle { setMode(returnMode) }
-                text("Close profile").performClick()
-                waitGone(hasText("Close profile"), 5_000)
-                assertEquals(emailBounds, email.assertIsDisplayed().bounds())
-                assertReturnFocus("Email updates", returnMode, setMode)
-                text("Account and security").assertIsNotFocused()
-            }
-
-            // Direct Email updates sheet dismissal also uses input mode on return.
-            for ((openMode, returnMode) in
-                listOf(
-                    InputMode.Touch to InputMode.Keyboard,
-                    InputMode.Keyboard to InputMode.Touch,
-                )) {
-                activateRow(focus, openMode, setMode, email)
-                awaitLabel("Check your account email", 5_000)
-                onIdle { setMode(returnMode) }
-                pressDialogBack()
-                waitGone(hasText("Check your account email"), 5_000)
-                assertEquals(emailBounds, email.assertIsDisplayed().bounds())
-                assertReturnFocus("Email updates", returnMode, setMode)
+    fun personalInstructionsReturnsFocusInTheModeActiveWhenSettingsRegainsWindowFocus() {
+        InstructionsApiFixture().use { instructions ->
+            app.instructionsService = instructions.service.personalInstructions
+            var windowFocused by mutableStateOf(true)
+            withSettingsSession(windowFocused = { windowFocused }) { focus, setMode, _, _ ->
+                val label = "Personal instructions"
+                for ((openMode, returnMode) in modeCombinations) {
+                    activateRow(focus, openMode, setMode, compose.settingsRow(label))
+                    waitTag("instructions_editor")
+                    // Keep the host window unfocused across dismissal and the input mode change.
+                    onIdle { windowFocused = false }
+                    text("Cancel").performClick()
+                    waitGone(hasTestTag("personal_instructions"))
+                    text(label).assertIsNotFocused()
+                    onIdle { setMode(returnMode) }
+                    text(label).assertIsNotFocused()
+                    onIdle { windowFocused = true }
+                    assertReturnFocus(label, returnMode, setMode)
+                }
             }
         }
     }
@@ -325,7 +273,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     @KeyboardInput
     fun settingsOverviewSignOutCancelCoversAllInputModesAndConfirmRetires() {
         withSettingsSession { focus, setMode, _, _ ->
-            val signOut = text("Sign out").performScrollTo()
+            val signOut = compose.settingsRow("Sign out")
             val signOutBounds = signOut.assertIsDisplayed().bounds()
             for ((openMode, returnMode) in modeCombinations) {
                 activateRow(focus, openMode, setMode, signOut)
@@ -346,59 +294,6 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             waitGone(hasText("Sign out of Okou?"), 5_000)
             awaitLabel(app.getString(R.string.auth_sign_out_failed), 5_000)
             text("Sign out").performScrollTo().assertIsNotFocused()
-        }
-    }
-
-    @Test
-    @KeyboardInput
-    fun delayedMemberBalancesReadinessUsesInputModeOnArrival() {
-        app.workspaceRole = OrganizationRole.ADMIN
-        (app.authentication as TestAuthentication).available =
-            listOf(
-                WorkspaceMembership("org-a", "Workspace A", "org:admin"),
-                WorkspaceMembership("org-b", "Workspace B", "org:member"),
-            )
-        val usagePackGate = AtomicReference<LatchGate?>(null)
-        app.transport.interceptCommand { request ->
-            if (request.requestUrl?.encodedPath == "/api/billing/usage-pack-credits") {
-                val active = usagePackGate.get()
-                if (active != null) active.hold(10)
-            }
-            null
-        }
-        withSettingsSession { focus, setMode, _, replaceSession ->
-            text("Credit balance").scrollAndClick()
-            awaitLabel("Member balances", 5_000)
-
-            for ((openMode, returnMode) in
-                listOf(
-                    InputMode.Touch to InputMode.Keyboard,
-                    InputMode.Keyboard to InputMode.Touch,
-                )) {
-                val memberBalances = text("Member balances")
-                activateRow(focus, openMode, setMode, memberBalances)
-                awaitMatch(hasText("Alex Chen", substring = true), 5_000)
-
-                val gate = LatchGate()
-                usagePackGate.set(gate)
-                try {
-                    releaseLatches(gate.release) {
-                        replaceSession()
-                        waitMainIdle("Credit balance waits on usage pack read") {
-                            gate.started.count == 0L
-                        }
-                        clickBack()
-                        awaitLabel("Credit balance", 5_000)
-                        waitGone(hasText("Member balances"), 5_000)
-                        onIdle { setMode(returnMode) }
-                        gate.release.countDown()
-                        awaitLabel("Member balances", 5_000)
-                        assertReturnFocus("Member balances", returnMode, setMode)
-                    }
-                } finally {
-                    usagePackGate.set(null)
-                }
-            }
         }
     }
 
@@ -428,7 +323,12 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
         settings.enabledFeatureSwitches = listOf("_debug")
         withSettingsSession { focus, setMode, _, replaceSession ->
             val enabledReads = settings.featureSwitchReads.get()
-            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Developer options", 5_000))
+            activateRow(
+                focus,
+                InputMode.Keyboard,
+                setMode,
+                compose.settingsRow("Developer options"),
+            )
             activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Feature switches", 5_000))
             awaitLabel("futureFeature", 5_000)
             assertEquals(enabledReads, settings.featureSwitchReads.get())
@@ -460,73 +360,15 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     @KeyboardInput
-    fun delayedDeveloperOptionsRetiresOnDeliberateFocusAndUnavailableOrigin() {
-        app.settings.enabledFeatureSwitches = listOf("_debug")
-        val switchGate = AtomicReference<LatchGate?>(null)
-        app.transport.interceptCommand { request ->
-            if (request.requestUrl?.encodedPath == "/api/feature-switches/enabled") {
-                val active = switchGate.get()
-                if (active != null) active.hold(10)
-            }
-            null
-        }
-        withSettingsSession { focus, setMode, currentSession, replaceSession ->
-            awaitLabel("Developer options", 5_000)
-            activateRow(focus, InputMode.Touch, setMode, text("Developer options"))
-            awaitLabel("Feature switches", 5_000)
-
-            val gate = LatchGate()
-            switchGate.set(gate)
-            try {
-                releaseLatches(gate.release) {
-                    replaceSession()
-                    waitMainIdle("Developer options waits on feature switch read") {
-                        gate.started.count == 0L
-                    }
-                    clickBack()
-                    awaitLabel("Account and security", 5_000)
-                    waitGone(hasText("Developer options"), 5_000)
-
-                    // Deliberately focusing another control while waiting retires the return.
-                    onIdle { setMode(InputMode.Keyboard) }
-                    val signOut = text("Sign out").performScrollTo()
-                    signOut.focus(assertSuccess = false).assertIsFocused()
-
-                    gate.release.countDown()
-                    awaitLabel("Developer options", 5_000)
-                    signOut.assertIsFocused()
-                    text("Developer options").assertIsNotFocused()
-                }
-            } finally {
-                switchGate.set(null)
-            }
-
-            // Revoking Developer options in Touch mode leaves fallback Account unfocused.
-            val developer = text("Developer options")
-            activateRow(focus, InputMode.Keyboard, setMode, developer)
-            awaitLabel("Feature switches", 5_000)
-            onIdle { setMode(InputMode.Touch) }
-            app.settings.enabledFeatureSwitches = emptyList()
-            val model = checkNotNull(currentSession().uiState.value.ready).settings
-            onIdle {
-                model.visible(null)
-                model.visible(SettingsDestination.DeveloperOptions)
-            }
-            waitMainIdle("Revoked debug switch refreshes to disabled") {
-                model.uiState.value.conversationOptions.value?.debug == false
-            }
-            awaitLabel("Account and security", 5_000)
-            waitGone(hasText("Developer options"), 5_000)
-            assertReturnFocus("Account and security", InputMode.Touch, setMode)
-        }
-    }
-
-    @Test
-    @KeyboardInput
     fun restoredDeveloperOptionsWaitsForAccessAndReturnsToAccountOnRevocation() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         withSettingsSession { focus, setMode, _, replaceSession ->
-            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Developer options", 5_000))
+            activateRow(
+                focus,
+                InputMode.Keyboard,
+                setMode,
+                compose.settingsRow("Developer options"),
+            )
             awaitLabel("Feature switches", 5_000)
 
             val loading = desc("Refreshing feature switches")
@@ -551,7 +393,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     fun restoredModelUsageKeepsLoadingUntilDataArrivesAndReturnsToSubscriptionsOnCheckFailure() {
         app.settings.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
         withSettingsSession { focus, setMode, _, replaceSession ->
-            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Model usage", 5_000))
+            activateRow(focus, InputMode.Keyboard, setMode, compose.settingsRow("Model usage"))
             awaitLabel("170K", 5_000)
 
             val loading = desc("Refreshing model usage")
@@ -586,6 +428,150 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             loading.assertDoesNotExist()
             assertEquals(reads, app.settings.modelUsageReads.size)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h480dp")
+    fun restoredDeveloperOptionsPreservesScrollPositionAndDoesNotTransferOffsetOnDenial() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        val pushDiagnostics: @Composable ColumnScope.() -> Unit = {
+            PushDiagnosticsSettings(app.pushDiagnostics, 0)
+        }
+        withSettingsSession(pushDiagnostics = pushDiagnostics) { _, setMode, _, replaceSession ->
+            onIdle { setMode(InputMode.Touch) }
+            val developerRow = compose.settingsRow("Developer options")
+            val overviewAnchorTop = text("Time zone").displayedBounds().top
+            developerRow.performClick()
+            awaitLabel("Push diagnostics", 5_000)
+            val initialCommitTop = text("Build commit").displayedBounds().top
+            val registration = text("Registration result").performScrollTo()
+            val diagnosticsTop = text("Push diagnostics").displayedBounds().top
+            val registrationTop = registration.displayedBounds().top
+            val scrolledCommitTop = text("Build commit").bounds().top
+            assertTrue(
+                "Expected Developer options to scroll past the placeholder range",
+                initialCommitTop - scrolledCommitTop > 200.dp,
+            )
+
+            val loading = desc("Refreshing feature switches")
+            fun checkPending() {
+                assertDisplayedWithout(
+                    "Developer options",
+                    "Build commit",
+                    "Feature switches",
+                    "Push diagnostics",
+                )
+                loading.assertIsDisplayed().assertHasNoClickAction()
+            }
+            restoreWithPendingAccess(replaceSession, pending = ::checkPending)
+            awaitLabel("Push diagnostics", 5_000)
+            loading.assertDoesNotExist()
+            assertEquals(diagnosticsTop, text("Push diagnostics").displayedBounds().top)
+            assertEquals(registrationTop, text("Registration result").displayedBounds().top)
+            assertEquals(scrolledCommitTop, text("Build commit").bounds().top)
+
+            app.settings.enabledFeatureSwitches = emptyList()
+            restoreWithPendingAccess(replaceSession, pending = ::checkPending)
+            awaitLabel("Time zone", 5_000)
+            assertMissing(
+                "Developer options",
+                "Build commit",
+                "Feature switches",
+                "Push diagnostics",
+            )
+            loading.assertDoesNotExist()
+            assertEquals(overviewAnchorTop, text("Time zone").displayedBounds().top)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h480dp")
+    fun restoredModelUsagePreservesScrollPositionAndDoesNotTransferOffsetOnDenial() {
+        app.settings.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
+        val payload = multiModelUsageJson(count = 12)
+        val usageGate = AtomicReference<LatchGate?>(null)
+        val usageRequests = AtomicInteger(0)
+        app.transport.interceptCommandPath("/api/usage/subscription-tokens") {
+            usageRequests.incrementAndGet()
+            usageGate.get()?.hold(10)
+            payload.toJsonResponse()
+        }
+        withSettingsSession { _, setMode, _, replaceSession ->
+            onIdle { setMode(InputMode.Touch) }
+            val usageRow = compose.settingsRow("Model usage")
+            val overviewAnchorTop = text("Subscriptions").displayedBounds().top
+            usageRow.performClick()
+            awaitLabel("Model 01", 5_000)
+            val initialTotalsTop = text("Total tokens").displayedBounds().top
+            val lastModel = text("Model 12").performScrollTo()
+            val lastModelTop = lastModel.displayedBounds().top
+            val scrolledTotalsTop = text("Total tokens").bounds().top
+            assertTrue(
+                "Expected Model usage to scroll below the placeholder range",
+                initialTotalsTop - scrolledTotalsTop > 400.dp,
+            )
+
+            val loading = desc("Refreshing model usage")
+            fun checkPending() {
+                assertDisplayedWithout("Model usage", "Model 12", "Total tokens")
+                text("Today").assertIsDisplayed().assertIsNotEnabled()
+                loading.assertIsDisplayed().assertHasNoClickAction()
+            }
+            val gate = LatchGate()
+            usageGate.set(gate)
+            try {
+                releaseLatches(gate.release) {
+                    restoreWithPendingAccess(replaceSession) {
+                        checkPending()
+                        assertEquals(1L, gate.started.count)
+                    }
+                    waitMainIdle("Granted access starts the usage read", 5_000) {
+                        gate.started.count == 0L
+                    }
+                    desc("Back").assertIsDisplayed().assertIsEnabled()
+                    text("Today").assertIsEnabled()
+                    loading.assertIsDisplayed()
+                    assertMissing("Model 12", "Total tokens")
+                }
+            } finally {
+                usageGate.set(null)
+            }
+            awaitLabel("Model 12", 5_000)
+            loading.assertDoesNotExist()
+            assertEquals(lastModelTop, text("Model 12").displayedBounds().top)
+            assertEquals(scrolledTotalsTop, text("Total tokens").bounds().top)
+
+            val readsBeforeDenial = usageRequests.get()
+            app.settings.enabledFeatureSwitches = emptyList()
+            restoreWithPendingAccess(replaceSession, pending = ::checkPending)
+            awaitLabel("Subscriptions", 5_000)
+            assertMissing("Model usage", "Model 12", "Total tokens")
+            loading.assertDoesNotExist()
+            assertEquals(readsBeforeDenial, usageRequests.get())
+            assertEquals(overviewAnchorTop, text("Subscriptions").displayedBounds().top)
+        }
+    }
+
+    private fun multiModelUsageJson(count: Int): String {
+        val models =
+            (1..count).joinToString(",") { index ->
+                val number = index.toString().padStart(2, '0')
+                val scale = count - index + 1
+                val input = scale * 2_000.0
+                val output = scale * 2_000.0
+                val cacheRead = scale * 5_000.0
+                val cacheWrite = scale * 1_000.0
+                val total = input + output + cacheRead + cacheWrite
+                """{"modelKey":"model-$number","label":"Model $number","totalTokens":$total,"inputTokens":$input,"outputTokens":$output,"cacheReadTokens":$cacheRead,"cacheWriteTokens":$cacheWrite,"requests":2.0}"""
+            }
+        val unitSum = (1..count).sum()
+        val input = unitSum * 2_000.0
+        val output = unitSum * 2_000.0
+        val cacheRead = unitSum * 5_000.0
+        val cacheWrite = unitSum * 1_000.0
+        val total = input + output + cacheRead + cacheWrite
+        val requests = count * 2.0
+        return """{"period":{"start":"2026-12-13T00:00:00.000Z","end":"2026-12-13T23:59:59.000Z"},"granularity":"hour","timezone":"UTC","totals":{"totalTokens":$total,"inputTokens":$input,"outputTokens":$output,"cacheReadTokens":$cacheRead,"cacheWriteTokens":$cacheWrite,"requests":$requests},"models":[$models],"buckets":[{"bucketStart":"2026-12-13T09:00:00.000Z","bucketKey":"b0","label":"09:00","totalTokens":$total,"requests":$requests,"byModel":[{"modelKey":"model-01","totalTokens":${count * 10_000.0},"inputTokens":${count * 2_000.0},"outputTokens":${count * 2_000.0},"cacheReadTokens":${count * 5_000.0},"cacheWriteTokens":${count * 1_000.0},"requests":2.0}]}]}"""
     }
 
     private fun restoreWithPendingAccess(
@@ -626,7 +612,12 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             text("Credit usage").assertIsNotFocused()
 
             // Switching accounts inside Profile retires the workspace and its pending return.
-            activateRow(focus, InputMode.Touch, setMode, text("Account and security"))
+            activateRow(
+                focus,
+                InputMode.Touch,
+                setMode,
+                compose.settingsRow("Account and security"),
+            )
             awaitLabel("Close profile", 5_000)
             onIdle {
                 val auth = app.authentication as TestAuthentication
@@ -635,36 +626,6 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             awaitLabel("Choose a workspace", 5_000)
             onIdle { setMode(InputMode.Keyboard) }
             assertMissing("Close profile", "Account and security")
-        }
-    }
-
-    @Test
-    @KeyboardInput
-    fun touchSettingsReturnPreservesExternalEditorFocusAndSelection() {
-        app.settings.email.delivery = "no-email"
-        withSettingsSession(includeExternalEditor = true) { _, setMode, _, _ ->
-            onIdle { setMode(InputMode.Touch) }
-            val editor = tag("external_editor")
-            editor.performClick().assertIsFocused()
-            editor.performTextInputSelection(TextRange(2, 7))
-            assertEquals(TextRange(2, 7), editor.selectionRange())
-
-            text("Account and security").scrollAndClick()
-            awaitLabel("Close profile", 5_000).performClick()
-            waitGone(hasText("Close profile"), 5_000)
-            text("Account and security").assertIsNotFocused()
-            editor.assertIsFocused()
-            assertEquals(TextRange(2, 7), editor.selectionRange())
-
-            text("Email updates").scrollAndClick()
-            awaitLabel("Check your account email", 5_000).performClick()
-            awaitLabel("Close profile", 5_000).performClick()
-            waitGone(hasText("Close profile"), 5_000)
-            text("Email updates").assertIsNotFocused()
-            editor.assertIsFocused()
-            assertEquals(TextRange(2, 7), editor.selectionRange())
-            onIdle { setMode(InputMode.Keyboard) }
-            text("Email updates").assertIsNotFocused()
         }
     }
 

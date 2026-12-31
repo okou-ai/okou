@@ -9,7 +9,6 @@ import type { ChatClipboardPayload } from "../okou-page/clipboard.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 
 import type { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
-import type { ThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
 import type {
   createChatThreadScrollSignals,
@@ -62,6 +61,7 @@ export interface MessageListSignals {
   readonly visibleRunUsageSignals$: Computed<readonly ChatRunUsageSignals[]>;
   readonly reloadUsage$: Command<void, []>;
   readonly initialEventsReady$: Computed<boolean>;
+  readonly initialEventsRequest$: Computed<Promise<void> | null>;
   readonly assistantErrorRecovery$: Computed<
     Promise<AssistantErrorRecovery | null>
   >;
@@ -71,12 +71,12 @@ export interface MessageListSignals {
     Promise<boolean>,
     [AbortSignal]
   >;
-  readonly imageNavigation: ThreadImageNavigationSignals;
+  readonly imageGroupId$: Command<string | undefined, [string]>;
   readonly cardArtifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly subscribeBrowserSessions$: Command<void, [AbortSignal]>;
-  readonly hasEvents$: Computed<Promise<boolean>>;
+  readonly hasEvents$: Computed<boolean>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;
-  readonly runFinished$: Computed<Promise<boolean>>;
+  readonly runFinished$: Computed<boolean>;
   readonly donePhrase$: Computed<Promise<string>>;
   /** Call on every transcript scroll; loads once scrolling settles near the top. */
   readonly loadEarlierGroupsAfterScroll$: Command<
@@ -160,15 +160,16 @@ export interface ChatPanelSignals {
   // -- Paged events (sole rendering path) ----------------------------------
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
   readonly initialEventsReady$: Computed<boolean>;
+  readonly initialEventsRequest$: Computed<Promise<void> | null>;
   readonly transcriptPages: TranscriptPages;
   readonly visibleRows$: Computed<readonly ChatThreadRowSignals[]>;
   readonly visibleRunUsageSignals$: Computed<readonly ChatRunUsageSignals[]>;
-  readonly imageNavigation: ThreadImageNavigationSignals;
+  readonly imageGroupId$: Command<string | undefined, [string]>;
   readonly cardArtifactDetails: ReturnType<typeof createMessageArtifactDetails>;
 
-  readonly hasEvents$: Computed<Promise<boolean>>;
+  readonly hasEvents$: Computed<boolean>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;
-  readonly runFinished$: Computed<Promise<boolean>>;
+  readonly runFinished$: Computed<boolean>;
   /** Call on every transcript scroll; loads once scrolling settles near the top. */
   readonly loadEarlierGroupsAfterScroll$: Command<
     Promise<boolean>,

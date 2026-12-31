@@ -168,6 +168,14 @@ test("markdown-content-003 three contact formats preserve their mail recipients"
     );
   }
 });
+test("a reply cannot opt a link into launching a Mac app", async () => {
+  await read(
+    'Contact <a data-mac-app-link="" href="mailto:ops@example.org">Support</a>.',
+  );
+  const link = await findAction("link", "Support");
+  expect(link).toHaveAttribute("href", "mailto:ops@example.org");
+  expect(link).not.toHaveAttribute("data-mac-app-link");
+});
 test("markdown-content-004 a six-digit color retains the written value next to its swatch", async () => {
   await read("Apply #12ABef to the shipping label.");
   await screen.findByText(/shipping label/);
@@ -181,13 +189,11 @@ test("markdown-content-006 the image loads alongside separate media links", asyn
   const poster = "https://cdn.example.org/assets/poster.png",
     clip = "https://cdn.example.org/assets/clip.mp4";
   await read(
-    "[Poster file](" +
-      poster +
-      ") ![Spring poster](" +
-      poster +
-      ") [Watch clip](" +
-      clip +
-      ")",
+    [
+      `[Poster file](${poster})`,
+      `![Spring poster](${poster})`,
+      `[Watch clip](${clip})`,
+    ].join("\n\n"),
   );
   const img = await screen.findByRole("img", { name: "Spring poster" });
   fireEvent.load(img);
@@ -302,7 +308,9 @@ test("markdown-interactions-003 run completion preserves one copy of each rich m
     "",
     "- open item",
     "",
-    String.raw`\(x+2\) [Record][ref] ![Stable image](https://cdn.example.org/stable.png) <trial>literal</trial>`,
+    String.raw`\(x+2\) [Record][ref] <trial>literal</trial>`,
+    "",
+    "![Stable image](https://cdn.example.org/stable.png)",
     "",
     "[ref]: https://example.org/record",
   ].join("\n");

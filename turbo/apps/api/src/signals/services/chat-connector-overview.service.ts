@@ -8,7 +8,7 @@ import {
 import { connectorAuthMethodIdSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ConnectedConnectors } from "@okouai/api-contracts/contracts/connected-connectors";
 import { connectors } from "@okouai/db/runtime/connector";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 
 import { db$ } from "../external/db";
 import { connectorAccessAccountOwner } from "./connector-access-owner";
@@ -18,6 +18,7 @@ interface MemberOverviewOwner {
   readonly orgId: string;
   readonly userId: string;
   readonly target?: ConnectorAccountTarget;
+  readonly directorySlugs?: readonly string[];
 }
 
 function accountColumns() {
@@ -40,10 +41,13 @@ function accountOwner(owner: MemberOverviewOwner) {
     : and(
         eq(connectors.orgId, owner.orgId),
         eq(connectors.userId, owner.userId),
+        owner.directorySlugs
+          ? isNotNull(connectors.customConnectorId)
+          : undefined,
       );
 }
 
-function connectorEntries(connected: ConnectedConnectors) {
+function connectorEntries(connected: ConnectedConnectors, directory: boolean) {
   return [
     ...connected.builtinConnectors.map((connector) => {
       return {
@@ -57,6 +61,9 @@ function connectorEntries(connected: ConnectedConnectors) {
       return {
         target: { kind: "custom" as const, customConnectorId: connector.id },
         label: connector.displayName,
+        ...(directory
+          ? { integrationManaged: connector.integrationManaged }
+          : {}),
         icon: null,
         hasPermissions: false,
       };
@@ -102,11 +109,13 @@ export function memberConnectorOverview(
       group.push({ ...row, authMethod: method.data });
       accounts.set(key, group);
     }
-    return connectorEntries(connected).map((entry) => {
-      return {
-        ...entry,
-        accounts: accounts.get(connectorAccountTargetKey(entry.target)) ?? [],
-      };
-    });
+    return connectorEntries(connected, owner.directorySlugs !== undefined).map(
+      (entry) => {
+        return {
+          ...entry,
+          accounts: accounts.get(connectorAccountTargetKey(entry.target)) ?? [],
+        };
+      },
+    );
   });
 }

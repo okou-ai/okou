@@ -29,12 +29,14 @@ public enum APIClientError: LocalizedError, Sendable {
 
   public var errorDescription: String? {
     switch self {
+    case .http(400, _, "CODEX_UNSUPPORTED_REGION", _):
+      String(
+        localized: "This subscription is unavailable in your current region.",
+        table: "Subscriptions")
     case .http(401, _, _, _): "Your session expired. Sign in again."
     case .http(426, _, _, _): "Update Okou to continue."
     case .http(402, _, "INSUFFICIENT_CREDITS", _):
       String(localized: "Out of credits", table: "RunFailures")
-    case .http(402, _, "AUDIO_INPUT_QUOTA_EXCEEDED", _):
-      String(localized: "Your voice input limit has been reached.")
     case .http(402, _, "PRO_REQUIRED", _), .http(402, _, "TEAM_REQUIRED", _):
       String(localized: "This action is unavailable on your current plan.")
     case .http(402, _, _, _): String(localized: "Limit reached")

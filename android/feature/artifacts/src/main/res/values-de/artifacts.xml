@@ -19,7 +19,6 @@
     <string name="artifact_favorite">Zu Favoriten hinzufügen</string>
     <string name="artifact_unfavorite">Aus Favoriten entfernen</string>
     <string name="artifact_favorites_empty">Noch keine Favoriten</string>
-    <string name="artifact_unavailable">Nicht verfügbar</string>
     <string name="artifact_actions">Artefaktaktionen</string>
     <string name="artifact_actions_failed">Zugriff auf das Artefakt konnte nicht geprüft werden.</string>
     <string name="artifact_favorite_failed">Favoriten konnten nicht aktualisiert werden.</string>
@@ -192,4 +191,6 @@
     <string name="artifact_details_kind">Art</string>
     <string name="artifact_details_created">Erstellt</string>
     <string name="artifact_details_source">Ursprungsunterhaltung</string>
+    <string name="chat_resources_skills">Bisher ausgelöste Skills</string>
+    <string name="chat_resources_skills_load_failed">Verknüpfte Skills können vorübergehend nicht geladen werden</string>
 </resources>

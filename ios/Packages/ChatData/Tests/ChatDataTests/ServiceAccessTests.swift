@@ -5,70 +5,8 @@ import XCTest
 private let controlPath = "/api/remote-devices/\(fixtureRun)/service-access"
 private let directoryPath = "/api/remote-devices/directory"
 
-private func workstation(_ req: URLRequest) throws -> ChatHTTPResponse {
-  try req.require("GET", directoryPath)
-  guard req.value(forHTTPHeaderField: "X-Okou-Service-Access") == "1" else {
-    throw URLError(.unsupportedURL)
-  }
-  return .init(
-    body: """
-      {"devices":[{"id":"\(fixtureRun)","displayName":"Desk","connections":[],"services":[{"service":"exec","action":"ask"},{"service":"forward","action":"allow","expiresAt":"\(fixtureDate)"}],"accessDurations":["1h","7d"]}]}
-      """)
-}
-
 @MainActor
 final class ServiceAccessTests: XCTestCase {
-  private func approval(_ api: ChatHTTPFixture, service: String) throws
-    -> ChatRemoteDeviceApprovalAction
-  {
-    let path =
-      "/chats/\(fixtureThread)?remoteConnectionApproval=\(fixtureRun)&actionId=\(eventIdentity(3))&reason=Open+notes&remoteService=\(service)"
-    return try XCTUnwrap(
-      ChatRemoteDeviceApprovalAction.parse(path, webURL: api.baseURL, threadID: fixtureThread))
-  }
-
-  func testAccessToTheNetworkDoesNotAuthorizeKeyboardControl() async throws {
-    let api = ChatHTTPFixture.api { try workstation($0) }
-    let list = try await ChatRemoteDevices(client: api.client).list()
-    let pc = try XCTUnwrap(list.first)
-    let when = try Date("2026-09-17T09:59:59Z", strategy: .iso8601)
-    XCTAssertTrue(pc.hasAccess(for: try approval(api, service: "forward"), at: when))
-    XCTAssertFalse(pc.hasAccess(for: try approval(api, service: "desktop"), at: when))
-    XCTAssertFalse(pc.hasNetworkAccess(at: when.addingTimeInterval(1)))
-  }
-
-  func testTheDeviceCanLimitTheDurationOfAnApproval() async throws {
-    let trace = RequestEvidence()
-    let api = trace.server { try workstation($0) }
-    let service = ChatRemoteDevices(client: api.client)
-    let devices = try await service.list()
-    let action = try approval(api, service: "control")
-    XCTAssertEqual(action.choices(in: devices), [.oneHour, .sevenDays])
-    do {
-      try await service.approve(action, on: XCTUnwrap(devices.first), duration: .always)
-      XCTFail("Unlimited grant escaped device policy")
-    } catch { XCTAssertEqual((error as? URLError)?.code, .noPermissionsToReadFile) }
-    XCTAssertEqual(try trace.single().httpMethod, "GET")
-  }
-
-  func testApprovingAFileRequestCarriesTheOriginatingThreadAndChosenLifetime() async throws {
-    let trace = RequestEvidence()
-    let api = trace.server { req in
-      if req.httpMethod == "GET" { return try workstation(req) }
-      try req.require("PUT", controlPath)
-      return .init(status: 204, body: "")
-    }
-    let service = ChatRemoteDevices(client: api.client)
-    let devices = try await service.list()
-    let action = try approval(api, service: "fs")
-    try await service.approve(action, on: XCTUnwrap(devices.first), duration: .sevenDays)
-    let grant = try XCTUnwrap(trace.all.last).fields()
-    XCTAssertEqual(grant["threadId"]?.string?.lowercased(), fixtureThread)
-    XCTAssertEqual(grant["service"]?.string, "control")
-    XCTAssertEqual(grant["expiresIn"]?.string, "7d")
-    XCTAssertEqual(grant["action"]?.string, "approve")
-  }
-
   func testStoppingNetworkSharingDoesNotRevokeOtherComputerServices() async throws {
     let trace = RequestEvidence()
     let api = trace.server { req in

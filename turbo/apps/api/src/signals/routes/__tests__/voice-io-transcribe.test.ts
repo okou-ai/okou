@@ -365,13 +365,12 @@ describe("voice input routing and reference context", () => {
       throw new Error("Expected OpenRouter voice request body");
     }
     expect(capturedBody.max_tokens).toBe(4096);
-    expect(capturedBody.reasoning.effort).toBe("minimal");
     expect(capturedBody.temperature).toBe(0);
     expect(
       capturedBody.response_format.json_schema.schema.required,
     ).toStrictEqual(["transcript", "language"]);
 
-    expect(capturedBody.model).toBe("google/gemini-3.1-flash-lite");
+    expect(capturedBody.model).toBe("@preset/okou-multimodal");
     const systemText = capturedBody.messages[0].content;
     expect(systemText).toContain("transcription engine");
     expect(systemText).not.toContain(editorContext.before);

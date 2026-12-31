@@ -10,9 +10,10 @@ export const openBrowserStream$ = command(
   async (
     { get, set },
     connectionId: string,
-    operation: "terminal" | "desktop" | "agent",
+    purpose: "terminal" | "desktop" | "agent" | "agentList",
     signal: AbortSignal,
   ) => {
+    const operation = purpose === "agentList" ? "agent" : purpose;
     const identity = get(authenticatedSessionKey$);
     const control = await set(tryAcquireControl$, connectionId, signal);
     signal.throwIfAborted();
@@ -46,7 +47,9 @@ export const openBrowserStream$ = command(
       if (response.status !== 200) {
         return response;
       }
-      set(recordComputerAccess$, identity, connectionId);
+      if (purpose !== "agentList") {
+        set(recordComputerAccess$, identity, connectionId);
+      }
       const grant = response.body;
       const target = operation === "desktop" ? "svc:screen" : "svc:terminal";
       const stream = await session.openStream(target, {

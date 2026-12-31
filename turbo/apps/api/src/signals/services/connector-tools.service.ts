@@ -222,6 +222,7 @@ export const runConnectorTool$ = command(
           prompt: { kind: "okou" },
         },
         signal,
+        request.presentation,
       );
       // Verify an unlisted name before showing a prompt. This is a CLI
       // discovery hint only. The host always enforces the member's grant.
@@ -256,6 +257,7 @@ export const runConnectorTool$ = command(
           },
         },
         signal,
+        request.presentation,
       );
     }
     return ok({

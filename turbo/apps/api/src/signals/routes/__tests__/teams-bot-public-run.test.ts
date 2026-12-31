@@ -1,3 +1,4 @@
+import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/contracts/custom-connectors";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -7,6 +8,7 @@ import {
 import { teamsBotContract } from "@okouai/api-contracts/contracts/teams-bot";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { teamsOauthContract } from "@okouai/api-contracts/contracts/teams-oauth";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test, onTestFinished } from "vitest";
 import {
@@ -32,6 +34,12 @@ import {
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import {
+  createConnectorBddApi,
+  mockOAuthProviderDns,
+} from "./helpers/api-bdd-connectors";
+import { createFirewallApi } from "./helpers/api-bdd-firewall";
+import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -80,12 +88,21 @@ const providerToken = Object.freeze({
   expires_in: 3600,
 });
 const optionalEnvironmentNames = Object.freeze([
+  "MICROSOFT_OAUTH_CLIENT_ID",
+  "MICROSOFT_OAUTH_CLIENT_SECRET",
   "MICROSOFT_TEAMS_BOT_TOKEN_URL",
   "MICROSOFT_TEAMS_GRAPH_TOKEN_URL",
 ]);
 const downloadUrl = "https://release-docs.sharepoint.com/review/download.txt";
 const downloadInfo = "application/vnd.microsoft.teams.file.download.info";
 const sourceLink = "https://release-docs.sharepoint.com/review/spec.png";
+const reference = Object.freeze({
+  name: "spec.png",
+  contentType: "reference",
+  contentUrl: sourceLink,
+});
+const fileToken = "fixture-teams-user-token";
+const standaloneToken = "fixture-microsoft-365-user-token";
 const outgoing = object({
   type: string().optional(),
   text: string().optional(),
@@ -148,7 +165,7 @@ function downloadAttachment(id: string, name: string) {
   return { id, name, contentType: downloadInfo, content: { downloadUrl } };
 }
 
-function teamsInbox() {
+function teamsInbox(fileConsent?: "connected" | "expiring") {
   const installation = teamsConnectFixture();
   const actor = bdd.user({
     userId: installation.userId,
@@ -194,11 +211,16 @@ function teamsInbox() {
     ),
     replies: [] as ReturnType<typeof graphMessage>[],
   };
+  if (fileConsent) {
+    mockOAuthProviderDns(context, ["https://login.microsoftonline.com"]);
+  }
   function mockProvider() {
     setupTeamsConnectTestEnv();
     mockEnv("MICROSOFT_TEAMS_BOT_APP_PASSWORD", "fixture-bot-password");
     mockEnv("MICROSOFT_OAUTH_CLIENT_ID", "teams-fixture-client");
     mockEnv("MICROSOFT_OAUTH_CLIENT_SECRET", "teams-fixture-secret");
+    mockOptionalEnv("MICROSOFT_OAUTH_CLIENT_ID", "teams-fixture-client");
+    mockOptionalEnv("MICROSOFT_OAUTH_CLIENT_SECRET", "teams-fixture-secret");
     mockOptionalEnv("MICROSOFT_TEAMS_BOT_TOKEN_URL", botTokenUrl);
     mockOptionalEnv("MICROSOFT_TEAMS_GRAPH_TOKEN_URL", graphTokenUrl);
     context.mocks.ably.publish.mockResolvedValue(undefined);
@@ -221,12 +243,25 @@ function teamsInbox() {
       ),
       http.post(
         "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-        () => {
+        async ({ request }) => {
+          const form = new URLSearchParams(await request.text());
+          const files = form
+            .get("scope")
+            ?.split(" ")
+            .includes("Files.Read.All");
           const claims = Buffer.from(
             JSON.stringify({ tid: installation.teamsTenantId }),
           ).toString("base64url");
           return HttpResponse.json({
             ...providerToken,
+            ...(files
+              ? {
+                  access_token: fileToken,
+                  refresh_token: "fixture-teams-file-refresh",
+                  scope: "User.Read Files.Read.All",
+                  expires_in: fileConsent === "expiring" ? 30 : 3600,
+                }
+              : {}),
             id_token: `e30.${claims}.provider`,
           });
         },
@@ -430,6 +465,12 @@ function teamsInbox() {
         setupIndependently ? connect(confirm) : undefined,
       ]);
       if (!setupIndependently) {
+        if (fileConsent) {
+          owner.ownsFeatureSwitches();
+          await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+            [FeatureSwitchKey.TeamsFileConnector]: true,
+          });
+        }
         await owner.run(() => {
           return connect(confirm);
         });
@@ -458,6 +499,62 @@ async function canonical(execution: RunnerExecutionInput, actor: ApiTestUser) {
     threadId: threadOf(execution),
     headers: session(actor),
   });
+}
+
+async function connectFileAccount(
+  inbox: ReturnType<typeof teamsInbox>,
+  objectId = inbox.installation.teamsAadObjectId,
+) {
+  server.use(
+    http.post(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+      () => {
+        return HttpResponse.json({
+          access_token: standaloneToken,
+          refresh_token: "fixture-microsoft-365-refresh",
+          expires_in: 3600,
+        });
+      },
+    ),
+    http.get(`${graph}/me`, () => {
+      return HttpResponse.json({
+        id: objectId,
+        userPrincipalName: inbox.installation.teamsUserPrincipalName,
+      });
+    }),
+  );
+  const connectors = createConnectorBddApi(context);
+  const start = await connectors.startOauth(
+    inbox.actor,
+    "microsoft-365",
+    "oauth",
+  );
+  const state = new URL(start.authorizationUrl).searchParams.get("state");
+  if (!state) {
+    throw new Error("Missing Microsoft 365 OAuth state");
+  }
+  const result = await connectors.completeOauthCallbackResult("microsoft-365", {
+    code: "authorized",
+    state,
+  });
+  expect(result.body.status).toBe("success");
+}
+
+function referencedFile(execution: RunnerExecutionInput) {
+  const fileId = /\[ID\] (teams_file_[\w-]+)/u.exec(execution.prompt)?.[1];
+  if (!fileId) {
+    throw new Error("Expected a scoped Teams file ID");
+  }
+  const client = setupApp({
+    context,
+    routes: integrationsTeamsDownloadFileRoutes,
+  })(integrationsTeamsDownloadFileContract);
+  const headers = {
+    authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+  };
+  return () => {
+    return client.download({ headers, query: { file_id: fileId } });
+  };
 }
 
 test(
@@ -601,7 +698,7 @@ test(
   "teams-bot-019 exposes a Graph reference image as a canonical chat file",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const inbox = teamsInbox();
+    const inbox = teamsInbox("connected");
     const fixture = await inbox.entitled();
     const actualImage = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aIGsAAAAASUVORK5CYII=",
@@ -609,7 +706,10 @@ test(
     );
     const files = captureIntegrationInputUploads(context);
     server.use(
-      http.get(`${graph}/shares/:share/driveItem/content`, () => {
+      http.get(`${graph}/shares/:share/driveItem/content`, ({ request }) => {
+        expect(request.headers.get("authorization")).toBe(
+          `Bearer ${fileToken}`,
+        );
         return HttpResponse.redirect(
           "https://release-docs.sharepoint.com/review/image-bytes.png",
           302,
@@ -625,21 +725,15 @@ test(
         },
       ),
     );
-    const execution = await fixture.receive(
-      teamsMessageActivityForTest(inbox.installation, {
-        text: "<at>Nova</at> inspect this plan",
-        replyToId: null,
-        attachments: [
-          {
-            contentType: "reference",
-            contentUrl: sourceLink,
-            name: "spec.png",
-          },
-        ],
-      }),
-    );
+    const message = teamsMessageActivityForTest(inbox.installation, {
+      text: "<at>Nova</at> inspect this plan",
+      replyToId: null,
+      attachments: [reference],
+    });
+    const execution = await fixture.receive(message);
     expect(execution.prompt).toContain("[Web file] spec.png (image/png)");
     expect(execution.prompt).not.toContain(sourceLink);
+    expect(JSON.stringify(execution)).not.toContain(fileToken);
     expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
       "okou teams download-file -h",
     );
@@ -658,8 +752,247 @@ test(
     expect(JSON.stringify(await canonical(execution, inbox.actor))).toContain(
       "https://teams.microsoft.com/l/message/",
     );
+    await complete(execution);
+    server.use(
+      http.get(`${graph}/shares/:share/driveItem/content`, () => {
+        return new HttpResponse(null, { status: 403 });
+      }),
+    );
+    const repeated = await fixture.receive({
+      ...message,
+      id: "another-review",
+    });
+    expect(repeated.prompt).toContain("[Teams file] spec.png");
+    expect(repeated.prompt).not.toContain(fileId);
   },
 );
+
+test.each(["Teams", "Microsoft 365"])(
+  "checks the requesting member's %s consent on every file download from channel history",
+  async (consent) => {
+    const inbox = teamsInbox(consent === "Teams" ? "expiring" : undefined);
+    const earlier = inbox.graphMessage("previous", "Review this file", 1, [
+      reference,
+    ]);
+    earlier.from.user.id = "another-channel-member";
+    inbox.history.channel.push(earlier);
+    const fixture = await inbox.entitled();
+    if (consent === "Microsoft 365") {
+      await connectFileAccount(inbox);
+    }
+    const requests: (string | null)[] = [];
+    const refreshes: string[] = [];
+    let readable = true;
+    server.use(
+      http.post(
+        "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+        async ({ request }) => {
+          const form = new URLSearchParams(await request.text());
+          expect(form.get("grant_type")).toBe("refresh_token");
+          expect(form.get("refresh_token")).toBe("fixture-teams-file-refresh");
+          refreshes.push(form.get("scope") ?? "");
+          return HttpResponse.json({
+            access_token: "renewed-file-token",
+            refresh_token: "rotated-refresh-token",
+            expires_in: 3600,
+            scope: "User.Read https://graph.microsoft.com/Files.Read.All",
+          });
+        },
+      ),
+      http.get(`${graph}/shares/:share/driveItem/content`, ({ request }) => {
+        requests.push(request.headers.get("authorization"));
+        return readable
+          ? HttpResponse.redirect(downloadUrl, 302)
+          : new HttpResponse(null, { status: 403 });
+      }),
+    );
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(inbox.installation, { replyToId: null }),
+    );
+    const download = referencedFile(execution);
+    const allowed = await accept(download(), [302]);
+    expect(allowed.headers.get("location")).toBe(downloadUrl);
+    readable = false;
+    const denied = await accept(download(), [404]);
+    expect(denied.headers.get("location")).toBeNull();
+    const [custom] = await createConnectorBddApi(context).listCustomConnectors(
+      inbox.actor,
+    );
+    const managed = consent === "Teams";
+    const access = createChatConnectorAccessApi(context);
+    if (managed) {
+      if (
+        !custom ||
+        !isIntegrationManagedCustomConnector(custom) ||
+        !custom.connectedAccountId
+      ) {
+        throw new Error("Missing managed Teams account");
+      }
+      expect(custom).toMatchObject({ slug: "_teams-files", connected: true });
+      const selection = {
+        target: { kind: "custom" as const, customConnectorId: custom.id },
+        connectionId: custom.connectedAccountId,
+      };
+      await access.setPolicy(inbox.actor, selection, false);
+      await accept(download(), [404]);
+      await access.setPolicy(inbox.actor, selection, true);
+    }
+    await access.applyPermissions(inbox.actor, {
+      target: managed
+        ? { kind: "custom", customConnectorId: custom?.id ?? "" }
+        : { kind: "builtin", connectorSlug: "microsoft-365" },
+      mode: "replace",
+      grants: [
+        {
+          permission: managed ? "Files.Read.All" : "Files.ReadWrite.All",
+          action: "deny",
+        },
+      ],
+    });
+    await accept(download(), [404]);
+    const expected = managed ? "renewed-file-token" : standaloneToken;
+    expect(requests).toStrictEqual([
+      `Bearer ${expected}`,
+      `Bearer ${expected}`,
+    ]);
+    expect(refreshes).toStrictEqual(
+      consent === "Teams"
+        ? ["openid profile email User.Read offline_access Files.Read.All"]
+        : [],
+    );
+  },
+);
+
+test.each(["User.Read", "User.Read Files.Read.All Files.ReadWrite.All"])(
+  "requires new Teams consent when refresh returns %s even with a separate Microsoft 365 account",
+  async (scope) => {
+    const inbox = teamsInbox("expiring");
+    const earlier = inbox.graphMessage("previous", "Review this file", 1, [
+      reference,
+    ]);
+    earlier.from.user.id = "another-channel-member";
+    inbox.history.channel.push(earlier);
+    const fixture = await inbox.entitled();
+    await connectFileAccount(inbox);
+    const requests: string[] = [];
+    server.use(
+      http.post(
+        "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+        () => {
+          return HttpResponse.json({
+            access_token: "unusable-file-token",
+            expires_in: 3600,
+            scope,
+          });
+        },
+      ),
+      http.get(`${graph}/shares/:share/driveItem/content`, ({ request }) => {
+        requests.push(request.url);
+        return HttpResponse.redirect(downloadUrl, 302);
+      }),
+    );
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(inbox.installation, { replyToId: null }),
+    );
+    const download = referencedFile(execution);
+    await accept(download(), [404]);
+    expect(requests).toStrictEqual([]);
+    const status = await inbox.ready();
+    expect(status.isConnected).toBeTruthy();
+    expect(status.connectUrl).toBeTruthy();
+  },
+);
+
+test("uses the managed Teams firewall for a run refresh without a Microsoft 365 credential", async () => {
+  const inbox = teamsInbox("connected");
+  const fixture = await inbox.entitled();
+  const execution = await fixture.receive(
+    teamsMessageActivityForTest(inbox.installation, { replyToId: null }),
+  );
+  expect(
+    execution.secretConnectorMetadataMap?.MICROSOFT_365_TOKEN,
+  ).toBeUndefined();
+  const [custom] = await createConnectorBddApi(context).listCustomConnectors(
+    inbox.actor,
+  );
+  const entry = execution.firewalls?.find((item) => {
+    return item.kind === "inline" && item.customConnectorId === custom?.id;
+  });
+  if (!custom || entry?.kind !== "inline") {
+    throw new Error("Expected a managed Teams file firewall");
+  }
+  const [api] = entry.firewall.apis;
+  if (!api?.id) {
+    throw new Error("Missing Teams file API");
+  }
+  expect(api).toMatchObject({
+    base: "https://graph.microsoft.com/v1.0/shares/",
+    permissions: [
+      { name: "Files.Read.All", rules: ["GET /{shareId}/driveItem/content"] },
+    ],
+  });
+  const refreshes: (string | null)[] = [];
+  server.use(
+    http.post(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+      async ({ request }) => {
+        const form = new URLSearchParams(await request.text());
+        refreshes.push(form.get("scope"));
+        return HttpResponse.json({
+          access_token: "runner-file-token",
+          refresh_token: "rotated-refresh-token",
+          expires_in: 3600,
+          scope: "User.Read Files.Read.All",
+        });
+      },
+    ),
+  );
+  const response = await createFirewallApi(context).requestFirewallAuth(
+    { authorization: `Bearer ${execution.firewallToken}` },
+    {
+      authHeaders: api.auth.headers ?? {},
+      matchedFirewall: {
+        name: entry.firewall.name,
+        apiId: api.id,
+        customConnectorId: custom.id,
+        ...(entry.sourceId ? { sourceId: entry.sourceId } : {}),
+        routingVariables: {},
+      },
+      ...(api.networkIntent ? { networkIntent: api.networkIntent } : {}),
+      forceRefresh: true,
+    },
+    [200],
+  );
+  expect(response.body).toMatchObject({
+    headers: { Authorization: "Bearer runner-file-token" },
+  });
+  expect(refreshes).toStrictEqual([
+    "openid profile email User.Read offline_access Files.Read.All",
+  ]);
+});
+
+test("keeps a reference unavailable without a matching Microsoft 365 identity", async () => {
+  const inbox = teamsInbox();
+  const fixture = await inbox.entitled();
+  const requests: string[] = [];
+  server.use(
+    http.get(`${graph}/shares/:share/driveItem/content`, ({ request }) => {
+      requests.push(request.url);
+      return new HttpResponse(null, { status: 404 });
+    }),
+  );
+  const execution = await fixture.receive(
+    teamsMessageActivityForTest(inbox.installation, {
+      attachments: [reference],
+    }),
+  );
+  expect(execution.prompt).toContain("[Teams file] spec.png");
+  const download = referencedFile(execution);
+  await accept(download(), [404]);
+  await connectFileAccount(inbox, "different-object-id");
+  await accept(download(), [404]);
+  expect(requests).toStrictEqual([]);
+});
 
 test(
   "teams-bot-020 links a personal prompt back to the Teams bot chat",

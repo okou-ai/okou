@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_reset_unknown">Le résultat de la réinitialisation initiale reste à confirmer.</string>
+    <string name="recovery_reset_retry">Vérifier la réinitialisation initiale</string>
+    <string name="recovery_checking_reset">Vérification de la demande initiale…</string>
+    <string name="recovery_no_credit">Aucun crédit disponible lors de la dernière réinitialisation.</string>
+    <string name="recovery_account">Compte du modèle</string>
+    <string name="recovery_reset_time">Réinitialisation de l’utilisation</string>
+    <string name="recovery_reset_title">Réinitialiser l’utilisation</string>
+</resources>

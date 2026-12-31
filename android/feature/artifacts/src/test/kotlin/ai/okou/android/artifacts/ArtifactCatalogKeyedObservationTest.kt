@@ -42,9 +42,7 @@ class ArtifactCatalogKeyedObservationTest {
     private val qImages = Query(ArtifactFilter.Images)
     private val pDenied = ArtifactProblem.Denied
     private val pMissing = ArtifactProblem.Missing
-    private val pUnavail = ArtifactProblem.Unavailable
     private val fDenied = ArtifactCatalogFailure.Denied
-    private val fMissing = ArtifactCatalogFailure.Missing
     private val fUnavail = ArtifactCatalogFailure.ChatUnavailable
 
     private fun LatchGate.awaitEntered() =
@@ -67,7 +65,6 @@ class ArtifactCatalogKeyedObservationTest {
         val model: ArtifactCatalogModel,
         val owners: ArtifactCatalogOwners,
         val unavailable: MutableStateFlow<Set<String>>,
-        val catalogRequests: CopyOnWriteArrayList<String>,
         val detailRequests: CopyOnWriteArrayList<String>,
     ) {
         inline fun runStep(action: () -> Unit) {
@@ -113,24 +110,8 @@ class ArtifactCatalogKeyedObservationTest {
                 it.page != null && it.reading == null && (!clear || it.failedRead == null)
             }
 
-        suspend fun awaitFailure(
-            query: Query,
-            failure: ArtifactCatalogFailure,
-            settled: Boolean = false,
-        ) {
-            val _ =
-                model.observeCatalog(query).first {
-                    it.failedRead == failure && (!settled || it.reading == null)
-                }
-        }
-
-        suspend fun reenterFailure(query: Query, failure: ArtifactCatalogFailure) {
-            reenter(query)
-            awaitFailure(query, failure)
-        }
-
         suspend fun switchCatalog(query: Query, clear: Boolean = false): ArtifactCatalogState {
-            model.query(query, debounce = false)
+            model.query(query)
             return awaitCatalog(query, clear)
         }
 
@@ -190,9 +171,6 @@ class ArtifactCatalogKeyedObservationTest {
         initialUnavailable: Set<String> = emptySet(),
         catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
         snapshotClock: TimeSource = MemorySnapshotClock,
-        catalogParam: String = "chatThreadId",
-        catalogFallback: String = "all",
-        catalogStatus: (String?) -> Int = { 200 },
         fileSource: ((String) -> String?)? = null,
         defaultBytes: String? = "# Content",
         gates: List<LatchGate> = emptyList(),
@@ -200,7 +178,6 @@ class ArtifactCatalogKeyedObservationTest {
         block: suspend CatalogHarness.() -> Unit,
     ) {
         val unavailable = MutableStateFlow(initialUnavailable)
-        val catalogRequests = CopyOnWriteArrayList<String>()
         val detailRequests = CopyOnWriteArrayList<String>()
         withArtifactCatalogModel(
             catalogChanges = catalogChanges,
@@ -210,22 +187,12 @@ class ArtifactCatalogKeyedObservationTest {
                 api.commandResponse = { request ->
                     val url = checkNotNull(request.requestUrl)
                     val path = url.encodedPath
-                    if (path == "/api/artifacts/catalog") {
-                        catalogRequests += url.queryParameter(catalogParam) ?: catalogFallback
-                    } else if (path.startsWith("/api/artifacts/catalog/")) {
+                    if (path.startsWith("/api/artifacts/catalog/")) {
                         detailRequests += path.removePrefix("/api/artifacts/catalog/")
                     }
                     val custom = if (routes != null) api.routes(url, path) else null
                     custom
                         ?: when {
-                            path == "/api/artifacts/catalog" -> {
-                                val key = url.queryParameter(catalogParam)
-                                val status = catalogStatus(key)
-                                if (status != 200) MockResponse().setResponseCode(status)
-                                else
-                                    singleArtifactCatalogJson("art-${key ?: catalogFallback}")
-                                        .toJsonResponse()
-                            }
                             fileSource != null && path.startsWith("/api/artifacts/catalog/") -> {
                                 val id = path.removePrefix("/api/artifacts/catalog/")
                                 api.server.fileDetailResponse(id, sourceChatId = fileSource(id))
@@ -237,6 +204,10 @@ class ArtifactCatalogKeyedObservationTest {
                 }
             },
         ) { api, model, owners ->
+            api.installDirectory(
+                directoryFile(chatA, "art-$chatA"),
+                directoryFile(chatB, "art-$chatB"),
+            )
             try {
                 CatalogHarness(
                         this,
@@ -244,7 +215,6 @@ class ArtifactCatalogKeyedObservationTest {
                         model,
                         owners,
                         unavailable,
-                        catalogRequests,
                         detailRequests,
                     )
                     .block()
@@ -278,78 +248,6 @@ class ArtifactCatalogKeyedObservationTest {
     private fun ArtifactCatalogState.itemIds() = page?.items?.map { it.id }
 
     private fun ArtifactPreviewState?.textContent() = (this?.content as? ArtifactContent.Text)?.text
-
-    @Test
-    fun concurrentObserversRetainInactiveResourcesAndDoNotMutateLruOrder(): Unit =
-        withKeyedCatalog(
-            catalogFallback = "workspace",
-            fileSource = { chatA },
-            routes = { _, path ->
-                if (path.endsWith("/relations/communications")) {
-                    """{"items":[{"threadId":"$chatB","title":"Related to $path","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}"""
-                        .toJsonResponse()
-                } else null
-            },
-        ) {
-            val ids = (1..9).map { "10000000-1000-4000-8000-" + it.toString().padStart(12, '0') }
-            val queries = ids.map { Query(chatThreadId = it) }
-            openCatalog(queries[0])
-            for (i in 1..7) switchCatalog(queries[i])
-
-            val beforeCatalog = catalogRequests.size
-            assertEquals(listOf("art-${ids[0]}"), catalog(queries[0]).itemIds())
-            withCollectors {
-                val _ = collect(model.observeCatalog(queries[0]))
-                runCurrent()
-            }
-            assertEquals(beforeCatalog, catalogRequests.size)
-
-            switchCatalog(queries[8])
-            assertNull(catalog(queries[0]).catalog)
-            assertNotNull(catalog(queries[1]).catalog)
-
-            for (id in listOf("doc-1", "doc-2", "doc-3")) selectText(id)
-            val beforePreview = detailRequests.size
-            assertNotNull(preview("doc-1")?.content)
-            withCollectors {
-                val _ = collect(model.observePreview("doc-1"))
-                runCurrent()
-            }
-            assertEquals(beforePreview, detailRequests.size)
-
-            selectText("doc-4")
-            assertNull(preview("doc-1"))
-            for (id in listOf("doc-2", "doc-3", "doc-4")) assertNotNull(id, preview(id)?.content)
-
-            model.relatedWorkflowIds(chatA, setOf("referenced-workflow"))
-            model.query(qA, debounce = false)
-            model.observeCatalog(qA).first {
-                it.page != null &&
-                    it.reading == null &&
-                    it.relatedChats.confirmed != null &&
-                    !it.relatedChats.checking &&
-                    it.workflows.confirmed != null &&
-                    !it.workflows.checking
-            }
-
-            withCollectors {
-                val observedA = collect(model.observeCatalog(qA))
-                val beforeSwitch = catalogRequests.size
-                runStep { switchCatalog(qB) }
-                val inactiveA = observedA.last()
-                assertEquals(qA, inactiveA.query)
-                assertEquals(listOf("art-$chatA"), inactiveA.itemIds())
-                assertNotNull(inactiveA.relatedChats.confirmed)
-                assertNotNull(inactiveA.workflows.confirmed)
-                assertNull(inactiveA.reading)
-                assertEquals(beforeSwitch + 1, catalogRequests.size)
-
-                runStep { model.relatedWorkflowIds(chatA, emptySet()) }
-                assertNull(observedA.last().workflows.confirmed)
-                assertNull(catalog(qA).workflows.confirmed)
-            }
-            model.setActive(false)
-        }
 
     @Test
     fun inactiveChatRevocationEvictsAffectedCatalogAndPreviewsWhileRetainingOtherChats() {
@@ -428,7 +326,7 @@ class ArtifactCatalogKeyedObservationTest {
 
     @Test
     fun workspaceDenialNotifiesAllMountedAndResubscribedObserversAndClearResets() =
-        withKeyedCatalog(catalogParam = "kind", fileSource = { null }, defaultBytes = "content") {
+        withKeyedCatalog(fileSource = { null }, defaultBytes = "content") {
             openCatalog(qAll)
             selectText("art-all")
             switchCatalog(qFiles)
@@ -472,148 +370,9 @@ class ArtifactCatalogKeyedObservationTest {
         }
 
     @Test
-    fun catalogObserverIgnoresPreviewAndSaveMutations() {
-        val checklistId = "art-checklist"
-        val summaryId = "art-summary"
-        val checklistBody = "# Release checklist\n- Verify tests\n"
-        val ref = "checklist1.md"
-        withKeyedCatalog(
-            defaultBytes = "Summary body",
-            routes = { _, path ->
-                val bytesUrl = server.url("/artifact-bytes/$checklistId").toString()
-                when (path) {
-                    "/api/artifacts/catalog" ->
-                        singleArtifactCatalogJson(checklistId).toJsonResponse()
-                    "/api/artifacts/catalog/$checklistId" ->
-                        server.fileDetailResponse(
-                            checklistId,
-                            "Release checklist",
-                            filename = "checklist.md",
-                            fileUrl = "/artifacts/$ref",
-                        )
-                    "/api/artifact-references/$ref" ->
-                        """{"artifactId":"$checklistId","url":"$bytesUrl","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":true,"filename":"checklist.md","contentType":"text/markdown","target":{"kind":"file","id":"$checklistId"}}"""
-                            .toJsonResponse()
-                    "/api/artifact-references/$ref/download" ->
-                        """{"kind":"file","filename":"checklist.md","contentType":"text/markdown","url":"$bytesUrl"}"""
-                            .toJsonResponse()
-                    "/api/artifacts/catalog/$summaryId" ->
-                        server.fileDetailResponse(summaryId, "Summary")
-                    "/artifact-bytes/$checklistId" -> MockResponse().setBody(checklistBody)
-                    else -> null
-                }
-            },
-        ) {
-            openCatalog(qAll)
-            withCollectors {
-                val emissions = collect(model.observeCatalog(qAll))
-                runCurrent()
-                val baseline = emissions.size
-
-                val saved = ByteArrayOutputStream()
-                selectText(checklistId)
-                model.save(checklistId) { saved }
-                model.saveResult.first { it == (checklistId to ArtifactSaveResult.Saved) }
-                assertEquals(checklistBody, saved.toString(Charsets.UTF_8.name()))
-                runStep { selectText(summaryId) }
-                assertEquals(baseline, emissions.size)
-            }
-            model.setActive(false)
-        }
-    }
-
-    @Test
-    fun reselectingSamePreviewInAnotherChatUpdatesSourceContextAndReloadsAfterEviction() =
-        withKeyedCatalog(fileSource = { null }, defaultBytes = "Shared body") {
-            model.setActive(true, showCatalog = false)
-            selectText("art-shared", chatA)
-
-            model.select("art-shared", sourceChatId = chatB)
-            setUnavailable(chatA)
-            assertProblem("art-shared", null)
-            assertNotNull(preview("art-shared")?.content)
-
-            setUnavailable(chatA, chatB)
-            assertMissing("art-shared")
-
-            assertNull(selectText("art-shared", "chat-c")?.problem)
-            model.setActive(false)
-        }
-
-    @Test
-    fun evictedChatSequenceBlocksNeighborReadsAndPreservesMissingAcrossResubscription(): Unit =
-        withKeyedCatalog(
-            catalogParam = "cursor",
-            catalogFallback = "",
-            fileSource = { if (it == "art-b") chatB else chatA },
-            defaultBytes = "content",
-            routes = { _, path ->
-                when (path) {
-                    "/api/artifacts/catalog" -> singleArtifactCatalogJson("seq-3").toJsonResponse()
-                    "/api/artifacts/catalog/art-fail" -> MockResponse().setResponseCode(400)
-                    else -> null
-                }
-            },
-        ) {
-            val firstItem = Item("seq-1", "Seq 1", Kind.File, null)
-            val secondItem = Item("seq-2", "Seq 2", Kind.File, null)
-            val entry = ArtifactPreviewEntry("seq-1", "Seq 1", item = firstItem)
-            val entries = listOf(entry, ArtifactPreviewEntry("seq-2", "Seq 2", item = secondItem))
-            val visit = ArtifactPreviewVisit(chatA, entries, 0, query = qA, cursor = "page-2")
-            model.setActive(true, showCatalog = false)
-            model.showArtifactVisit(visit)
-            model.select("seq-1", firstItem, chatA)
-            model.awaitContent<ArtifactContent.Text>("seq-1")
-            model.previewStore.prepareNeighbors(visit, 0, ready = true)
-            model.awaitContent<ArtifactContent.Text>("seq-2")
-
-            withCollectors {
-                val seq2 = collect(model.observePreview("seq-2"))
-                setUnavailable(chatA)
-                assertProblem("seq-1", pMissing)
-                assertNull(seq2.last())
-
-                val dBefore = detailRequests.size
-                val cBefore = catalogRequests.size
-                model.previewStore.prepareNeighbors(visit, 0, ready = true)
-                model.previewStore.loadPreviewEdge(visit)
-                selectAndRun("seq-2", chatA, secondItem)
-                assertEquals(dBefore, detailRequests.size)
-                assertEquals(cBefore, catalogRequests.size)
-                assertEquals(pMissing, seq2.last()?.problem)
-            }
-
-            setUnavailable()
-            model.showArtifactVisit(null)
-            selectText("art-unsub", chatA)
-            model.select("art-fail", Item("art-fail", "Fail", Kind.File, null), chatA)
-            model.awaitProblem("art-fail", pUnavail)
-
-            withCollectors {
-                val failed = collect(model.observePreview("art-fail"))
-                runCurrent()
-                assertEquals(pUnavail, failed.last()?.problem)
-
-                setUnavailable(chatA)
-                assertNull(preview("art-unsub"))
-                assertEquals(pMissing, failed.last()?.problem)
-                assertNull(failed.last()?.item)
-
-                val before = detailCount("art-unsub")
-                selectAndRun("art-unsub", chatA)
-                assertProblem("art-unsub", pMissing)
-                assertEquals(before, detailCount("art-unsub"))
-
-                setUnavailable()
-                selectText("art-unsub", chatA, clear = true)
-            }
-            model.setActive(false)
-        }
-
-    @Test
     fun reenteringHubOnDifferentFilterClearsExpiredPreviousCatalogForMountedObserver() {
         val clock = TestTimeSource()
-        withKeyedCatalog(snapshotClock = clock, catalogParam = "kind") {
+        withKeyedCatalog(snapshotClock = clock) {
             openCatalog(qAll)
             model.setActive(false)
             clock += 10.minutes
@@ -623,83 +382,6 @@ class ArtifactCatalogKeyedObservationTest {
                 assertNull(allStates.last().catalog)
             }
             model.setActive(false)
-        }
-    }
-
-    @Test
-    fun successfulCatalogReadReconcilesMountedDeniedAndMissingObservers() {
-        val personalStatus = AtomicInteger(200)
-        withKeyedCatalog(
-            catalogStatus = { if (it == chatA) personalStatus.get() else 200 },
-            fileSource = { if (it == "art-project") chatB else chatA },
-        ) {
-            openCatalog(qA)
-            selectText("art-personal", chatA)
-            model.select(null)
-
-            withCollectors {
-                val prevA = collect(model.observePreview("art-personal"))
-                runCurrent()
-                personalStatus.set(404)
-                runStep { reenterFailure(qA, fMissing) }
-                assertNull(prevA.last())
-
-                personalStatus.set(200)
-                reenter(qA)
-                runStep { awaitCatalog(qA, clear = true) }
-                assertNull(prevA.last())
-            }
-
-            selectText("art-project", chatB)
-            model.select(null)
-            setUnavailable(chatA)
-
-            withCollectors {
-                val qAStates = collect(model.observeCatalog(qA))
-                val qAllStates = collect(model.observeCatalog(qAll))
-                val prevB = collect(model.observePreview("art-project"))
-                runCurrent()
-                denyWorkspace()
-                assertEquals(fDenied, qAStates.last().failedRead)
-                assertEquals(fDenied, qAllStates.last().failedRead)
-                assertEquals(pDenied, prevB.last()?.problem)
-
-                runStep { switchCatalog(qB, clear = true) }
-                assertEquals(fUnavail, qAStates.last().failedRead)
-                assertNull(qAllStates.last().failedRead)
-                assertNull(prevB.last())
-            }
-            model.setActive(false)
-        }
-    }
-
-    @Test
-    fun chatRevalidationClearsBothMissingAndSharedDenialAfterSwitchingChats() {
-        val personalStatus = AtomicInteger(404)
-        withKeyedCatalog(
-            catalogStatus = {
-                when (it) {
-                    chatA -> personalStatus.get()
-                    null -> 403
-                    else -> 200
-                }
-            },
-        ) {
-            val directory = model.directory().also { owners.put("directory", it) }
-            model.setActive(true, qA)
-            awaitFailure(qA, fMissing)
-            directory.setActive(true)
-            awaitFailure(qA, fDenied)
-
-            personalStatus.set(200)
-            reenter(qA)
-            awaitCatalog(qA, clear = true)
-            switchCatalog(qB, clear = true)
-
-            val recovered = catalog(qA)
-            assertNull(recovered.failedRead)
-            assertEquals(listOf("art-$chatA"), recovered.itemIds())
-            assertEquals(fDenied, directory.observeCatalog(qAll).value.failedRead)
         }
     }
 
@@ -891,11 +573,9 @@ class ArtifactCatalogKeyedObservationTest {
         }
 
     @Test
-    fun sameIdReselectToUnavailableChatFailsClosedAndCatalogMissingDoesNotMaskDirectPreview() {
-        val personalStatus = AtomicInteger(200)
+    fun sameIdReselectToUnavailableChatFailsClosedAndReleasesAfterRecovery() {
         withKeyedCatalog(
             initialUnavailable = setOf(chatA),
-            catalogStatus = { if (it == chatA) personalStatus.get() else 200 },
             fileSource = { if (it == "art-shared") null else chatA },
             routes = { _, path ->
                 if (path == "/api/artifacts/catalog/art-personal") {
@@ -932,10 +612,6 @@ class ArtifactCatalogKeyedObservationTest {
             awaitCatalog(qA)
             selectText("art-personal", chatA)
             model.select(null)
-
-            personalStatus.set(404)
-            reenterFailure(qA, fMissing)
-            assertNull(preview("art-personal"))
 
             val actual = selectText("art-personal", chatA, clear = true)?.info?.item?.title
             assertEquals("Personal File", actual)
@@ -1039,8 +715,6 @@ class ArtifactCatalogKeyedObservationTest {
             defaultBytes = null,
             routes = { _, path ->
                 when {
-                    path == "/api/artifacts/catalog" ->
-                        singleArtifactCatalogJson("art-hidden-file").toJsonResponse()
                     path == "/api/artifacts/catalog/art-hidden-file" ->
                         server.fileDetailResponse("art-hidden-file", "Hidden File", chatA)
                     path == "/api/artifacts/catalog/$siteId" ->
@@ -1094,89 +768,12 @@ class ArtifactCatalogKeyedObservationTest {
     }
 
     @Test
-    fun offMainPdfReleaseDispatchesToMainAndClearedModelIgnoresLateRelease() {
-        val pdfId = "10000000-1000-4000-8000-000000000109"
-        withKeyedCatalog(
-            defaultBytes = "%PDF-1.7 off-main",
-            routes = { _, path ->
-                if (path == "/api/artifacts/catalog/$pdfId") {
-                    server.fileDetailResponse(
-                        pdfId,
-                        "Off-main PDF",
-                        chatA,
-                        "/artifact-bytes/off-main.pdf",
-                        "off-main.pdf",
-                        "application/pdf",
-                        fileId = "file-off-main-1",
-                        size = 64,
-                    )
-                } else null
-            },
-        ) {
-            model.setActive(true, showCatalog = false)
-            val mainThread = Thread.currentThread()
-            var sawPdf = false
-            var clearThread: Thread? = null
-            val previewFlow = model.observePreview(pdfId)
-            val observer =
-                scope.launch(Dispatchers.Unconfined) {
-                    previewFlow.collect { state ->
-                        if (state?.content is ArtifactContent.Pdf) sawPdf = true
-                        else if (sawPdf && state?.content == null && clearThread == null) {
-                            clearThread = Thread.currentThread()
-                        }
-                    }
-                }
-            try {
-                model.select(pdfId, Item(pdfId, "Off-main PDF", Kind.Pdf, null))
-                val firstSrc =
-                    (model.awaitContent<ArtifactContent.Pdf>(pdfId).content as ArtifactContent.Pdf)
-                        .source
-                val offMainPin = checkNotNull(firstSrc.pin())
-                runStep { model.pause() }
-                assertSame(firstSrc, (previewFlow.value?.content as? ArtifactContent.Pdf)?.source)
-
-                var closeThread: Thread? = null
-                withContext(Dispatchers.IO) {
-                    closeThread = Thread.currentThread()
-                    offMainPin.close()
-                }
-                runCurrent()
-                assertNotSame(mainThread, closeThread)
-                assertSame(mainThread, clearThread)
-                assertAllNull(previewFlow.value?.content, previewFlow.value?.readStartedAt)
-
-                model.resume()
-                val secondSrc =
-                    (model.awaitContent<ArtifactContent.Pdf>(pdfId).content as ArtifactContent.Pdf)
-                        .source
-                val latePin = checkNotNull(secondSrc.pin())
-                owners.clear()
-                withContext(Dispatchers.IO) { latePin.close() }
-                runCurrent()
-                assertNull(previewFlow.value)
-            } finally {
-                observer.cancel()
-            }
-        }
-    }
-
-    @Test
     fun evictedSelectedPreviewRecoversOnResumeAndSameIdReselectWhileUnavailableChatStaysFailClosed() {
-        val personalStatus = AtomicInteger(200)
-        val allStatus = AtomicInteger(200)
         val gateRenew = AtomicBoolean(false)
         val changes = MutableSharedFlow<ArtifactCatalogChanges>(extraBufferCapacity = 4)
         val renewGate = LatchGate()
         withKeyedCatalog(
             catalogChanges = changes,
-            catalogStatus = {
-                when (it) {
-                    chatA -> personalStatus.get()
-                    null -> allStatus.get()
-                    else -> 200
-                }
-            },
             fileSource = { if (it == "art-project") chatB else chatA },
             defaultBytes = "# Body",
             gates = listOf(renewGate),
@@ -1225,15 +822,6 @@ class ArtifactCatalogKeyedObservationTest {
             switchCatalog(qB, clear = true)
             switchCatalog(qA)
             selectText("art-personal", chatA, clear = true)
-            personalStatus.set(404)
-            reenterFailure(qA, fMissing)
-            assertProblem("art-personal", pMissing)
-            reopenText("art-personal", chatA)
-            reenterFailure(qA, fMissing)
-            assertProblem("art-personal", pMissing)
-            personalStatus.set(200)
-            resumeText("art-personal")
-            awaitCatalog(qA, clear = true)
 
             val deniedItem = Item("art-denied", "Denied Doc", Kind.File, null)
             model.select("art-denied", deniedItem, chatA)
@@ -1254,16 +842,12 @@ class ArtifactCatalogKeyedObservationTest {
             switchCatalog(qAll)
             selectText("art-personal", clear = true)
             setUnavailable(chatA)
-            allStatus.set(403)
             denyWorkspace()
             val duringDenial = detailCount("art-personal")
-            pauseResume()
-            awaitFailure(qAll, fDenied, settled = true)
             selectAndRun("art-personal")
             assertEquals(duringDenial, detailCount("art-personal"))
             assertProblem("art-personal", pDenied)
 
-            allStatus.set(200)
             pauseResume()
             runStep { awaitCatalog(qAll, clear = true) }
             assertEquals(duringDenial, detailCount("art-personal"))
@@ -1298,57 +882,6 @@ class ArtifactCatalogKeyedObservationTest {
             renewGate.release.signalAndAwait { assertNull(inFlight.await()) }
             runCurrent()
             assertMissing("art-video")
-            model.setActive(false)
-        }
-    }
-
-    @Test
-    fun hostedWebMetadataDoesNotEvictCachedTextDocumentsWhileFourthDocumentStillEvictsLru() {
-        val siteId = "10000000-1000-4000-8000-000000000301"
-        val slidesId = "10000000-1000-4000-8000-000000000302"
-        val bySlug = mapOf("site-one" to siteId, "slides-two" to slidesId)
-        withKeyedCatalog(
-            fileSource = { chatA },
-            routes = { _, path ->
-                when {
-                    path.startsWith("/artifact-bytes/") ->
-                        MockResponse().setBody(path.substringAfterLast('/'))
-                    path == "/api/artifacts/catalog/$siteId" ->
-                        websiteDetail(siteId, "Site One", "site-one", chatA)
-                    path == "/api/artifacts/catalog/$slidesId" ->
-                        websiteDetail(
-                            slidesId,
-                            "Slides Two",
-                            "slides-two",
-                            chatA,
-                            kind = "presentation",
-                        )
-                    else -> siteMetaRoute(path, bySlug)
-                }
-            },
-        ) {
-            model.setActive(true, showCatalog = false)
-            for (id in listOf("doc-1", "doc-2", "doc-3")) selectText(id, chatA)
-
-            model.select(siteId, sourceChatId = chatA)
-            val siteSrc =
-                checkNotNull(model.awaitContent<ArtifactContent.HostedWeb>(siteId).linkSource)
-            model.select(slidesId, sourceChatId = chatA)
-            model.awaitContent<ArtifactContent.HostedWeb>(slidesId)
-            val siteEditor = readyEditor(siteSrc)
-
-            // Inspect retained entries synchronously, before the dispatched reload can finish.
-            model.select("doc-1", sourceChatId = chatA)
-            assertEquals("doc-1", preview("doc-1").textContent())
-            assertEquals("doc-2", preview("doc-2").textContent())
-            selectText("doc-4", chatA)
-            assertEquals("doc-1", preview("doc-1").textContent())
-            model.select("doc-2", sourceChatId = chatA)
-            assertNull(preview("doc-2").textContent())
-            assertEquals("doc-2", model.awaitContent<ArtifactContent.Text>("doc-2").textContent())
-
-            setUnavailable(chatA)
-            assertEditorEvicted(siteEditor, siteSrc)
             model.setActive(false)
         }
     }

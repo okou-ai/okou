@@ -51,9 +51,9 @@ import { now, nowDate } from "../../lib/time";
 import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
 import {
   deleteS3Objects,
-  downloadS3Buffer,
+  downloadS3BufferResult$,
   listS3ObjectsPage,
-  putImmutableS3Object,
+  putImmutableS3Object$,
   type S3Object,
   type S3DownloadFailureDiagnostics,
 } from "../external/s3";
@@ -638,7 +638,7 @@ interface ArchivePrefix {
 
 const downloadArchivePrefix$ = command(
   async (
-    { get },
+    { set },
     bucket: string,
     candidate: SnapshotCandidate,
     signal: AbortSignal,
@@ -654,23 +654,26 @@ const downloadArchivePrefix$ = command(
     if (head.kind === "initial") {
       return { kind: "ready", prefix: null };
     }
-    let diagnostics: S3DownloadFailureDiagnostics | undefined;
-    const downloaded = await settle(
-      get(
-        downloadS3Buffer(bucket, head.source.objectKey, {
-          signal,
-          onFailure: (failure) => {
-            diagnostics = failure;
-          },
-        }),
+    const attempt = await settle(
+      set(
+        downloadS3BufferResult$,
+        { bucket, key: head.source.objectKey },
+        signal,
       ),
       signal,
     );
+    // Resolving the storage client can fail before a provider stage starts.
+    const downloaded = attempt.ok
+      ? attempt.value
+      : { ...attempt, diagnostics: undefined };
     if (!downloaded.ok) {
       return {
         kind: "skipped",
         reason: "unreadable",
-        downloadFailure: snapshotDownloadFailure(downloaded.error, diagnostics),
+        downloadFailure: snapshotDownloadFailure(
+          downloaded.error,
+          downloaded.diagnostics,
+        ),
       };
     }
     return {
@@ -862,17 +865,16 @@ const archiveThread$ = command(async function archiveThread(
     source?.objectKey !== objectKey &&
     existingObjectReference === undefined
   ) {
-    await get(
-      putImmutableS3Object(
+    await set(
+      putImmutableS3Object$,
+      {
         bucket,
-        objectKey,
-        compressed,
-        ARCHIVE_CONTENT_TYPE,
-        {
-          signal,
-          contentEncoding: ARCHIVE_CONTENT_ENCODING,
-        },
-      ),
+        key: objectKey,
+        body: compressed,
+        contentType: ARCHIVE_CONTENT_TYPE,
+        contentEncoding: ARCHIVE_CONTENT_ENCODING,
+      },
+      signal,
     );
   }
   signal.throwIfAborted();

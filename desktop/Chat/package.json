@@ -1,7 +1,7 @@
 {
-  "name": "okou-chat",
-  "productName": "Okou Chat",
+  "name": "okou-desktop",
+  "productName": "Okou",
   "version": "1.0.0",
   "private": true,
-  "main": "main.cjs"
+  "main": "host.cjs"
 }

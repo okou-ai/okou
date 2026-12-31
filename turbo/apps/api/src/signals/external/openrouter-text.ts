@@ -9,7 +9,7 @@ import { deadlineAfter } from "../../lib/time";
 import { providerTransportReason } from "./provider-transport";
 import { readForbiddenDiagnostics } from "./openrouter-forbidden";
 import {
-  OPENROUTER_TEXT_MODEL,
+  auxiliaryModelOptions,
   openRouterChatRequest,
   mediaPart,
   parseChatCompletion,
@@ -152,9 +152,8 @@ export async function generateOpenRouterTextResult(
     signal,
     options?.timeoutMs,
   );
-  const lite = model === OPENROUTER_TEXT_MODEL;
   const bodyJson = JSON.stringify({
-    model,
+    ...auxiliaryModelOptions(model, options?.temperature ?? 0.3),
     messages: messages.map((message) => {
       if (message.role !== "user" || !message.media?.length) {
         return { role: message.role, content: message.content };
@@ -168,8 +167,6 @@ export async function generateOpenRouterTextResult(
       };
     }),
     max_tokens: maxTokens,
-    reasoning: { effort: lite ? "minimal" : "low", exclude: true },
-    ...(lite ? { temperature: options?.temperature ?? 0.3 } : {}),
     ...(options?.responseJsonSchema
       ? {
           response_format: {

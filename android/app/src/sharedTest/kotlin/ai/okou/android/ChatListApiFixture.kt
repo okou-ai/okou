@@ -252,8 +252,9 @@ class ChatListApiFixture : MockApiCommands(), Closeable {
                     return when (request.requestUrl?.encodedPath) {
                         "/api/chat/search" -> searchMessages(request)
                         "/api/workflows" -> searchWorkflows()
-                        "/api/artifacts/catalog" ->
-                            """{"artifacts":[],"nextCursor":null}""".toJsonResponse()
+                        "/api/artifacts/sync" ->
+                            """{"userId":"user-a","orgId":"org-a","reset":true,"throughSeq":0,"more":false,"deletes":[],"upserts":[],"favorites":{"reset":true,"more":false,"throughSeq":0,"upserts":[],"deletes":[]}}"""
+                                .toJsonResponse()
                         "/api/chat/events/catch-up" -> historyCatchUp(request)
                         "/api/chat-threads/snapshot" -> snapshot()
                         "/api/chat-threads/events" -> events(request)

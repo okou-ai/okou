@@ -64,7 +64,11 @@ import type {
   CustomConnectorAccountMutationOptions,
 } from "./connector-account-dialogs.ts";
 import { showCreatedDirectoryConnector$ } from "./connector-directory-route.ts";
-import { replaceSearchParams$, searchParams$ } from "../../route.ts";
+import {
+  replaceSearchParams$,
+  searchParams$,
+  sidebarSection$,
+} from "../../route.ts";
 
 const internalReload$ = state(0);
 export function canEditCustomConnector(connector: CustomConnectorResponse) {
@@ -150,7 +154,11 @@ const finishCustomConnectorMutation$ = command(
       return;
     }
     set(closeCustomConnectorDialog$);
-    if (args.dialog.kind === "create" && args.saved) {
+    if (
+      args.dialog.kind === "create" &&
+      args.dialog.origin === "directory" &&
+      args.saved
+    ) {
       set(showCreatedDirectoryConnector$, args.saved.id);
     }
   },
@@ -705,7 +713,7 @@ export const submitCustomConnectorConnection$ = command(
 
 type DialogState =
   | { kind: "none" }
-  | { kind: "create" }
+  | { kind: "create"; origin: "directory" | "workspace" }
   | { kind: "edit"; connector: CustomConnectorResponse }
   | { kind: "share"; connector: CustomConnectorResponse; mode: AccessMode }
   | { kind: "delete"; connector: CustomConnectorResponse };
@@ -785,9 +793,15 @@ const openCustomConnectorFormDialog$ = command(
   },
 );
 
-export const openCustomConnectorCreateDialog$ = command(({ set }) => {
-  set(openCustomConnectorFormDialog$, { kind: "create" }, CREATE_FORM_DEFAULTS);
-});
+export const openCustomConnectorCreateDialog$ = command(
+  ({ set }, origin: "directory" | "workspace" = "directory") => {
+    set(
+      openCustomConnectorFormDialog$,
+      { kind: "create", origin },
+      CREATE_FORM_DEFAULTS,
+    );
+  },
+);
 export const openCustomConnectorEditDialog$ = command(
   ({ set }, connector: CustomConnectorResponse) => {
     set(
@@ -835,7 +849,11 @@ export const openLinkedCustomConnector$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const params = get(searchParams$);
     const id = params.get("editCustomConnector");
-    if (!id || params.get("scope") !== "custom") {
+    if (
+      !id ||
+      (params.get("scope") !== "custom" &&
+        get(sidebarSection$) !== "connectors")
+    ) {
       return;
     }
     const dialog = get(internalDialog$);

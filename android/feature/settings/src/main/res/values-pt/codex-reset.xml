@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_reset_unknown">O resultado da redefinição original ainda não foi confirmado.</string>
+    <string name="recovery_reset_retry">Verificar a redefinição original</string>
+    <string name="recovery_checking_reset">Verificando a solicitação original…</string>
+    <string name="recovery_no_credit">Não havia crédito disponível na redefinição anterior.</string>
+    <string name="recovery_account">Conta do modelo</string>
+    <string name="recovery_reset_time">Redefinição de uso</string>
+    <string name="recovery_reset_title">Redefinir o uso</string>
+</resources>

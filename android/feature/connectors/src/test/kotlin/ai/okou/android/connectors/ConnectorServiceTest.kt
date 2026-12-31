@@ -2,7 +2,6 @@ package ai.okou.android.connectors
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.connectors.ConnectorMemberApprovalTarget as ApprovalTarget
 import ai.okou.android.connectors.ConnectorTarget as Target
 import java.net.*
 import java.util.concurrent.CopyOnWriteArrayList
@@ -11,13 +10,32 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.*
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectorServiceTest {
+    @Test
+    fun confirmationUsesOnlyTheVerifiedTargetAndNeverStartsAuthorization() =
+        withConnectorService { fixture, service ->
+            fixture.icons = mapOf("google-drive" to FixtureConnectorIcon("drive-v2"))
+            val visual =
+                service.confirmationVisual(Target.Builtin("google-drive")) as ConnectorVisual.Brand
+            assertEquals("drive-v2.svg", visual.icon?.url?.pathSegments?.last())
+            val id = "10339436-aeed-463a-ad85-8d7a39b54aeb"
+            val target = Target.Custom(id)
+            assertNull(service.confirmationVisual(target))
+            fixture.addCustomConnector(
+                FixtureCustomConnector(id, "_acme", "Acme", authMode = "oauth"),
+            )
+            assertEquals(
+                ConnectorVisual.Custom(id, "Acme", null),
+                service.confirmationVisual(target),
+            )
+            assertTrue(fixture.oauthStartNativeAuthorizations.isEmpty())
+        }
+
     private fun withConnectorService(
         block: suspend (ConnectorApiFixture, ConnectorService) -> Unit,
     ) = runBlocking { ConnectorApiFixture().use { block(it, it.service) } }
@@ -71,30 +89,6 @@ class ConnectorServiceTest {
             )
             val inspection = service.inspect(service.connected())
             assertEquals(ConnectorAccountStatus.Reauthorize, inspection[CONNECTOR_SLACK_ACCOUNT])
-        }
-
-    @Test
-    fun discoveryOverviewAndDetailCarryTheCurrentCatalogArtwork() =
-        withConnectorService { fixture, service ->
-            fixture.omittedFromDefaultBrowse = setOf("slack")
-            val artwork = FixtureConnectorIcon("slack-v1", invertInDarkMode = true, scale = 2.2)
-            fixture.icons = mapOf("slack" to artwork)
-
-            assertFalse(service.discover(null, null).entries.any { it.slug == "slack" })
-            suspend fun connectedIcon() =
-                service.connected().getValue(Target.Builtin("slack")).entry.icon
-            val connected = checkNotNull(connectedIcon())
-            assertEquals("slack-v1.svg", connected.url.pathSegments.last())
-            assertTrue(connected.invertInDarkMode)
-            assertEquals(2.2f, connected.scale, 0f)
-            assertEquals(connected, service.discover("slack", null).entries.single().icon)
-            assertEquals(connected, service.detail("slack").entry.icon)
-
-            fixture.icons = mapOf("slack" to artwork.copy(asset = "slack-v2", scale = null))
-            val updated = checkNotNull(service.detail("slack").entry.icon)
-            assertEquals("slack-v2.svg", updated.url.pathSegments.last())
-            assertEquals(1f, updated.scale, 0f)
-            assertEquals(updated, connectedIcon())
         }
 
     @Test
@@ -176,6 +170,141 @@ class ConnectorServiceTest {
     }
 
     @Test
+    fun serverSupportedGoogleConnectorsRequestNativeConsentWithServerMetadata() = runBlocking {
+        val connectors =
+            listOf(
+                "chrome-extension" to
+                    listOf(
+                        "https://www.googleapis.com/auth/chromewebstore",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-drive-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/drive",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-slides-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/presentations",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-docs-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/documents",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-sheets-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/spreadsheets",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+            )
+        val method =
+            ConnectorAuthMethod("oauth", "OAuth", grantKind = ConnectorAuthGrantKind.AuthCode)
+        withMockApiTransport { server, transport ->
+            val service = ConnectorService(transport) {}
+            for ((slug, scopes) in connectors) {
+                val clientId = "client-$slug.apps.googleusercontent.com"
+                val state = "android-https-v1:state-$slug"
+                val scopesJson = scopes.joinToString(",") { "\"$it\"" }
+                server.enqueueJson(
+                    """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT",
+                        "nativeAppAuthorization":{"provider":"google","serverClientId":"$clientId",
+                        "scopes":[$scopesJson],"state":"$state"}}""",
+                )
+                val step =
+                    service.start(
+                        ConnectorAccountTarget(Target.Builtin(slug), null),
+                        method,
+                        emptyMap(),
+                        ConnectorOAuthProof(),
+                    )
+                val request = server.requireRequest("POST", "/api/connectors/$slug/oauth/start")
+                assertEquals("android", request.jsonBody().str("nativeAppAuthorization"))
+                val native = step as ConnectorAuthorization.GoogleNative
+                assertEquals("oauth", native.methodId)
+                assertEquals(CONNECTOR_OAUTH_ATTEMPT, native.attemptId)
+                assertEquals(clientId, native.serverClientId)
+                assertEquals(scopes, native.scopes)
+                assertEquals(state, native.state)
+            }
+        }
+    }
+
+    @Test
+    fun nativeNegotiationHonorsAvailabilityMethodIdAndUnrelatedBrowserResponses() = runBlocking {
+        val oauth =
+            ConnectorAuthMethod("oauth", "OAuth", grantKind = ConnectorAuthGrantKind.AuthCode)
+        val altOauth =
+            ConnectorAuthMethod("oauth-alt", "Alt", grantKind = ConnectorAuthGrantKind.AuthCode)
+        val browserJson =
+            """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT"}"""
+        val googleJson =
+            """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT",
+                "nativeAppAuthorization":{"provider":"google","serverClientId":"$CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID",
+                "scopes":["https://www.googleapis.com/auth/drive"],"state":"$CONNECTOR_GOOGLE_NATIVE_STATE"}}"""
+        withMockApiTransport { server, transport ->
+            val service = ConnectorService(transport) {}
+
+            suspend fun start(
+                slug: String,
+                method: ConnectorAuthMethod = oauth,
+                allowNativeApp: Boolean = true,
+            ) =
+                service.start(
+                    ConnectorAccountTarget(Target.Builtin(slug), null),
+                    method,
+                    emptyMap(),
+                    ConnectorOAuthProof(),
+                    allowNativeApp = allowNativeApp,
+                )
+
+            // Disabled native authorization omits nativeAppAuthorization and uses browser consent.
+            server.enqueueJson(browserJson)
+            val disabledStep = start("chrome-extension", allowNativeApp = false)
+            val disabledRequest =
+                server.requireRequest("POST", "/api/connectors/chrome-extension/oauth/start")
+            assertNull(disabledRequest.jsonBody()["nativeAppAuthorization"])
+            assertTrue(disabledStep is ConnectorAuthorization.Browser)
+
+            // Unexpected Google native payload when native negotiation was disabled fails closed.
+            server.enqueueJson(googleJson)
+            val disabledResult = runCatching { start("chrome-extension", allowNativeApp = false) }
+            server.requireRequest("POST", "/api/connectors/chrome-extension/oauth/start")
+            assertTrue(disabledResult.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+
+            // Non-"oauth" auth-code methods omit nativeAppAuthorization and reject Google payloads.
+            server.enqueueJson(browserJson)
+            val altStep = start("google-workspace-drive-mcp", method = altOauth)
+            val altRequest =
+                server.requireRequest(
+                    "POST",
+                    "/api/connectors/google-workspace-drive-mcp/oauth/start",
+                )
+            assertNull(altRequest.jsonBody()["nativeAppAuthorization"])
+            assertTrue(altStep is ConnectorAuthorization.Browser)
+
+            server.enqueueJson(googleJson)
+            val altResult = runCatching { start("google-workspace-drive-mcp", method = altOauth) }
+            server.requireRequest("POST", "/api/connectors/google-workspace-drive-mcp/oauth/start")
+            assertTrue(altResult.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+
+            // Unrelated OAuth providers stay on browser consent when the server omits native data.
+            server.enqueueJson(browserJson)
+            val slackStep = start("slack")
+            val slackRequest = server.requireRequest("POST", "/api/connectors/slack/oauth/start")
+            assertEquals("android", slackRequest.jsonBody().str("nativeAppAuthorization"))
+            assertTrue(slackStep is ConnectorAuthorization.Browser)
+
+            // Strava rejects a Google native payload even when allowNativeApp is true.
+            server.enqueueJson(googleJson)
+            val stravaResult = runCatching { start("strava") }
+            server.requireRequest("POST", "/api/connectors/strava/oauth/start")
+            assertTrue(stravaResult.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        }
+    }
+
+    @Test
     fun externalLaunchAcceptsOnlyHttpsWithoutUserInfo() =
         listOf("myapp://secret", "http://provider.example/path", "https://user@provider.example")
             .forEach {
@@ -233,15 +362,6 @@ class ConnectorServiceTest {
                         )
                     },
                     runCatching {
-                        service.conversation.approve(
-                            ApprovalTarget(
-                                CONNECTOR_CALENDAR,
-                                custom = false,
-                                CONNECTOR_CALENDAR_PRIMARY,
-                            ),
-                        )
-                    },
-                    runCatching {
                         service.firewall.save(
                             CONNECTOR_CALENDAR,
                             ConnectorFirewallSavePlan(
@@ -264,7 +384,7 @@ class ConnectorServiceTest {
             for (result in blockedResults) {
                 assertEquals("cancelled", result.exceptionOrNull()?.message)
             }
-            assertEquals(7, reverifyCalls)
+            assertEquals(6, reverifyCalls)
             assertEquals(0, server.requestCount)
 
             val deniedPolicy =
@@ -283,7 +403,7 @@ class ConnectorServiceTest {
                     ),
                 )
             assertEquals(ConnectorFirewallPolicy.Deny, deniedGrants["calendar:write"]?.policy)
-            assertEquals(7, reverifyCalls)
+            assertEquals(6, reverifyCalls)
             val expectedText = "/api/connector-account-access/$CONNECTOR_CALENDAR_PRIMARY/policy"
             assertEquals(expectedText, server.requireRequest().requestUrl?.encodedPath)
             val actual = server.requireRequest().requestUrl?.encodedPath
@@ -292,63 +412,19 @@ class ConnectorServiceTest {
     }
 
     @Test
-    fun customAccountReviewAndApprovalUseTheExactAccountAndTarget() =
-        withConversation(
-            conversationAccount(conversationCustomId),
-            """[{"connectionId":"$conversationId","allowed":false,"enabled":false,"expiresAt":null}]""",
-            """{"connectionId":"$conversationId","allowed":true,"enabled":true,"expiresAt":"2099-01-01T00:00:00Z"}""",
-        ) { server, service ->
-            val request = ApprovalTarget(conversationCustomId, custom = true, conversationId)
-
-            val expected =
-                MemberApprovalReview(
-                    "Shared calendar",
-                    identity = "shared-calendar",
-                    reconnectRequired = true,
-                    enabled = false,
-                )
-            assertEquals(expected, service.memberApproval(request))
-            service.approve(request)
-
-            fun assertRead(path: String) {
-                val url = checkNotNull(server.requireRequest().requestUrl)
-                assertEquals(path, url.encodedPath)
-                assertEquals(conversationCustomId, url.queryParameter("customConnectorId"))
-            }
-            assertRead("/api/connector-accounts/$conversationId")
-            assertRead("/api/connector-account-access/policies")
-            val write = server.requireRequest()
-            assertEquals("POST", write.method)
-            val expectedText = "/api/connector-account-access/$conversationId/approve"
-            assertEquals(expectedText, write.requestUrl?.encodedPath)
-            assertEquals(
-                Json.parseToJsonElement(
-                    """{"target":{"kind":"custom","customConnectorId":"$conversationCustomId"}}""",
-                ),
-                Json.parseToJsonElement(write.body.readUtf8()),
-            )
-        }
-
-    @Test
-    fun accountFromAnotherConnectorIsRejectedBeforePolicyReview() =
-        withConversation(conversationAccount("55555555-5555-4555-8555-555555555555")) {
-            server,
-            service ->
-            val result = runCatching {
-                service.memberApproval(ApprovalTarget(conversationCustomId, true, conversationId))
-            }
-            assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
-            assertEquals(1, server.requestCount)
-        }
-
-    @Test
     fun denyPatchesOnlyTheRequestedRuleAndOmitsExpiry() =
-        withConversation(
+        withFirewall(
             """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:write","action":"deny","expiresAt":null}]}""",
         ) { server, service ->
             assertEquals(
                 mapOf("repo:write" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Deny, null)),
-                service.patch("github", listOf("repo:write"), false, PermissionDuration.Day),
+                service.save(
+                    "github",
+                    ConnectorFirewallSavePlan(
+                        false,
+                        mapOf("repo:write" to ConnectorFirewallChoice.Deny),
+                    ),
+                ),
             )
             val request = server.requireRequest()
             assertEquals("PUT", request.method)
@@ -364,9 +440,16 @@ class ConnectorServiceTest {
         // The server clock is behind the device and the server still reports an active grant.
         val active =
             """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"2000-01-01T01:00:00Z"}]}"""
-        withConversation(active, active) { _, service ->
+        withFirewall(active, active) { _, service ->
             val observed = service.grants("github")
-            val saved = service.patch("github", listOf("repo:read"), true, PermissionDuration.Hour)
+            val saved =
+                service.save(
+                    "github",
+                    ConnectorFirewallSavePlan(
+                        false,
+                        mapOf("repo:read" to ConnectorFirewallChoice.AllowHour),
+                    ),
+                )
             val expected =
                 mapOf(
                     "repo:read" to
@@ -376,69 +459,6 @@ class ConnectorServiceTest {
                         ),
                 )
             assertEquals(listOf(expected, expected), listOf(observed, saved))
-        }
-    }
-
-    @Test
-    fun unauthorizedFormReadCanRenewButAnAnswerIsNeverReplayed() = runTest {
-        val tokens =
-            object : WorkspaceTokenProvider {
-                private var session = "session"
-
-                override suspend fun token() = session
-
-                override suspend fun renew(rejectedToken: String) =
-                    "renewed-$rejectedToken".also { session = it }
-            }
-        val unauthorized = """{"error":{"code":"UNAUTHORIZED","message":"Unauthorized"}}"""
-        withMockApiTransport(tokens = tokens, version = "1.0.0") { server, transport ->
-            server.enqueue(unauthorized.toJsonResponse(401))
-            server.enqueueJson(
-                """{"payload":$providerPayload,"source":"provider","token":"$confirmationToken"}""",
-            )
-            server.enqueue(unauthorized.toJsonResponse(401))
-            server.enqueueJson("""{"message":"Unexpected replay","refused":true}""")
-
-            val service = ConnectorService(transport) {}.memberConfirmations
-            val form =
-                service.readForm(threadId, requestId) { it.getValue("message") }
-                    as MemberConfirmationForm.Pending
-            assertEquals(MemberConfirmationSource.Provider, form.source)
-            assertEquals(confirmationToken, form.token)
-            assertEquals(JsonPrimitive("private prompt"), form.payload)
-            assertFalse(form.toString().contains("private prompt"))
-            assertFalse(form.toString().contains(confirmationToken))
-            assertEquals("Bearer session", server.requireRequest().getHeader("Authorization"))
-            val actual = server.requireRequest().getHeader("Authorization")
-            assertEquals("Bearer renewed-session", actual)
-
-            val failure = runCatching {
-                service.answerForm(threadId, requestId, form.token, MemberConfirmationAnswer.Cancel)
-            }
-                .exceptionOrNull()
-            assertEquals(401, (failure as? ApiFailure.Http)?.status)
-            val post = server.requireRequest()
-            assertEquals("POST", post.method)
-            assertEquals("Bearer renewed-session", post.getHeader("Authorization"))
-            assertEquals(3, server.requestCount)
-        }
-    }
-
-    @Test
-    fun blankTokenOrCallbackMessageIsIncompatible() = runTest {
-        withMockApiTransport(tokens = { "session" }, version = "1.0.0") { server, transport ->
-            server.enqueueJson(
-                """{"payload":$providerPayload,"source":"provider","token":" "}""",
-                """{"payload":$providerPayload,"callback":{"message":" ","refused":true}}""",
-            )
-            val service = ConnectorService(transport) {}.memberConfirmations
-            repeat(2) {
-                val failure = runCatching {
-                    service.readForm(threadId, requestId) { Unit }
-                }
-                    .exceptionOrNull()
-                assertTrue(failure is ApiFailure.IncompatibleResponse)
-            }
         }
     }
 
@@ -543,7 +563,11 @@ class ConnectorServiceTest {
             assertTrue(definition.integrationManaged)
             assertEquals(accountId, definition.managedStatus?.connectedAccountId)
 
-            val branding = checkNotNull(service.conversation.customConnectorBranding(managedId))
+            // Action branding requires the exact verified ID, including its canonical casing.
+            assertNull(service.confirmationVisual(Target.Custom(managedId)))
+            returnedId.set(managedId)
+            val branding =
+                service.confirmationVisual(Target.Custom(managedId)) as ConnectorVisual.Custom
             assertEquals("Feishu", branding.displayName)
             assertEquals(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL, branding.iconDataUrl)
 
@@ -553,12 +577,12 @@ class ConnectorServiceTest {
 
             // 404 maps to null for chat ID lookups while 403 and 401 propagate.
             assertNull(service.customConnectorById(missingId))
-            assertNull(service.conversation.customConnectorBranding(missingId))
+            assertNull(service.confirmationVisual(Target.Custom(missingId)))
             for (status in listOf(403, 401)) {
                 getStatus.set(status)
                 val byIdError = failureOf { service.customConnectorById(managedId) }
                 val brandingError = failureOf {
-                    service.conversation.customConnectorBranding(managedId)
+                    service.confirmationVisual(Target.Custom(managedId))
                 }
                 assertEquals(status, (byIdError as? ApiFailure.Http)?.status)
                 assertEquals(status, (brandingError as? ApiFailure.Http)?.status)
@@ -569,7 +593,7 @@ class ConnectorServiceTest {
             returnedId.set(missingId)
             val mismatchById = failureOf { service.customConnectorById(managedId) }
             val mismatchBranding = failureOf {
-                service.conversation.customConnectorBranding(managedId)
+                service.confirmationVisual(Target.Custom(managedId))
             }
             assertTrue(mismatchById is ApiFailure.IncompatibleResponse)
             assertTrue(mismatchBranding is ApiFailure.IncompatibleResponse)
@@ -583,22 +607,17 @@ class ConnectorServiceTest {
         }
     }
 
-    private fun withConversation(
+    private fun withFirewall(
         vararg bodies: String,
-        block: suspend (MockWebServer, ConnectorConversationService) -> Unit,
+        block: suspend (MockWebServer, ConnectorPermissionService) -> Unit,
     ) = runBlocking {
         withMockApiTransport(tokens = { "workspace-token" }, version = "1.0.0") { server, transport
             ->
             bodies.forEach { server.enqueueJson(it) }
-            block(server, ConnectorService(transport) {}.conversation)
+            block(server, ConnectorService(transport) {}.firewall)
         }
     }
 
-    private fun conversationAccount(targetId: String) =
-        """{"missingRequiredFields":[],"configuredFieldKeys":[],"id":"$conversationId","target":{"kind":"custom","customConnectorId":"$targetId"},"authMethod":"manual","displayName":"Shared calendar","isDefault":false,"externalId":null,"externalUsername":"shared-calendar","externalEmail":null,"oauthScopes":null,"connectionStatus":"reconnect-required","reconnectReason":"authorization_expired_or_revoked","tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z"}"""
-
-    private val conversationId = "33333333-3333-4333-8333-333333333333"
-    private val conversationCustomId = "44444444-4444-4444-8444-444444444444"
     private val threadId = "11111111-1111-4111-8111-111111111111"
     private val requestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     private val confirmationToken = "11111111-2222-4333-8444-555555555555"

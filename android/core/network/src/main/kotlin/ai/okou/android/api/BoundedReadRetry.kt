@@ -1,17 +1,22 @@
 package ai.okou.android.api
 
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 val continuousRetryDelays = listOf(3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L)
@@ -72,6 +77,44 @@ class InterruptibleRetryWait {
             pending.compareAndSet(signal, null)
         }
     }
+
+    internal enum class WaitOutcome {
+        TimedOut,
+        Advanced,
+        Backgrounded,
+    }
+
+    internal suspend fun awaitForeground(wait: Duration, foreground: Flow<Boolean>): WaitOutcome {
+        if (!wait.isPositive()) {
+            return if (foreground.first()) WaitOutcome.TimedOut else WaitOutcome.Backgrounded
+        }
+        val signal = CompletableDeferred<Unit>()
+        pending.set(signal)
+        return try {
+            val backgrounded = AtomicBoolean(false)
+            val completed =
+                withTimeoutOrNull(wait) {
+                    coroutineScope {
+                        val backgroundWatcher =
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                foreground.first { !it }
+                                backgrounded.set(true)
+                                signal.complete(Unit)
+                            }
+                        signal.await()
+                        backgroundWatcher.cancel()
+                    }
+                    true
+                }
+            when {
+                backgrounded.get() -> WaitOutcome.Backgrounded
+                completed == true -> WaitOutcome.Advanced
+                else -> WaitOutcome.TimedOut
+            }
+        } finally {
+            pending.compareAndSet(signal, null)
+        }
+    }
 }
 
 /**
@@ -126,11 +169,12 @@ suspend fun <E : Throwable> retryBoundedReadWithRemaining(
 /** Reads a value with the shared retry budget, including a successful nullable value. */
 suspend fun <T> readWithBoundedRetry(
     canRead: () -> Boolean,
+    awaitRetry: suspend (Long, ApiFailure) -> Unit = { wait, _ -> delay(wait) },
     read: suspend () -> T,
 ): T {
     var completed: Result<T>? = null
     val failure =
-        retryBoundedRead(canRead) {
+        retryBoundedReadWithRemaining(canRead, awaitRetry = awaitRetry) {
             try {
                 completed = Result.success(read())
                 null
@@ -151,6 +195,7 @@ suspend fun <T> retryContinuousForegroundRead(
     foreground: Flow<Boolean>,
     clock: TimeSource,
     onFailure: (Exception, retryable: Boolean) -> Boolean,
+    retryWait: InterruptibleRetryWait? = null,
     read: suspend () -> T,
 ): T? {
     var backoffIndex = 0
@@ -166,7 +211,8 @@ suspend fun <T> retryContinuousForegroundRead(
             val retryable = error.isTransientApiFailure()
             if (!onFailure(error, retryable) || !retryable) return null
             val retryAt = clock.retryAfterDeadline(error.retryAfterSeconds())
-            backoffIndex = awaitContinuousForegroundRetry(backoffIndex, retryAt, foreground)
+            backoffIndex =
+                awaitContinuousForegroundRetry(backoffIndex, retryAt, foreground, retryWait)
             if (!canRead()) return null
         }
     }
@@ -181,6 +227,7 @@ suspend fun awaitContinuousForegroundRetry(
     backoffIndex: Int,
     retryAt: TimeMark?,
     foreground: Flow<Boolean>,
+    retryWait: InterruptibleRetryWait? = null,
 ): Int {
     var nextIndex =
         if (retryAt == null) nextContinuousRetryIndex(backoffIndex, null) else backoffIndex
@@ -190,7 +237,19 @@ suspend fun awaitContinuousForegroundRetry(
         val wait =
             retryAt?.let { -it.elapsedNow() }
                 ?: continuousRetryDelayMillis(backoffIndex).milliseconds
-        val paused = withTimeoutOrNull(wait) { foreground.first { !it } } != null
+        val paused =
+            if (retryWait != null && retryAt == null) {
+                when (retryWait.awaitForeground(wait, foreground)) {
+                    InterruptibleRetryWait.WaitOutcome.Backgrounded -> true
+                    InterruptibleRetryWait.WaitOutcome.Advanced -> {
+                        nextIndex = 0
+                        false
+                    }
+                    InterruptibleRetryWait.WaitOutcome.TimedOut -> false
+                }
+            } else {
+                withTimeoutOrNull(wait) { foreground.first { !it } } != null
+            }
         if (!paused && foreground.first()) break
         nextIndex = 0
         foreground.first { it }

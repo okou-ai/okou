@@ -397,7 +397,6 @@ internal class WorkspaceHubActions(private val state: WorkspaceState) {
             visit.position.requestScrollToItem(0)
             models.artifacts?.query(
                 ArtifactQuery(next, state.activeHubSearch.keyword),
-                debounce = false,
             )
         }
     }
@@ -452,7 +451,7 @@ internal class WorkspaceHubActions(private val state: WorkspaceState) {
             if (activeHubSearch.keyword != it.keyword) {
                 activeHubSearch.restoreQuery(it.keyword)
             }
-            models.artifacts?.query(it, debounce = false)
+            models.artifacts?.query(it)
         }
         visit.returnFocus.returningFrom(
             current,

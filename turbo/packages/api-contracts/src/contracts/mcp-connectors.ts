@@ -13,12 +13,12 @@ import {
   literal,
   object,
   string,
-  union,
   url,
   uuid,
   type infer as zInfer,
 } from "zod";
 
+import { approvalPresentationSchema } from "../validators/chat-actions";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import {
@@ -118,6 +118,7 @@ export const toolRequestSchema = discriminatedUnion("action", [
   // A permission probe from an older CLI must never trigger a delivery.
   strictObject({
     ...account,
+    presentation: approvalPresentationSchema.optional(),
     action: literal("forward"),
     server: serverId,
     toolName: literal("forward"),
@@ -125,6 +126,7 @@ export const toolRequestSchema = discriminatedUnion("action", [
   }),
   strictObject({
     ...account,
+    presentation: approvalPresentationSchema.optional(),
     action: literal("call"),
     server: serverId.optional(),
     toolName,
@@ -132,6 +134,7 @@ export const toolRequestSchema = discriminatedUnion("action", [
   }),
   strictObject({
     ...account,
+    presentation: approvalPresentationSchema.optional(),
     action: literal("confirm"),
     server: serverId,
     toolName,
@@ -147,33 +150,24 @@ export const toolRequestSchema = discriminatedUnion("action", [
   }),
 ]);
 export type ToolRequest = zInfer<typeof toolRequestSchema>;
-const toolForm = { requestId: uuid(), threadId: uuid() };
-const toolCallbackSchema = object({ message: string(), refused: boolean() });
 export const toolConfirmationPayloadSchema = mcpElicitationPayloadSchema.extend(
   {
     toolContext: string().optional(),
     grant: toolGrantSchema.optional(),
   },
 );
-const toolConfirmationSchema = union([
-  object({
-    payload: toolConfirmationPayloadSchema,
-    token: uuid(),
-    source: zEnum(["okou", "provider"]),
-  }),
-  object({
-    payload: toolConfirmationPayloadSchema,
-    callback: toolCallbackSchema,
-  }),
-]);
-export type ToolConfirmation = zInfer<typeof toolConfirmationSchema>;
-export const toolAnswerSchema = strictObject({
-  ...toolForm,
+export const toolConfirmationSchema = object({
+  payload: toolConfirmationPayloadSchema,
   token: uuid(),
-  grant: toolGrantSchema.optional(),
-  answer: mcpElicitationConsumeSchema.shape.answer,
+  source: zEnum(["okou", "provider"]),
 });
-export type ToolAnswer = zInfer<typeof toolAnswerSchema>;
+export type ToolConfirmation = zInfer<typeof toolConfirmationSchema>;
+export interface ToolAnswer {
+  readonly requestId: string;
+  readonly grant?: zInfer<typeof toolGrantSchema>;
+  readonly token: string;
+  readonly answer: zInfer<typeof mcpElicitationConsumeSchema.shape.answer>;
+}
 export const toolResultSchema = discriminatedUnion("kind", [
   object({
     kind: literal("forwarded"),
@@ -275,25 +269,6 @@ export const mcpConnectorsContract = c.router({
     responses: { 200: toolResultSchema, ...errors, 503: apiErrorSchema },
     summary:
       "Check MCP grants, manage confirmations and forward Gmail messages",
-  },
-  toolForm: {
-    method: "GET",
-    path: "/api/mcp-connectors/tools/form",
-    headers: authHeadersSchema,
-    query: strictObject(toolForm),
-    responses: {
-      200: toolConfirmationSchema,
-      ...errors,
-    },
-    summary: "Read a tool confirmation or its saved Chat callback as its owner",
-  },
-  answerToolForm: {
-    method: "POST",
-    path: "/api/mcp-connectors/tools/answer",
-    headers: authHeadersSchema,
-    body: toolAnswerSchema,
-    responses: { 200: toolCallbackSchema, ...errors },
-    summary: "Answer a pending tool confirmation as its owner",
   },
   reauthorizeOAuth: {
     method: "POST",

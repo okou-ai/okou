@@ -17,6 +17,7 @@ import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ComposerOptionsPresentation
+import ai.okou.android.workflowLabel
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -130,7 +131,11 @@ internal fun ComposerTemplatePicker(
                             TemplateKind.Website -> R.string.visualization_website
                             TemplateKind.Document -> R.string.composer_template_document
                             TemplateKind.Illustration -> R.string.composer_template_illustration
-                            TemplateKind.Workflow -> UiR.string.chat_search_workflow_match
+                            TemplateKind.Workflow ->
+                                workflowLabel(
+                                    UiR.string.chat_search_workflow_match,
+                                    UiR.string.chat_search_skill_match,
+                                )
                         }
                     val source =
                         if (item.custom) R.string.composer_template_workspace
@@ -233,14 +238,15 @@ internal fun ColumnScope.ComposerTemplateSettings(
         else if (rememberPreparationSkeleton(true)) OkouSkeletonLine(72.dp)
         return
     }
+    val pptx = item.usePptx(selection.pptx)
     Text(item.title, Modifier.padding(OkouSpace.lg), style = MaterialTheme.typography.titleMedium)
     SettingsSection(stringResource(R.string.visualization_format)) {
         SettingsGroup {
             Column(Modifier.selectableGroup()) {
                 OkouChoiceRow(
                     stringResource(R.string.composer_template_html),
-                    selected = !selection.pptx,
-                    enabled = true,
+                    selected = !pptx,
+                    enabled = item.supportsPptx,
                     onClick = {
                         update(selection.copy(pptx = false))
                     },
@@ -248,8 +254,8 @@ internal fun ColumnScope.ComposerTemplateSettings(
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
                 OkouChoiceRow(
                     stringResource(R.string.composer_template_pptx),
-                    selected = selection.pptx,
-                    enabled = true,
+                    selected = pptx,
+                    enabled = item.supportsPptx,
                     onClick = {
                         update(selection.copy(pptx = true))
                     },

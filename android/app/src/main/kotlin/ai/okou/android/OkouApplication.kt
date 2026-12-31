@@ -59,6 +59,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Process
+import android.text.format.DateFormat
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
 import androidx.core.app.LocaleManagerCompat
@@ -286,6 +287,7 @@ open class OkouApplication :
             untitledLabel = { ContextCompat.getString(this, UiR.string.composer_new) },
             onChanged = { snapshot -> StatusChatsWidgetProvider.refreshAll(this, snapshot) },
             authentication = authentication,
+            is24HourFormat = { DateFormat.is24HourFormat(this) },
         )
     }
 

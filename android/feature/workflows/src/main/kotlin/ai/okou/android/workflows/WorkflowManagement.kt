@@ -43,6 +43,7 @@ import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.restoreFormSelection
+import ai.okou.android.workflowLabel
 import ai.okou.android.workspaceDetailHorizontalInset
 import android.icu.text.ListFormatter
 import androidx.compose.foundation.layout.Arrangement
@@ -126,6 +127,7 @@ import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun WorkflowRuleRow(
+    workflowId: String,
     rule: WorkflowAutomation,
     namedSource: WorkflowEventSource?,
     state: WorkflowState,
@@ -135,7 +137,7 @@ internal fun WorkflowRuleRow(
     restoreEditorFocus: Boolean,
     onEditorFocusRestored: () -> Unit,
     onToggle: (WorkflowAutomation) -> Unit,
-    onDelete: () -> Boolean,
+    onDelete: (WorkflowAutomationDeleteTarget) -> Boolean,
     onViewConnection: ((String, String?) -> Unit)?,
     restoreConnectionFocus: Boolean,
     onConnectionFocusRestored: () -> Unit,
@@ -245,7 +247,9 @@ internal fun WorkflowRuleRow(
             ) {
                 onEdit(editable)
             }
-        var deleting by remember(rule.id) { mutableStateOf(false) }
+        val deleteTarget =
+            remember(workflowId, rule) { WorkflowAutomationDeleteTarget(workflowId, rule) }
+        var deleting by remember(deleteTarget) { mutableStateOf(false) }
         WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, title)) { close ->
             listOf(
                 WorkspaceMenuItem(
@@ -262,7 +266,7 @@ internal fun WorkflowRuleRow(
                 state,
                 stringResource(R.string.workflow_delete_automation),
                 { deleting = false },
-                onDelete,
+                { onDelete(deleteTarget) },
                 enabled,
             ) {
                 Text(stringResource(R.string.workflow_delete_rule_note, title))
@@ -652,7 +656,12 @@ internal fun WorkflowEditor(
                                     else MaterialTheme.colorScheme.error,
                             )
                             if (!state.filesComplete)
-                                WorkflowNotice(R.string.workflow_files_missing)
+                                WorkflowNotice(
+                                    workflowLabel(
+                                        R.string.workflow_files_missing,
+                                        R.string.skill_files_missing,
+                                    ),
+                                )
                         }
                     }
                     is WorkflowEditSession.Instructions -> {
@@ -677,7 +686,10 @@ internal fun WorkflowEditor(
                             validation = workflowValidation(WORKFLOW_PURPOSE_LIMIT),
                         )
                         WorkflowField(
-                            R.string.workflow_instructions_heading,
+                            workflowLabel(
+                                R.string.workflow_instructions_heading,
+                                R.string.skill_instructions_heading,
+                            ),
                             editing.instruction,
                             available,
                             inputGuard,
@@ -803,13 +815,15 @@ private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, issue: WorkflowWri
     val reservedLabel =
         when (editor) {
             is WorkflowEdit.File,
-            is WorkflowEdit.Instructions -> R.string.workflow_write_conflict
+            is WorkflowEdit.Instructions ->
+                workflowLabel(R.string.workflow_write_conflict, R.string.skill_write_conflict)
             is WorkflowEdit.Rule -> R.string.workflow_create_uncertain.takeIf { editor.id == null }
         }
     val message =
         when (issue?.failure) {
             WorkflowWriteFailure.UncertainCreate -> R.string.workflow_create_uncertain
-            WorkflowWriteFailure.Conflict -> R.string.workflow_write_conflict
+            WorkflowWriteFailure.Conflict ->
+                workflowLabel(R.string.workflow_write_conflict, R.string.skill_write_conflict)
             WorkflowWriteFailure.Network,
             WorkflowWriteFailure.Failed -> UiR.string.chat_rename_save_failed
             null -> null

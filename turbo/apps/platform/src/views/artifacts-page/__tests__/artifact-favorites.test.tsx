@@ -1,13 +1,17 @@
+import { openArtifactCache } from "../../../signals/external/artifact-idb.ts";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import {
+  artifactSnapshot,
+  serveArtifactDirectory,
+} from "../../../mocks/artifact-snapshot.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
 import {
   artifactFavoritesContract,
-  type ArtifactFavorite,
   type ArtifactFavoriteDetail,
 } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 
 import {
@@ -22,6 +26,7 @@ import {
 } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
 import {
   artifact,
+  acrossPages,
   findArtifactAction,
   getButtonByName,
   getCatalogMain,
@@ -51,58 +56,46 @@ function favoritesToggle(): HTMLElement {
   return getButtonByName("Favorites", getCatalogMain());
 }
 
-function categoryTab(name: string): HTMLElement {
-  const tab = queryAllByRoleFast(
-    "tab",
-    screen.getByRole("tablist", { name: "Type" }),
-  ).find((candidate) => {
-    return candidate.textContent?.trim() === name;
-  });
-  if (!tab) {
-    throw new Error(`Expected category tab "${name}"`);
-  }
-  return tab;
-}
-
-function favorite(
-  artifactId: string,
-  title: string | null,
-  createdAt: string,
-): ArtifactFavorite {
-  return {
-    artifactId,
-    createdAt,
-    artifact: title ? artifact({ id: artifactId, title }) : null,
-  };
-}
-
 test.each(["Grid view", "List view"])(
   "Library direct stars toggle favorites in %s while preserving loaded pages, preview, and collection",
   async (view) => {
     let favorited = false;
     const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
     const firstPage = artifact({ id: SHARED_ID, title: "Launch brief.txt" });
-    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    let version = 0;
+    const legacy: string[] = [];
+    context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
+      legacy.push("status");
+      return respond(200, { favorites: {} });
+    });
+    context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
+      const directory = artifactSnapshot(acrossPages(firstPage, document));
+      const changed = query.favoritesSince !== version;
       return respond(200, {
-        artifacts: query.cursor ? [document] : [firstPage],
-        nextCursor: query.cursor ? null : "launch-plan-page",
+        ...directory,
+        reset: query.since === undefined,
+        upserts: query.since === undefined ? directory.upserts : [],
+        favorites: {
+          reset: query.favoritesSince === -1,
+          throughSeq: version,
+          more: false,
+          upserts:
+            changed && favorited
+              ? [
+                  {
+                    artifactId: OWN_ID,
+                    createdAt: "2026-11-27T12:00:00.000000Z",
+                  },
+                ]
+              : [],
+          deletes: changed && !favorited && version > 0 ? [OWN_ID] : [],
+        },
       });
     });
-    context.mocks.api(
-      artifactFavoritesContract.status,
-      ({ query, respond }) => {
-        return respond(200, {
-          favorites: Object.fromEntries(
-            query.artifactIds.split(",").map((id) => {
-              return [id, id === OWN_ID && favorited];
-            }),
-          ),
-        });
-      },
-    );
     context.mocks.api(artifactFavoritesContract.create, ({ body, respond }) => {
       expect(body).toStrictEqual({ artifactId: OWN_ID });
       favorited = true;
+      version++;
       return respond(200, { artifactId: OWN_ID, favorited: true });
     });
     context.mocks.api(
@@ -110,6 +103,7 @@ test.each(["Grid view", "List view"])(
       ({ params, respond }) => {
         expect(params.artifactId).toBe(OWN_ID);
         favorited = false;
+        version++;
         return respond(200, { artifactId: OWN_ID, favorited: false });
       },
     );
@@ -178,6 +172,7 @@ test.each(["Grid view", "List view"])(
       expect(getButtonByName("More artifact actions", item)).toBeEnabled();
       expect(favoritesToggle()).toHaveAttribute("aria-pressed", "false");
       expect(location.pathname).toBe("/artifacts");
+      expect(legacy).toStrictEqual([]);
       expect(location.search).toBe("");
       expect(
         screen.queryByRole("complementary", { name: "Artifact" }),
@@ -187,132 +182,165 @@ test.each(["Grid view", "List view"])(
   },
 );
 
-test("Library shows both pages while star statuses are pending and retries a failed status on revisit", async () => {
-  const firstPage = artifact({ id: OWN_ID, title: "Launch brief.txt" });
-  const nextPage = artifact({ id: SHARED_ID, title: "Launch plan.txt" });
-  const releaseFirst = context.mocks.deferred<void>();
-  const releaseNext = context.mocks.deferred<void>();
-  const documentCursors: (string | undefined)[] = [];
-  let failNextStatus = true;
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    if (query.category === "image") {
-      return respond(200, { artifacts: [], nextCursor: null });
-    }
-    documentCursors.push(query.cursor);
+test("A restart shows cached personal favorites before the first response and hides a removed target on replay", async () => {
+  const document = artifact({ id: OWN_ID, title: "Travel plan.txt" });
+  const other = artifact({ id: UNAVAILABLE_ID, title: "Not starred.txt" });
+  const userId = "test-user-123";
+  const orgId = "org_default";
+  const cache = await openArtifactCache({ userId, orgId }, context.signal);
+  await cache.save(undefined, {
+    userId,
+    orgId,
+    throughSeq: 2,
+    rows: [document, other].map((artifact) => {
+      return { artifact, threadId: null };
+    }),
+  });
+  const when = "2026-12-01T10:10:10.000000Z";
+  await cache.saveFavorites(undefined, {
+    throughSeq: 7,
+    rows: new Map([
+      [OWN_ID, when],
+      [SHARED_ID, when],
+    ]),
+  });
+  cache.close();
+
+  const release = context.mocks.deferred<void>();
+  const reads: string[] = [];
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    reads.push("list");
+    return respond(200, { favorites: [], nextCursor: null });
+  });
+  context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
+    reads.push("status");
+    return respond(200, { favorites: {} });
+  });
+  context.mocks.api(artifactSyncContract.read, async ({ query, respond }) => {
+    await release.promise;
     return respond(200, {
-      artifacts: query.cursor ? [nextPage] : [firstPage],
-      nextCursor: query.cursor ? null : "launch-plan-page",
+      userId,
+      orgId,
+      more: false,
+      reset: false,
+      throughSeq: 3,
+      upserts: [],
+      deletes: query.since === 2 ? [OWN_ID] : [],
+      favorites: {
+        reset: false,
+        throughSeq: 7,
+        more: false,
+        upserts: [],
+        deletes: [],
+      },
     });
   });
-  context.mocks.api(
-    artifactFavoritesContract.status,
-    async ({ query, respond }) => {
-      if (query.artifactIds === OWN_ID) {
-        await releaseFirst.promise;
-      }
-      if (query.artifactIds === SHARED_ID && failNextStatus) {
-        await releaseNext.promise;
-        failNextStatus = false;
-        return respond(503, {
-          error: {
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Favorite status unavailable",
-          },
-        });
-      }
-      return respond(200, {
-        favorites: { [query.artifactIds]: query.artifactIds === SHARED_ID },
-      });
-    },
-  );
+  await setupPage({ context, path: "/artifacts?collection=favorites" });
+  await findArtifactAction(document.title);
+  expect(within(getCatalogViewport()).getAllByRole("article")).toHaveLength(1);
+  expect(getCatalogMain()).not.toHaveTextContent(other.title);
+  release.resolve();
+  await waitFor(() => {
+    expect(getCatalogMain()).not.toHaveTextContent(document.title);
+  });
+  expect(reads).toStrictEqual([]);
+});
 
-  const previewUrl = "https://files.example.test/launch-plan.txt";
-  context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
-    return respond(
-      200,
-      fileArtifactDetail(nextPage, {
-        contentType: "text/plain",
-        fileId: SHARED_ID,
-        filename: nextPage.title,
-        url: previewUrl,
+test("Favorites joins only owned rows, sorts by saved time and id, and replays changes on reconnect", async () => {
+  const another = "a0000000-0000-4000-a000-000000000004";
+  const newer = "a0000000-0000-4000-a000-000000000005";
+  const rows = [
+    artifact({ id: OWN_ID, title: "Sketch A.png", category: "image" }),
+    artifact({ id: another, title: "Sketch B.png", category: "image" }),
+    artifact({ id: newer, title: "Sketch C.png", category: "image" }),
+    artifact({
+      id: "a0000000-0000-4000-a000-000000000006",
+      title: "Sketch.txt",
+      category: "document",
+    }),
+    artifact({
+      id: "a0000000-0000-4000-a000-000000000007",
+      title: "Unrelated.png",
+      category: "image",
+    }),
+  ];
+  const onlineReads: string[] = [];
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    onlineReads.push("list");
+    return respond(200, { favorites: [], nextCursor: null });
+  });
+  let version = 7;
+  context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
+    const directory = artifactSnapshot(rows);
+    const reset = query.favoritesSince === -1;
+    const ids = [
+      ...rows.map((row) => {
+        return row.id;
       }),
-    );
+      SHARED_ID,
+      UNAVAILABLE_ID,
+    ];
+    const changed = query.favoritesSince !== version;
+    return respond(200, {
+      ...directory,
+      reset: query.since === undefined,
+      upserts: query.since === undefined ? directory.upserts : [],
+      favorites: {
+        reset,
+        throughSeq: version,
+        more: false,
+        upserts: reset
+          ? ids.map((artifactId) => {
+              return {
+                artifactId,
+                createdAt:
+                  artifactId === OWN_ID
+                    ? "2026-11-29T10:00:00.000001Z"
+                    : "2026-11-29T10:00:00.000000Z",
+              };
+            })
+          : [],
+        deletes: changed && !reset ? [OWN_ID, newer] : [],
+      },
+    });
   });
-  context.mocks.http.get(previewUrl, () => {
-    return HttpResponse.text("The launch plan preview");
-  });
-  context.mocks.api(artifactFavoritesContract.resolve, ({ respond }) => {
-    return respond(200, { artifactId: SHARED_ID, favorited: true });
-  });
-
   await setupPage({
     context,
-    path: "/artifacts?category=document",
+    path: "/artifacts?collection=favorites&category=image&q=sketch",
   });
-  await expect(findArtifactAction(firstPage.title)).resolves.toBeEnabled();
-  const viewport = getCatalogViewport();
-  expect(queryButtonByName("Add to favorites", viewport)).toBeUndefined();
-  click(getButtonByName("Load more", viewport));
-
-  await expect(findArtifactAction(nextPage.title)).resolves.toBeEnabled();
-  expect(queryButtonByName("Remove from favorites", viewport)).toBeUndefined();
-  click(getButtonByName(`Preview ${nextPage.title}`, viewport));
-  await expect(
-    screen.findByText("The launch plan preview"),
-  ).resolves.toBeVisible();
-  click(
-    getButtonByName("Close artifact", screen.getByTestId("artifact-sidebar")),
-  );
-  releaseFirst.resolve();
-  releaseNext.resolve();
-  await expect(
-    screen.findByText("Favorite status unavailable"),
-  ).resolves.toBeVisible();
-  expect(getButtonByName(`Preview ${nextPage.title}`, viewport)).toBeEnabled();
-  expect(queryButtonByName("Remove from favorites", viewport)).toBeUndefined();
-
-  click(categoryTab("Images"));
-  await waitFor(() => {
-    expect(
-      queryButtonByName(`Preview ${nextPage.title}`, viewport),
-    ).toBeUndefined();
-  });
-  click(categoryTab("Documents & PDF"));
-  await findArtifactAction(firstPage.title);
-  click(getButtonByName("Load more", viewport));
-  await expect(findArtifactAction(nextPage.title)).resolves.toBeEnabled();
-  await waitFor(() => {
-    expect(getButtonByName("Remove from favorites", viewport)).toBeEnabled();
-  });
-  expect(documentCursors).toStrictEqual([
-    undefined,
-    "launch-plan-page",
-    undefined,
-    "launch-plan-page",
+  await findArtifactAction("Sketch B.png");
+  function titles() {
+    return within(getCatalogViewport())
+      .getAllByRole("article")
+      .map((card) => {
+        return card.getAttribute("aria-label");
+      });
+  }
+  expect(titles()).toStrictEqual([
+    "Sketch A.png",
+    "Sketch C.png",
+    "Sketch B.png",
   ]);
+  version = 9;
+  window.dispatchEvent(new Event("online"));
+  await waitFor(() => {
+    expect(titles()).toStrictEqual(["Sketch B.png"]);
+  });
+  expect(onlineReads).toStrictEqual([]);
 });
 
 test("A missing cover falls back to the website icon without an error toast and the favorite still opens", async () => {
   const site = artifact({
     id: SHARED_ID,
     kind: "hosted-site",
-    title: "Shared dashboard",
+    title: "My dashboard",
     thumbnail: { url: artifactReferencePath(OWN_ID, "cover.png") },
   });
   const requested = context.mocks.deferred<void>();
-  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
-    return respond(200, {
-      favorites: [
-        { artifactId: site.id, createdAt: site.createdAt, artifact: site },
-      ],
-      nextCursor: null,
-    });
-  });
-  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+  serveArtifactDirectory(context, [site], null, [site.id]);
+  context.mocks.api(artifactLibraryPreviewsContract.resolve, ({ respond }) => {
     requested.resolve();
-    return respond(404, {
-      error: { code: "NOT_FOUND", message: "Artifact unavailable" },
-    });
+    return respond(200, { previews: [] });
   });
   context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
     return respond(200, {
@@ -321,7 +349,7 @@ test("A missing cover falls back to the website icon without an error toast and 
         slug: "dashboard",
         url: "https://pv-dashboard.okou.app/",
       }),
-      isOwner: false,
+      isOwner: true,
     });
   });
   await setupPage({ context, path: "/artifacts?collection=favorites" });
@@ -336,92 +364,30 @@ test("A missing cover falls back to the website icon without an error toast and 
   expect(screen.queryByText("Artifact unavailable")).not.toBeInTheDocument();
 });
 
-test("Returning to Favorites waits for fresh access before showing a shared card", async () => {
-  const title = "Shared cover.png";
-  const initialCover = "https://covers.example.test/initial.png";
-  const renewedCover = "https://covers.example.test/renewed.png";
-  const renewStarted = context.mocks.deferred<void>();
-  const releaseRenewal = context.mocks.deferred<void>();
-  let reads = 0;
-  context.mocks.api(artifactFavoritesContract.list, async ({ respond }) => {
-    reads += 1;
-    const thumbnail = reads === 1 ? initialCover : renewedCover;
-    if (thumbnail === renewedCover) {
-      renewStarted.resolve();
-      await releaseRenewal.promise;
-    }
-    return respond(200, {
-      favorites: [
-        {
-          ...favorite(SHARED_ID, title, "2026-11-27T10:00:00Z"),
-          artifact: artifact({
-            id: SHARED_ID,
-            title,
-            kind: "image",
-            thumbnail: { url: thumbnail },
-          }),
-        },
-      ],
-      nextCursor: null,
-    });
-  });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ title: "Own notes.txt" })],
-      nextCursor: null,
-    });
-  });
-  await setupPage({
-    context,
-    path: "/artifacts?collection=favorites",
-  });
-  const cover = () => {
-    return within(screen.getByRole("article", { name: title })).getByTestId(
-      "artifact-catalog-thumbnail",
-    );
-  };
-  await waitFor(() => {
-    expect(cover()).toHaveAttribute("src", initialCover);
-  });
-  click(favoritesToggle());
-  await findArtifactAction("Own notes.txt");
-  click(favoritesToggle());
-  await renewStarted.promise;
-  expect(screen.queryByRole("article", { name: title })).toBeNull();
-  releaseRenewal.resolve();
-  await waitFor(() => {
-    expect(cover()).toHaveAttribute("src", renewedCover);
-  });
-  expect(reads).toBe(2);
-});
-
 test("Library menus toggle a favorite and only the toast action opens Favorites", async () => {
   let favorited = false;
   const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [document], nextCursor: null });
-  });
-  context.mocks.api(artifactFavoritesContract.status, ({ query, respond }) => {
-    expect(query.artifactIds).toBe(OWN_ID);
-    return respond(200, { favorites: { [OWN_ID]: favorited } });
+  let throughSeq = 0;
+  context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
+    const page = artifactSnapshot([document], null, favorited ? [OWN_ID] : []);
+    return respond(200, {
+      ...page,
+      reset: query.since === undefined,
+      upserts: query.since === undefined ? page.upserts : [],
+      favorites: { ...page.favorites!, throughSeq },
+    });
   });
   context.mocks.api(artifactFavoritesContract.create, ({ body, respond }) => {
     expect(body).toStrictEqual({ artifactId: OWN_ID });
+    throughSeq++;
     favorited = true;
     return respond(200, { artifactId: OWN_ID, favorited: true });
   });
   context.mocks.api(artifactFavoritesContract.remove, ({ params, respond }) => {
     expect(params.artifactId).toBe(OWN_ID);
+    throughSeq++;
     favorited = false;
     return respond(200, { artifactId: OWN_ID, favorited: false });
-  });
-  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
-    return respond(200, {
-      favorites: favorited
-        ? [favorite(OWN_ID, document.title, "2026-11-27T10:00:00Z")]
-        : [],
-      nextCursor: null,
-    });
   });
   await setupPage({ context, path: "/artifacts" });
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
@@ -473,16 +439,18 @@ test.each(["Grid view", "List view"])(
     const requested = context.mocks.deferred<void>();
     const release = context.mocks.deferred<void>();
     let deleted = false;
-    context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
+      const page = artifactSnapshot([document], null, [OWN_ID]);
+      if (query.since === undefined) {
+        return respond(200, page);
+      }
       return respond(200, {
-        favorites: [
-          favorite(
-            OWN_ID,
-            deleted ? null : document.title,
-            "2026-11-27T10:00:00Z",
-          ),
-        ],
-        nextCursor: null,
+        ...page,
+        reset: false,
+        throughSeq: deleted ? 2 : 1,
+        upserts: [],
+        deletes: deleted && query.since === 1 ? [OWN_ID] : [],
+        favorites: { ...page.favorites!, reset: false, upserts: [] },
       });
     });
     context.mocks.api(
@@ -574,7 +542,7 @@ test.each(["Grid view", "List view"])(
       screen.findByText("Artifact deleted"),
     ).resolves.toBeInTheDocument();
     await expect(
-      screen.findByText("Unavailable artifact"),
+      screen.findByText("No favorites yet"),
     ).resolves.toBeInTheDocument();
     await waitFor(() => {
       expect(confirmation).not.toBeInTheDocument();
@@ -584,22 +552,29 @@ test.each(["Grid view", "List view"])(
   },
 );
 
-test("A shared favorite never inherits the previous owner's menu actions and can still be removed", async () => {
+test("An owner lookup that now fails cannot inherit the previous row's actions or prevent unstarring", async () => {
   const own = artifact({ id: OWN_ID, title: "My brief.txt" });
-  const shared = artifact({ id: SHARED_ID, title: "Shared research.txt" });
+  const shared = artifact({ id: SHARED_ID, title: "Removed research.txt" });
   const sourceId = "a0000000-0000-4000-a000-000000000010";
   const releaseDenial = context.mocks.deferred<void>();
   const denied = context.mocks.deferred<void>();
   let removed = false;
-  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+  context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
+    const page = artifactSnapshot([own, shared], null, [OWN_ID, SHARED_ID]);
+    if (query.since === undefined) {
+      return respond(200, page);
+    }
     return respond(200, {
-      favorites: [
-        favorite(OWN_ID, own.title, "2026-11-27T10:00:00Z"),
-        ...(removed
-          ? []
-          : [favorite(SHARED_ID, shared.title, "2026-11-27T12:00:00Z")]),
-      ],
-      nextCursor: null,
+      ...page,
+      reset: false,
+      upserts: [],
+      favorites: {
+        reset: false,
+        throughSeq: removed ? 3 : 2,
+        more: false,
+        upserts: [],
+        deletes: removed && query.favoritesSince === 2 ? [SHARED_ID] : [],
+      },
     });
   });
   context.mocks.api(
@@ -686,95 +661,21 @@ test("A shared favorite never inherits the previous owner's menu actions and can
   expect(screen.getByRole("article", { name: own.title })).toBeInTheDocument();
 });
 
-test("Favorites keeps own, shared, and unavailable entries in favorite order and removes unavailable entries without target access", async () => {
-  let entries = [
-    favorite(SHARED_ID, "Shared research.txt", "2026-11-27T12:00:00Z"),
-    favorite(UNAVAILABLE_ID, null, "2026-11-27T11:00:00Z"),
-    favorite(OWN_ID, "My brief.txt", "2026-11-27T10:00:00Z"),
-  ];
-  context.mocks.api(artifactFavoritesContract.list, ({ query, respond }) => {
-    expect(query.limit).toBe(50);
-    return respond(200, { favorites: entries, nextCursor: null });
-  });
-  context.mocks.api(artifactFavoritesContract.remove, ({ params, respond }) => {
-    expect(params.artifactId).toBe(UNAVAILABLE_ID);
-    entries = entries.filter((entry) => {
-      return entry.artifactId !== params.artifactId;
-    });
-    return respond(200, { artifactId: params.artifactId, favorited: false });
-  });
-  await setupPage({
-    context,
-    path: "/artifacts?collection=favorites",
-  });
-  await expect(
-    findArtifactAction("Shared research.txt"),
-  ).resolves.toBeInTheDocument();
-  expect(
-    within(getCatalogViewport())
-      .getAllByRole("article")
-      .map((card) => {
-        return card.getAttribute("aria-label");
-      }),
-  ).toStrictEqual([
-    "Shared research.txt",
-    "Unavailable artifact",
-    "My brief.txt",
-  ]);
-  const unavailable = screen.getByRole("article", {
-    name: "Unavailable artifact",
-  });
-  click(getButtonByName("More artifact actions", unavailable));
-  const menu = await screen.findByRole("menu");
-  expect(
-    queryAllByRoleFast("menuitem", menu).map((item) => {
-      return item.textContent?.trim();
-    }),
-  ).toStrictEqual(["Remove from favorites"]);
-  click(menuItem("Remove from favorites", menu));
-  await expect(
-    screen.findByText("Removed from favorites"),
-  ).resolves.toBeInTheDocument();
-  await waitFor(() => {
-    expect(
-      screen.queryByRole("article", { name: "Unavailable artifact" }),
-    ).not.toBeInTheDocument();
-  });
-  click(getRadioByName("List view", getCatalogMain()));
-  await expect(screen.findByRole("table")).resolves.toBeInTheDocument();
-  expect(
-    within(screen.getByRole("table"))
-      .getAllByRole("row")
-      .slice(1)
-      .map((row) => {
-        return row.textContent;
-      }),
-  ).toStrictEqual([
-    expect.stringContaining("Shared research.txt"),
-    expect.stringContaining("My brief.txt"),
-  ]);
-});
-
 test("A shared favorite uses viewer-authorized detail without Delete, Share, or Drive management", async () => {
   const shared = artifact({
     id: SHARED_ID,
     kind: "image",
     title: "Shared sketch.png",
   });
-  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
-    return respond(200, {
-      favorites: [
-        {
-          artifactId: SHARED_ID,
-          createdAt: "2026-11-27T12:00:00Z",
-          artifact: shared,
-        },
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [], null, [SHARED_ID]);
+  let revoked = false;
   context.mocks.api(artifactFavoritesContract.get, ({ params, respond }) => {
     expect(params.artifactId).toBe(SHARED_ID);
+    if (revoked) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Artifact not found" },
+      });
+    }
     const detail: ArtifactFavoriteDetail = {
       id: SHARED_ID,
       title: shared.title,
@@ -796,15 +697,12 @@ test("A shared favorite uses viewer-authorized detail without Delete, Share, or 
     };
     return respond(200, detail);
   });
-  context.mocks.api(artifactFavoritesContract.status, ({ query, respond }) => {
-    expect(query.artifactIds).toBe(SHARED_ID);
-    return respond(200, { favorites: { [SHARED_ID]: true } });
-  });
   await setupPage({
     context,
-    path: "/artifacts?collection=favorites",
+    path:
+      "/artifacts?collection=favorites&pnl_type=artifact&pnl_artifactSource=favorite&pnl_artifactId=" +
+      SHARED_ID,
   });
-  click(await findArtifactAction(shared.title));
   const sidebar = await screen.findByTestId("artifact-sidebar");
   await expect(
     within(sidebar).findByRole("img", { name: shared.title }),
@@ -835,6 +733,17 @@ test("A shared favorite uses viewer-authorized detail without Delete, Share, or 
       return item.textContent?.trim();
     }),
   ).toStrictEqual(["Download"]);
+
+  // The favorite still exists. Only the fresh detail lookup can revoke the open preview.
+  revoked = true;
+  await act(() => {
+    context.mocks.ably.trigger("artifact:changed", { artifactId: SHARED_ID });
+  });
+  await screen.findByText("This artifact is no longer available.");
+  expect(screen.queryByRole("img", { name: shared.title })).toBeNull();
+  expect(screen.queryByTestId("artifact-sidebar-open-external")).toBeNull();
+  expect(screen.queryByText(shared.title)).toBeNull();
+  expect(screen.getByText("No favorites yet")).toBeInTheDocument();
 });
 
 test("A copied favorite preview in the regular library checks current access and favorite status", async () => {
@@ -843,9 +752,7 @@ test("A copied favorite preview in the regular library checks current access and
     kind: "hosted-site",
     title: "Shared dashboard",
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
     return respond(200, {
       ...hostedSiteArtifactDetail(site, {
@@ -855,9 +762,6 @@ test("A copied favorite preview in the regular library checks current access and
       }),
       isOwner: false,
     });
-  });
-  context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
-    return respond(200, { favorites: { [SHARED_ID]: false } });
   });
   await setupPage({
     context,
@@ -876,79 +780,20 @@ test("A copied favorite preview in the regular library checks current access and
   ).toBeInTheDocument();
 });
 
-test("Favorites preserves category and search filters and lets an empty filtered page continue with its cursor", async () => {
-  context.mocks.api(artifactFavoritesContract.list, ({ query, respond }) => {
-    expect(query.category).toBe("image");
-    expect(query.keyword).toBe("sketch");
-    if (!query.cursor) {
-      return respond(200, { favorites: [], nextCursor: "next-readable-page" });
-    }
-    expect(query.cursor).toBe("next-readable-page");
-    return respond(200, {
-      favorites: [
-        favorite(SHARED_ID, "Matching sketch.png", "2026-11-27T12:00:00Z"),
-      ],
-      nextCursor: null,
-    });
-  });
-  await setupPage({
-    context,
-    path: "/artifacts?collection=favorites&category=image&q=sketch",
-  });
-  await expect(
-    screen.findByText("Load more to keep browsing your favorites."),
-  ).resolves.toBeInTheDocument();
-  expect(
-    screen.getByRole("searchbox", { name: "Search artifacts" }),
-  ).toHaveValue("sketch");
-  click(getButtonByName("Load more", getCatalogViewport()));
-  await expect(
-    findArtifactAction("Matching sketch.png"),
-  ).resolves.toBeInTheDocument();
-});
-
-test("Switching collections shows the loading skeleton until the new collection answers, and Favorites disables sorting", async () => {
+test("Favorites filters a multi-page directory locally and disables creation sorting", async () => {
   const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
-  const favoritesRequested = context.mocks.deferred<void>();
-  const favoritesAnswered = context.mocks.deferred<void>();
-  let title = "Obsolete prefetch.txt";
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [document], nextCursor: "next-page" });
-  });
-  context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
-    return respond(200, { favorites: { [OWN_ID]: false } });
-  });
-  context.mocks.api(artifactFavoritesContract.list, async ({ respond }) => {
-    const requestedTitle = title;
-    if (!favoritesRequested.settled()) {
-      favoritesRequested.resolve();
-    }
-    await favoritesAnswered.promise;
-    return respond(200, {
-      favorites: [favorite(SHARED_ID, requestedTitle, "2026-11-27T10:00:00Z")],
-      nextCursor: null,
-    });
+  const saved = artifact({ id: SHARED_ID, title: "Starred brief.txt" });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(
+      200,
+      artifactSnapshot(acrossPages(document, saved), null, [saved.id]),
+    );
   });
   await setupPage({ context, path: "/artifacts" });
-  await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
-  expect(
-    getButtonByName("Created Sort ascending", getCatalogMain()),
-  ).toBeEnabled();
+  await findArtifactAction(document.title);
   expect(getButtonByName("Load more", getCatalogMain())).toBeInTheDocument();
-
-  expect(favoritesRequested.settled()).toBeFalsy();
-  title = "Starred brief.txt";
   click(favoritesToggle());
-  await favoritesRequested.promise;
-
-  // Neither the previous collection nor a premature empty state stands in
-  // for Favorites while they load.
-  await waitFor(() => {
-    expect(favoritesToggle()).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByRole("status", { name: "Loading artifacts" }),
-    ).toBeVisible();
-  });
+  await findArtifactAction(saved.title);
   expect(
     queryButtonByName(`Preview ${document.title}`, getCatalogViewport()),
   ).toBeUndefined();
@@ -957,17 +802,6 @@ test("Switching collections shows the loading skeleton until the new collection 
   expect(
     getButtonByName("Created Sort ascending", getCatalogMain()),
   ).toBeDisabled();
-
-  favoritesAnswered.resolve();
-  await expect(
-    findArtifactAction("Starred brief.txt"),
-  ).resolves.toBeInTheDocument();
-  expect(
-    screen.queryByRole("status", { name: "Loading artifacts" }),
-  ).not.toBeInTheDocument();
-  expect(favoritesToggle()).toHaveAttribute("aria-pressed", "true");
-  expect(screen.queryByText("Obsolete prefetch.txt")).not.toBeInTheDocument();
-
   click(favoritesToggle());
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
   expect(
@@ -975,190 +809,64 @@ test("Switching collections shows the loading skeleton until the new collection 
   ).toBeEnabled();
 });
 
-test("Paging through Library does not fetch Favorites and a failed first visit can be retried", async () => {
-  const first = artifact({ title: "Latest list.txt" });
-  const second = artifact({ id: crypto.randomUUID(), title: "Older list.txt" });
-  let attempts = 0;
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: [query.cursor ? second : first],
-      nextCursor: query.cursor ? null : "older",
-    });
-  });
-  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
-    attempts++;
-    if (attempts === 1) {
-      return respond(503, {
-        error: {
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Favorites unavailable",
-        },
-      });
-    }
-    return respond(200, {
-      favorites: [
-        favorite(SHARED_ID, "Recovered favorite.txt", "2026-11-27T10:00:00Z"),
-      ],
-      nextCursor: null,
-    });
-  });
-  await setupPage({ context, path: "/artifacts" });
-  await findArtifactAction(first.title);
-  click(getButtonByName("Load more", getCatalogViewport()));
-  await findArtifactAction(second.title);
-  expect(attempts).toBe(0);
-  expect(screen.queryByText("Couldn't load artifacts.")).toBeNull();
-  click(favoritesToggle());
-  await screen.findByText("Couldn't load artifacts.");
-  click(getButtonByName("Try again", getCatalogViewport()));
-  await expect(
-    findArtifactAction("Recovered favorite.txt"),
-  ).resolves.toBeEnabled();
-});
-
-test("Returning to an interrupted Favorites category reloads its first page", async () => {
-  const pending = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  const saved = favorite(OWN_ID, "Saved notes.txt", "2026-11-27T10:00:00Z");
-  const old = favorite(SHARED_ID, "Old brief.txt", "2026-11-27T11:00:00Z");
-  const revised = favorite(SHARED_ID, "Revised brief.txt", old.createdAt);
-  let brief = old;
-  context.mocks.api(
-    artifactFavoritesContract.list,
-    async ({ query, respond }) => {
-      const item =
-        query.category === "document" && !query.cursor ? brief : saved;
-      if (item === old) {
-        pending.resolve();
-        await release.promise;
-      }
-      return respond(200, {
-        favorites: [item],
-        nextCursor: item === revised ? "older" : null,
-      });
-    },
-  );
-  await setupPage({ context, path: "/artifacts?collection=favorites" });
-  await findArtifactAction("Saved notes.txt");
-  click(categoryTab("Documents & PDF"));
-  await pending.promise;
-  click(categoryTab("All"));
-  await findArtifactAction("Saved notes.txt");
-  brief = revised;
-  click(categoryTab("Documents & PDF"));
-  await expect(findArtifactAction("Revised brief.txt")).resolves.toBeEnabled();
-  release.resolve();
-  click(getButtonByName("Load more", getCatalogViewport()));
-  await findArtifactAction("Saved notes.txt");
-  expect(screen.getByText("Revised brief.txt")).toBeInTheDocument();
-});
-
-test("Only a session change retires the old Library entries", async () => {
+test("A token refresh keeps the current Library entry available", async () => {
   const user = { id: "library-owner", fullName: "Library owner" };
-  let replaced = false;
-  const replacementRead = context.mocks.deferred<void>();
-  const showReplacement = context.mocks.deferred<void>();
-  context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
-    if (replaced) {
-      replacementRead.resolve();
-      await showReplacement.promise;
-    }
-    return respond(200, {
-      artifacts: [
-        artifact({
-          id: replaced ? SHARED_ID : OWN_ID,
-          title: replaced ? "New workspace.txt" : "Old workspace.txt",
-        }),
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifact({ id: OWN_ID, title: "Meeting notes.txt" }),
+  ]);
   await setupPage({
     context,
     path: "/artifacts",
     auth: { user, session: { id: "library-session", token: "original" } },
   });
-  await findArtifactAction("Old workspace.txt");
+  await findArtifactAction("Meeting notes.txt");
   const clerk = context.mocks.clerk();
   act(() => {
     clerk.user(user, { id: "library-session", token: "renewed" });
     clerk.stateChanged();
   });
-  expect(screen.getByText("Old workspace.txt")).toBeVisible();
-  replaced = true;
-  act(() => {
-    clerk.user(user, { id: "library-session-replaced", token: "new" });
-    clerk.stateChanged();
-  });
-  await replacementRead.promise;
   expect(
-    screen.queryByRole("article", { name: "Old workspace.txt" }),
-  ).toBeNull();
-  showReplacement.resolve();
-  await findArtifactAction("New workspace.txt");
-  expect(
-    screen.queryByRole("article", { name: "Old workspace.txt" }),
-  ).toBeNull();
+    getButtonByName("Preview Meeting notes.txt", getCatalogViewport()),
+  ).toBeEnabled();
 });
 
-test.each(["same member", "different member"])(
-  "A pending Library deletion cannot be confirmed again after a session switch (%s)",
-  async (replacement) => {
-    const user = { id: "library-owner", fullName: "Library owner" };
-    const previous = artifact({ id: OWN_ID, title: "Old file.txt" });
-    const pending = context.mocks.deferred<AbortSignal>();
-    const finish = context.mocks.deferred<void>();
-    let replaced = false;
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, {
-        artifacts: [
-          replaced
-            ? artifact({ id: SHARED_ID, title: "New file.txt" })
-            : previous,
-        ],
-        nextCursor: null,
-      });
-    });
-    context.mocks.api(
-      artifactCatalogContract.delete,
-      async ({ request, respond }) => {
-        pending.resolve(request.signal);
-        await finish.promise;
-        return respond(200, { deleted: true });
-      },
-    );
-    await setupPage({
-      context,
-      path: "/artifacts",
-      auth: { user, session: { id: "original-session", token: "original" } },
-    });
-    await findArtifactAction(previous.title);
-    const row = screen.getByRole("article", { name: previous.title });
-    click(getButtonByName("More artifact actions", row));
-    click(menuItem("Delete", await screen.findByRole("menu")));
-    const name = `Delete ${previous.title}?`;
-    const dialog = await screen.findByRole("dialog", { name });
-    click(getButtonByName("Delete", dialog));
-    const signal = await pending.promise;
-    expect(getButtonByName("Deleting…", dialog)).toBeDisabled();
+test("Changing accounts cancels a pending Library deletion before the page reloads", async () => {
+  const previous = artifact({ id: OWN_ID, title: "Old file.txt" });
+  const pending = context.mocks.deferred<AbortSignal>();
+  const finish = context.mocks.deferred<void>();
+  serveArtifactDirectory(context, [previous]);
+  context.mocks.api(
+    artifactCatalogContract.delete,
+    async ({ request, respond }) => {
+      pending.resolve(request.signal);
+      await finish.promise;
+      return respond(200, { deleted: true });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/artifacts",
+  });
+  await findArtifactAction(previous.title);
+  const row = screen.getByRole("article", { name: previous.title });
+  click(getButtonByName("More artifact actions", row));
+  click(menuItem("Delete", await screen.findByRole("menu")));
+  const name = `Delete ${previous.title}?`;
+  const dialog = await screen.findByRole("dialog", { name });
+  click(getButtonByName("Delete", dialog));
+  const signal = await pending.promise;
+  expect(getButtonByName("Deleting…", dialog)).toBeDisabled();
 
-    const clerk = context.mocks.clerk();
-    replaced = true;
-    act(() => {
-      clerk.user(
-        replacement === "same member"
-          ? user
-          : { id: "other", fullName: "Other" },
-        { id: "new-session", token: "new" },
-      );
-      clerk.stateChanged();
-    });
-    if (replacement === "same member") {
-      await findArtifactAction("New file.txt");
-    }
-    finish.resolve();
-    expect(signal.aborted).toBeTruthy();
-    expect(screen.queryByRole("dialog", { name })).toBeNull();
-    expect(row).not.toBeInTheDocument();
-  },
-);
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(
+      { id: "other", fullName: "Other" },
+      { id: "new-session", token: "new" },
+    );
+    clerk.stateChanged();
+  });
+  finish.resolve();
+  expect(signal.aborted).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name })).toBeNull();
+  expect(row).not.toBeInTheDocument();
+});

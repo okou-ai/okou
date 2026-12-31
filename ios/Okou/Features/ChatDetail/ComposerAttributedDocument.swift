@@ -32,7 +32,9 @@ enum ComposerAttributedDocument {
   }
 
   static func isInline(_ part: MessageJSON) -> Bool {
-    ChatDraftDocument.isInline(part)
+    // Like a file, the template has its own card above the text. The envelope anchors below keep
+    // it in place through typing, deletion and undo.
+    !ChatDraftDocument.isTemplate(part) && ChatDraftDocument.isInline(part)
   }
 
   static func attributed(
@@ -284,4 +286,10 @@ final class ComposerReferenceAttachment: NSTextAttachment {
         ])
     }
   }
+}
+
+extension ChatDraftDocument {
+  /// What the text view holds. Choosing a template or adding a file while a recording runs
+  /// leaves these untouched, so the recording still lands at its cursor.
+  var inlineParts: [MessageJSON] { parts.filter(ComposerAttributedDocument.isInline) }
 }

@@ -27,6 +27,7 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import type { ChatResourceArtifact } from "../../signals/chat-page/chat-resources.ts";
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
 import { emptyArtifactImg } from "./platform-assets.ts";
@@ -166,7 +167,7 @@ function ResourceOutputRow({
   copyLabel,
 }: {
   readonly artifact: ChatResourceArtifact;
-  readonly onOpen: (artifactId: string) => void;
+  readonly onOpen: (artifact: ArtifactSummary) => void;
   readonly copyLabel: string;
 }) {
   const link = useCatalogAttachmentLink(artifact);
@@ -204,7 +205,7 @@ function ResourceOutputRow({
           render={<Button variant="quiet" />}
           className={className}
           onClick={() => {
-            onOpen(artifact.id);
+            onOpen(artifact);
           }}
         >
           {content}
@@ -359,8 +360,8 @@ function ChatResourcesBody({ thread }: { readonly thread: ChatPanelSignals }) {
   const data = useLastResolved(thread.resources.content$);
   const expanded = useGet(thread.resources.expandedSections$);
   const openArtifact = useSet(openThreadCatalogArtifact$);
-  const onOpen = (artifactId: string) => {
-    openArtifact(thread.threadId, artifactId);
+  const onOpen = (artifact: ArtifactSummary) => {
+    openArtifact(thread.threadId, artifact.id);
   };
   return (
     <div

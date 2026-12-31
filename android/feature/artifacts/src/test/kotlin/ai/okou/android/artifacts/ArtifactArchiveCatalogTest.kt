@@ -4,8 +4,6 @@ import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactItem as Item
 import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.artifacts.ArtifactPreviewEntry as PreviewEntry
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.sqlite.execSQL
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
@@ -26,24 +24,6 @@ class ArtifactArchiveCatalogTest {
 
     private fun zipId(n: Int) = "10000000-2000-4000-8000-" + n.toString().padStart(12, '0')
 
-    private fun sqliteId(n: Int) = "20000000-2000-4000-8000-" + n.toString().padStart(12, '0')
-
-    private fun sqliteBytes(vararg statements: String): ByteArray {
-        val file = temporary.newFile()
-        BundledSQLiteDriver().open(file.path).use { for (sql in statements) it.execSQL(sql) }
-        return file.readBytes()
-    }
-
-    private fun ArtifactFileRoutes.database(
-        id: String,
-        file: String,
-        bytes: ByteArray,
-        ref: String? = null,
-        size: Long = bytes.size.toLong(),
-        type: String = "application/vnd.sqlite3",
-        body: (() -> MockResponse)? = null,
-    ) = file(id, file, bytes, ref, size = size, contentType = type, body = body)
-
     private suspend fun ArtifactCatalogModel.awaitZip(id: String) =
         awaitContent<ArtifactContent.Zip>(id).content as ArtifactContent.Zip
 
@@ -57,39 +37,6 @@ class ArtifactArchiveCatalogTest {
             }
             model.select(streamId, Item(streamId, "Streamed Huge", Kind.File, null))
             assertNotNull(model.awaitContent<ArtifactContent.ZipOversized>(streamId).access?.save)
-        }
-    }
-
-    @Test
-    fun defersUncachedNeighborZipAndPromotesOnSelect() {
-        val id1 = zipId(3)
-        val id2 = zipId(4)
-        val dl2 = AtomicInteger()
-        val z2 = textZip("docs/guide.txt" to "Guide")
-        withPreviewCatalog { api, model ->
-            api.installFiles {
-                file(id1, "first.zip", textZip("readme.md" to "# Hello"))
-                file(id2, "neighbor.zip", z2, contentType = "application/octet-stream") {
-                    dl2.incrementAndGet()
-                    bytesResponse(z2)
-                }
-            }
-            val item1 = Item(id1, "First ZIP", Kind.File, null)
-            val item2 = Item(id2, "Neighbor ZIP", Kind.File, null)
-            val entries = listOf(item1, item2).map(Item::previewEntry)
-            val visit = ArtifactPreviewVisit(TEST_CHAT_PERSONAL, entries, start = 0)
-            model.showArtifactVisit(visit)
-            model.select(id1, item1)
-            model.awaitZip(id1)
-
-            model.previewStore.prepareNeighbors(visit, index = 0, ready = true)
-            assertNull(model.awaitContent<ArtifactContent.PreparedFile>(id2).access?.save)
-            assertEquals(0, dl2.get())
-
-            visit.selectedIndex = 1
-            model.select(id2, item2)
-            assertFalse(model.awaitZip(id2).prepared)
-            assertEquals(1, dl2.get())
         }
     }
 
@@ -150,6 +97,10 @@ class ArtifactArchiveCatalogTest {
             api.installFiles { file(id, "current.zip", bytes) }
             model.select(id)
             val root = model.awaitZip(id)
+            val cache =
+                (artifactsTestContext().applicationContext as ArtifactMediaHost).zipDiskCache
+            assertTrue(cache.remove(checkNotNull(root.source).cacheKey))
+            assertArrayEquals(bytes, root.file.readBytes())
             val displayed = (ZipArchiveReader.inspect(root.file) as ZipInspectResult.Ready).index
             val previous = temporary.newFile("previous.zip")
             previous.writeBytes(textZip("previous.txt" to "previous"))
@@ -214,260 +165,6 @@ class ArtifactArchiveCatalogTest {
             val restored = model.awaitZip(localId)
             assertNotNull(restored.source)
             assertEquals("readme.txt", restored.index.entries.single().filename)
-        }
-    }
-
-    @Test
-    fun preservesSaveWhenPromotingNeighborOversizedAndCachedEmptyZip() =
-        checkNeighborSave<
-            ArtifactContent.Zip,
-            ArtifactContent.ZipOversized,
-            ArtifactContent.ZipEmpty,
-        >(
-            "zip",
-            "application/zip",
-            Kind.Zip,
-            MAX_ZIP_BYTES,
-            textZip("a.txt" to "hi"),
-            buildZipBytes(emptyList()),
-        )
-
-    private inline fun <
-        reified Ready : ArtifactContent,
-        reified Oversized : ArtifactContent,
-        reified Empty : ArtifactContent,
-    > checkNeighborSave(
-        extension: String,
-        mime: String,
-        kind: Kind,
-        maxBytes: Long,
-        data: ByteArray,
-        emptyBytes: ByteArray,
-    ) = withPreviewCatalog { api, model ->
-        val (first, huge, empty) =
-            listOf("first", "huge", "empty").mapIndexed { i, name ->
-                Item(zipId(i + 12), "$name.$extension", Kind.File, null)
-            }
-        val hugeDownloads = AtomicInteger()
-        val emptyDownloads = AtomicInteger()
-        api.installFiles {
-            file(first.id, first.title, data, "normal0001.$extension", contentType = mime)
-            file(
-                huge.id,
-                huge.title,
-                data,
-                "bigfile001.$extension",
-                contentType = mime,
-                size = maxBytes + 1L,
-            ) {
-                hugeDownloads.incrementAndGet()
-                bytesResponse(data)
-            }
-            file(empty.id, empty.title, emptyBytes, "emptydoc01.$extension", contentType = mime) {
-                emptyDownloads.incrementAndGet()
-                bytesResponse(emptyBytes)
-            }
-        }
-        with(model) {
-            // Seed the empty neighbor so that preparing it takes the disk-cache path.
-            select(empty.id, empty)
-            assertNotNull(awaitContent<Empty>(empty.id).access?.save)
-            assertEquals(1, emptyDownloads.get())
-
-            val entries = listOf(empty, first, huge).map(Item::previewEntry)
-            val visit = ArtifactPreviewVisit(TEST_CHAT_PERSONAL, entries, start = 1)
-            showArtifactVisit(visit)
-            select(first.id, first)
-            awaitContent<Ready>(first.id)
-
-            previewStore.prepareNeighbors(visit, index = 1, ready = true)
-            assertNull(awaitContent<ArtifactContent.PreparedFile>(huge.id).access?.save)
-            assertNull(awaitContent<ArtifactContent.PreparedFile>(empty.id).access?.save)
-            assertEquals(0, hugeDownloads.get())
-            assertEquals(1, emptyDownloads.get())
-
-            visit.selectedIndex = 2
-            select(huge.id, huge)
-            val hugeState = awaitContent<Oversized>(huge.id)
-            assertEquals(kind, hugeState.item?.kind)
-            assertNotNull(hugeState.access?.save)
-            assertEquals(0, hugeDownloads.get())
-
-            visit.selectedIndex = 0
-            select(empty.id, empty)
-            assertNotNull(awaitContent<Empty>(empty.id).access?.save)
-            assertEquals(1, emptyDownloads.get())
-        }
-    }
-
-    @Test
-    fun loadsRemoteSqliteDatabaseAndManagesTableOverlayAndReturnFocus() {
-        val id = sqliteId(1)
-        val dbBytes = sqliteBytes("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-        withPreviewCatalog { api, model ->
-            api.installFiles { database(id, "analytics.sqlite", dbBytes, "sql0000001.sqlite") }
-            model.select(id, Item(id, "analytics.sqlite", Kind.File, null))
-            val state = model.awaitContent<ArtifactContent.Sqlite>(id)
-            assertEquals(Kind.Database, state.item?.kind)
-            val sqlite = state.content as ArtifactContent.Sqlite
-            val usersTable = sqlite.index.tables.single()
-            assertTrue(model.previewStore.openRootSqliteTableOverlay(id, usersTable))
-            val overlay = checkNotNull(model.previewStore.overlays.sqliteTableOverlay)
-            assertEquals(id, overlay.openerArtifactId)
-            assertNotNull(overlay.sourcePin)
-
-            model.previewStore.overlays.popSqliteTableOverlay(overlay)
-            assertNull(model.previewStore.overlays.sqliteTableOverlay)
-            val returnFocus = checkNotNull(model.previewStore.overlays.returnFocus)
-            assertEquals(id, returnFocus.targetArtifactId)
-            assertEquals(usersTable.key, returnFocus.key)
-            model.previewStore.overlays.consumeReturnFocus(returnFocus)
-            assertNull(model.previewStore.overlays.returnFocus)
-        }
-    }
-
-    @Test
-    fun liveDatabaseReplacementReleasesOnlyTheOldFileUntilPause() {
-        val id = sqliteId(11)
-        val first = sqliteBytes("CREATE TABLE original (id INT)")
-        val second = sqliteBytes("CREATE TABLE replacement (id INT)")
-        withPreviewCatalog { api, model ->
-            val routes = api.installFiles { database(id, "first.sqlite", first) }
-            model.select(id)
-            val old =
-                model.awaitContent<ArtifactContent.Sqlite>(id).content as ArtifactContent.Sqlite
-            routes.file(
-                id,
-                "second.sqlite",
-                second,
-                fileId = "replacement-$id",
-                contentType = "application/vnd.sqlite3",
-            )
-            model.previewStore.refreshActivePreviews()
-            val preview = model.observePreview(id)
-            val updated = preview.first {
-                it?.access?.name == "second.sqlite" && it.content is ArtifactContent.Sqlite
-            }
-            val current = checkNotNull(updated).content as ArtifactContent.Sqlite
-            runCurrent()
-            assertNull(checkNotNull(old.source).pin())
-            assertEquals("replacement", current.index.tables.single().name)
-            assertSame(current, preview.value?.content)
-
-            model.pause()
-            runCurrent()
-            assertNull(checkNotNull(current.source).pin())
-            assertNull(preview.value?.content)
-        }
-    }
-
-    @Test
-    fun opensTheCurrentSchemaWhenTheDatabaseChangesBeforeATap() {
-        val id = sqliteId(10)
-        val original =
-            sqliteBytes(
-                "CREATE TABLE users (name TEXT)",
-                "CREATE VIEW names AS SELECT name FROM users",
-            )
-        val updated =
-            sqliteBytes(
-                "CREATE TABLE users (full_name TEXT)",
-                "INSERT INTO users VALUES ('Bob')",
-            )
-        withPreviewCatalog { api, model ->
-            val routes = api.installFiles {
-                database(id, "original.sqlite", original, "sqlrev0001.sqlite")
-            }
-            model.select(id)
-            val displayed =
-                model.awaitContent<ArtifactContent.Sqlite>(id).content as ArtifactContent.Sqlite
-            model.pause()
-            routes.database(id, "updated.sqlite", updated, "sqlrev0001.sqlite")
-            model.resume()
-            model.observePreview(id).first {
-                it?.access?.name == "updated.sqlite" && it.content is ArtifactContent.Sqlite
-            }
-
-            val store = model.previewStore
-            assertFalse(store.openRootSqliteTableOverlay(id, displayed.index.views.single()))
-            assertTrue(store.openRootSqliteTableOverlay(id, displayed.index.tables.single()))
-            val overlay = checkNotNull(store.overlays.sqliteTableOverlay)
-            val result =
-                SqliteDatabaseReader.readTablePage(overlay.databaseFile, overlay.schemaObject)
-            val page = (result as SqliteTableReadResult.Ready).page
-            assertEquals("full_name", page.columns.single().name)
-            assertEquals(SqliteCellValue.Text("Bob"), page.rows.single().single())
-        }
-    }
-
-    @Test
-    fun demotesNonSqliteDbFileToGenericFileAndUnsupportedWhilePreservingSave() {
-        val id = sqliteId(2)
-        val fakeDbBytes = "not a sqlite header".encodeToByteArray()
-        withPreviewCatalog { api, model ->
-            api.installFiles {
-                database(
-                    id = id,
-                    file = "legacy.db",
-                    bytes = fakeDbBytes,
-                    ref = "fakedb0001.db",
-                    type = "application/octet-stream",
-                )
-            }
-            model.select(id, Item(id, "legacy.db", Kind.File, null))
-            val state = model.awaitContent<ArtifactContent.Unsupported>(id)
-            assertEquals(Kind.File, state.item?.kind)
-            assertEquals("application/octet-stream", state.access?.save?.contentType)
-        }
-    }
-
-    @Test
-    fun preservesSaveWhenPromotingNeighborOversizedAndEmptySqlite() =
-        checkNeighborSave<
-            ArtifactContent.Sqlite,
-            ArtifactContent.SqliteOversized,
-            ArtifactContent.SqliteEmpty,
-        >(
-            "sqlite",
-            "application/vnd.sqlite3",
-            Kind.Database,
-            MAX_SQLITE_BYTES,
-            sqliteBytes("CREATE TABLE t (id INT)"),
-            sqliteBytes("CREATE TABLE tmp (id INT)", "DROP TABLE tmp"),
-        )
-
-    @Test
-    fun handlesCorruptRemoteSqliteDatabase() {
-        val corruptId = sqliteId(5)
-        val corruptBytes =
-            "SQLite format 3\u0000".encodeToByteArray() + ByteArray(4080) { 0xFF.toByte() }
-        withPreviewCatalog { api, model ->
-            api.installFiles {
-                database(corruptId, "corrupt.sqlite3", corruptBytes, "sqlbad0001.sqlite3")
-            }
-            model.select(corruptId, Item(corruptId, "corrupt.sqlite3", Kind.File, null))
-            model.awaitContent<ArtifactContent.SqliteInvalid>(corruptId)
-        }
-    }
-
-    @Test
-    fun unavailableThreadClearsActiveSqliteTableOverlay() {
-        val id = sqliteId(6)
-        val unavailable = MutableStateFlow(emptySet<String>())
-        val dbBytes = sqliteBytes("CREATE TABLE logs (id INT)")
-        withPreviewCatalog(unavailableThreads = unavailable) { api, model ->
-            api.installFiles { database(id, "logs.sqlite", dbBytes, "sqllog0001.sqlite") }
-            model.select(id, Item(id, "logs.sqlite", Kind.File, null))
-            val sqlite =
-                model.awaitContent<ArtifactContent.Sqlite>(id).content as ArtifactContent.Sqlite
-            assertTrue(
-                model.previewStore.openRootSqliteTableOverlay(id, sqlite.index.tables.single()),
-            )
-            assertNotNull(model.previewStore.overlays.sqliteTableOverlay)
-
-            unavailable.value = setOf(TEST_CHAT_PERSONAL)
-            runCurrent()
-            assertNull(model.previewStore.overlays.sqliteTableOverlay)
         }
     }
 }

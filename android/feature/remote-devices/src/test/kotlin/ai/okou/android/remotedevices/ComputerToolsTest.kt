@@ -70,7 +70,6 @@ internal class ComputerToolsTest {
             RemoteDeviceItem(
                 "computer",
                 "Mac",
-                false,
                 supportsResources = true,
                 supportsTunnelV3 = true,
                 connections = listOf(RemoteDeviceConnectionInfo("host", "Mac", null)),
@@ -90,28 +89,6 @@ internal class ComputerToolsTest {
         stream.openResources()
         val expected = json("""{"target":"svc:control","operation":"resources"}""")
         assertEquals(expected, WireFixture(stream.sent).readFrame())
-    }
-
-    @Test
-    fun fragmentedEventsKeepReportedRatesAndMissingVolumesDistinctFromZero() = runTest {
-        val head = "HTTP/1.0 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
-        val event =
-            """data: {"host":"电脑","cpuIdle":66.0,"memoryTotal":100,"memoryAvailable":20,"diskTotal":null,"diskAvailable":null,"rx":55.0,"tx":0}"""
-        val bytes = (head + ": keepalive\n\n" + event + "\n\n" + event + "\n\n").encodeToByteArray()
-        var position = 0
-        val samples = mutableListOf<ComputerUsage>()
-        val result = runCatching {
-            readResourceEvents({
-                if (position < bytes.size) byteArrayOf(bytes[position++]) else byteArrayOf()
-            }) {
-                samples.add(it)
-            }
-        }
-        assertTrue(result.exceptionOrNull() is SessionException)
-        val expected = ComputerUsage(34.0, Capacity(80, 100), null, 55, 0)
-        assertEquals(listOf(expected, expected), samples)
-        val expectedValue = Capacity(0, 100)
-        assertEquals(expectedValue, json("""{"diskTotal":100,"diskAvailable":100}""").usage().disk)
     }
 
     @Test

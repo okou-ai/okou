@@ -152,6 +152,7 @@ async function requestRunnerApi(
   headers.set("x-client-request-id", randomUUID());
   return await requestJson(path, new URL(path, options.apiUrl), {
     method: body === undefined ? "GET" : "POST",
+    retryPreview404: body === undefined || path === "/api/onboarding/complete",
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });

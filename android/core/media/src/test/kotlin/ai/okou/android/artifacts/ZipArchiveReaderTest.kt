@@ -5,7 +5,6 @@ import ai.okou.android.artifacts.ZipTextExtractResult as TextResult
 import java.io.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.charset.Charset
 import java.util.zip.*
 import org.junit.*
 import org.junit.Assert.*
@@ -157,61 +156,6 @@ class ZipArchiveReaderTest {
     ) = ZipReader.extractEntryToText(file, entry, maxBytes = maxBytes)
 
     @Test
-    fun directoryGroupedFlatOrderingRootFirstAndAlphabeticalSubdirectories() {
-        val file =
-            writeStandardZip(
-                "grouped.zip",
-                "docs/spec.md" to "# Spec".toByteArray(),
-                "zeta.txt" to "z".toByteArray(),
-                "assets/images/logo.png" to byteArrayOf(1, 2, 3),
-                "alpha.txt" to "a".toByteArray(),
-                "docs/API.md" to "# API".toByteArray(),
-                "docs/" to ByteArray(0),
-                "assets/icon.webp" to byteArrayOf(4, 5),
-            )
-
-        val index = inspectReady(file)
-
-        val expected = listOf("", "assets", "assets/images", "docs")
-        assertEquals(expected, index.groups.map { it.directoryPath })
-        assertTrue(index.groups[0].isRoot)
-        assertEquals(listOf("alpha.txt", "zeta.txt"), index.groups[0].entries.map { it.filename })
-        assertEquals(listOf("icon.webp"), index.groups[1].entries.map { it.filename })
-        assertEquals(listOf("logo.png"), index.groups[2].entries.map { it.filename })
-        assertEquals(listOf("API.md", "spec.md"), index.groups[3].entries.map { it.filename })
-
-        val expectedValue =
-            listOf(
-                "alpha.txt",
-                "zeta.txt",
-                "assets/icon.webp",
-                "assets/images/logo.png",
-                "docs/API.md",
-                "docs/spec.md",
-            )
-        assertEquals(expectedValue, index.entries.map { it.normalizedPath })
-        assertEquals(18L, index.totalUncompressedBytes)
-        assertEquals(0, index.encryptedCount)
-        assertFalse(index.allEncrypted)
-    }
-
-    @Test
-    fun decodesUtf8FlaggedAndLegacyGb18030Filenames() {
-        val gb18030 = Charset.forName("GB18030")
-        val rawZipEntrySpec =
-            RawZipEntrySpec("报告/季度总结.txt".toByteArray(gb18030), "中文内容".toByteArray(Charsets.UTF_8))
-        val legacyFile = writeRawZip("legacy-gb.zip", listOf(rawZipEntrySpec))
-        val index = inspectReady(legacyFile)
-        assertEquals("GB18030", index.charsetName)
-        val entry = index.entries.single()
-        assertEquals("报告", entry.directoryPath)
-        assertEquals("季度总结.txt", entry.filename)
-
-        val text = ZipReader.extractEntryToText(legacyFile, entry)
-        assertEquals(TextResult.Ready("中文内容"), text)
-    }
-
-    @Test
     fun listsEntriesAsEncryptedWhenEitherZipHeaderMarksThem() {
         val file =
             writeRawZip(
@@ -241,28 +185,6 @@ class ZipArchiveReaderTest {
         val entry = byName.getValue("aes-central.pdf")
         val actual = ZipReader.extractEntryToFile(file, entry, temporary.newFolder("enc-out"))
         assertEquals(ZipExtractResult.Encrypted, actual)
-    }
-
-    @Test
-    fun filtersMacOsMetadataEntriesAndReturnsEmptyWhenOnlyMetadata() {
-        val mixed =
-            writeStandardZip(
-                "macos.zip",
-                "__MACOSX/._notes.txt" to byteArrayOf(0, 1),
-                ".DS_Store" to byteArrayOf(2, 3),
-                "sub/.DS_Store" to byteArrayOf(4, 5),
-                "notes.txt" to "real".toByteArray(),
-            )
-        val index = inspectReady(mixed)
-        assertEquals(listOf("notes.txt"), index.entries.map { it.normalizedPath })
-
-        val onlyMeta =
-            writeStandardZip(
-                "only-macos.zip",
-                "__MACOSX/._a" to byteArrayOf(0),
-                ".DS_Store" to byteArrayOf(1),
-            )
-        assertEquals(ZipInspectResult.Empty, ZipReader.inspect(onlyMeta))
     }
 
     @Test
@@ -387,28 +309,6 @@ class ZipArchiveReaderTest {
         // Also enforce strict maxBytes limit.
         val actual = ZipReader.extractEntryToFile(bombZip, entry, extractDir, maxBytes = 1024L)
         assertEquals(ZipExtractResult.TooLarge, actual)
-    }
-
-    @Test
-    fun classifyEntryAndMimeTypeCoverPreviewKindsAndExtensionlessDocs() {
-        fun check(name: String, kind: ZipEntryKind, mime: String) {
-            assertEquals(name, kind, ZipReader.classifyEntry(name))
-            assertEquals(name, mime, ZipReader.mimeTypeForEntry(name))
-        }
-        check("logo.svg", ZipEntryKind.Image, "image/svg+xml")
-        check("live.heics", ZipEntryKind.Image, "image/heic-sequence")
-        check("spec.pdf", ZipEntryKind.Pdf, "application/pdf")
-        check("capture.m2ts", ZipEntryKind.Video, "video/mp2t")
-        check("nested.tar.gz", ZipEntryKind.Zip, "application/gzip")
-        check("lib.jar", ZipEntryKind.Zip, "application/java-archive")
-        check("app.ts", ZipEntryKind.Document, "text/plain")
-        check("PAGE.HTM", ZipEntryKind.Document, "text/html")
-        check("README", ZipEntryKind.Document, "text/plain")
-        check("archive.bin", ZipEntryKind.Other, "application/octet-stream")
-        assertEquals(ZipEntryKind.Audio, ZipReader.classifyEntry("clip.m4a"))
-        for (name in listOf("app.apk", "report.docx", "book.epub")) {
-            assertEquals(name, ZipEntryKind.Other, ZipReader.classifyEntry(name))
-        }
     }
 
     @Test

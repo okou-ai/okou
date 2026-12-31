@@ -55,6 +55,7 @@
     <string name="settings_account_invalid_code">पेस्ट की गई जानकारी जाँचकर फिर कोशिश करें।</string>
     <string name="settings_account_expired">साइन इन का समय खत्म हो गया। फिर से शुरू करें।</string>
     <string name="settings_account_link_failed">खाता कनेक्ट नहीं हो सका। फिर कोशिश करें।</string>
+    <string name="settings_account_region_unavailable">आपके मौजूदा क्षेत्र में यह सदस्यता उपलब्ध नहीं है।</string>
     <string name="settings_model_account_fallback">खाता %1$d</string>
     <string name="settings_account_switching">बदला जा रहा है…</string>
     <string name="settings_account_switch_failed">खाता बदला नहीं जा सका।</string>

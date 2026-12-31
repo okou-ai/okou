@@ -287,6 +287,19 @@ function AccountsConnectorCard({
     }
     launchConnectorConnect({ connector, ...connect });
   };
+  const actionLabel = hasAccounts
+    ? t(
+        ($) => {
+          return $.connectors.accounts.managerTitle;
+        },
+        { connector: connector.label },
+      )
+    : t(
+        ($) => {
+          return $.connectors.card.connectAria;
+        },
+        { connector: connector.label },
+      );
   return (
     <ConnectorEntryCard
       icon={<ConnectorIcon icon={connector.icon} size={20} />}
@@ -297,21 +310,7 @@ function AccountsConnectorCard({
       action={
         ready ? (
           <ConnectorCardAction
-            aria-label={
-              hasAccounts
-                ? t(
-                    ($) => {
-                      return $.connectors.accounts.managerTitle;
-                    },
-                    { connector: connector.label },
-                  )
-                : t(
-                    ($) => {
-                      return $.connectors.card.connectAria;
-                    },
-                    { connector: connector.label },
-                  )
-            }
+            aria-label={actionLabel}
             disabled={busy}
             onClick={activate}
           />

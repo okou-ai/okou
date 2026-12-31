@@ -1,22 +1,16 @@
+import { gmailAction$, completeGmailAction$ } from "../services/gmail-actions";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
-import {
-  gmailAttachmentInputId,
-  gmailAttachmentRequest,
-} from "@okouai/api-contracts/validators/gmail-attachments";
+
+import { gmailAttachmentInputId } from "@okouai/api-contracts/validators/gmail-attachments";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
-import { chatEvents } from "@okouai/db/schema/chat-event";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
+
 import { conflict, notFound, providerUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { db$ } from "../external/db";
+
 import type { RouteEntry } from "../route-entry";
-import { canonicalChatEventContent } from "../services/canonical-chat-event-read.service";
-import { sendNormalEvent$ } from "../services/chat-events.command";
-import { chatThreadOrganizationCondition } from "../services/chat-thread-organization.service";
+
 import { gmailReviewPolicy$ } from "../services/gmail-reviewed-send.service";
 import { stageGmailRunAttachments$ } from "../services/gmail-run-attachment.service";
 import {
@@ -27,8 +21,6 @@ import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 
 const route = webFilesContract.continueWithGmailAttachments;
 const params$ = pathParamsOf(route);
-const receipt = alias(chatEvents, "gmail_attachment_receipt");
-
 const body$ = bodyResultOf(route);
 
 const ownerAuth = {
@@ -48,43 +40,22 @@ const attachmentRequest$ = command(
     }
     // The same card on two devices must produce one input, even after a lost response.
     const inputEventId = gmailAttachmentInputId(threadId, sourceEventId);
-    const [source] = await get(db$)
-      .select({ content: canonicalChatEventContent(), accepted: receipt.id })
-      .from(chatEvents)
-      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
-      .leftJoin(
-        receipt,
-        and(
-          eq(receipt.id, inputEventId),
-          eq(receipt.chatThreadId, chatThreads.id),
-          eq(receipt.eventType, "input.prompt"),
-        ),
-      )
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.userId, userId),
-          chatThreadOrganizationCondition(orgId),
-          eq(chatEvents.id, sourceEventId),
-          eq(chatEvents.eventType, "output.message"),
-        ),
-      );
+    const action = await set(gmailAction$, threadId, sourceEventId, signal);
     signal.throwIfAborted();
-    const card =
-      source?.content && gmailAttachmentRequest(source.content, threadId);
-    if (!card) {
-      return null;
+    if (action?.request.actionType === "gmail.attachment") {
+      return {
+        orgId,
+        userId,
+        threadId,
+        sourceEventId,
+        inputEventId,
+        linkMcpAccount: policy.reviewed,
+        card: { ...action.request.arguments, originalUrl: action.url },
+        submitted: action.row.outcome === "approved",
+        action: action.row,
+      };
     }
-    return {
-      orgId,
-      userId,
-      threadId,
-      sourceEventId,
-      card,
-      inputEventId,
-      linkMcpAccount: policy.reviewed,
-      submitted: !!source.accepted,
-    };
+    return null;
   },
 );
 
@@ -121,9 +92,7 @@ const continueWithAttachments$ = command(
     if (!request || request.card.originalUrl !== approval.data.sourceUrl) {
       return unavailableRequest();
     }
-    const auth = get(organizationAuthContext$);
-    const { orgId, userId, threadId, sourceEventId, card, inputEventId } =
-      request;
+    const { orgId, userId, threadId, card, inputEventId } = request;
     if (request.submitted) {
       return { status: 201 as const, body: { threadId } };
     }
@@ -178,32 +147,21 @@ const continueWithAttachments$ = command(
     );
     signal.throwIfAborted();
     const text = "Continue with these Gmail attachments for this run only.";
-    return set(
-      sendNormalEvent$,
+    const ok = await set(
+      completeGmailAction$,
+      request.action,
       {
-        auth,
-        orgId,
-        userId,
-        runAttachments,
-        body: {
-          clientEventId: inputEventId,
-          threadId,
-          prompt: text,
-          hasTextContent: true,
-          userMessage: {
-            version: 1,
-            parts: [
-              { type: "text", text },
-              {
-                type: "additional_info",
-                text: `Resume the task that requested the files in assistant message ${sourceEventId}. Use the supplied files only for that task.`,
-              },
-            ],
-          },
+        id: inputEventId,
+        message: {
+          version: 1,
+          parts: [{ type: "text", text }, ...runAttachments],
         },
       },
       signal,
     );
+    return ok
+      ? { status: 201 as const, body: { threadId } }
+      : conflict("Gmail approval changed");
   },
 );
 

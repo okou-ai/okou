@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import {
   computerUseHostsContract,
@@ -23,22 +24,11 @@ import { mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
-  createMessageExperienceHelpers,
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
-import {
-  createRemoteDeviceApprovalHelpers,
-  deviceId,
-  runId,
-} from "./remote-device-approval-test-helpers.ts";
-
+import { deviceId } from "./remote-device-approval-test-helpers.ts";
 const context = testContext();
-const { installMessageExperienceChat } =
-  createMessageExperienceHelpers(context);
-const { authorizationLink, mockResourceHost } =
-  createRemoteDeviceApprovalHelpers(context);
-
 test("an updated device name does not discard a newer inline edit", async () => {
   const device = {
     id: deviceId,
@@ -47,8 +37,8 @@ test("an updated device name does not discard a newer inline edit", async () => 
     accessExpiresAt: null,
     connections: [],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   await setupPage({
     context,
@@ -83,8 +73,8 @@ test("renames a device inline in device details and retains the draft after a fa
     accessExpiresAt: null,
     connections: [],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   const rejectFirstSave = createDeferredPromise<void>(context.signal);
   let attempts = 0;
@@ -156,8 +146,8 @@ test("deletes a device from the detail footer only after confirming", async () =
       ],
     },
   ];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
   const deleted: string[] = [];
   context.mocks.api(remoteDevicesContract.delete, ({ params, respond }) => {
@@ -219,8 +209,8 @@ test("device access changes after choosing a duration and displays until yyyy-MM
     connections: [],
   };
   const policies: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   context.mocks.api(
     remoteDevicesContract.setAccess,
@@ -285,8 +275,8 @@ test("a device row lets the owner grant and revoke access from the same menu", a
     accessExpiresAt: null as string | null,
     connections: [],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   context.mocks.api(remoteDevicesContract.setAccess, ({ body, respond }) => {
     device = {
@@ -319,8 +309,8 @@ test("Remote access shows the paired computer's online status independently of i
   const id = "d0000000-0000-4000-8000-000000000002";
   const displayName = "Build Mac";
   const lastSeenAt = new Date(now()).toISOString();
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -337,7 +327,7 @@ test("Remote access shows the paired computer's online status independently of i
           ],
         },
       ],
-    });
+    };
   });
   const host = computerUseHostSchema.parse({
     id,
@@ -372,8 +362,8 @@ test("one computer's unavailable presence leaves other computers' presence visib
     { id: "d0000000-0000-4000-8000-000000000012", displayName: "Studio Mac" },
   ];
   const [reachable] = computers;
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: computers.map((computer) => {
         return {
           ...computer,
@@ -388,7 +378,7 @@ test("one computer's unavailable presence leaves other computers' presence visib
           ],
         };
       }),
-    });
+    };
   });
   context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
     if (params.hostId !== reachable?.id) {
@@ -440,8 +430,8 @@ test("the visible directory refreshes when a Desktop installation pairs", async 
       },
     ],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: paired ? [device] : [] });
+  mockDeviceDirectory(context, () => {
+    return { devices: paired ? [device] : [] };
   });
 
   await setupPage({ context, path: "/connectors?scope=remote-control" });
@@ -465,8 +455,8 @@ test.each([
   "device row exposes supported links and its menu restores focus (desktop=$desktop, terminal=$terminal)",
   async ({ desktop, terminal, links }) => {
     const user = userEvent.setup();
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
+    mockDeviceDirectory(context, () => {
+      return {
         devices: [
           {
             id: deviceId,
@@ -488,7 +478,7 @@ test.each([
             ],
           },
         ],
-      });
+      };
     });
     await setupPage({ context, path: "/connectors?scope=remote-control" });
     const trigger = await screen.findByLabelText("More options for Build Mac");
@@ -555,8 +545,8 @@ test("a computer row opens permissions directly and changes Control without gran
       { service: "desktop", action: "deny", expiresAt: null },
     ],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   const changes: unknown[] = [];
   context.mocks.api(
@@ -587,7 +577,7 @@ test("a computer row opens permissions directly and changes Control without gran
   expect(permissions).toHaveAccessibleDescription("Access still active");
   await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
     "href",
-    `/computers?scope=remote-control&pnl_type=terminal&pnl_connectionId=${deviceId}`,
+    `/computers?scope=remote-control&pnl_type=node&pnl_tool=terminal&pnl_deviceId=${deviceId}&pnl_connectionId=${deviceId}`,
   );
   await user.click(permissions);
   await findFastControl("menuitem", "Stop and ask next time");
@@ -610,8 +600,8 @@ test("updates the available Mac permission durations and blocks Control", async 
   let accessDurations = ["1h", "24h", "7d", "14d"];
   const user = userEvent.setup();
   const changes: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -635,7 +625,7 @@ test("updates the available Mac permission durations and blocks Control", async 
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
@@ -674,112 +664,11 @@ test("updates the available Mac permission durations and blocks Control", async 
   });
 });
 
-test.each([
-  "batch",
-  "exec",
-  "fs",
-  "desktop",
-  "resources",
-  "forward",
-  "control",
-  "network",
-] as const)("a chat requests the displayed scope for %s", async (mode) => {
-  const batchAccess = mode === "batch" || mode === "exec";
-  const network = mode === "forward" || mode === "network";
-  const link = new URL(
-    authorizationLink("a0000000-0000-4000-8000-000000000004"),
-  );
-  if (mode !== "batch") {
-    link.searchParams.set("remoteService", mode);
-  }
-  const changes: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id: deviceId,
-          displayName: "Build Mac",
-          batchAccess,
-          accessAllowed: true,
-          accessExpiresAt: null,
-          connections: [],
-          services: [
-            {
-              service: "exec",
-              action: !network && changes.length ? "allow" : "ask",
-              expiresAt: null,
-            },
-            {
-              service: "fs",
-              action: "allow",
-              expiresAt: null,
-            },
-            {
-              service: "desktop",
-              action: !network && changes.length ? "allow" : "ask",
-              expiresAt: null,
-            },
-            {
-              service: "forward",
-              action: network && changes.length ? "allow" : "ask",
-              expiresAt: null,
-            },
-          ],
-          resourcePolicy: {
-            action: !network && changes.length ? "allow" : "ask",
-            expiresAt: null,
-          },
-        },
-      ],
-    });
-  });
-  context.mocks.api(
-    remoteDevicesContract.setServiceAccess,
-    ({ body, params, respond }) => {
-      changes.push({ deviceId: params.deviceId, body });
-      return respond(204);
-    },
-  );
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [
-      {
-        id: "scoped-approval",
-        role: "assistant",
-        content: link.href,
-        runId,
-        seqId: 1,
-        createdAt: "2026-11-26T06:00:00Z",
-      },
-    ],
-  });
-  await setupPage({ context, path: `/chats/${context.resourceId}` });
-  const card = await screen.findByTestId("remote-device-approval-card");
-  await within(card).findByText("Allow Okou to access Build Mac?");
-  await within(card).findByText(
-    network
-      ? /Network · Forward any reachable TCP port/
-      : /Run commands · Access files · Remote desktop · Resources/,
-  );
-  click(await findFastControl("button", "Allow for 1 hour", card));
-  await within(card).findByText("Allowed");
-  expect(changes).toStrictEqual([
-    {
-      deviceId,
-      body: {
-        service: network ? "forward" : "control",
-        action: "approve",
-        threadId: context.resourceId,
-      },
-    },
-  ]);
-});
-
 test("an always-allowed Mac can stop TCP forwarding from its permissions menu", async () => {
   const user = userEvent.setup();
   const changes: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -807,7 +696,7 @@ test("an always-allowed Mac can stop TCP forwarding from its permissions menu", 
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
@@ -846,8 +735,8 @@ test("the owner can select a workspace member without granting any service", asy
       },
     ],
   };
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [device] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [device] };
   });
   const date = new Date(now()).toISOString();
   context.mocks.api(orgMembersContract.members, ({ respond }) => {
@@ -897,8 +786,8 @@ test("the owner can select a workspace member without granting any service", asy
 
 async function setupSharedMachine(terminal: boolean, desktop = false) {
   const user = userEvent.setup();
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: deviceId,
@@ -921,7 +810,7 @@ async function setupSharedMachine(terminal: boolean, desktop = false) {
           ],
         },
       ],
-    });
+    };
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   click(await findFastControl("tab", /Shared with me/));
@@ -945,229 +834,9 @@ test("a recipient can open the shared desktop and terminal without agent permiss
   for (const label of ["Desktop", "Terminal"]) {
     await expect(findFastControl("link", label)).resolves.toHaveAttribute(
       "href",
-      `/computers?scope=remote-control&pnl_type=${label.toLowerCase()}&pnl_connectionId=${deviceId}`,
+      `/computers?scope=remote-control&pnl_type=node&pnl_tool=${label.toLowerCase()}&pnl_deviceId=${deviceId}&pnl_connectionId=${deviceId}`,
     );
   }
 });
 
 /** Its first approval fails. The directory follows `policy` as it changes. */
-async function openControlRequest(policy: { durations?: string[] }) {
-  const link = new URL(authorizationLink(crypto.randomUUID()));
-  link.searchParams.set("remoteService", "exec");
-  const requests: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id: deviceId,
-          displayName: "Build Mac",
-          accessAllowed: false,
-          accessExpiresAt: null,
-          connections: [],
-          batchAccess: true,
-          accessDurations: policy.durations,
-          services: [
-            {
-              service: "exec",
-              action: requests.length === 2 ? "allow" : "ask",
-              expiresAt: null,
-            },
-            { service: "forward", action: "deny", expiresAt: null },
-          ],
-        },
-      ],
-    });
-  });
-  context.mocks.api(
-    remoteDevicesContract.setServiceAccess,
-    ({ body, respond }) => {
-      requests.push(body);
-      if (requests.length === 1) {
-        return respond(503, {
-          error: { code: "UNAVAILABLE", message: "Unavailable" },
-        });
-      }
-      return respond(204);
-    },
-  );
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [
-      {
-        id: "request",
-        role: "assistant",
-        content: link.href,
-        runId,
-        seqId: 1,
-        createdAt: "2026-11-26T06:00:00Z",
-      },
-    ],
-  });
-  await setupPage({ context, path: `/chats/${context.resourceId}` });
-  const card = await screen.findByTestId("remote-device-approval-card");
-  await within(card).findByText(/Run commands/);
-  return { card, requests };
-}
-
-test("a failed Control approval can be retried from the card without granting Network", async () => {
-  const { card, requests } = await openControlRequest({});
-  click(await findFastControl("button", "Allow for 1 hour", card));
-  await within(card).findByText("Could not save the device change.");
-  click(await findFastControl("button", "More options", card));
-  const day = await findFastControl("menuitem", "Allow for 24 hours");
-  expect(requests).toHaveLength(1);
-  click(day);
-  await within(card).findByText("Allowed");
-  const approval = {
-    service: "control",
-    action: "approve",
-    threadId: context.resourceId,
-  };
-  expect(requests).toStrictEqual([approval, { ...approval, expiresIn: "24h" }]);
-});
-
-test("a limit lowered after a failed approval moves the button to a duration still on offer", async () => {
-  const policy = { durations: ["1h", "24h"] };
-  const { card, requests } = await openControlRequest(policy);
-  click(await findFastControl("button", "More options", card));
-  click(await findFastControl("menuitem", "Allow for 24 hours"));
-  await within(card).findByText("Could not save the device change.");
-  await expect(
-    findFastControl("button", "Allow for 24 hours", card),
-  ).resolves.toBeEnabled();
-
-  policy.durations = ["1h"];
-  context.mocks.ably.trigger("remoteDevicesChanged");
-  click(await findFastControl("button", "Allow for 1 hour", card));
-  await within(card).findByText("Allowed");
-  const approval = {
-    service: "control",
-    action: "approve",
-    threadId: context.resourceId,
-  };
-  expect(requests).toStrictEqual([{ ...approval, expiresIn: "24h" }, approval]);
-});
-
-test.each(["offline", "denied"])(
-  "a %s node cannot be approved through a direct service link",
-  async (state) => {
-    installMessageExperienceChat({
-      threadId: context.resourceId,
-      chatEvents: [],
-    });
-    const disconnect = mockResourceHost();
-    if (state === "offline") {
-      disconnect();
-    }
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
-        devices: [
-          {
-            id: deviceId,
-            displayName: "Build Mac",
-            accessAllowed: false,
-            accessExpiresAt: null,
-            connections: [
-              {
-                id: deviceId,
-                kind: "desktop",
-                displayName: "Build Mac",
-                lastSeenAt: null,
-              },
-            ],
-            services: [
-              {
-                service: "fs",
-                action: state === "denied" ? "deny" : "ask",
-                expiresAt: null,
-              },
-            ],
-          },
-        ],
-      });
-    });
-    const link = new URL(authorizationLink(crypto.randomUUID()));
-    link.searchParams.set("remoteService", "fs");
-    await setupPage({
-      context,
-      path: link.pathname + link.search,
-    });
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText("This device is unavailable.");
-    expect(queryFastControl("button", "Allow for 1 hour", dialog)).toBeNull();
-  },
-);
-
-test("approves Control access on an Android phone from a chat approval card", async () => {
-  const link = new URL(authorizationLink(crypto.randomUUID()));
-  link.searchParams.set("remoteService", "control");
-  const requests: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id: deviceId,
-          displayName: "Pixel",
-          accessAllowed: requests.length > 0,
-          accessExpiresAt: null,
-          supportsTunnelV3: true,
-          serviceSessions: true,
-          connections: [
-            {
-              id: deviceId,
-              kind: "android",
-              displayName: "Pixel",
-              lastSeenAt: null,
-            },
-          ],
-          services: [
-            {
-              service: "exec",
-              action: requests.length > 0 ? "allow" : "ask",
-              expiresAt: null,
-            },
-            {
-              service: "fs",
-              action: requests.length > 0 ? "allow" : "ask",
-              expiresAt: null,
-            },
-            { service: "forward", action: "ask", expiresAt: null },
-          ],
-        },
-      ],
-    });
-  });
-  context.mocks.api(
-    remoteDevicesContract.setServiceAccess,
-    ({ body, respond }) => {
-      requests.push(body);
-      return respond(204);
-    },
-  );
-  mockResourceHost();
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [
-      {
-        id: "android-request",
-        role: "assistant",
-        content: link.href,
-        runId,
-        seqId: 1,
-        createdAt: "2026-11-26T06:00:00Z",
-      },
-    ],
-  });
-  await setupPage({ context, path: `/chats/${context.resourceId}` });
-  const card = await screen.findByTestId("remote-device-approval-card");
-  await within(card).findByText("Allow Okou to access Pixel?");
-  click(await findFastControl("button", "Allow for 1 hour", card));
-  await within(card).findByText("Allowed");
-  expect(requests).toStrictEqual([
-    {
-      service: "control",
-      action: "approve",
-      threadId: context.resourceId,
-    },
-  ]);
-});

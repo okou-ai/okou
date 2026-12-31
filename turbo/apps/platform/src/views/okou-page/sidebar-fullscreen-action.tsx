@@ -1,3 +1,5 @@
+import { useGet } from "ccstate-react";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { PanelFullscreen } from "@okouai/ui";
 
 import { useTranslation } from "react-i18next";
@@ -14,6 +16,7 @@ export function SidebarFullscreenAction({
   onToggleFullscreen: () => void;
 }) {
   const { t } = useTranslation();
+  const unified = useGet(desktopWorkspaceMode$);
   const label = fullscreen
     ? t(($) => {
         return $.artifacts.actions.exitFullscreen;
@@ -28,7 +31,11 @@ export function SidebarFullscreenAction({
       aria-label={label}
       data-testid={testId}
       className={
-        alwaysVisible || fullscreen ? undefined : "hidden xl:inline-flex"
+        alwaysVisible || fullscreen
+          ? undefined
+          : unified
+            ? "hidden min-[838px]:inline-flex"
+            : "hidden xl:inline-flex"
       }
     />
   );

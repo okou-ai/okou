@@ -258,7 +258,10 @@ const hasGitConsumers$ = computed((get) => {
 
 export const gitProjectId$ = computed((get) => {
   const params = get(panelSearchParams$);
-  if (params.get("pnl_type") !== "local") {
+  if (
+    params.get("pnl_type") !== "node" ||
+    params.get("pnl_tool") !== "project"
+  ) {
     return null;
   }
   return params.get("pnl_projectId");
@@ -317,7 +320,11 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
     const project = get(binding.workspace.projectsById$).get(projectId);
     const reader = get(panelSignals$);
     const key =
-      project?.connectionId && project.path ? folderKey(project) : null;
+      project?.connectionId &&
+      project.path &&
+      project.connectionId === get(panelSearchParams$).get("pnl_connectionId")
+        ? folderKey(project)
+        : null;
     if (key !== (reader ? folderKey(reader.folder) : null)) {
       set(syncRoutePanel$);
     }
@@ -370,9 +377,22 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
   );
 });
 
-export const setupGitPanel$ = command(
-  async ({ get, set }, folder: Folder, signal: AbortSignal) => {
-    signal.throwIfAborted();
+// A folder owns its FS lease independently of the device's running sessions.
+const resetGit$ = resetSignal();
+export const syncGitPanel$ = command(
+  async ({ get, set }, folder: Folder | null, parent: AbortSignal) => {
+    parent.throwIfAborted();
+    const current = get(panelSignals$);
+    if (!folder) {
+      if (current) {
+        set(resetGit$);
+      }
+      return;
+    }
+    if (current && folderKey(current.folder) === folderKey(folder)) {
+      return;
+    }
+    const signal = set(resetGit$, parent);
     const panel = createLocalPanelSignals(folder);
     set(panelSignals$, panel);
     signal.addEventListener(

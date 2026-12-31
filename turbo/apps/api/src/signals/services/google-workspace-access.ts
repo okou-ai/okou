@@ -33,85 +33,25 @@ export function workspaceMcpOnly(
 export function googleAgentAccess(context: FeatureSwitchContext) {
   return {
     workspaceMcpOnly: workspaceMcpOnly(context),
-    driveMcpOnly: workspaceMcpOnly(context, DRIVE_MCP),
-    slidesMcpOnly: workspaceMcpOnly(context, SLIDES_MCP),
-    docsMcpOnly: workspaceMcpOnly(context, "google-docs"),
-    sheetsMcpOnly: workspaceMcpOnly(context, "google-sheets"),
+    calendarMcpOnly: workspaceMcpOnly(context, "google-calendar"),
+    contactsMcpOnly: workspaceMcpOnly(context, "google-contacts"),
   };
 }
 
-export function hasLegacyWorkspaceSkill(slug: string) {
-  return workspaceReplacements.has(slug);
+// Gmail also has MCP routes on its original connection and needs a route check.
+export function isLegacyWorkspaceConnector(slug: string) {
+  return slug !== "gmail" && workspaceReplacements.has(slug);
 }
 
-// The old Drive skill serves both Drive and Slides. Preserve it while either
-// service still needs HTTP. Enforce the individual routes at the firewall.
-export function hidesLegacyWorkspaceSkill(
-  slug: string,
-  access: ReturnType<typeof googleAgentAccess>,
-) {
-  if (slug === "gmail") {
-    return access.workspaceMcpOnly;
-  }
-  if (slug === "google-docs") {
-    return access.docsMcpOnly;
-  }
-  if (slug === "google-sheets") {
-    return access.sheetsMcpOnly;
-  }
-  return slug === "google-drive" && access.driveMcpOnly && access.slidesMcpOnly;
-}
-
-export function isLegacyFileConnector(slug: string) {
-  return (
-    slug === "google-drive" ||
-    slug === "google-docs" ||
-    slug === "google-sheets"
-  );
-}
-
-export function blocksLegacyFileRoute(
-  context: FeatureSwitchContext,
-  slug: string,
-  matched?: { readonly connectorSlug?: string; readonly base?: string },
-) {
-  if (slug !== "google-drive") {
-    return workspaceMcpOnly(context, slug);
-  }
-  // Only a matching, known catalog base can select the remaining HTTP service.
-  const base =
-    matched?.connectorSlug === "google-drive" ? matched.base : undefined;
-  switch (base) {
-    case "https://slides.googleapis.com": {
-      return workspaceMcpOnly(context, SLIDES_MCP);
-    }
-    case "https://www.googleapis.com/drive":
-    case "https://www.googleapis.com/upload/drive":
-    case "https://www.googleapis.com/resumable/upload/drive": {
-      return workspaceMcpOnly(context, DRIVE_MCP);
-    }
-    default: {
-      return (
-        workspaceMcpOnly(context, DRIVE_MCP) ||
-        workspaceMcpOnly(context, SLIDES_MCP)
-      );
-    }
-  }
-}
-
-// The Docs and Sheets collectors also list recent Drive files before sampling
-// their contents. This does not govern user-initiated editor calls.
+// Only automatic collection is covered here. Interactive use and Workflow
+// Trigger registration, polling and delivery keep the original connection.
 export function blocksWorkspaceOnboarding(
   slug: string,
   context: FeatureSwitchContext,
 ) {
-  if (isGmailConnector(slug)) {
-    return workspaceMcpOnly(context);
-  }
   return (
-    isLegacyFileConnector(slug) &&
-    (workspaceMcpOnly(context, DRIVE_MCP) ||
-      (slug !== "google-drive" && workspaceMcpOnly(context, slug)))
+    (isGmailConnector(slug) || isLegacyWorkspaceConnector(slug)) &&
+    workspaceMcpOnly(context, slug)
   );
 }
 

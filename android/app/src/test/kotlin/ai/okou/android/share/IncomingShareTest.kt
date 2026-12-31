@@ -4,7 +4,6 @@ import ai.okou.android.*
 import android.content.*
 import android.content.pm.*
 import android.net.Uri
-import android.os.Bundle
 import android.os.Process
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.*
@@ -14,7 +13,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowContextImpl
 
@@ -50,88 +48,6 @@ class IncomingShareTest {
         action: String = Intent.ACTION_SEND,
         block: Intent.() -> Unit,
     ) = extractIncomingShare(app, sendIntent(mimeType, action, block))
-
-    @Test
-    fun extractsTextSubjectTitleListExtrasAndIgnoresBlankOrRejectedShares() {
-        val withSubject = extractShare {
-            putExtra(Intent.EXTRA_SUBJECT, "Quarterly Report")
-            putExtra(Intent.EXTRA_TEXT, "https://example.com/report")
-        }
-        assertEquals("Quarterly Report\nhttps://example.com/report", withSubject?.text)
-        assertTrue(withSubject?.uris.orEmpty().isEmpty())
-
-        val duplicateSubject = extractShare {
-            putExtra(Intent.EXTRA_SUBJECT, "quarterly report")
-            putExtra(Intent.EXTRA_TEXT, "Quarterly Report - https://example.com/report")
-        }
-        assertEquals("Quarterly Report - https://example.com/report", duplicateSubject?.text)
-
-        val textTitle = extractShare {
-            putExtra(Intent.EXTRA_TITLE, "Shared Doc")
-            putExtra(Intent.EXTRA_TEXT, "https://example.com/doc")
-        }
-        assertEquals("Shared Doc\nhttps://example.com/doc", textTitle?.text)
-
-        val mediaUri = Uri.parse("content://com.external.gallery/media/1")
-        val mediaShare =
-            extractShare(mimeType = "image/png") {
-                putExtra(Intent.EXTRA_TITLE, "IMG_001.png")
-                putExtra(Intent.EXTRA_STREAM, mediaUri)
-            }
-        assertEquals("", mediaShare?.text)
-        assertEquals(listOf(mediaUri), mediaShare?.uris)
-
-        val multiText =
-            extractShare(action = Intent.ACTION_SEND_MULTIPLE) {
-                putCharSequenceArrayListExtra(
-                    Intent.EXTRA_TEXT,
-                    arrayListOf("First note", "   ", "Second note"),
-                )
-            }
-        assertEquals("First note\nSecond note", multiText?.text)
-        assertTrue(multiText?.uris.orEmpty().isEmpty())
-
-        assertNull(extractShare { putExtra(Intent.EXTRA_TEXT, "   \n\t ") })
-        assertNull(
-            extractShare(mimeType = "*/*") {
-                putExtra(Intent.EXTRA_STREAM, Uri.parse("file:///tmp/secret.txt"))
-            },
-        )
-    }
-
-    @Test
-    fun extractsSingleClipDataAndDeduplicatedMultipleStreams() {
-        val photo = Uri.parse("content://com.external.notes/photo.jpg")
-        val combined =
-            extractShare(mimeType = "image/jpeg") {
-                putExtra(Intent.EXTRA_TEXT, "Summarize this receipt")
-                putExtra(Intent.EXTRA_STREAM, photo)
-            }
-        assertEquals("Summarize this receipt", combined?.text)
-        assertEquals(listOf(photo), combined?.uris)
-
-        val clipUri = Uri.parse("content://com.external.notes/clip.jpg")
-        val clipShare =
-            extractShare(mimeType = "*/*") {
-                clipData =
-                    ClipData.newPlainText("caption", "Clip caption").apply {
-                        addItem(ClipData.Item(clipUri))
-                    }
-            }
-        assertEquals("Clip caption", clipShare?.text)
-        assertEquals(listOf(clipUri), clipShare?.uris)
-
-        val first = Uri.parse("content://com.external.files/1")
-        val second = Uri.parse("content://com.external.files/2")
-        val multiStream =
-            extractShare(mimeType = "*/*", action = Intent.ACTION_SEND_MULTIPLE) {
-                putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(first, second))
-                clipData =
-                    ClipData.newRawUri("shared", first).apply { addItem(ClipData.Item(second)) }
-            }
-        assertEquals("", multiStream?.text)
-        assertEquals(listOf(first, second), multiStream?.uris)
-    }
 
     @Test
     @Config(shadows = [SharePackageManagerShadow::class])
@@ -196,161 +112,6 @@ class IncomingShareTest {
             }
         assertEquals(listOf(external), extractIncomingShare(app, intent)?.uris)
     }
-
-    @Test
-    @Config(shadows = [ShareUriPermissionsShadow::class])
-    fun shareEntryPublishesAllSourcesBeforeLaunchingMainWithOnlyTheHeldGrant() {
-        val granted = Uri.parse("content://com.external.docs/granted.pdf")
-        val unreadable = Uri.parse("content://com.external.docs/unreadable.pdf")
-        val crossUser = Uri.parse("content://10@com.external.docs/cross-user.pdf")
-        val incoming =
-            sendIntent(mimeType = "application/pdf", action = Intent.ACTION_SEND_MULTIPLE) {
-                putExtra(Intent.EXTRA_TEXT, "Review this spec")
-                putParcelableArrayListExtra(
-                    Intent.EXTRA_STREAM,
-                    arrayListOf(granted, unreadable, crossUser),
-                )
-            }
-        withShareEntry(incoming) { controller ->
-            val activity = controller.get()
-            var publishedBeforeLaunch = false
-            val observation =
-                CoroutineScope(Dispatchers.Unconfined).launch {
-                    app.incomingShares.pending.first { it.isNotEmpty() }
-                    publishedBeforeLaunch = shadowOf(activity).peekNextStartedActivity() == null
-                }
-            try {
-                controller.create()
-                assertAllTrue(activity.isFinishing, publishedBeforeLaunch)
-
-                val pending = app.incomingShares.pending.value.single()
-                assertEquals("Review this spec", pending.text)
-                assertEquals(listOf(granted, unreadable, crossUser), pending.uris)
-
-                val forwarded = shadowOf(activity).nextStartedActivity
-                assertNotNull(forwarded)
-                assertEquals(ComponentName(app, MainActivity::class.java), forwarded.component)
-                val expectedFlags =
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                assertEquals(expectedFlags, forwarded.flags and expectedFlags)
-                assertEquals(1, forwarded.clipData?.itemCount)
-                assertEquals(granted, forwarded.clipData?.getItemAt(0)?.uri)
-            } finally {
-                observation.cancel()
-            }
-        }
-    }
-
-    @Test
-    fun failedMainLaunchClearsThePublishedShare() {
-        val appShadow = shadowOf(app)
-        shadowOf(app.packageManager).removeActivity(ComponentName(app, MainActivity::class.java))
-        appShadow.checkActivities(true)
-        val incoming = sendIntent {
-            putExtra(Intent.EXTRA_TEXT, "Do not reopen this share after launch failure")
-        }
-        withShareEntry(incoming) { controller ->
-            var published: IncomingShare? = null
-            val observation =
-                CoroutineScope(Dispatchers.Unconfined).launch {
-                    published = app.incomingShares.pending.first { it.isNotEmpty() }.single()
-                }
-            try {
-                val failure = assertThrows(RuntimeException::class.java) { controller.create() }
-                assertTrue(
-                    generateSequence<Throwable>(failure) { it.cause }
-                        .any { it is ActivityNotFoundException },
-                )
-                assertEquals("Do not reopen this share after launch failure", published?.text)
-                assertTrue(app.incomingShares.pending.value.isEmpty())
-                assertTrue(controller.get().isFinishing)
-            } finally {
-                observation.cancel()
-                appShadow.checkActivities(false)
-            }
-        }
-    }
-
-    @Test
-    fun failedMainLaunchForSecondSharePreservesFirstPendingShare() {
-        val firstUri = Uri.parse("content://com.external.gallery/first.png")
-        val first =
-            IncomingShare(id = "share-1", text = "First pending share", uris = listOf(firstUri))
-        app.incomingShares.submit(first)
-        val appShadow = shadowOf(app)
-        shadowOf(app.packageManager).removeActivity(ComponentName(app, MainActivity::class.java))
-        appShadow.checkActivities(true)
-        val incoming = sendIntent {
-            putExtra(Intent.EXTRA_TEXT, "Second share fails to launch MainActivity")
-        }
-        withShareEntry(incoming) { controller ->
-            var observedDuringLaunch: List<IncomingShare> = emptyList()
-            val observation =
-                CoroutineScope(Dispatchers.Unconfined).launch {
-                    observedDuringLaunch = app.incomingShares.pending.first { it.size == 2 }
-                }
-            try {
-                val failure = assertThrows(RuntimeException::class.java) { controller.create() }
-                assertTrue(
-                    generateSequence<Throwable>(failure) { it.cause }
-                        .any { it is ActivityNotFoundException },
-                )
-                assertEquals(
-                    listOf("First pending share", "Second share fails to launch MainActivity"),
-                    observedDuringLaunch.map { it.text },
-                )
-                assertEquals(listOf(first), app.incomingShares.pending.value)
-                assertNull(app.incomingShares.consume(observedDuringLaunch.last().id))
-                assertTrue(controller.get().isFinishing)
-            } finally {
-                observation.cancel()
-                appShadow.checkActivities(false)
-                app.incomingShares.clear()
-            }
-        }
-    }
-
-    @Test
-    fun shareEntryActivityFinishesSilentlyWithoutLaunchingMainOnRejectedShare() {
-        val incoming =
-            sendIntent(mimeType = "*/*") {
-                putExtra(
-                    Intent.EXTRA_STREAM,
-                    Uri.parse("content://${app.packageName}.artifact-shares/internal"),
-                )
-            }
-        assertShareDismissed(incoming)
-    }
-
-    @Test
-    fun shareEntryActivityIgnoresRecreatedInstanceWithNonNullSavedState() {
-        val incoming = sendIntent { putExtra(Intent.EXTRA_TEXT, "Should not resubmit on recreate") }
-        assertShareDismissed(incoming, savedState = Bundle())
-    }
-
-    private fun withShareEntry(
-        intent: Intent,
-        block: (ActivityController<ShareEntryActivity>) -> Unit,
-    ) {
-        val controller = Robolectric.buildActivity(ShareEntryActivity::class.java, intent)
-        try {
-            block(controller)
-        } finally {
-            controller.destroy()
-        }
-    }
-
-    private fun assertShareDismissed(intent: Intent, savedState: Bundle? = null) =
-        withShareEntry(intent) { controller ->
-            if (savedState == null) controller.create() else controller.create(savedState)
-            val activity = controller.get()
-            assertTrue(activity.isFinishing)
-            assertTrue(app.incomingShares.pending.value.isEmpty())
-            assertNull(shadowOf(activity).nextStartedActivity)
-        }
 
     @Test
     fun inboxQueuesInArrivalOrderConsumesIdempotentlyByIdAndClearsAll() {

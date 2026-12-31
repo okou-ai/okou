@@ -188,6 +188,30 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun initialSlugConflictWithMultipleMembershipsReturnsToThePicker() {
+        val auth = emptyAuth()
+        val memberships =
+            listOf(
+                WorkspaceMembership("org-a", "A", "org:member"),
+                WorkspaceMembership("org-b", "B", "org:admin"),
+            )
+        val attempts = mutableListOf<Boolean>()
+        auth.createWorkspaceAction = { _, _, deterministic ->
+            attempts += deterministic
+            auth.available = memberships
+            throw WorkspaceSlugConflictException()
+        }
+        checkStarted(auth) { model ->
+            model.assertStage(SessionStage.ChooseWorkspace)
+            val picker = model.uiState.value
+            assertEquals(memberships, picker.memberships)
+            assertTrue(picker.canCreateWorkspace)
+            assertNull(picker.entryFailure)
+            assertEquals(listOf(true), attempts)
+        }
+    }
+
+    @Test
     fun initialAutoCreateSlugConflictFallsBackOnceToRandomSlugWhenStillEmpty() {
         val auth = emptyAuth()
         val deterministicFlags = mutableListOf<Boolean>()
@@ -222,6 +246,35 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             act(model) { chooseWorkspace(created.id, it) }
             assertEquals(1, createCalls)
             model.assertReady(created.id)
+        }
+    }
+
+    @Test
+    fun automaticReentryAfterFailedActivationReusesCreatedWorkspaceWhileMembershipsAreEmpty() {
+        val auth = emptyAuth()
+        val created = WorkspaceMembership("org-fallback", "My Workspace", "org:admin")
+        val attempts = mutableListOf<Boolean>()
+        auth.createWorkspaceAction = { _, _, deterministic ->
+            attempts += deterministic
+            if (deterministic) throw WorkspaceSlugConflictException()
+            created
+        }
+        var failSelect = true
+        auth.failSelectWhile({ failSelect }, beforeOriginal = { auth.available = listOf(created) })
+        checkStarted(auth) { model ->
+            val picker = model.uiState.value
+            assertEquals(SessionEntryFailure.Create, picker.entryFailure)
+            assertEquals(listOf(created), picker.memberships)
+
+            // Recover the same sign-in before the membership read reflects the successful write.
+            val signedIn = auth.state.value
+            runStep { auth.state.value = signedIn.copy(failed = true) }
+            model.assertStage(SessionStage.Unavailable)
+            failSelect = false
+            runStep { auth.state.value = signedIn }
+
+            model.assertReady(created.id)
+            assertEquals(listOf(true, false), attempts)
         }
     }
 

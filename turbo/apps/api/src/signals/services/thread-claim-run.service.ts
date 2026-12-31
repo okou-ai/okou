@@ -3139,6 +3139,10 @@ function prepareRunnerLaunch(input: {
   const facts = {
     ...args.facts,
     ...googleAgentAccess(args.featureSwitchContext),
+    workflowAsSkills: isFeatureEnabled(
+      FeatureSwitchKey.WorkflowAsSkills,
+      args.featureSwitchContext,
+    ),
     debugRun: input.debugRun,
     continueSession: args.continueSession,
     nodeAccess: input.nodeAccess,
@@ -3152,6 +3156,10 @@ function prepareRunnerLaunch(input: {
     featureFlags: {
       [FeatureSwitchKey.SessionRestore]: isFeatureEnabled(
         FeatureSwitchKey.SessionRestore,
+        args.featureSwitchContext,
+      ),
+      [FeatureSwitchKey.SubscriptionUsageReminder]: isFeatureEnabled(
+        FeatureSwitchKey.SubscriptionUsageReminder,
         args.featureSwitchContext,
       ),
       [FeatureSwitchKey.ArtifactThreePointTiming]: isFeatureEnabled(

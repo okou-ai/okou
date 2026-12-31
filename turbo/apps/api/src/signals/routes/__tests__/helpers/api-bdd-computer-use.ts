@@ -1,8 +1,7 @@
+import { makeIrohTransport } from "./iroh-host";
 import { nodeTunnelRoutes } from "../../node-tunnel";
-import {
-  nodeTunnelContract,
-  type IrohHostTransport,
-} from "@okouai/api-contracts/contracts/node-tunnel";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import type { ServerInferRequest } from "@okouai/api-contracts/contracts/trpc-contract";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -34,7 +33,7 @@ type ComputerUseAuth = ApiTestUser | { readonly bearer: string } | null;
 export interface ComputerUseTestConnection {
   readonly actor: ApiTestUser;
   readonly hostId: string;
-  readonly connectionGeneration: number;
+  readonly endpointId: string;
 }
 
 interface ComputerUseHostStartOptions {
@@ -47,8 +46,11 @@ interface ComputerUseHostStartOptions {
   readonly hostName?: string;
   readonly appVersion?: string;
   readonly osVersion?: string;
+  readonly hasLocalAgentSession?: boolean;
   readonly supportedCapabilities?: readonly string[];
-  readonly irohTransport?: IrohHostTransport | null;
+  readonly irohTransport?: ServerInferRequest<
+    typeof deviceNodeContract.register
+  >["body"]["irohTransport"];
   readonly headers?: Readonly<Record<string, string>>;
 }
 
@@ -58,15 +60,20 @@ const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = [
   "node.service.v1",
 ] as const;
 
-function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
+function hostRuntimeBody(
+  options: ComputerUseHostStartOptions = {},
+  register = false,
+) {
+  const installationId = options.installationId ?? randomUUID();
   return {
     // Every Desktop registers with its installation; a new one per start
     // unless the test is exercising reactivation of the same installation.
-    installationId: options.installationId ?? randomUUID(),
+    installationId,
     ...(options.hostKind === undefined ? {} : { hostKind: options.hostKind }),
     hostName: options.hostName ?? "BDD Desktop",
     appVersion: options.appVersion ?? "1.9.1",
     osVersion: options.osVersion ?? "macOS 15",
+    hasLocalAgentSession: options.hasLocalAgentSession,
     supportedCapabilities: [
       ...(options.supportedCapabilities ??
         DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES),
@@ -76,7 +83,9 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
       screenRecording: true,
     },
     ...(options.irohTransport === undefined
-      ? {}
+      ? register
+        ? { irohTransport: makeIrohTransport(installationId).transport }
+        : {}
       : { irohTransport: options.irohTransport }),
   };
 }
@@ -139,7 +148,7 @@ export function createComputerUseBddApi(
       headers: authenticateHost(connection?.actor ?? null),
       body: {
         hostId: connection?.hostId ?? randomUUID(),
-        connectionGeneration: connection?.connectionGeneration ?? 1,
+        endpointId: connection?.endpointId ?? "0".repeat(64),
       },
     };
   }
@@ -180,7 +189,7 @@ export function createComputerUseBddApi(
           ).v3Access({
             headers: authenticateHost(connection.actor),
             params: { hostId: connection.hostId },
-            body: { connectionGeneration: connection.connectionGeneration },
+            body: { endpointId: connection.endpointId },
           }),
           [200],
         );
@@ -194,7 +203,7 @@ export function createComputerUseBddApi(
         return await accept(
           deviceClient().register({
             headers: authenticateHost(actor),
-            body: hostRuntimeBody(options),
+            body: hostRuntimeBody(options, true),
           }),
           [403],
         );
@@ -209,7 +218,7 @@ export function createComputerUseBddApi(
           deviceClient().register({
             headers: authenticateHost(actor),
             ...(options.headers ? { extraHeaders: options.headers } : {}),
-            body: hostRuntimeBody(options),
+            body: hostRuntimeBody(options, true),
           }),
           [200],
         );
@@ -227,7 +236,7 @@ export function createComputerUseBddApi(
         const response = await accept(
           deviceClient(signal).register({
             headers: authenticateHost(actor),
-            body: hostRuntimeBody(options),
+            body: hostRuntimeBody(options, true),
           }),
           statuses,
         );

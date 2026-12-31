@@ -9,7 +9,7 @@ import {
   type GoogleWorkspaceTarget,
 } from "@okouai/core/google-workspace-conversion";
 import { isShareableArtifactReference } from "../../signals/artifact-sharing.ts";
-import { ArtifactShareMenu } from "./artifact-share-menu.tsx";
+import { ArtifactShareMenu, ShareIconButton } from "./artifact-share-menu.tsx";
 import { HostedSiteShareMenu } from "./hosted-site-share-menu.tsx";
 import {
   currentHostedSiteUrl,
@@ -44,7 +44,7 @@ import type {
   ChatThreadArtifactFile,
   ChatThreadArtifactGoogleDriveRecovery,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { useGet, useLastResolved, useLoadable } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { captureArtifactAction } from "../../lib/posthog.ts";
@@ -55,7 +55,11 @@ import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { downloadMarkdownArtifact$ } from "../../signals/chat-page/markdown-artifact-export.ts";
 import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
-import { artifactDriveCatalog } from "../../signals/artifact-preview-actions.ts";
+import {
+  artifactDriveCatalog,
+  artifactPanelMenu$,
+  setArtifactPanelMenu$,
+} from "../../signals/artifact-preview-actions.ts";
 import { artifactOpenInGoogleDrive$ } from "../../signals/external/feature-switch.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { lightboxUrl$ } from "../../signals/okou-page/attachment-chips.ts";
@@ -196,9 +200,7 @@ export function ArtifactShareButton({
     );
   }
   if (!shareUrl) {
-    // Private artifacts have no public address. Keep the action hidden while
-    // resolving, and until explicit publication provides a share URL.
-    return null;
+    return <ShareIconButton ariaLabel={label} className={className} />;
   }
   if (isHostedSiteUrl(shareUrl)) {
     return (
@@ -681,7 +683,33 @@ function GoogleDriveMenuItem({
   );
 }
 
+export function useArtifactPanelMenu(menu: "download" | "more") {
+  const active = useGet(artifactPanelMenu$);
+  const change = useSet(setArtifactPanelMenu$);
+  return {
+    open: active === menu,
+    onOpenChange: (open: boolean) => {
+      change(menu, open);
+    },
+  };
+}
+
+export function ArtifactMenuLoading() {
+  const { t } = useTranslation();
+  return (
+    <span
+      role="status"
+      className="block px-2 py-1.5 text-sm text-muted-foreground"
+    >
+      {t(($) => {
+        return $.artifacts.catalog.loading;
+      })}
+    </span>
+  );
+}
+
 type ArtifactDownloadMenuProps = {
+  open?: boolean;
   ariaLabel?: string;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
   className?: string;
@@ -884,6 +912,7 @@ export function ArtifactDownloadMenu({
   previewKind,
   filename,
   iconSize,
+  open,
   onOpenChange,
   showGoogleDriveAction = true,
   syncTarget,
@@ -939,7 +968,14 @@ export function ArtifactDownloadMenu({
     );
   };
   return (
-    <DropdownMenu onOpenChange={onOpenChange}>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      {downloadLoadable.state === "hasError" && (
+        <span role="alert" className="max-w-56 text-xs text-destructive">
+          {t(($) => {
+            return $.artifacts.toasts.downloadFailed;
+          })}
+        </span>
+      )}
       {previewKind === "markdown" && markdown.failed && (
         <span role="alert" className="max-w-56 text-xs text-destructive">
           {t(($) => {

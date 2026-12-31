@@ -50,53 +50,24 @@ internal class ArtifactActions(
         }
     }
 
-    internal fun pageLoaded(page: ArtifactPage, favorites: Boolean) {
+    // Reconcile retained previews and menus too, even when the list is hidden.
+    internal fun directoryChanged() {
+        val favorites = owner.service.localFavorites ?: return
         val read = ++revision
-        val ticket = generation
-        val ids = page.items.map { it.id }
-        // Keep status metadata only for retained pages, previews and active operations.
+        statuses.keys.toList().forEach { id -> record(id, id in favorites, read) }
+    }
+
+    internal fun pageLoaded(page: ArtifactPage) {
         val retained = catalogs.flatMapTo(mutableSetOf()) { it.retainedArtifactIds() }
         statuses.keys.removeAll { it !in retained && !busy(it) }
-        if (favorites) {
-            ids.forEach { record(it, true, read) }
-            return
-        }
-        ids.chunked(200).forEach { batch ->
-            owner.scope.launch {
-                try {
-                    val result =
-                        retryArtifactOperation(canRetry = { current(ticket) }) {
-                            owner.service.favoriteStatus(batch)
-                        }
-                    if (!current(ticket)) return@launch
-                    batch.forEach { id -> result[id]?.let { record(id, it, read) } }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    // Status is optional for display. Opening the menu can retry it.
-                    if (current(ticket)) owner.handleSessionFailure(error)
-                }
-            }
-        }
+        val favorites = owner.service.localFavorites ?: return
+        val read = ++revision
+        page.items.forEach { record(it.id, it.id in favorites, read) }
     }
 
-    internal fun invalidateUnavailableFavorites(
-        page: ArtifactPage,
-        refreshed: ArtifactCatalogModel?,
-    ) {
-        val unavailable =
-            page.items.mapNotNullTo(mutableSetOf()) {
-                if (it.kind == ArtifactKind.Unavailable) it.id else null
-            }
-        if (unavailable.isNotEmpty()) invalidate(unavailable, refreshed = refreshed)
-    }
-
-    private fun invalidate(
-        ids: Set<String>,
-        refreshed: ArtifactCatalogModel? = null,
-    ) {
+    private fun invalidate(ids: Set<String>) {
         owner.linkEditors.evictArtifacts(ids)
-        catalogs.forEach { it.invalidateArtifacts(ids, restart = it !== refreshed) }
+        catalogs.forEach { it.invalidateArtifacts(ids) }
     }
 
     // Capture the records before the request. A later visit can reuse the same URL.
@@ -129,14 +100,14 @@ internal class ArtifactActions(
         val resolved = link?.let { owner.service.resolveFavorite(it) }
         val id = resolved?.artifactId ?: item.id
         val status =
-            resolved?.favorited ?: favorite(item) ?: owner.service.favoriteStatus(listOf(id))[id]
+            resolved?.favorited ?: favorite(item) ?: owner.service.localFavorites?.containsKey(id)
         currentCoroutineContext().ensureActive()
         if (!current(ticket)) throw CancellationException()
         if (status == null) throw ApiFailure.IncompatibleResponse()
         // The next detail read can already report lost access.
         previews?.forEach { it.confirm(id, read) }
         record(id, status, read)
-        if (item.isOwner != null || item.kind == ArtifactKind.Unavailable) return item
+        if (item.isOwner != null) return item
         val target = favoriteInfo(id).item
         currentCoroutineContext().ensureActive()
         if (!current(ticket)) throw CancellationException()
@@ -144,7 +115,7 @@ internal class ArtifactActions(
     }
 
     internal fun setFavorite(item: ArtifactItem, value: Boolean, onFailure: () -> Unit) {
-        if (favorite(item) != !value || (value && item.kind == ArtifactKind.Unavailable)) return
+        if (favorite(item) != !value) return
         write(item.id, if (value) Write.Add else Write.Remove, onFailure)
     }
 

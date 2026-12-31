@@ -51,11 +51,6 @@
     <string name="settings_account_reconnect">Es necesario volver a conectar</string>
     <string name="settings_timezone">Zona horaria</string>
     <string name="access_duration_hour">1 hora</string>
-    <string name="access_duration_day">24 horas</string>
-    <string name="access_duration_week">7 días</string>
-    <string name="access_duration_month">30 días</string>
-    <string name="access_duration_always">Siempre</string>
-    <string name="access_allow">Permitir</string>
     <string name="access_deny">Denegar</string>
     <string name="okou_action_edit">Editar</string>
     <string name="okou_label_password">Contraseña</string>
@@ -159,4 +154,5 @@
     <string name="chat_manage">Gestionar chat</string>
     <string name="chat_sync_failed">No se pudieron actualizar los chats</string>
     <string name="composer_first_send_rejected">No se pudo enviar. Se ha conservado tu borrador.</string>
+    <string name="chat_search_skill_match">Skill</string>
 </resources>
