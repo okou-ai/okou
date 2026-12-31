@@ -77,6 +77,9 @@ function useActionLabels(): Record<KeyboardAction, string> {
     switchToNextPanel: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.switchToNextPanel;
     }),
+    closePanelTab: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.closePanelTab;
+    }),
     showShortcuts: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.showShortcuts;
     }),
@@ -523,6 +526,7 @@ function useShortcutGroups() {
         "switchToNextTab",
         "switchToPreviousPanel",
         "switchToNextPanel",
+        "closePanelTab",
         "showShortcuts",
       ],
     },

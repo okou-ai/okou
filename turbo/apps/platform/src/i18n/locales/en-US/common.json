@@ -106,6 +106,7 @@
         "blurComposer": "Blur composer",
         "changeIcon": "Change icon",
         "clearIcon": "Clear icon",
+        "closePanelTab": "Close current panel tab",
         "collapseProject": "Collapse Project",
         "expandProject": "Expand Project",
         "newChat": "New chat",

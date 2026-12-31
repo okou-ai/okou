@@ -106,6 +106,7 @@
         "blurComposer": "작성기 포커스 해제",
         "changeIcon": "아이콘 변경",
         "clearIcon": "아이콘 지우기",
+        "closePanelTab": "현재 패널 탭 닫기",
         "collapseProject": "프로젝트 접기",
         "expandProject": "프로젝트 펼치기",
         "newChat": "새 채팅",

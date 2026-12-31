@@ -106,6 +106,7 @@
         "blurComposer": "コンポーザーからフォーカスを外す",
         "changeIcon": "アイコンの変更",
         "clearIcon": "クリアアイコン",
+        "closePanelTab": "現在のパネルタブを閉じる",
         "collapseProject": "プロジェクトを折りたたむ",
         "expandProject": "プロジェクトを展開",
         "newChat": "新しいチャット",

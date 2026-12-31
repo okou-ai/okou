@@ -27,6 +27,7 @@ type ShortcutLabelId =
   | "blurComposer"
   | "changeIcon"
   | "clearIcon"
+  | "closePanelTab"
   | "collapseProject"
   | "copyLink"
   | "expandProject"
@@ -85,6 +86,7 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
   { key: "switchToNextTab", labelId: "switchToNextTab" },
   { key: "switchToPreviousPanel", labelId: "switchToPreviousPanel" },
   { key: "switchToNextPanel", labelId: "switchToNextPanel" },
+  { key: "closePanelTab", labelId: "closePanelTab" },
   {
     key: "newChat",
     labelId: "newChat",
@@ -311,6 +313,9 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     switchToPreviousPanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.switchToPreviousPanel;
     }),
+    closePanelTab: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.closePanelTab;
+    }),
     togglePanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
@@ -382,7 +387,8 @@ function localizeShortcutSections(
           }
           if (
             shortcut.labelId === "switchToPreviousPanel" ||
-            shortcut.labelId === "switchToNextPanel"
+            shortcut.labelId === "switchToNextPanel" ||
+            shortcut.labelId === "closePanelTab"
           ) {
             return (
               context.workspaceMode &&

@@ -223,6 +223,7 @@ export {
 // Keyboard shortcuts
 export {
   matchShortcut,
+  shortcutEventKey,
   processShortcut,
   getShortcutLabel,
   getShortcutParts,

@@ -107,6 +107,7 @@
         "blurComposer": "Tirar o foco do campo de mensagem",
         "changeIcon": "Alterar ícone",
         "clearIcon": "Remover ícone",
+        "closePanelTab": "Fechar a aba atual do painel",
         "collapseProject": "Recolher projeto",
         "expandProject": "Expandir projeto",
         "newChat": "Novo chat",

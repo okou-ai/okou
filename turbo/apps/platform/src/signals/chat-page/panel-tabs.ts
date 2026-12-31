@@ -527,6 +527,27 @@ export const closePanelTab$ = command(
   },
 );
 
+export const canCloseActivePanelTab$ = computed((get) => {
+  return !!get(activePanelTab$) && !get(panelCollapsed$);
+});
+
+export const closeActivePanelTab$ = command(
+  async ({ get, set }, target: EventTarget | null, signal: AbortSignal) => {
+    const snapshot = get(panelTabs$);
+    const { active } = await snapshot;
+    signal.throwIfAborted();
+    if (!active || snapshot !== get(panelTabs$) || get(panelCollapsed$)) {
+      return;
+    }
+    // Only transfer focus when the shortcut came from the panel tab strip.
+    const trigger =
+      target instanceof HTMLElement && target.closest("[data-panel-tab-row]")
+        ? target
+        : document.body;
+    await set(closePanelTab$, active, trigger, signal);
+  },
+);
+
 export const closeOtherPanelTabs$ = command(
   async ({ get, set }, tab: PanelTab, signal: AbortSignal) => {
     const { tabs } = await get(panelTabs$);
