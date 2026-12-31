@@ -13,18 +13,18 @@ import { decodeBase64UrlUtf8, encodeBase64UrlUtf8 } from "./mcp-elicitation";
 
 export const CHAT_OPTIONS_PATH_PREFIX = "/options" as const;
 export const CHAT_OPTIONS_MAX_URL_BYTES = 8192;
-export const CHAT_OPTIONS_MIN_OPTIONS = 1;
-export const CHAT_OPTIONS_MAX_OPTIONS = 6;
-export const CHAT_OPTIONS_MIN_ACTIONS = 1;
-export const CHAT_OPTIONS_MAX_ACTIONS = 2;
-export const CHAT_OPTIONS_MAX_TITLE_LENGTH = 128;
-export const CHAT_OPTIONS_MAX_NOTE_LENGTH = 512;
-export const CHAT_OPTIONS_MAX_OPTION_ID_LENGTH = 64;
-export const CHAT_OPTIONS_MAX_OPTION_LABEL_LENGTH = 128;
-export const CHAT_OPTIONS_MAX_OPTION_DESCRIPTION_LENGTH = 512;
-export const CHAT_OPTIONS_MAX_PREVIEW_LENGTH = 4000;
-export const CHAT_OPTIONS_MAX_ACTION_LABEL_LENGTH = 128;
-export const CHAT_OPTIONS_MAX_PREFILL_TEXT_LENGTH = 512;
+const CHAT_OPTIONS_MIN_OPTIONS = 1;
+const CHAT_OPTIONS_MAX_OPTIONS = 6;
+const CHAT_OPTIONS_MIN_ACTIONS = 1;
+const CHAT_OPTIONS_MAX_ACTIONS = 2;
+const CHAT_OPTIONS_MAX_TITLE_LENGTH = 128;
+const CHAT_OPTIONS_MAX_NOTE_LENGTH = 512;
+const CHAT_OPTIONS_MAX_OPTION_ID_LENGTH = 64;
+const CHAT_OPTIONS_MAX_OPTION_LABEL_LENGTH = 128;
+const CHAT_OPTIONS_MAX_OPTION_DESCRIPTION_LENGTH = 512;
+const CHAT_OPTIONS_MAX_PREVIEW_LENGTH = 4000;
+const CHAT_OPTIONS_MAX_ACTION_LABEL_LENGTH = 128;
+const CHAT_OPTIONS_MAX_PREFILL_TEXT_LENGTH = 512;
 
 const idSchema = uuid();
 
@@ -46,7 +46,7 @@ function hasUniqueStrings(values: readonly string[]): boolean {
   return new Set(values).size === values.length;
 }
 
-export const chatOptionsOptionSchema = object({
+const chatOptionsOptionSchema = object({
   id: boundedNonblank(CHAT_OPTIONS_MAX_OPTION_ID_LENGTH),
   label: boundedNonblank(CHAT_OPTIONS_MAX_OPTION_LABEL_LENGTH),
   description: optionalBoundedText(CHAT_OPTIONS_MAX_OPTION_DESCRIPTION_LENGTH),
@@ -78,7 +78,7 @@ const chatOptionsConfirmActionSchema = object({
   label: boundedNonblank(CHAT_OPTIONS_MAX_ACTION_LABEL_LENGTH),
 }).strict();
 
-export const chatOptionsActionSchema = discriminatedUnion("type", [
+const chatOptionsActionSchema = discriminatedUnion("type", [
   chatOptionsPrefillActionSchema,
   chatOptionsConfirmActionSchema,
 ]);
@@ -138,7 +138,7 @@ export const chatOptionsSpecSchema = object(chatOptionsSpecShape)
   .strict()
   .superRefine(validateChatOptionsCollections);
 
-export const chatOptionsPayloadSchema = object({
+const chatOptionsPayloadSchema = object({
   v: literal(1),
   ...chatOptionsSpecShape,
 })
@@ -174,7 +174,7 @@ function compactChatOptionsPayload(
       };
 }
 
-export interface BuildChatOptionsActionUrlArgs {
+interface BuildChatOptionsActionUrlArgs {
   readonly origin: string;
   readonly requestId: string;
   readonly threadId: string;
@@ -212,7 +212,7 @@ export function buildChatOptionsActionUrl(
   return serialized;
 }
 
-export interface ParsedChatOptionsActionUrl {
+interface ParsedChatOptionsActionUrl {
   readonly requestId: string;
   readonly threadId: string;
   readonly payload: ChatOptionsPayload;
@@ -303,7 +303,7 @@ const chatOptionsSelectionSchema = object({
   optionLabel: boundedNonblank(CHAT_OPTIONS_MAX_OPTION_LABEL_LENGTH),
 }).strict();
 
-export interface FormatChatOptionsSelectionMessageArgs extends ChatOptionsSelection {
+interface FormatChatOptionsSelectionMessageArgs extends ChatOptionsSelection {
   readonly title: string;
 }
 

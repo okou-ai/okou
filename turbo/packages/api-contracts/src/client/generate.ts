@@ -20,12 +20,12 @@ const generatedHeader = [
   "",
 ] as const;
 
-export interface ClientContractExport {
+interface ClientContractExport {
   readonly name: string;
   readonly contract: AppRouter;
 }
 
-export interface ClientContractModule {
+interface ClientContractModule {
   readonly module: string;
   readonly contracts: readonly ClientContractExport[];
 }

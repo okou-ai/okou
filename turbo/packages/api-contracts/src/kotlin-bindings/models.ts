@@ -467,7 +467,7 @@ function objectUnionVariants(variants: readonly unknown[]): JsonObject[] {
   });
 }
 
-export interface CanonicalPrimitiveUsage {
+interface CanonicalPrimitiveUsage {
   emptyArray: boolean;
   zero: boolean;
   optionalJson: boolean;

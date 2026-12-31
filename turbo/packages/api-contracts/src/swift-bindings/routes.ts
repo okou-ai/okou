@@ -17,7 +17,7 @@ import { projectsContract } from "../contracts/projects";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 import { thirdPartySubscriptionsMainContract } from "../contracts/third-party-subscriptions";
 
-export interface SwiftRouteLike {
+interface SwiftRouteLike {
   readonly method?: unknown;
   readonly path?: unknown;
   readonly summary?: unknown;

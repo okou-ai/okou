@@ -15,7 +15,7 @@ import {
   webhookMemoryArchiveContract,
 } from "../contracts/webhooks";
 
-export interface RouteLike {
+interface RouteLike {
   readonly method?: unknown;
   readonly path?: unknown;
   readonly summary?: unknown;

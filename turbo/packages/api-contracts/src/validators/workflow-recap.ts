@@ -38,7 +38,7 @@ export const workflowRecapSchema = object({
 
 export type WorkflowRecap = zInfer<typeof workflowRecapSchema>;
 
-export const workflowRecapCardSchema = object({
+const workflowRecapCardSchema = object({
   version: literal(1),
   workflowId: uuid().optional(),
   name: string().min(1).max(64),

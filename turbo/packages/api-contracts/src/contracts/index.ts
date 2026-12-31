@@ -832,7 +832,6 @@ export {
   githubOauthContract,
   githubOauthInstallQuerySchema,
   type GithubAppSetupCallbackQuery,
-  type GithubOauthInstallQuery,
 } from "./github-oauth";
 export {
   billingStatusContract,
@@ -846,7 +845,6 @@ export {
   // Inferred types
   type BillingStatusResponse,
   type AutoRechargeConfig,
-  type BillingInvoice,
   type BillingInvoicesResponse,
 } from "./billing";
 export {
@@ -894,12 +892,7 @@ export {
   teamsBotIngressResponseSchema,
   type TeamsInboundActivity,
 } from "./teams-bot";
-export {
-  teamsConnectContract,
-  type TeamsConnectStatus,
-  type TeamsDisconnectResponse,
-  type TeamsConnectContract,
-} from "./teams-connect";
+export { teamsConnectContract, type TeamsConnectStatus } from "./teams-connect";
 export {
   teamsBrowserConnectContract,
   teamsBrowserConnectQuerySchema,

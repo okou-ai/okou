@@ -9,7 +9,7 @@ import {
   type infer as Infer,
 } from "zod";
 
-export const RUN_DIAGNOSTICS_RETENTION_DAYS = 7;
+const RUN_DIAGNOSTICS_RETENTION_DAYS = 7;
 export const RUN_DIAGNOSTICS_RETENTION_MS =
   RUN_DIAGNOSTICS_RETENTION_DAYS * 86_400_000;
 

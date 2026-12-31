@@ -1275,7 +1275,6 @@ export type CreditPurchasePreviewResponse = zInfer<
 export type CreditPurchaseConfirmResponse = zInfer<
   typeof creditPurchaseConfirmResponseSchema
 >;
-export type BillingInvoice = zInfer<typeof invoiceSchema>;
 export type BillingInvoicesResponse = zInfer<
   typeof billingInvoicesResponseSchema
 >;
