@@ -1614,12 +1614,16 @@ fn prepare_sig_shard(
 }
 
 // This is only a cache hint. The worker still opens and verifies each basis.
-fn basis_read_denied(path: &Path) -> bool {
+fn likely_readable(path: &Path, old: &Stat, uid: nix::unistd::Uid) -> bool {
     use rustix::fs::{Access, accessat};
     use rustix::io::Errno;
 
+    // Don't repeat the path lookup for the usual owner-readable files.
+    if old.st_uid == uid.as_raw() && old.st_mode & 0o400 != 0 {
+        return true;
+    }
     let flags = AtFlags::EACCESS | AtFlags::SYMLINK_NOFOLLOW;
-    matches!(
+    !matches!(
         accessat(CWD, path, Access::READ_OK, flags),
         Err(Errno::ACCESS | Errno::PERM)
     )
@@ -1637,6 +1641,8 @@ async fn prepare_packed_reuse_sigs(
             .iter()
             .map(|(_, old, _)| old.st_size as u64)
             .sum();
+        // Only check readability if reserving space could displace a later file.
+        let check_uid = (total_basis > block::MAX_BYTES).then(nix::unistd::Uid::effective);
         let mut used = 0;
         let mut basis_ranges = Vec::with_capacity(basis_specs.len());
         for (path, old, _) in &basis_specs {
@@ -1645,8 +1651,7 @@ async fn prepare_packed_reuse_sigs(
             let range = if size > 0
                 && (size >= delta::MIN_DELTA_BYTES || old.st_nlink > 1)
                 && size <= block::MAX_BYTES - used
-                // Avoid displacing a later file when the bases exceed the cache.
-                && (total_basis <= block::MAX_BYTES || !basis_read_denied(path))
+                && check_uid.is_none_or(|uid| likely_readable(path, old, uid))
             {
                 let start = used;
                 used += size;
