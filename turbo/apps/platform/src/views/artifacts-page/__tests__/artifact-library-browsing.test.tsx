@@ -832,40 +832,65 @@ test("The library uses no catalog requests on cold start, search, filtering or r
   expect(requests).toHaveLength(0);
 });
 
-test("Try again reopens the personal directory after IndexedDB aborts its first read", async () => {
-  const transaction = IDBDatabase.prototype.transaction;
-  let unavailable = true;
-  vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
-    this: IDBDatabase,
-    ...args
-  ) {
-    const tx = transaction.apply(this, args);
-    if (
-      unavailable &&
-      this.name.startsWith("okou-artifacts-") &&
-      tx.mode === "readonly"
+test.each(["first read", "directory write", "favorites write"] as const)(
+  "Try again restores the directory and stars after IndexedDB aborts its %s",
+  async (operation) => {
+    const transaction = IDBDatabase.prototype.transaction;
+    let unavailable = true;
+    vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
+      this: IDBDatabase,
+      ...args
     ) {
-      queueMicrotask(() => {
-        tx.abort();
+      const tx = transaction.apply(this, args);
+      if (
+        unavailable &&
+        this.name.startsWith("okou-artifacts-") &&
+        (operation === "first read"
+          ? tx.mode === "readonly"
+          : tx.mode === "readwrite" &&
+            tx.objectStoreNames.contains("artifacts") ===
+              (operation === "directory write"))
+      ) {
+        queueMicrotask(() => {
+          tx.abort();
+        });
+      }
+      return tx;
+    });
+    const recovered = artifact({
+      id: FIRST_ID,
+      title: "Recovered from cache.txt",
+    });
+    context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+      return respond(200, {
+        ...artifactSnapshot([recovered]),
+        favorites: {
+          reset: true,
+          throughSeq: 1,
+          more: false,
+          upserts: [
+            { artifactId: FIRST_ID, createdAt: "2026-12-01T10:10:10.000000Z" },
+          ],
+          deletes: [],
+        },
       });
-    }
-    return tx;
-  });
-  const recovered = artifact({
-    id: FIRST_ID,
-    title: "Recovered from cache.txt",
-  });
-  serveArtifactDirectory(context, [recovered]);
-  await setupLibraryPage();
-  const alert = await screen.findByRole("alert");
-  expect(
-    within(alert).getByText("Couldn't load artifacts."),
-  ).toBeInTheDocument();
-  unavailable = false;
-  click(getButtonByName("Try again", alert));
-  await findArtifactAction(recovered.title);
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-});
+    });
+    await setupLibraryPage();
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText("Couldn't load artifacts."),
+    ).toBeInTheDocument();
+    unavailable = false;
+    click(getButtonByName("Try again", alert));
+    await findArtifactAction(recovered.title);
+    await waitFor(() => {
+      expect(
+        getButtonByName("Remove from favorites", getCatalogViewport()),
+      ).toBeEnabled();
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  },
+);
 
 test("Try again recovers a failed first personal sync without a reconnect", async () => {
   const legacyRequests: unknown[] = [];
