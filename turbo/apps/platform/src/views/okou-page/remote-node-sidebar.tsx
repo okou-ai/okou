@@ -355,7 +355,7 @@ export function RemoteNodeSidebar({
                     return $.remoteDevices.offline;
                   })}
                 </p>
-                <p>
+                <p className="text-balance">
                   {t(($) => {
                     return $.computers.reconnect;
                   })}

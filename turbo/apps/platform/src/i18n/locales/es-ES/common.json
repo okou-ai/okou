@@ -3553,7 +3553,7 @@
     "quantity_many": "{{count}} Ordenadores Okou",
     "quantity_other": "{{count}} Ordenadores Okou",
     "queued": "La tarea está en cola y empezará automáticamente cuando haya un ordenador disponible.",
-    "reconnect": "Comprueba que el dispositivo esté activo, conectado a internet y con Okou en ejecución.",
+    "reconnect": "Comprueba que el dispositivo esté activo, conectado a internet y con Okou en ejecución. Si el dispositivo se está actualizando, puede tardar unos minutos en volver a conectarse.",
     "rule": "Cada tarea usa un ordenador en la nube hasta que termina.",
     "scopeHint": "Solo se muestran los chats activos recientes. Otras tareas pueden seguir usando un ordenador.",
     "settings": "Ordenadores",

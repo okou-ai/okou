@@ -3553,7 +3553,7 @@
     "quantity_many": "{{count}} Ordinateurs Okou",
     "quantity_other": "{{count}} Ordinateurs Okou",
     "queued": "Votre tâche est en attente et démarrera automatiquement dès qu’un ordinateur sera disponible.",
-    "reconnect": "Vérifiez que l’appareil est éveillé, connecté à Internet et qu’Okou est en cours d’exécution.",
+    "reconnect": "Vérifiez que l’appareil est éveillé, connecté à Internet et qu’Okou est en cours d’exécution. Si une mise à jour est en cours, l’appareil peut mettre quelques minutes à se reconnecter.",
     "rule": "Chaque tâche utilise un ordinateur cloud jusqu’à sa fin.",
     "scopeHint": "Seules les discussions actives récentes sont affichées. D’autres tâches peuvent encore utiliser un ordinateur.",
     "settings": "Ordinateurs",

@@ -3553,7 +3553,7 @@
     "quantity_many": "{{count}} Computadores Okou",
     "quantity_other": "{{count}} Computadores Okou",
     "queued": "Sua tarefa está na fila e começará automaticamente quando um computador estiver disponível.",
-    "reconnect": "Confira se o dispositivo está ativo, conectado à internet e com o Okou em execução.",
+    "reconnect": "Confira se o dispositivo está ativo, conectado à internet e com o Okou em execução. Se o dispositivo estiver sendo atualizado, pode levar alguns minutos para voltar a ficar online.",
     "rule": "Cada tarefa usa um computador na nuvem até terminar.",
     "scopeHint": "Só aparecem as conversas ativas recentes. Outras tarefas ainda podem estar usando um computador.",
     "settings": "Computadores",
