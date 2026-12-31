@@ -310,8 +310,6 @@ internal fun rememberWorkspaceConversationSession(
                 history,
                 read,
                 chatArtifacts,
-                inputs.actionOrgId,
-                inputs.actionUserId,
             )
             read
         } else null

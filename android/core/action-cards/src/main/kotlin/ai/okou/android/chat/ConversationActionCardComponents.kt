@@ -128,16 +128,11 @@ fun ConversationActionCard(
 }
 
 @Composable
-fun ConversationUnavailableActionCard(
-    modifier: Modifier = Modifier,
-    retiredRemoteAccess: Boolean = false,
-) {
+fun ConversationUnavailableActionCard(modifier: Modifier = Modifier) {
     ConversationActionCard(
         title = R.string.conversation_action_unavailable_title,
         modifier = modifier,
-        description =
-            if (retiredRemoteAccess) R.string.chat_remote_authorization_unavailable
-            else R.string.conversation_action_unavailable_description,
+        description = R.string.conversation_action_unavailable_description,
         testTag = "conversation_unavailable_action_card",
         icon = UiR.drawable.okou_ic_circle_alert,
     )

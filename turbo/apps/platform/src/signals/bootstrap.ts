@@ -120,7 +120,7 @@ import {
 import { setupOAuthConsentPage$ } from "./oauth-consent-page-setup.ts";
 import { setupHostedSiteAuthorizationPage$ } from "./hosted-site-authorization-page-setup.ts";
 import { setupHostedSiteAccessPage$ } from "./hosted-site-access-page-setup.ts";
-import { setupStandaloneChatApprovalPage$ } from "./standalone-chat-approval-page-setup.ts";
+import { setupStandaloneElicitationPage$ } from "./standalone-elicitation-page-setup.ts";
 import { setupLabPage$ } from "./lab-page/lab-page-setup.ts";
 import { setupExportPage$ } from "./export-page/export-page-setup.ts";
 import { initSlackOrg$ as handleSlackRedirect$ } from "./okou-page/slack.ts";
@@ -315,7 +315,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.elicitation,
-    setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
+    setup: setupAuthPageWrapper(setupStandaloneElicitationPage$),
   },
   {
     path: ROUTES.bankingConnectReturnResult,

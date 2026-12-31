@@ -125,17 +125,7 @@ private fun conversationLink(parsed: ParsedHttpUrl, trusted: Boolean): Conversat
     val url = parsed.url
     val threadId =
         chatThreadPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)?.takeIf(::isChatId)
-    if (
-        trusted &&
-            threadId != null &&
-            url.queryParameterNames.all {
-                it in setOf("eventId", "runId", "messageId", "highlight", "focus") ||
-                    it.startsWith("utm_")
-            } &&
-            (url.fragment.isNullOrEmpty() ||
-                url.fragment?.startsWith("run-") == true ||
-                url.fragment?.startsWith("event-") == true)
-    ) {
+    if (trusted && threadId != null) {
         val fragment = url.fragment.orEmpty()
         val isRun = fragment.startsWith("run-")
         val anchor =

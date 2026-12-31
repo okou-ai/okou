@@ -370,22 +370,9 @@ fun ConversationRoute(
                 visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
                     it.runId == summarizeRun
                 }
-            val confirmedThread = thread != null && !missing && shareVisit == null
             val rowActionContext =
-                remember(
-                    threadId,
-                    actionOrgId,
-                    actionUserId,
-                    chatFormsEnabled,
-                    confirmedThread,
-                ) {
-                    ConversationActionContext(
-                        threadId = threadId,
-                        orgId = actionOrgId,
-                        userId = actionUserId,
-                        chatFormsEnabled = chatFormsEnabled,
-                        confirmedThread = confirmedThread,
-                    )
+                remember(threadId, chatFormsEnabled) {
+                    ConversationActionContext(threadId, chatFormsEnabled = chatFormsEnabled)
                 }
             val completion = presentation?.completion?.takeIf { activity == null }
             val candidate = completion?.takeIf {

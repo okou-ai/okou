@@ -10,7 +10,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 const val ElicitationPath = "/elicitation/"
 const val OptionsPath = "/options/"
-const val BankingAccessPath = "/banking/access"
 val chatThreadPath = Regex("^/chats/([^/]+)/?$")
 
 data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: String) {
@@ -67,15 +66,10 @@ object TrustedPlatformUrls {
             "/actions/",
             "/chats/",
             "/connectors/",
-            "/mail/drafts/",
-            "/subscriptions/",
             "/browser/actions/",
-            "/browser/authorize/",
             "/browsers/",
-            "/remote/",
             ElicitationPath,
             OptionsPath,
-            "/computer-use/",
             "/agents/",
             "/?settings=billing&billingView=",
             "/artifacts/",
@@ -163,12 +157,8 @@ object TrustedPlatformUrls {
         return host == "okou.ai" || host.endsWith(".okou.ai")
     }
 
-    fun isTrustedPlatformRelativePath(value: String): Boolean {
-        if (!value.startsWith("/")) return false
-        val pathOnly = rawHttpPath(value) ?: return false
-        if (pathOnly == BankingAccessPath) return true
-        return relativePrefixes.any { value.startsWith(it) }
-    }
+    fun isTrustedPlatformRelativePath(value: String): Boolean =
+        relativePrefixes.any { value.startsWith(it) } && rawHttpPath(value) != null
 
     fun parseHttpUrl(value: String, relativeBase: HttpUrl? = null): ParsedHttpUrl? {
         val rawPath = rawHttpPath(value) ?: return null
@@ -224,7 +214,7 @@ fun HttpUrl.withFormQuerySpaces(): HttpUrl {
 }
 
 private val relativeUrlHints =
-    (TrustedPlatformUrls.relativePrefixes + BankingAccessPath).joinToString("|") {
+    TrustedPlatformUrls.relativePrefixes.joinToString("|") {
         Regex.escape(it)
     }
 private val urlHintRegex = Regex("[Hh][Tt][Tt][Pp][Ss]?://|[Ww][Ww][Ww]\\.|$relativeUrlHints")

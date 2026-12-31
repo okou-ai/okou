@@ -13,7 +13,6 @@ class CoreMarkdownEngineTest {
     fun mayContainUrlCandidateRecognizesSchemesAndTrustedRelativePaths() {
         assertTrue(mayContainUrlCandidate("Open https://okou.ai now"))
         assertTrue(mayContainUrlCandidate("See /chats/$chatId"))
-        assertTrue(mayContainUrlCandidate("Grant /banking/access"))
         assertFalse(mayContainUrlCandidate("Plain prose with no links or paths"))
     }
 

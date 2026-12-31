@@ -677,8 +677,6 @@ internal class WorkspaceConversationActions(private val state: WorkspaceState) {
                     restoreActionsFocus = true,
                     imageNames = models.chatArtifacts?.inlineImages?.names(selected.id),
                     threadId = selected.id,
-                    actionOrgId = state.inputs.actionOrgId,
-                    actionUserId = state.inputs.actionUserId,
                     awaitingSnapshot = transcript == null,
                 )
         }
