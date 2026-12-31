@@ -234,11 +234,15 @@ writes per chat and schedules automatic retries. `:feature:chat-list` submits
 the writes and reconciles receipts with unread indicators.
 
 The workspace retains the confirmed checkpoint and projected timeline for the
-active conversation and up to three recent inactive conversations. A revisit
-can display that timeline before Room or network work. If a background sync
-changed the history, the reader reloads the committed rows. When opening a
-chat during its warm write, the reader also checks for the commit alongside
-the foreground request, so an offline refresh can still show the new rows.
+active conversation and up to three recent inactive conversations. For a
+transcript without live runs or pending inputs, the history dispatcher also
+prepares display turns, timeline rows and usage anchors. These references
+live with that transcript. Local previews and live output use the current
+inputs instead. A revisit can display retained rows before Room or network
+work. If a background sync changed the history, the reader reloads the
+committed rows. When opening a chat during its warm write, the reader also
+checks for the commit alongside the foreground request, so an offline
+refresh can still show the new rows.
 Each request uses the cursor of its own checkpoint. Cached display alone
 never marks the conversation read.
 Room stores thread authorization, event format, paired cursor and confirmation
