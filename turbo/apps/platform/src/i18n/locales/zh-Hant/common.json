@@ -364,6 +364,7 @@
       "upload": "上傳到 Google Drive",
       "uploadDocs": "上傳至 Google 文件",
       "uploadSheets": "上傳至 Google 試算表",
+      "uploadTo": "上傳至",
       "viewIt": "查看檔案"
     },
     "jsonPreview": {

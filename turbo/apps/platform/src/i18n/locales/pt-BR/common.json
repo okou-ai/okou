@@ -367,6 +367,7 @@
       "upload": "Enviar para o Google Drive",
       "uploadDocs": "Enviar para o Google Docs",
       "uploadSheets": "Enviar para o Google Sheets",
+      "uploadTo": "Enviar para",
       "viewIt": "Ver arquivo"
     },
     "jsonPreview": {

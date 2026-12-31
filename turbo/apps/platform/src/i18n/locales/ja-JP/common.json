@@ -364,6 +364,7 @@
       "upload": "Google Drive にアップロード",
       "uploadDocs": "Google ドキュメントにアップロード",
       "uploadSheets": "Google スプレッドシートにアップロード",
+      "uploadTo": "アップロード先",
       "viewIt": "開く"
     },
     "jsonPreview": {

@@ -364,6 +364,7 @@
       "upload": "Google Drive에 업로드",
       "uploadDocs": "Google Docs에 업로드",
       "uploadSheets": "Google Sheets에 업로드",
+      "uploadTo": "업로드 위치",
       "viewIt": "보기"
     },
     "jsonPreview": {

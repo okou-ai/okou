@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "@okouai/ui";
 import { useGet } from "ccstate-react";
-import { ArrowUpRight, Folder } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { byteFormats$ } from "../../signals/locale-formatters.ts";
 import { formatArtifactBytes } from "./artifact-display.ts";
@@ -150,7 +150,7 @@ function FileList({
     refused: check,
   };
   return (
-    <ul className="max-h-64 divide-y divide-border overflow-y-auto text-sm">
+    <ul className="min-h-9 max-h-64 divide-y divide-border overflow-y-auto text-sm max-sm:border-y max-sm:border-border">
       {batch.files.map((file) => {
         const status = states[file.id];
         return (
@@ -184,10 +184,7 @@ function DriveFolderLink({ batch }: { readonly batch: Batch }) {
       ? t(($) => {
           return $.artifacts.googleDrive.myDrive;
         })
-      : (batch.folderName ??
-        t(($) => {
-          return $.artifacts.googleDrive.openDrive;
-        }));
+      : batch.folderName;
   const folder = new URL(
     folderId === "root"
       ? "https://drive.google.com/drive/my-drive"
@@ -196,16 +193,30 @@ function DriveFolderLink({ batch }: { readonly batch: Batch }) {
   folder.searchParams.set("authuser", batch.email);
 
   return (
-    <a
-      href={folder.href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex w-fit max-w-full min-w-0 items-center gap-1.5 text-sm text-link hover:text-link-hover hover:underline"
-    >
-      <Folder aria-hidden size={16} className="shrink-0" />
-      <bdi className="line-clamp-2 min-w-0 wrap-anywhere">{folderName}</bdi>
-      <ArrowUpRight aria-hidden size={14} className="shrink-0" />
-    </a>
+    <div className="flex min-w-0 items-center gap-2 text-sm">
+      {folderName && (
+        <span className="shrink-0 text-muted-foreground">
+          {t(($) => {
+            return $.artifacts.googleDrive.uploadTo;
+          })}
+        </span>
+      )}
+      <a
+        href={folder.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex min-w-0 items-center gap-1.5 text-link hover:text-link-hover hover:underline"
+      >
+        <BrandGoogleDrive size={16} className="shrink-0" />
+        <bdi className="line-clamp-2 min-w-0 wrap-anywhere">
+          {folderName ??
+            t(($) => {
+              return $.artifacts.googleDrive.openDrive;
+            })}
+        </bdi>
+        <ArrowUpRight aria-hidden size={14} className="shrink-0" />
+      </a>
+    </div>
   );
 }
 
@@ -240,11 +251,16 @@ export function DriveUploadCard(props: CardProps) {
         </Button>
       </ChatActionCardBody>
       <Dialog open={open} onOpenChange={show}>
-        <DialogContent maxWidth="md">
-          <DialogHeader className="pr-6">
-            <DialogTitle>{title}</DialogTitle>
+        <DialogContent
+          maxWidth="md"
+          contentClassName="flex flex-col max-sm:gap-3 max-sm:px-4 max-sm:pb-4"
+        >
+          <DialogHeader className="pr-8 text-left">
+            <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
             <DialogDescription className="wrap-anywhere">
-              {label} · <bdi>{view.dialog.description}</bdi>
+              {label}
+              <span className="hidden sm:inline"> · </span>
+              <bdi className="block sm:inline">{view.dialog.description}</bdi>
             </DialogDescription>
           </DialogHeader>
           <DriveFolderLink batch={batch} />

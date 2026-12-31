@@ -367,6 +367,7 @@
       "upload": "Carica su Google Drive",
       "uploadDocs": "Carica su Google Docs",
       "uploadSheets": "Carica su Google Sheets",
+      "uploadTo": "Carica in",
       "viewIt": "Visualizza"
     },
     "jsonPreview": {

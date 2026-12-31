@@ -526,6 +526,7 @@ test("two Drive cards preserve their frames and share one decision and server pr
   expect(review.getByText("Final cut.mp4")).toBeVisible();
   expect(review.getByText("plan.csv")).toBeVisible();
   expect(review.getByText("owner@example.com")).toBeVisible();
+  expect(review.getByText("Upload to")).toBeVisible();
   const folder = review.getByText("Project files").closest("a");
   expect(folder).toHaveTextContent(/^Project files$/u);
   expect(folder).toHaveAttribute("target", "_blank");

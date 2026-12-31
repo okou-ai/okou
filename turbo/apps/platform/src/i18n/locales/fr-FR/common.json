@@ -367,6 +367,7 @@
       "upload": "Téléverser sur Google Drive",
       "uploadDocs": "Importer dans Google Docs",
       "uploadSheets": "Importer dans Google Sheets",
+      "uploadTo": "Importer dans",
       "viewIt": "Voir le fichier"
     },
     "jsonPreview": {
