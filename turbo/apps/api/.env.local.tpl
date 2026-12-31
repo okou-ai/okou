@@ -25,9 +25,6 @@ OKOU_API_BACKEND_URL=https://api.vm7.ai:8443
 FEISHU_CALLBACK_BASE_URL=https://api.vm7.ai:8443
 APP_URL=https://app.vm7.ai:8443
 
-# Clerk machine authentication for API integrations
-OKOU_MACHINE_SECRET_KEY=op://Development/clerk/OKOU_MACHINE_SECRET_KEY
-
 # Required: API deploy stage tag
 ENV=development
 
@@ -237,7 +234,6 @@ STRIPE_OAUTH_CLIENT_SECRET=op://Development/stripe/STRIPE_OAUTH_CLIENT_SECRET
 
 # Optional: Stripe Billing (subscription + credits)
 STRIPE_SECRET_KEY=op://Development/stripe/STRIPE_SECRET_KEY
-STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID=op://Development/stripe/STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID
 STRIPE_WEBHOOK_SECRET=op://Development/stripe/STRIPE_WEBHOOK_SECRET
 OKOU_PRICE_PRO=op://Development/stripe/OKOU_PRICE_PRO
 OKOU_PRICE_TEAM=op://Development/stripe/OKOU_PRICE_TEAM
@@ -263,10 +259,6 @@ AGENTPHONE_WEBHOOK_SECRET=op://Development/agentphone/AGENTPHONE_WEBHOOK_SECRET
 # Optional WhatsApp country calling prefixes, e.g. +49,+55,+90.
 # Empty or unset disables country filtering.
 WHATSAPP_ALLOWED_COUNTRY_PREFIXES=
-
-# Optional: Blog Configuration
-BLOG_DATA_SOURCE=strapi
-STRAPI_URL=
 
 # Optional: Error Tracking (Sentry)
 SENTRY_DSN=
