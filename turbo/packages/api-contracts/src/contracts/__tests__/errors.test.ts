@@ -92,6 +92,7 @@ describe("formatRunErrorForExternalSurface", () => {
     });
 
     expect(message).toBe(CLAUDE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE);
+    expect(message).not.toContain("https://");
     expect(isActionableRunError(message)).toBe(true);
   });
   it.each(["built-in", "openrouter-codex"] as const)(
@@ -291,6 +292,10 @@ describe("formatRunErrorForExternalSurface", () => {
     });
 
     expect(formatted).toBe(CHAT_RUN_CONTENT_POLICY_REJECTED_MESSAGE);
+    // The rejection is deterministic, so the copy must not invite a retry and
+    // must not echo the raw provider envelope back to the user.
+    expect(formatted).not.toContain("try again later");
+    expect(formatted).not.toContain("Content Exists Risk");
   });
 
   it("explains a Codex access-program mismatch without exposing or mislabeling it", () => {
@@ -309,6 +314,7 @@ describe("formatRunErrorForExternalSurface", () => {
     });
 
     expect(formatted).toBe(CHAT_RUN_CODEX_ACCESS_PROGRAM_UNAVAILABLE_MESSAGE);
+    expect(formatted).not.toContain(rawError);
   });
 
   it("keeps an unclassified provider envelope on the generic message", () => {
@@ -1043,6 +1049,22 @@ describe("structured Run failure presentation", () => {
       );
     },
   );
+
+  it("preserves structured timeout, quota and model recovery guidance", () => {
+    expect(
+      formatRunFailureForExternalSurface({
+        failureReason: "execution_timeout",
+      }),
+    ).toBe(CHAT_RUN_EXECUTION_TIMEOUT_MESSAGE);
+    expect(
+      formatRunFailureForExternalSurface({ failureReason: "usage_limit" }),
+    ).toBe(CHAT_RUN_USAGE_LIMIT_MESSAGE);
+    expect(
+      formatRunFailureForExternalSurface({
+        failureReason: "unsupported_model",
+      }),
+    ).toBe(CHAT_RUN_UNSUPPORTED_MODEL_MESSAGE);
+  });
 
   it.each(["reconnect_required", "invalid_credentials"] as const)(
     "formats actionable Google AI guidance for structured %s",
