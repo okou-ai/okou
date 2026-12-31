@@ -317,7 +317,7 @@ async fn exercise(failure: Failure) {
         (register, "register")
     } else {
         let mut reply = json!({"runId":run,"nodeId":thread,"subject":"org:user","keys":[],
-            "v3Channel":"test","relayOnDemand":true,"irohRelays":["https://127.0.0.1:1"],"irohRelayToken":"test"});
+            "v3Channel":"test","irohRelays":["https://127.0.0.1:1"],"irohRelayToken":"test"});
         let expired = if failure == Failure::Relay {
             let (relay, _) = rejecting_relay("Bearer okr1.expired").await;
             reply["irohRelays"] = json!([relay.base_url()]);

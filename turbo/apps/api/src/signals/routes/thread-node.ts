@@ -210,7 +210,6 @@ function registration(operation: "register" | "state") {
           dispatch.nodeAssignment,
         ),
         subject: `${orgId}:${userId}`,
-        relayOnDemand: true as const,
         keys: nodeTicketPublicKeys(),
         irohRelays: [...relay.relayUrls],
         irohRelayToken: relay.relayToken,

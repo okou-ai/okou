@@ -71,7 +71,6 @@ export async function startGuest(
               nodeId: threadId,
               subject: "org:user",
               v3Channel: channel,
-              relayOnDemand: true,
               irohRelays: [relayUrl],
               irohRelayToken: "local-test",
             }),

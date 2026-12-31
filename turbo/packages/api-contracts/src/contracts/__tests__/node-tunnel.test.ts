@@ -98,7 +98,6 @@ describe("Thread node requests", () => {
       runId,
       nodeId: threadId,
       v3Channel: "presence",
-      relayOnDemand: true,
       keys: [{ kid: "v1", publicKey: "a".repeat(43) }],
       subject: "org:user",
       irohRelays: ["https://relay.example.com"],
