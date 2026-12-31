@@ -21,7 +21,7 @@ const NODE_TICKET_KID = "v1";
 const NODE_TICKET_KEY_INFO = `okou-node-ticket-ed25519-${NODE_TICKET_KID}`;
 const NODE_TICKET_TYPE = "okou-node-ticket";
 const NODE_TICKET_ISSUER = "okou-api";
-export const NODE_TICKET_TTL_SECONDS = 5 * 60;
+const NODE_TICKET_TTL_SECONDS = 5 * 60;
 // DER prefix of a PKCS#8 Ed25519 private key wrapping a 32-byte seed.
 const ED25519_PKCS8_PREFIX = Buffer.from(
   "302e020100300506032b657004220420",

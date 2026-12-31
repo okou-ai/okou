@@ -25,7 +25,7 @@ export function pendingSlackRewardSql(
 }
 
 /** Initial values only; the owning command inserts these iff it created the wallet. */
-export function slackRewardWalletEntitlement(orgId: string) {
+function slackRewardWalletEntitlement(orgId: string) {
   return orgPlanEntitlementValues(
     { orgId, tier: "limited-free-1", source: "org_metadata_migration" },
     { stripeSubscriptionId: null, sourceMetadata: {} },

@@ -57,7 +57,7 @@ interface PackageFile {
  * works for browser and run uploads, including private ownership records and
  * historical public objects without a stored file metadata row.
  */
-export const resolveTemplateUploads$ = command(
+const resolveTemplateUploads$ = command(
   async (
     { set },
     args: {
@@ -221,7 +221,7 @@ type TemplatePackageResult =
  * decompressed output: without it a small archive could expand until it
  * exhausted the API process.
  */
-export const loadTemplatePackage$ = command(
+const loadTemplatePackage$ = command(
   async (
     { set },
     args: {
@@ -403,7 +403,7 @@ export const publishTemplateCatalogChangedSafely$ = command(
   },
 );
 
-export function templatePreviewAsset(args: {
+function templatePreviewAsset(args: {
   readonly prefix: string;
   readonly templateId: string;
   readonly objectKey: string;

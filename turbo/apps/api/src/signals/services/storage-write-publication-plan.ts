@@ -454,7 +454,7 @@ export function terminalStorageCommitPersistedStateMatches(args: {
   );
 }
 
-export function storageCommitSuccess(args: {
+function storageCommitSuccess(args: {
   readonly storage: StorageRow;
   readonly versionId: string;
   readonly size: number;

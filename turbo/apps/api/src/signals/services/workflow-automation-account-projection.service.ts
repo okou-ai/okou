@@ -38,7 +38,7 @@ interface ProjectionOwner {
   readonly orgId: string;
   readonly userId: string;
 }
-export function projectionColumns() {
+function projectionColumns() {
   return {
     id: workflowAutomations.id,
     workflowId: workflowAutomations.workflowId,

@@ -97,7 +97,7 @@ export function parseUsagePackUsd(value: number): UsagePackUsd {
   return matched;
 }
 
-export function isProjectedUsagePackAllocation(
+function isProjectedUsagePackAllocation(
   allocation: Pick<UsagePackAllocationRow, "status">,
 ): boolean {
   return PROJECTED_USAGE_PACK_ALLOCATION_STATUSES.some((status) => {

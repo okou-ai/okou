@@ -4,14 +4,14 @@ import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { boolean, coerce, object } from "zod";
 
-export class OrgCreditExpirationRequired extends Error {
+class OrgCreditExpirationRequired extends Error {
   constructor(readonly orgId: string) {
     super(`Organization ${orgId} has credits awaiting expiration`);
     this.name = "OrgCreditExpirationRequired";
   }
 }
 
-export function expiredOrgCreditsWhere(orgId: string, at: Date) {
+function expiredOrgCreditsWhere(orgId: string, at: Date) {
   return and(
     eq(creditExpiresRecord.orgId, orgId),
     gt(creditExpiresRecord.remaining, 0),

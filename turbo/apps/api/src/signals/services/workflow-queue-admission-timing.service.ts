@@ -46,7 +46,7 @@ export async function censusWorkflowAdmission<T>(
 }
 
 /** One content-free census event per attempt, including work that has no Run. */
-export async function recordWorkflowAdmissionAttempt(
+async function recordWorkflowAdmissionAttempt(
   schedulePath: WorkflowAdmissionSchedulePath,
   outcome: WorkflowAdmissionOutcome,
 ): Promise<void> {
