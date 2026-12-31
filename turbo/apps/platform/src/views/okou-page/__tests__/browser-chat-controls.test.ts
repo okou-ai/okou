@@ -1,4 +1,4 @@
-import { openWorkspaceSkill } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -422,8 +422,8 @@ test("a direct Browser stays connected when the main page changes and history on
   const input = await remoteBrowserInput();
   click(await findFastControl("button", "Pin panel"));
   const query = location.search;
-  const skillPath = await openWorkspaceSkill(context);
-  expect(location.pathname + location.search).toBe(skillPath + query);
+  const feedPath = await openWorkspaceFeed();
+  expect(location.pathname + location.search).toBe(feedPath + query);
   expect(input).toBeEnabled();
   await userEvent.setup({ delay: null }).type(input, "z");
   await waitFor(() => {
@@ -436,12 +436,10 @@ test("a direct Browser stays connected when the main page changes and history on
   });
   window.history.back();
   await findComposerEditor();
-  await screen.findByRole("dialog", { name: "Settings" });
   expect(input).toBeInTheDocument();
   window.history.forward();
   await waitFor(() => {
-    expect(location.pathname).toBe(skillPath);
-    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    expect(location.pathname).toBe(feedPath);
   });
   expect(input).toBeInTheDocument();
   expect(requests).toStrictEqual({ viewer: 1, open: 0 });

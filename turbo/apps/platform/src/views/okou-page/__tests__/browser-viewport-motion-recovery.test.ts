@@ -1,4 +1,4 @@
-import { openWorkspaceSkill } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import {
   act,
   fireEvent,
@@ -11,6 +11,7 @@ import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { openBrowserChat } from "./conversation-browser-fixtures.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 const context = testContext();
 function nativeGeometry(budget: number) {
   let surface = 800;
@@ -108,19 +109,10 @@ function showWideSidebarButton() {
   });
 }
 async function backToChat() {
-  // Skills and Preference each hold a history entry before the chat.
-  for (const section of ["Skills", "Preference"]) {
-    act(() => {
-      history.back();
-    });
-    await screen.findByRole("heading", { name: section });
-  }
   act(() => {
     history.back();
   });
-  await waitFor(() => {
-    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
-  });
+  await findComposerEditor();
 }
 function nativeTransitions() {
   const style = document.createElement("style");
@@ -236,7 +228,7 @@ test.each([
   ["panel", true],
   ["chat-list", true],
 ] as const)(
-  "Returning from a skill page waits for both widths when %s finishes first (remote active notification: %s)",
+  "Returning from For you waits for both widths when %s finishes first (remote active notification: %s)",
   async (firstOwner, reportsActivePage) => {
     const resize = nativeGeometry(180);
     const motion = nativeTransitions();
@@ -264,9 +256,9 @@ test.each([
       return owner("chat-list");
     });
     motion(leavingList, true);
-    const skillPath = await openWorkspaceSkill(context);
+    const feedPath = await openWorkspaceFeed();
     await waitFor(() => {
-      expect(location.pathname).toBe(skillPath);
+      expect(location.pathname).toBe(feedPath);
       expect(owner("panel")).toBe(old);
     });
     await expect(
@@ -337,7 +329,7 @@ test.each(["panel", "chat-list"] as const)(
     paint.mockRestore();
     setMotion(leaving, true);
     setMotion(owner("chat-list"), true);
-    await openWorkspaceSkill(context);
+    await openWorkspaceFeed();
     expect(readyBrowserInput()).toBe(originalInput);
     click(await findFastControl("button", "Close cloud browser"));
     await waitFor(() => {
@@ -391,9 +383,9 @@ test("Native tab activation and a provider active-target report have different s
   click(await findFastControl("button", "Pin panel"));
   click(await findFastControl("tab", "Page 12"));
   await admission(12, "Page 12");
-  const skillPath = await openWorkspaceSkill(context);
+  const feedPath = await openWorkspaceFeed();
   await waitFor(() => {
-    return expect(location.pathname).toBe(skillPath);
+    return expect(location.pathname).toBe(feedPath);
   });
   await backToChat();
   await findFastControl("button", /Open .*browser/i);

@@ -1,7 +1,7 @@
 import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { mailUrl } from "./chat-capability-mail-test-helpers.ts";
 import { mockReview } from "./chat-action-fixture.ts";
-import { openWorkspaceSkill } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
@@ -390,7 +390,7 @@ test("an unfinished mail list read belongs to the panel across page navigation a
   await started.promise;
   const emails = list();
   await press("Pin panel", emails);
-  const skillPath = await openWorkspaceSkill(context);
+  const feedPath = await openWorkspaceFeed();
   expect(emails).toBeInTheDocument();
   expect(reads).toBe(1);
 
@@ -398,7 +398,7 @@ test("an unfinished mail list read belongs to the panel across page navigation a
   await waitFor(() => {
     expect(emails).not.toBeInTheDocument();
   });
-  expect(location.pathname).toBe(skillPath);
+  expect(location.pathname).toBe(feedPath);
   expect(location.search).toBe("");
 });
 

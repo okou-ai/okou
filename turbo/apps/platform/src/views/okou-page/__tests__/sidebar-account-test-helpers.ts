@@ -5,10 +5,6 @@ import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/mode
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
-import {
-  salesWorkflow,
-  serveWorkflows,
-} from "../../workflows-page/__tests__/workflow-boundary.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 
 export function connectedPersonalCodexProvider(
@@ -66,26 +62,12 @@ export async function openAccountMenu(): Promise<HTMLElement> {
   return screen.findByRole("menu");
 }
 
-// A skill opened from Settings leaves the current page while keeping the
-// workspace and its panel mounted.
-export async function openWorkspaceSkill(
-  context: TestContext,
-  userName = "Test User",
-): Promise<string> {
-  const skill = salesWorkflow(context);
-  serveWorkflows(context, () => {
-    return [skill];
-  });
-  click(await screen.findByLabelText(userName));
-  const menu = await screen.findByRole("menu");
-  click(within(menu).getByText("Settings"));
-  const settings = await screen.findByRole("dialog", { name: "Settings" });
-  click(await within(settings).findByText("Skills"));
-  click(await findFastControl("link", "Open Sales Research", settings));
-  const path = `/workflows/${skill.id}/automations`;
+// For you replaces the chat while keeping the workspace and its panel mounted.
+export async function openWorkspaceFeed(): Promise<string> {
+  click(await findFastControl("link", /^For you/));
+  const path = "/for-you";
   await waitFor(() => {
     expect(location.pathname).toBe(path);
-    expect(settings).not.toBeInTheDocument();
   });
   return path;
 }
