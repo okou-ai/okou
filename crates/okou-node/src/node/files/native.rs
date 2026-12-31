@@ -1337,8 +1337,7 @@ mod tests {
 
     #[tokio::test]
     async fn uploads_refresh_aliases_and_inherited_rules_but_keep_independent_searches() {
-        // A developer's linked Git config can legitimately prevent reuse.
-        // Give this process its own config without mutating other tests' HOME.
+        // Give this process its own Git config without mutating other tests' HOME.
         const CHILD: &str = "OKOU_NODE_UPLOAD_SEARCH_HOME";
         let Some(home) = std::env::var_os(CHILD).map(PathBuf::from) else {
             let tmp = tempfile::tempdir().unwrap();
@@ -1437,15 +1436,28 @@ mod tests {
         upload("~/other/global", b"").await;
         assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
 
-        // Only the rule file matters, not its siblings.
+        // Neither a sibling nor a namesake of a Git input changes the rules.
         fs::write(home.join("b/late-note"), "").unwrap();
-        upload("~/other/sidecar", b"").await;
-        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+        for path in ["~/other/sidecar", "~/next/config", "~/next/global"] {
+            upload(path, b"").await;
+            assert_eq!(search("~/b").await.as_array().unwrap().len(), 2, "{path}");
+        }
 
         // A config sync can replace an existing rule directory between uploads.
         fs::rename(home.join("rules"), home.join("old-rules")).unwrap();
         fs::create_dir(home.join("rules")).unwrap();
         upload("~/other/global", b"*note\n").await;
+        assert_eq!(search("~/b").await, serde_json::json!([]));
+
+        // Another process can redirect core.excludesFile before the next PUT.
+        upload("~/other/global", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 3);
+        fs::write(
+            home.join(".gitconfig"),
+            "[core]\nexcludesfile = ~/rules/team\n",
+        )
+        .unwrap();
+        upload("~/other/team", b"*note\n").await;
         assert_eq!(search("~/b").await, serde_json::json!([]));
     }
 

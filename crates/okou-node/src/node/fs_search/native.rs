@@ -2,8 +2,9 @@
 
 use super::rules::{Rules, Source};
 use super::*;
+use crate::node::files::local::FileVersion;
 use ignore::gitignore::{Gitignore, GitignoreBuilder, gitconfig_excludes_path};
-use std::ffi::OsString;
+use std::ffi::OsStr;
 use std::fs::{File, FileType};
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -37,24 +38,36 @@ impl WorkspaceFileIndex {
     }
 
     pub(crate) fn invalidate_upload(&self, path: &Path, parent: (u64, u64)) {
-        if self.cache.blocking_lock().entries.is_empty() {
-            return;
+        // Direct writes need no Git lookup. Only resolve dependencies if
+        // another workspace could keep its index.
+        {
+            let mut cache = self.cache.blocking_lock();
+            cache.entries.retain(|root, _| !path.starts_with(root));
+            if cache.entries.is_empty() {
+                return;
+            }
         }
-        // Check both directions. A new descendant may contain matches, and a
-        // replacement ancestor may supply rules even if the root inode is unchanged.
-        let (Some(name), Some(destination)) = (
-            path.file_name(),
+        // Git may initialize .git/info under any ancestor after the last walk.
+        if path
+            .file_name()
+            .is_none_or(|name| name.eq_ignore_ascii_case(OsStr::new("exclude")))
+        {
+            return self.invalidate();
+        }
+        // Resolve the global input once for all workspaces, outside the index lock.
+        let (Some(destination), Some(global)) = (
             path.parent().and_then(|dir| dir.canonicalize().ok()),
+            GlobalExcludes::current(),
         ) else {
             return self.invalidate();
         };
         let mut cache = self.cache.blocking_lock();
         // Fence overlapping cold scans even for retained roots.
         let next = cache.sequence + 1;
-        cache.entries.retain(|root, entry| {
+        cache.entries.retain(|_, entry| {
             // A refresh may have discovered new dependencies. Discard its
             // expired snapshot too, or repeated uploads can keep it alive.
-            if entry.refreshing || path.starts_with(root) {
+            if entry.refreshing {
                 return false;
             }
             entry.min_scan = next;
@@ -64,13 +77,12 @@ impl WorkspaceFileIndex {
                 .and_then(|snapshot| snapshot.scope.as_ref())
                 .zip(entry.directory.as_ref())
                 .is_some_and(|(scope, directory)| {
+                    // A new descendant may contain matches, and a replacement
+                    // ancestor may supply rules even if the root inode is unchanged.
                     !destination.starts_with(&directory.target)
                         && !directory.target.starts_with(&destination)
                         && !scope.directories.contains(&parent)
-                        && !scope
-                            .rule_names
-                            .iter()
-                            .any(|rule| rule.eq_ignore_ascii_case(name))
+                        && scope.global == global
                 })
         });
     }
@@ -151,77 +163,59 @@ fn open_workspace(root: &Path) -> io::Result<Option<WorkspaceDirectory>> {
 // don't count against the file limit, so bound this evidence separately.
 pub(super) struct Scope {
     directories: HashSet<(u64, u64)>,
-    rule_names: Vec<OsString>,
+    global: GlobalExcludes,
 }
 
-struct Dependencies(Option<Scope>);
+struct Dependencies(Option<HashSet<(u64, u64)>>);
 
 impl Dependencies {
     fn directory(&mut self, path: &Path) {
-        let Some(scope) = &mut self.0 else { return };
+        let Some(directories) = &mut self.0 else {
+            return;
+        };
         match path.metadata() {
-            Ok(meta) if scope.directories.len() < 4096 => {
-                scope.directories.insert((meta.dev(), meta.ino()));
+            Ok(meta) if directories.len() < 4096 => {
+                directories.insert((meta.dev(), meta.ino()));
             }
             _ => self.0 = None,
         }
     }
+}
 
-    // A config sync can create or replace a rule directory outside the walk.
-    // Match the input name even when PUT reaches the new parent via an alias.
-    fn global_inputs(&mut self, excludes: &Path) {
-        let Ok(home) = crate::config::home_dir() else {
-            self.0 = None;
-            return;
+// A config sync can redirect core.excludesFile between the walk and a PUT.
+// A missing file is a known input. Other metadata errors prevent reuse.
+#[derive(PartialEq)]
+struct GlobalExcludes {
+    path: PathBuf,
+    version: Option<FileVersion>,
+}
+
+impl GlobalExcludes {
+    fn current() -> Option<Self> {
+        let path = gitconfig_excludes_path()?;
+        let version = match path.metadata() {
+            Ok(meta) if meta.is_file() => Some(FileVersion::from(&meta)),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            _ => return None,
         };
-        let configured = |name| {
-            std::env::var_os(name)
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from)
-        };
-        let xdg = configured("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
-        for file in [
-            home.join(".gitconfig"),
-            xdg.join("git/config"),
-            configured("GIT_CONFIG_SYSTEM").unwrap_or_else(|| "/etc/gitconfig".into()),
-            excludes.to_owned(),
-        ]
-        .into_iter()
-        .chain(configured("GIT_CONFIG_GLOBAL"))
-        {
-            if !file.is_absolute() || rule_type(&file, self).is_err() {
-                self.0 = None;
-                return;
-            }
-            let Some(scope) = &mut self.0 else { return };
-            // ASCII comparison cannot account for filesystem Unicode normalization.
-            let Some(name) = file.file_name().filter(|name| name.is_ascii()) else {
-                self.0 = None;
-                return;
-            };
-            scope.rule_names.push(name.to_owned());
-        }
+        Some(Self { path, version })
     }
+}
 
-    // Resolve core.excludesFile once for both the matcher and its dependencies.
-    // Like Gitignore::global, retain valid patterns even after a parse error.
-    fn global_rules(&mut self) -> Gitignore {
-        let (Ok(cwd), Some(file)) = (std::env::current_dir(), gitconfig_excludes_path()) else {
-            self.0 = None;
-            return Gitignore::empty();
-        };
-        self.global_inputs(&file);
-        if !file.is_file() {
-            return Gitignore::empty();
-        }
-        let mut builder = GitignoreBuilder::new(cwd);
-        if builder.add(file).is_some() {
-            self.0 = None;
-        }
-        builder.build().unwrap_or_else(|_| {
-            self.0 = None;
-            Gitignore::empty()
-        })
+// Use the same resolved path for the matcher and the snapshot. Like
+// Gitignore::global, retain valid patterns even after a parse error.
+fn global_rules() -> (Gitignore, Option<GlobalExcludes>) {
+    let (Ok(cwd), Some(input)) = (std::env::current_dir(), GlobalExcludes::current()) else {
+        return (Gitignore::empty(), None);
+    };
+    if input.version.is_none() {
+        return (Gitignore::empty(), Some(input));
+    }
+    let mut builder = GitignoreBuilder::new(cwd);
+    let error = builder.add(&input.path);
+    match builder.build() {
+        Ok(rules) => (rules, error.is_none().then_some(input)),
+        Err(_) => (Gitignore::empty(), None),
     }
 }
 
@@ -329,18 +323,14 @@ fn walk(root: &Path, target: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut files = Vec::new();
     let mut truncated = false;
     let mut rules = Rules::default();
-    let mut deps = Dependencies(Some(Scope {
-        directories: HashSet::new(),
-        // Git may initialize .git/info under any ancestor after this walk.
-        rule_names: vec!["exclude".into()],
-    }));
+    let mut deps = Dependencies(Some(HashSet::new()));
     let parents: Vec<_> = target.ancestors().skip(1).collect();
     for dir in parents.into_iter().rev() {
         if !add_rules(dir, &mut rules, &mut truncated, &mut deps) {
             return Arc::new(Snapshot::from_files(files, true));
         }
     }
-    let global = deps.global_rules();
+    let (global, input) = global_rules();
     // Match global rules against the original path relative to the CWD,
     // even when the workspace itself is a link.
     let linked = root != target;
@@ -407,7 +397,10 @@ fn walk(root: &Path, target: &Path, max_files: usize) -> Arc<Snapshot> {
     }
     let mut snapshot = Snapshot::from_files(files, truncated);
     if !truncated {
-        snapshot.scope = deps.0;
+        snapshot.scope = deps.0.zip(input).map(|(directories, global)| Scope {
+            directories,
+            global,
+        });
     }
     Arc::new(snapshot)
 }
