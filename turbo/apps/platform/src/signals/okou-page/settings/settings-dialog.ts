@@ -16,6 +16,13 @@ import {
 } from "../../works-page/channel-connections.ts";
 import { resetSettingsSkillsQuery$ } from "./settings-skills-query.ts";
 import {
+  clearSettingLanding$,
+  landOnSetting$,
+  resetSettingsSearch$,
+  setOpenedSettingsResult$,
+  type SettingId,
+} from "./settings-search.ts";
+import {
   clearBillingEntry$,
   recordBillingEntry$,
   type BillingEntryPoint,
@@ -223,6 +230,7 @@ export const setSettingsActiveSection$ = command(
       set(clearBillingEntry$);
     }
     set(internalActiveSection$, section);
+    set(clearSettingLanding$);
     if (section !== "billing") {
       set(clearBillingScrollTarget$);
       set(resetUsagePackPricing$);
@@ -239,6 +247,40 @@ export const setSettingsActiveSection$ = command(
       set(updateSearchParams$, params);
     }
     return set(enterSection$, signal);
+  },
+);
+
+/** What a search result opens: a page, and the setting on it if it is one. */
+export interface SettingsDestination {
+  readonly section: SettingsSection;
+  readonly setting?: SettingId | null;
+  readonly tab?: "instructions" | "proactive";
+}
+
+export const openSettingsResult$ = command(
+  async (
+    { get, set },
+    key: string,
+    { section, setting, tab }: SettingsDestination,
+    signal: AbortSignal,
+  ) => {
+    set(setOpenedSettingsResult$, key);
+    const entering: Promise<void>[] = [];
+    // Entering a page resets it, so the page that is open stays as it is.
+    if (get(internalActiveSection$) !== section) {
+      entering.push(set(setSettingsActiveSection$, section, signal));
+    }
+    if (tab && get(myOkouTab$) !== tab) {
+      entering.push(set(setMyOkouTab$, tab, signal));
+    }
+    if (section === "shortcuts") {
+      // A filter left on that page could be hiding the row.
+      set(resetShortcutEditor$);
+    }
+    if (setting) {
+      set(landOnSetting$, setting, entering.length === 0);
+    }
+    await Promise.all(entering);
   },
 );
 
@@ -305,6 +347,7 @@ export const openSettingsUsagePackUpgrade$ = command(
 const releaseSettingsDialogSession$ = command(({ set }) => {
   set(resetShortcutEditor$);
   set(resetSettingsSkillsQuery$);
+  set(resetSettingsSearch$);
   set(resetSection$);
   set(finishBillingUpgrade$, false);
   set(internalSettingsDialogSignal$, null);

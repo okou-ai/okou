@@ -181,6 +181,7 @@ export function AutoRechargeSection({
   return (
     <>
       <SettingsGroup
+        setting="auto-recharge"
         title={t(($) => {
           return $.billing.autoRecharge.title;
         })}

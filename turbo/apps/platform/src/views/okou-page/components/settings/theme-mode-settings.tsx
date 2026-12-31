@@ -78,7 +78,12 @@ export function ThemeModeSettings() {
   );
 
   return (
-    <SettingsRow below title={labels.title} description={labels.description}>
+    <SettingsRow
+      setting="theme"
+      below
+      title={labels.title}
+      description={labels.description}
+    >
       <div
         role="group"
         aria-label={labels.title}

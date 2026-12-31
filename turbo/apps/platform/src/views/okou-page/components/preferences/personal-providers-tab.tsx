@@ -91,6 +91,7 @@ function PersonalModelsHeading() {
   const { t } = useTranslation();
   return (
     <SettingsGroupHeading
+      setting="model-accounts"
       title={t(($) => {
         return $.settings.models.personal.autoTitle;
       })}

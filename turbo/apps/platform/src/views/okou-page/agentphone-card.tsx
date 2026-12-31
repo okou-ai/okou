@@ -82,6 +82,7 @@ export function AgentPhoneCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="agentphone"
           loading={statusLoadable.state === "loading"}
           status={
             status?.linked ? (

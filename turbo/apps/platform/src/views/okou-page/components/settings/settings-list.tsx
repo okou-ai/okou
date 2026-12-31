@@ -1,9 +1,12 @@
 import { cn, surfaceVariants } from "@okouai/ui";
 import type { ComponentPropsWithRef, ComponentType, ReactNode } from "react";
+import type { SettingId } from "../../../../signals/okou-page/settings/settings-search.ts";
+import { SettingLanding } from "./setting-landing.tsx";
 
 /**
  * The hairline between two rows of one group, inset to the text column. It sits
- * two steps lighter than the outline of the surface around it, so it is only just there.
+ * two steps lighter than the outline of the surface around it, so it is only
+ * just there.
  */
 export const SETTINGS_ROW_DIVIDER =
   "border-t border-t-divider first:border-t-0";
@@ -19,6 +22,7 @@ export function SettingsGroup({
   action,
   footer,
   label,
+  setting,
   surfaceClassName,
   className,
   children,
@@ -32,6 +36,8 @@ export function SettingsGroup({
   readonly footer?: ReactNode;
   /** Names a group that shows no heading, or whose heading is not text. */
   readonly label?: string;
+  /** What search calls the group, when it lands on all of it. */
+  readonly setting?: SettingId;
   readonly surfaceClassName?: string;
 }) {
   return (
@@ -48,11 +54,19 @@ export function SettingsGroup({
         />
       )}
       <div
+        tabIndex={setting && -1}
         className={surfaceVariants({
-          className: cn("@container/settings px-5", surfaceClassName),
+          className: cn(
+            "@container/settings px-5",
+            setting && "relative outline-none",
+            surfaceClassName,
+          ),
         })}
       >
         {children}
+        {setting && (
+          <SettingLanding id={setting} className="inset-0 rounded-[inherit]" />
+        )}
       </div>
       {footer !== undefined && (
         <div className="text-[13px] text-muted-foreground">{footer}</div>
@@ -63,16 +77,25 @@ export function SettingsGroup({
 
 /** The heading of a group whose surface is a table or another component. */
 export function SettingsGroupHeading({
+  setting,
   title,
   description,
   action,
 }: {
+  /** What search calls the group under this heading. */
+  readonly setting?: SettingId;
   readonly title?: ReactNode;
   readonly description?: ReactNode;
   readonly action?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-8 items-end justify-between gap-3">
+    <div
+      tabIndex={setting && -1}
+      className={cn(
+        "flex min-h-8 items-end justify-between gap-3",
+        setting && "relative outline-none",
+      )}
+    >
       <div className="flex min-w-0 flex-col gap-0.5">
         <h3 className="text-base font-semibold text-foreground">{title}</h3>
         {description !== undefined && (
@@ -81,6 +104,9 @@ export function SettingsGroupHeading({
       </div>
       {action !== undefined && (
         <div className="flex shrink-0 items-center gap-2">{action}</div>
+      )}
+      {setting && (
+        <SettingLanding id={setting} className="-inset-x-3 -inset-y-1" />
       )}
     </div>
   );
@@ -94,6 +120,7 @@ export function SettingsGroupHeading({
  * the row under both, for a picture or a list that belongs to the setting.
  */
 export function SettingsRow({
+  setting,
   icon: Icon,
   media,
   title,
@@ -107,6 +134,8 @@ export function SettingsRow({
   children,
   ...props
 }: Omit<ComponentPropsWithRef<"div">, "title"> & {
+  /** What search calls the row. */
+  readonly setting?: SettingId;
   readonly icon?: ComponentType<{ size?: number; className?: string }>;
   /** A logo or avatar where the icon would be. */
   readonly media?: ReactNode;
@@ -128,9 +157,16 @@ export function SettingsRow({
   return (
     <div
       data-slot="settings-row"
+      tabIndex={setting && -1}
       {...props}
-      className={cn(SETTINGS_ROW_DIVIDER, "py-3.5", className)}
+      className={cn(
+        SETTINGS_ROW_DIVIDER,
+        "py-3.5",
+        setting && "relative outline-none",
+        className,
+      )}
     >
+      {setting && <SettingLanding id={setting} />}
       <div
         className={cn(
           "flex min-h-8 min-w-0 gap-x-6 gap-y-2.5",

@@ -139,6 +139,7 @@ export function ColorThemeSettings() {
 
   return (
     <SettingsRow
+      setting="color-theme"
       below
       title={title}
       description={t(($) => {

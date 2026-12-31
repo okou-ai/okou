@@ -137,6 +137,7 @@ export function MacGeneral() {
       </SettingsGroup>
       <SettingsGroup>
         <SettingsRow
+          setting="keep-awake"
           title={keepAwake}
           description={t(($) => {
             return $.thisMac.awakeHint;
@@ -152,6 +153,7 @@ export function MacGeneral() {
           />
         </SettingsRow>
         <SettingsRow
+          setting="command-logs"
           below
           title={t(($) => {
             return $.thisMac.commands;
@@ -180,6 +182,7 @@ export function MacGeneral() {
         })}
       >
         <SettingsRow
+          setting="app-version"
           below
           media={<OkouLogomark className="size-5 shrink-0 text-primary" />}
           title={t(($) => {
@@ -231,6 +234,7 @@ function PermissionRow({
   });
   return (
     <SettingsRow
+      setting={screen ? "screen-recording" : "accessibility"}
       below
       role="group"
       aria-label={title}
@@ -293,6 +297,7 @@ export function ComputerUse() {
       {mac.permissionsReady && (mac.status !== "online" || mac.access) && (
         <SettingsGroup>
           <SettingsRow
+            setting="computer-access"
             below
             title={accessLabel}
             description={t(($) => {

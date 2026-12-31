@@ -1595,6 +1595,7 @@ function ConcurrencyBillingSection({
 
   return (
     <SettingsGroup
+      setting="concurrency"
       title={i18n.t(($) => {
         return $.computers.okou;
       })}
@@ -1898,6 +1899,7 @@ function CurrentPlanRow({
   const isScheduledMigration = migration?.status === "scheduled";
   return (
     <SettingsRow
+      setting="current-plan"
       below
       title={
         <CurrentPlanTitle
@@ -1945,6 +1947,7 @@ function PaymentMethodsRow({
   const { t } = useTranslation();
   return (
     <SettingsRow
+      setting="payment-methods"
       title={t(($) => {
         return $.billing.paymentMethods.title;
       })}

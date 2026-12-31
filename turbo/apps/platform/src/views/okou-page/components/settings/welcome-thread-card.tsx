@@ -17,6 +17,7 @@ export function WelcomeThreadCard() {
 
   return (
     <SettingsRow
+      setting="welcome-thread"
       below
       title={t(($) => {
         return $.settings.preferences.debug.welcomeThread.title;

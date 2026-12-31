@@ -71,6 +71,7 @@ export function SourceChoices() {
     return (
       <SettingsRow
         key={source}
+        setting={`source:${source}`}
         title={labels[source]}
         description={t(($) => {
           return $.myOkou.proactiveSettings[source];

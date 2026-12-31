@@ -121,6 +121,7 @@ export function ProactiveSuggestionsSettings() {
       data-testid="proactive-suggestions-preference"
     >
       <SettingsRow
+        setting="proactive-suggestions"
         title={t(($) => {
           return $.settings.preferences.proactiveSuggestions.title;
         })}

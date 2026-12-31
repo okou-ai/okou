@@ -189,6 +189,7 @@ export function ChannelAppDownloads() {
   return (
     <SettingsGroup title={title} label={title}>
       <SettingsRow
+        setting="ios-app"
         below
         icon={Smartphone}
         title={
@@ -215,6 +216,7 @@ export function ChannelAppDownloads() {
         <IosDownload />
       </SettingsRow>
       <SettingsRow
+        setting="desktop-app"
         below
         icon={Laptop}
         title={

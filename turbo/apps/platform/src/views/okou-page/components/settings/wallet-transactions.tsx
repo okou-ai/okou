@@ -161,6 +161,7 @@ export function WalletTransactions() {
   return (
     <section aria-label={title} className="flex flex-col gap-3">
       <SettingsGroupHeading
+        setting="wallet-transactions"
         title={title}
         description={
           requests

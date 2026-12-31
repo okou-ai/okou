@@ -83,6 +83,7 @@ export function BuildInfoBlock() {
 
   return (
     <SettingsGroup
+      setting="build-info"
       title={t(($) => {
         return $.settings.buildInfo.title;
       })}

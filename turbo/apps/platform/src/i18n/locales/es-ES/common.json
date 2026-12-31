@@ -6157,6 +6157,7 @@
         "personal": "Personal",
         "workspace": "Espacio de trabajo"
       },
+      "search": "Buscar configuración",
       "sectionNavigation": "Sección de configuración",
       "sections": {
         "billing": {

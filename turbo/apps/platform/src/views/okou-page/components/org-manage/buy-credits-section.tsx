@@ -206,6 +206,7 @@ export function BuyCreditsSection() {
 
   return (
     <SettingsGroup
+      setting="buy-credits"
       title={t(($) => {
         return $.billing.credits.title;
       })}

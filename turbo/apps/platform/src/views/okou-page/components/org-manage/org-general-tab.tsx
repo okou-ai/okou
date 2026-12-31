@@ -127,6 +127,7 @@ function ProfileLogoRow({
 
   return (
     <SettingsRow
+      setting="workspace-logo"
       title={labels.title}
       description={
         logoFailed ? (
@@ -244,6 +245,7 @@ function ProfileSection({
     >
       <ProfileLogoRow org={org} isAdmin={isAdmin} />
       <SettingsRow
+        setting="workspace-name"
         below={isAdmin}
         title={labels.name.title}
         description={labels.name.description}
@@ -291,7 +293,11 @@ function DangerActionRow({
 }) {
   const { t } = useTranslation();
   return (
-    <SettingsRow title={title} description={description}>
+    <SettingsRow
+      setting="workspace-exit"
+      title={title}
+      description={description}
+    >
       <Dialog onOpenChange={onOpenChange}>
         <DialogTrigger
           render={
@@ -433,6 +439,7 @@ function ComputerLimitRow({
   const failed = limitSave.state === "hasError";
   return (
     <SettingsRow
+      setting="computer-limit"
       title={labels.computerLimit}
       description={
         failed ? (
@@ -533,6 +540,7 @@ function SecuritySection({
       }
     >
       <SettingsRow
+        setting="verification"
         title={labels.title}
         description={
           canRequireVerification
@@ -560,6 +568,7 @@ function SecuritySection({
         <ComputerLimitRow limit={org.computerAccessLimit} isAdmin={isAdmin} />
       ) : (
         <SettingsRow
+          setting="computer-limit"
           title={labels.computerLimit}
           description={labels.computerUpgradeDescription}
         >

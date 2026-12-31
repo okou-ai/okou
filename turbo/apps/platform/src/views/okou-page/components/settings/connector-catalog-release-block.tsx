@@ -50,6 +50,7 @@ export function ConnectorCatalogReleaseBlock() {
 
   return (
     <SettingsGroup
+      setting="connector-catalog"
       aria-labelledby="connector-catalog-release-title"
       title={
         <span id="connector-catalog-release-title">

@@ -155,6 +155,7 @@ export function WhatsappCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="whatsapp"
           loading={statusLoadable.state === "loading"}
           status={
             status?.linked ? (

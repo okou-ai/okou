@@ -224,6 +224,7 @@ export function WalletSection() {
         })}
       >
         <SettingsRow
+          setting="wallet-connection"
           below={!menuOnly}
           icon={Wallet}
           title={

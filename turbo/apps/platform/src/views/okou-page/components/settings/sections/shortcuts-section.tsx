@@ -46,78 +46,12 @@ import {
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { useSendModePreference } from "../send-mode-preference.tsx";
+import { SettingLanding } from "../setting-landing.tsx";
+import {
+  shortcutActionLabels,
+  type KeyboardAction,
+} from "../shortcut-action-labels.ts";
 import { SETTINGS_ROW_DIVIDER, SettingsGroup } from "../settings-list.tsx";
-
-type KeyboardAction = ShortcutAction | "sendMessage";
-
-function useActionLabels(): Record<KeyboardAction, string> {
-  const { t } = useTranslation();
-  return {
-    searchSidebar: t(($) => {
-      return $.settings.shortcuts.sidebar;
-    }),
-    searchWorkspace: t(($) => {
-      return $.appShell.sidebar.searchWorkspace;
-    }),
-    toggleChatList: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.toggleSidebar;
-    }),
-    toggleWorkspacePanel: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.togglePanel;
-    }),
-    switchToPreviousTab: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.switchToPreviousTab;
-    }),
-    switchToNextTab: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.switchToNextTab;
-    }),
-    switchToPreviousPanel: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.switchToPreviousPanel;
-    }),
-    switchToNextPanel: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.switchToNextPanel;
-    }),
-    showShortcuts: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.showShortcuts;
-    }),
-    sendMessage: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.sendMessage;
-    }),
-    newChat: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.newChat;
-    }),
-    copyLink: t(($) => {
-      return $.chat.resources.copyLink;
-    }),
-    rename: t(($) => {
-      return $.settings.shortcuts.rename;
-    }),
-    toggleChatPin: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.togglePin;
-    }),
-    toggleUnreadOnly: t(($) => {
-      return $.settings.shortcuts.unread;
-    }),
-    toggleArchive: t(($) => {
-      return $.settings.shortcuts.archive;
-    }),
-    newProject: t(($) => {
-      return $.projects.create;
-    }),
-    collapseProject: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.collapseProject;
-    }),
-    expandProject: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.expandProject;
-    }),
-    moveChatPinUp: t(($) => {
-      return $.chat.sidebar.movePinUp;
-    }),
-    moveChatPinDown: t(($) => {
-      return $.chat.sidebar.movePinDown;
-    }),
-  };
-}
 
 /**
  * Every binding on this page is drawn here, so a key looks the same in a row,
@@ -298,7 +232,7 @@ function ShortcutRecorder({
 
 function ShortcutDialog({ platform }: { readonly platform: ShortcutPlatform }) {
   const { t } = useTranslation();
-  const labels = useActionLabels();
+  const labels = shortcutActionLabels(t);
   const { dialog } = useGet(shortcutEditor$);
   const edit = useSet(editShortcuts$);
   const overrides = useGet(shortcutOverrides$);
@@ -417,9 +351,10 @@ function SendMessageRow({ label }: { readonly label: string }) {
   const { enter, modEnter } = useSendKeyLabels();
   return (
     <div
+      tabIndex={-1}
       className={cn(
         SETTINGS_ROW_DIVIDER,
-        "flex min-h-12 items-center justify-between gap-3 py-2",
+        "relative flex min-h-12 items-center justify-between gap-3 py-2 outline-none",
       )}
     >
       <span className="min-w-0 text-sm font-medium text-foreground">
@@ -441,6 +376,7 @@ function SendMessageRow({ label }: { readonly label: string }) {
           <ShortcutKeys binding="mod+enter" variant="plain" />
         </SegmentControlItem>
       </SegmentControl>
+      <SettingLanding id="shortcut:sendMessage" />
     </div>
   );
 }
@@ -469,18 +405,23 @@ function ShortcutRow({
   if (!platform) {
     return (
       <div
+        tabIndex={-1}
         className={cn(
           SETTINGS_ROW_DIVIDER,
-          "flex min-h-12 items-center justify-between gap-3 py-2 text-sm font-medium text-foreground",
+          "relative flex min-h-12 items-center justify-between gap-3 py-2 text-sm font-medium text-foreground outline-none",
         )}
       >
         <span className="min-w-0">{label}</span>
         <ShortcutKeys binding={binding} />
+        <SettingLanding id={`shortcut:${action}`} />
       </div>
     );
   }
   return (
-    <div className={SETTINGS_ROW_DIVIDER}>
+    <div
+      tabIndex={-1}
+      className={cn(SETTINGS_ROW_DIVIDER, "relative outline-none")}
+    >
       {/* The whole row records. It spans the three columns, so Reset can sit
           between the name and the keys as a control of its own. */}
       <div className="-mx-5 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2">
@@ -527,6 +468,7 @@ function ShortcutRow({
           </IconButton>
         )}
       </div>
+      <SettingLanding id={`shortcut:${action}`} />
     </div>
   );
 }
@@ -626,7 +568,7 @@ export function ShortcutsSection() {
   const save = useSet(saveShortcut$);
   const saving = useLoadableState(shortcutSave$) === "loading";
   const count = Object.keys(overrides).length;
-  const labels = useActionLabels();
+  const labels = shortcutActionLabels(t);
   const search = t(($) => {
     return $.settings.shortcuts.search;
   });

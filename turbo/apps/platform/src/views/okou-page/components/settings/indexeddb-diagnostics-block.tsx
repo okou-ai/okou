@@ -23,6 +23,8 @@ import {
 } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
+import { cn } from "@okouai/ui";
+import { SettingLanding } from "./setting-landing.tsx";
 import { SETTINGS_ROW_DIVIDER, SettingsRow } from "./settings-list.tsx";
 
 interface SizeFormats {
@@ -286,7 +288,8 @@ export function IndexedDbDiagnosticsBlock() {
   return (
     <section
       aria-labelledby="indexeddb-diagnostics-title"
-      className={SETTINGS_ROW_DIVIDER}
+      tabIndex={-1}
+      className={cn(SETTINGS_ROW_DIVIDER, "relative outline-none")}
     >
       {diagnostics ? (
         <Collapsible.Root>
@@ -320,6 +323,7 @@ export function IndexedDbDiagnosticsBlock() {
           }
         />
       )}
+      <SettingLanding id="indexed-db" />
     </section>
   );
 }

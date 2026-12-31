@@ -3,6 +3,8 @@ import { Button, IconButton, type ButtonProps } from "@okouai/ui";
 import { Settings } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { ChannelId } from "../../../signals/okou-page/settings/settings-search.ts";
+import { SettingLanding } from "./settings/setting-landing.tsx";
 
 /**
  * Shared layout only; each channel keeps its own surface and connection flow.
@@ -12,6 +14,7 @@ import { useTranslation } from "react-i18next";
  * others say what the channel is for.
  */
 export function WorksChannelCardContent({
+  channel,
   loading,
   icon,
   title,
@@ -20,6 +23,8 @@ export function WorksChannelCardContent({
   showDescription = !status,
   action,
 }: {
+  /** What search calls the card. */
+  readonly channel: ChannelId;
   readonly loading: boolean;
   readonly icon: ReactNode;
   readonly title: string;
@@ -32,7 +37,8 @@ export function WorksChannelCardContent({
   return (
     <div
       aria-busy={loading}
-      className="flex min-w-0 flex-1 flex-col gap-2 px-5 py-4"
+      tabIndex={-1}
+      className="relative flex min-w-0 flex-1 flex-col gap-2 px-5 py-4 outline-none"
     >
       <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-auto items-center gap-3">
@@ -64,6 +70,10 @@ export function WorksChannelCardContent({
           ) : null}
         </div>
       )}
+      <SettingLanding
+        id={`channel:${channel}`}
+        className="inset-0 rounded-surface"
+      />
     </div>
   );
 }

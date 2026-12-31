@@ -40,6 +40,7 @@ export function SendModePreference() {
 
   return (
     <SettingsRow
+      setting="send-mode"
       below
       title={title}
       description={

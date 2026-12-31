@@ -38,6 +38,7 @@ import { detach, Reason } from "../../../../../signals/utils.ts";
 import { getToolCapabilityIcon } from "../../../../components/tool-capability-icons.ts";
 import { ImageModelPicker } from "../../image-model-picker.tsx";
 import { connectorCatalogIcon, ConnectorIcon } from "../connector-icons.tsx";
+import { SettingLanding } from "../setting-landing.tsx";
 import { getToolPlatforms, PAID_TOOL_GROUPS } from "./paid-tool-groups.ts";
 
 type ToolSettings = PaidToolSettings | DataFamilySettings;
@@ -110,7 +111,7 @@ function ToolRow({
       })
     : error;
   return (
-    <li className={ROW}>
+    <li tabIndex={-1} className={cn(ROW, "relative outline-none")}>
       <div className={ROW_NAME}>
         <span className="flex size-5 shrink-0 items-center justify-center">
           <Icon
@@ -158,6 +159,7 @@ function ToolRow({
           onCheckedChange={toggle.toggle}
         />
       </div>
+      <SettingLanding id={`tool:${tool.toolId}`} />
     </li>
   );
 }

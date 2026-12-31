@@ -32,6 +32,7 @@ function DebugRunBlock() {
 
   return (
     <SettingsRow
+      setting="run-logs"
       below
       title={title}
       description={t(($) => {

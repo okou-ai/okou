@@ -157,6 +157,7 @@ export function TimezoneSettings() {
   return (
     <Field.Root data-slot="timezone-setting" className={SETTINGS_ROW_DIVIDER}>
       <SettingsRow
+        setting="timezone"
         below
         title={
           <Field.Label render={<span />} nativeLabel={false}>

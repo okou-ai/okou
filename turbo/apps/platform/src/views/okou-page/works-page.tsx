@@ -322,6 +322,7 @@ function SlackCard({ displayName }: SlackCardProps) {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="slack"
           loading={slackDataLoadable.state === "loading"}
           status={
             isConnected ? (
@@ -549,6 +550,7 @@ function DiscordCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="discord"
           loading={status.state === "loading"}
           status={
             data?.isConnected ? (
@@ -705,6 +707,7 @@ function TeamsCard({ displayName }: { displayName: string }) {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="teams"
           loading={teamsDataLoadable.state === "loading" && !teamsData}
           status={
             isConnected ? (
@@ -783,6 +786,7 @@ function GithubCard() {
       className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
     >
       <WorksChannelCardContent
+        channel="github"
         loading={githubDataLoadable.state === "loading"}
         status={
           githubData?.isConnected ? (
@@ -907,6 +911,7 @@ function TelegramCard() {
       className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
     >
       <WorksChannelCardContent
+        channel="telegram"
         loading={botsLoadable.state === "loading"}
         status={
           bot?.isConnected ? (

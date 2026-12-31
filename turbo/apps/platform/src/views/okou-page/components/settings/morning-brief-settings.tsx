@@ -131,6 +131,7 @@ export function MorningBriefSettings() {
       )}
     >
       <SettingsRow
+        setting="morning-brief"
         title={t(($) => {
           return $.settings.preferences.morningBrief.title;
         })}

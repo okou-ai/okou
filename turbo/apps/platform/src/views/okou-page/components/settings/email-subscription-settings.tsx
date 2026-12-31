@@ -71,6 +71,7 @@ export function EmailSubscriptionSettings() {
 
   return (
     <SettingsRow
+      setting="email-updates"
       title={t(($) => {
         return $.settings.preferences.emailSubscription.title;
       })}

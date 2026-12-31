@@ -63,6 +63,7 @@ export function WechatCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="wechat"
           loading={statusLoadable.state === "loading"}
           status={
             connected ? (

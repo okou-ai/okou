@@ -6109,6 +6109,7 @@
         "personal": "Personal",
         "workspace": "Workspace"
       },
+      "search": "Search settings",
       "sectionNavigation": "Settings section",
       "sections": {
         "billing": {

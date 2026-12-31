@@ -31,6 +31,7 @@ function DefaultModelPreference() {
 
   return (
     <SettingsRow
+      setting="default-model"
       below
       title={t(($) => {
         return $.settings.preferences.chat.defaultModel.title;
@@ -65,6 +66,7 @@ function ImagePreviewPreference() {
   });
   return (
     <SettingsRow
+      setting="image-preview"
       below
       title={title}
       description={t(($) => {

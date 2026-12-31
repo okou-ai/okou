@@ -179,6 +179,7 @@ export function LanguageSettings() {
   return (
     <div data-slot="language-setting" className={SETTINGS_ROW_DIVIDER}>
       <SettingsRow
+        setting="language"
         below
         title={t(($) => {
           return $.settings.preferences.language.title;

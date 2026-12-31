@@ -1196,6 +1196,7 @@ export function FeishuCard({
               })}
             >
               <WorksChannelCardContent
+                channel={platform}
                 loading={connection.state === "loading"}
                 status={
                   connected ? <ConnectedIndicator variant="text" wrap /> : null

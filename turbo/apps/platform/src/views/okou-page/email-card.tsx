@@ -49,6 +49,7 @@ export function EmailCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="email"
           loading={status.state === "loading"}
           status={email ? <EmailAccountSummary emails={emails} /> : null}
           icon={<EmailMark />}

@@ -74,6 +74,7 @@ function PresetSelect() {
 
   return (
     <SettingsRow
+      setting="openrouter-preset"
       below
       title={title}
       description={t(($) => {
