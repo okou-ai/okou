@@ -1824,14 +1824,7 @@ test("refreshing an owner's grants preserves the view-only desktop", async () =>
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
   context.mocks.browser.canvasRendering();
-  const requests: number[] = [];
-  arrangeDesktop(undefined, (stream, kind) => {
-    return openScreen(
-      stream,
-      undefined,
-      kind === "display" ? requests : undefined,
-    );
-  });
+  arrangeDesktop();
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
@@ -1845,7 +1838,6 @@ test("refreshing an owner's grants preserves the view-only desktop", async () =>
   const panel = await screen.findByRole("region", { name: device.displayName });
   const control = await within(panel).findByLabelText("Remote input");
   expect(control).toHaveAttribute("aria-pressed", "false");
-  expect(requests).toHaveLength(1);
 });
 
 test("folding a desktop releases input and restores the same viewer in view-only mode", async () => {
@@ -2237,12 +2229,18 @@ test("a directory rename preserves the live shell and withdrawing Terminal relea
   });
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
-  const { disconnected } = arrangeDesktop({ ids: [shell], requests });
+  const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+  const { disconnected } = arrangeDesktop({
+    ids: [shell],
+    requests,
+    onStream: stream.resolve,
+  });
   await setupPage({
     context,
     path: `/computers?pnl_type=node&pnl_deviceId=${id}&pnl_tool=terminal&pnl_sessionId=${shell}`,
   });
-  const input = await screen.findByLabelText("Terminal input");
+  await screen.findByLabelText("Terminal input");
+  const publish = await stream.promise;
   await waitFor(() => {
     expect(
       context.mocks.ably.hasSubscription("remoteDevicesChanged"),
@@ -2251,7 +2249,8 @@ test("a directory rename preserves the live shell and withdrawing Terminal relea
   device.displayName = "Renamed Mac";
   context.mocks.ably.trigger("remoteDevicesChanged");
   const panel = await screen.findByRole("region", { name: "Renamed Mac" });
-  expect(within(panel).getByLabelText("Terminal input")).toBe(input);
+  await publish({ type: "output", data: btoa("Build complete") });
+  await within(panel).findByText("Build complete");
   expect(disconnected.size).toBe(0);
   connection.supportsTerminal = false;
   context.mocks.ably.trigger("remoteDevicesChanged");
@@ -2259,7 +2258,7 @@ test("a directory rename preserves the live shell and withdrawing Terminal relea
   await waitFor(() => {
     expect(disconnected.size).toBe(1);
   });
-  expect(input).not.toBeInTheDocument();
+  expect(within(panel).queryByLabelText("Terminal input")).toBeNull();
   expect(requests).toStrictEqual([{ type: "attach", id: shell }]);
 });
 

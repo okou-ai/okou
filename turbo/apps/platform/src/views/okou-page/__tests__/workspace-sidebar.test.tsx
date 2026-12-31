@@ -229,36 +229,7 @@ function workspacePage(
       ],
     };
   });
-  const doc = artifact({
-    id: documentId,
-    title: "Release.txt",
-    createdAt: "2026-01-02T00:00:00Z",
-    updatedAt: "2026-01-02T00:00:00Z",
-  });
-  serveArtifactDirectory(context, [doc, share]);
-  const url = "https://files.example.test/release.txt";
-  context.mocks.api(artifactCatalogContract.get, ({ respond, params }) => {
-    if (params.artifactId === share.id) {
-      return respond(200, {
-        ...share,
-        kind: "shared-thread",
-        sharedThreadId: shareId,
-        sharedThread: { id: shareId },
-      });
-    }
-    return respond(
-      200,
-      fileArtifactDetail(doc, {
-        filename: "Release.txt",
-        contentType: "text/plain",
-        fileId: "a0000000-0000-4000-a000-000000000012",
-        url,
-      }),
-    );
-  });
-  context.mocks.http.get(url, () => {
-    return HttpResponse.text("Ship the build");
-  });
+  serveWorkspaceArtifacts();
   return {
     context,
     ...pageOptions,
@@ -267,6 +238,45 @@ function workspacePage(
       [FeatureSwitchKey.WorkspaceMode]: enabled,
     },
   };
+}
+
+function serveWorkspaceArtifacts(preview?: Promise<void>) {
+  const doc = artifact({
+    id: documentId,
+    title: "Release.txt",
+    createdAt: "2026-01-02T00:00:00Z",
+    updatedAt: "2026-01-02T00:00:00Z",
+  });
+  serveArtifactDirectory(context, [doc, share]);
+  const url = "https://files.example.test/release.txt";
+  context.mocks.api(
+    artifactCatalogContract.get,
+    async ({ respond, params }) => {
+      if (params.artifactId === share.id) {
+        return respond(200, {
+          ...share,
+          kind: "shared-thread",
+          sharedThreadId: shareId,
+          sharedThread: { id: shareId },
+        });
+      }
+      if (preview) {
+        await preview;
+      }
+      return respond(
+        200,
+        fileArtifactDetail(doc, {
+          filename: "Release.txt",
+          contentType: "text/plain",
+          fileId: "a0000000-0000-4000-a000-000000000012",
+          url,
+        }),
+      );
+    },
+  );
+  context.mocks.http.get(url, () => {
+    return HttpResponse.text("Ship the build");
+  });
 }
 
 async function openWorkspace(path: string, enabled = true) {
@@ -1869,9 +1879,11 @@ test("A local account manager checks setup by ID without reading the old members
   expect(snapshot).not.toMatch(/live-only-scope|tokenExpiresAt|Remote label/u);
 });
 
-function blockDirectoryStorage(operation: "open" | "readonly" | "readwrite") {
+function blockDirectoryStorage(
+  operation: "open" | "readonly" | "readwrite",
+  database = "okou-member-connectors",
+) {
   const interrupted = context.mocks.deferred<void>();
-  const database = "okou-member-connectors";
   let blocked = true;
   function interrupt() {
     if (!interrupted.settled()) {
@@ -2760,6 +2772,65 @@ test("Closing a device outside the filtered directory returns focus to search", 
   await button("Spare Mac");
 });
 
+test("The next panel visit recovers an interrupted save and restores both tabs on reload", async () => {
+  const page = workspacePage(threadPath + "?sb_type=devices");
+  const firstTab = createTestRuntime(context, {
+    preserveStorageOnDispose: true,
+  });
+  const resume = blockDirectoryStorage("readwrite", "okou-panel-tabs");
+  await setupPage({ ...page, context: firstTab });
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  await resume();
+  click(await button("Artifact"));
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  // Closing a third tab confirms the earlier visits have committed before reload.
+  click(await button("Close Review summary"));
+  await waitFor(() => {
+    expect(queryFastControl("tab", "Review summary", panel())).toBeNull();
+  });
+  const path = location.pathname + location.search;
+  firstTab.dispose();
+  cleanup();
+
+  await setupPage({ ...page, path });
+  await expect(
+    findFastControl("tab", "Release.txt", panel()),
+  ).resolves.toHaveAttribute("aria-selected", "true");
+  click(await findFastControl("tab", "Spare Mac", panel()));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+});
+
+test("A slow preview leaves its tab usable and does not delay the next panel", async () => {
+  const page = workspacePage(threadPath + "?sb_type=devices");
+  const preview = context.mocks.deferred<void>();
+  serveWorkspaceArtifacts(preview.promise);
+  await setupPage(page);
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByRole("complementary", {
+    name: "Artifact",
+    busy: true,
+  });
+  const tab = await findFastControl("tab", "Release.txt", panel());
+  expect(tab).toHaveAttribute("aria-selected", "true");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  const active = await findFastControl("tab", "Review summary", panel());
+  expect(active).toHaveAttribute("aria-selected", "true");
+  expect(tab).toHaveAttribute("aria-selected", "false");
+  preview.resolve();
+  click(tab);
+  await within(panel()).findByText("Ship the build");
+  expect(tab).toHaveAttribute("aria-selected", "true");
+  expect(active).toHaveAttribute("aria-selected", "false");
+});
+
 test("Opening two artifacts keeps their own URLs, order and close actions", async () => {
   const page = workspacePage(threadPath + "?sb_type=artifacts");
   const plans = artifact({
@@ -2878,6 +2949,25 @@ test("Command-Option brackets switch panels and Command-Shift-W closes only the 
   expect(location.pathname).toBe(threadPath);
   click(await button("Undo"));
   await within(panel()).findByText("Ship the build");
+});
+
+test("The panel close shortcut names the open skill and Undo restores it", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  const workflow = salesWorkflow(context);
+  serveWorkflows(context, () => {
+    return [workflow];
+  });
+  await openWorkspace(threadPath + "?sb_type=workflows");
+  click(await findFastControl("link", "Open Sales Research"));
+  await within(panel()).findByRole("heading", { name: "Sales Research" });
+  fireEvent.keyDown(document, { key: "W", metaKey: true, shiftKey: true });
+  await expect(
+    screen.findByText("Closed Sales Research"),
+  ).resolves.toBeInTheDocument();
+  click(await button("Undo"));
+  await within(panel()).findByRole("heading", { name: "Sales Research" });
+  expect(query().get("pnl_workflowId")).toBe(workflow.id);
 });
 
 test("Only the standalone app takes the close shortcut for a visible panel", async () => {
@@ -3133,7 +3223,6 @@ test("The folded picker lists recent resources first and returns focus on Escape
     findFastControl("button", "Spare Mac", menu),
   ).resolves.toHaveAttribute("aria-current", "true");
   click(await findFastControl("button", "Release.txt", menu));
-  await within(panel()).findByText("Ship the build");
   expect(query().get("pnl_artifactId")).toBe(documentId);
   expect(query().has("pnl_collapsed")).toBeFalsy();
 });

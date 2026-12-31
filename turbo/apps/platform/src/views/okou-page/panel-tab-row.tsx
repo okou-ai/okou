@@ -36,7 +36,6 @@ import {
 } from "../../signals/chat-page/panel-coordinator.ts";
 import {
   activatePanelTab$,
-  activePanelTabId$,
   agentStates$,
   closeOtherPanelTabs$,
   panelFullscreen$,
@@ -57,6 +56,7 @@ import {
   PanelTabs,
   PanelTabStatus,
   useClosePanelTab,
+  usePanelTabName,
 } from "./panel-tabs.tsx";
 import {
   RemoteDeviceLoadError,
@@ -218,10 +218,7 @@ function Tab({
   return (
     <div
       ref={selected ? reveal : undefined}
-      className={cn(
-        "group/tab relative flex h-full min-w-31 max-w-50 shrink items-center py-1.5",
-        selected && "min-w-37",
-      )}
+      className="group/tab relative flex h-full min-w-31 max-w-50 shrink items-center py-1.5"
       onAuxClick={(event) => {
         if (event.button === 1) {
           close(tab, event.currentTarget);
@@ -244,10 +241,7 @@ function Tab({
             data-tab-id={tab.id}
             aria-label={tab.title}
             aria-describedby={state && AGENT_STATUS_ID}
-            className={cn(
-              "w-full min-w-0 justify-start px-2 text-[13px] focus-visible:ring-inset",
-              selected && "pr-8",
-            )}
+            className="w-full min-w-0 justify-start px-2 pr-8 text-[13px] focus-visible:ring-inset"
             onKeyDown={(event) => {
               if (event.key === "Delete") {
                 event.preventDefault();
@@ -259,16 +253,7 @@ function Tab({
               <Icon aria-hidden />
               <PanelTabStatus state={state} dot id={AGENT_STATUS_ID} />
             </span>
-            {/* The close button appears over the end of an inactive name. */}
-            <span
-              className={cn(
-                "truncate",
-                !selected &&
-                  "pr-6 pointer-fine:pr-0 pointer-fine:group-hover/tab:mask-r-from-[calc(100%-2.25rem)] pointer-fine:group-hover/tab:mask-r-to-[calc(100%-1.25rem)] pointer-fine:group-focus-within/tab:mask-r-from-[calc(100%-2.25rem)] pointer-fine:group-focus-within/tab:mask-r-to-[calc(100%-1.25rem)]",
-              )}
-            >
-              {tab.title}
-            </span>
+            <span className="truncate">{tab.title}</span>
           </TabsTrigger>
         }
       >
@@ -313,13 +298,15 @@ function Tab({
 
 function usePanelTabs() {
   const result = useLastLoadable(panelTabs$);
-  const activeId = useGet(activePanelTabId$);
+  const selection = result.state === "hasData" ? result.data : undefined;
+  const tabs = selection?.tabs ?? [];
+  const activeId = selection?.active?.id;
   const fullscreen = useGet(panelFullscreen$);
-  const tabs = result.state === "hasData" ? result.data.tabs : [];
   return {
     tabs,
     activeId,
     fullscreen,
+    loading: result.state === "loading",
     // Full screen shows one item, with the other tabs in its menu.
     row: Boolean(activeId) && tabs.length > 1 && !fullscreen,
   };
@@ -327,9 +314,9 @@ function usePanelTabs() {
 
 function TabRow() {
   const { t } = useTranslation();
-  const signal = useViewSignal();
   const activate = useSet(activatePanelTab$);
   const { tabs, activeId, row } = usePanelTabs();
+  const name = usePanelTabName();
   const controls = useGet(chatPanelToggle$) === "hide";
   if (!row || !activeId) {
     return null;
@@ -348,8 +335,11 @@ function TabRow() {
       <Tabs
         value={activeId}
         onValueChange={(id) => {
-          if (typeof id === "string" && id !== activeId) {
-            detach(activate(id, signal), Reason.DomCallback);
+          const next = tabs.find((tab) => {
+            return tab.id === id;
+          });
+          if (next && next.id !== activeId) {
+            activate(next);
           }
         }}
         className="min-w-0"
@@ -359,19 +349,19 @@ function TabRow() {
             focusable={false}
             className="scroll-px-6 data-has-overflow-x:overscroll-x-contain data-overflow-x-start:mask-l-from-[calc(100%-1.25rem)] data-overflow-x-end:mask-r-from-[calc(100%-1.25rem)]"
           >
-            <ScrollArea.Content style={{ minWidth: 0 }}>
+            <ScrollArea.Content>
               <TabsList
                 variant="plain"
                 aria-label={t(($) => {
                   return $.appShell.panelTabs;
                 })}
-                className="flex h-11 w-full justify-start"
+                className="h-11 w-max justify-start"
               >
                 {tabs.map((tab) => {
                   return (
                     <Tab
                       key={tab.id}
-                      tab={tab}
+                      tab={name(tab)}
                       selected={tab.id === activeId}
                     />
                   );
@@ -397,7 +387,7 @@ export function PanelTabRow() {
 
 function WindowControls() {
   const mount = useSet(mountPanelControls$);
-  const { tabs, activeId, fullscreen, row } = usePanelTabs();
+  const { tabs, activeId, fullscreen, row, loading } = usePanelTabs();
   const others = tabs.some((tab) => {
     return tab.id !== activeId;
   });
@@ -410,7 +400,7 @@ function WindowControls() {
         fullscreen && "fixed top-(--sat) right-[calc(var(--sar)+0.5rem)] z-41",
       )}
     >
-      {!row && !fullscreen && <NewPanelTab />}
+      {!loading && !row && !fullscreen && <NewPanelTab />}
       {!row && others && (
         <span data-panel-tab-menu="" className="inline-flex">
           <PanelTabs />

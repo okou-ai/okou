@@ -375,15 +375,15 @@ function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
 }
 
 function PanelContent({
-  panel,
+  children,
   showTabs,
 }: {
-  readonly panel: WorkspacePanel;
+  readonly children: ReactNode;
   readonly showTabs: boolean;
 }) {
   const unified = useGet(desktopWorkspaceMode$);
   if (!unified) {
-    return panel.content;
+    return children;
   }
   return (
     <div className="group/panel-frame relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -391,7 +391,7 @@ function PanelContent({
       {/* Under a tab row, a tool's header holds 32px controls, 4px around
           them and its divider. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col group-has-[[data-panel-tab-row]]/panel-frame:[--panel-header-height:2.5625rem]">
-        {panel.content}
+        {children}
       </div>
       {showTabs && <PanelWindowControls />}
     </div>
@@ -458,11 +458,12 @@ function SplitPane({
           inert={collapsed}
           aria-hidden={!open}
         >
+          {open && panelSignal && <span ref={ready} hidden />}
           {panelSignal && (
-            <ViewLifetime value={panelSignal}>
-              {open && <span ref={ready} hidden />}
-              <PanelContent panel={panel} showTabs={showTabs} />
-            </ViewLifetime>
+            <PanelContent showTabs={showTabs}>
+              {/* The tabs belong to the workspace. Only the tool changes lifetime. */}
+              <ViewLifetime value={panelSignal}>{panel.content}</ViewLifetime>
+            </PanelContent>
           )}
         </div>
         {open && <RightResizeSeam width={width} resizing={resizing} />}
