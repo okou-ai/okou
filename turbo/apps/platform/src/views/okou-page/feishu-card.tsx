@@ -56,6 +56,7 @@ import {
 import { Input } from "@okouai/ui/components/ui/input";
 import {
   Popover,
+  PopoverClose,
   PopoverContent,
   PopoverTrigger,
 } from "@okouai/ui/components/ui/popover";
@@ -74,6 +75,7 @@ import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES, type RoutePath } from "../../signals/route-paths.ts";
 import { writeToClipboard } from "../../signals/okou-page/clipboard.ts";
 import {
+  channelDetail$,
   feishuCustomEnabled$,
   FEISHU_SETUP_STEPS,
   feishuPlatform$,
@@ -992,6 +994,7 @@ function FeishuSetupWizardFooter({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
+  const inSettings = !!useGet(channelDetail$);
   const isFirstStep = step === "create";
   const firstStepLabel = readOnly
     ? t(($) => {
@@ -1009,27 +1012,31 @@ function FeishuSetupWizardFooter({
   });
   return (
     <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border pb-safe-or-4 pt-4">
-      <Button
-        type="button"
-        variant="neutral"
-        disabled={saving}
-        onClick={isFirstStep ? onClose : onBack}
-      >
-        {isFirstStep ? (
-          firstStepLabel
-        ) : (
-          <span className="inline-flex items-center gap-2">
-            <ArrowLeft size={16} />
-            {t(($) => {
-              return $.connectors.providerSettings.feishuLark.steps.back;
-            })}
-          </span>
-        )}
-      </Button>
+      {!(inSettings && readOnly && isFirstStep) && (
+        <Button
+          type="button"
+          variant="neutral"
+          disabled={saving}
+          onClick={isFirstStep ? onClose : onBack}
+        >
+          {isFirstStep ? (
+            firstStepLabel
+          ) : (
+            <span className="inline-flex items-center gap-2">
+              <ArrowLeft size={16} />
+              {t(($) => {
+                return inSettings && readOnly
+                  ? $.featureGuide.previous
+                  : $.connectors.providerSettings.feishuLark.steps.back;
+              })}
+            </span>
+          )}
+        </Button>
+      )}
       <Button
         type="submit"
         variant="default"
-        className="min-w-28"
+        className="ml-auto min-w-28"
         disabled={!canContinue}
       >
         {saving ? <Loader2 size={16} className="animate-spin" /> : null}
@@ -1314,22 +1321,30 @@ function FeishuBotMenu({
       />
       <PopoverContent align="end" className="flex w-40 flex-col gap-0.5 p-2">
         {isAdmin ? (
-          <Link
-            pathname={
-              bot.id
-                ? platform === "lark"
-                  ? ROUTES.settingsLarkSetupBot
-                  : ROUTES.settingsFeishuSetupBot
-                : platform === "lark"
-                  ? ROUTES.settingsLarkSetup
-                  : ROUTES.settingsFeishuSetup
+          <PopoverClose
+            nativeButton={false}
+            role="link"
+            render={
+              <Link
+                pathname={
+                  bot.id
+                    ? platform === "lark"
+                      ? ROUTES.settingsLarkSetupBot
+                      : ROUTES.settingsFeishuSetupBot
+                    : platform === "lark"
+                      ? ROUTES.settingsLarkSetup
+                      : ROUTES.settingsFeishuSetup
+                }
+                options={
+                  bot.id
+                    ? { pathParams: { installationId: bot.id } }
+                    : {
+                        searchParams: new URLSearchParams({ appId: bot.appId }),
+                      }
+                }
+                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
+              />
             }
-            options={
-              bot.id
-                ? { pathParams: { installationId: bot.id } }
-                : { searchParams: new URLSearchParams({ appId: bot.appId }) }
-            }
-            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
           >
             {bot.setupCompleted
               ? t(($) => {
@@ -1338,7 +1353,7 @@ function FeishuBotMenu({
               : t(($) => {
                   return $.connectors.providerSettings.feishuLark.manage;
                 })}
-          </Link>
+          </PopoverClose>
         ) : null}
         {bot.isConnected ? (
           <button
@@ -2023,6 +2038,7 @@ function feishuSettingsHasError(...states: readonly string[]): boolean {
 export function FeishuSettingsPage() {
   const { t } = useTranslation();
   const platform = useGet(feishuPlatform$);
+  const inSettings = !!useGet(channelDetail$);
   const customEnabled = useLastResolved(feishuCustomEnabled$) ?? false;
   const dataLoadable = useLastLoadable(feishuOrgData$);
   const botsLoadable = useLastLoadable(feishuInstallations$);
@@ -2048,7 +2064,9 @@ export function FeishuSettingsPage() {
         })}
         backPath={ROUTES.works}
         backLabel={t(($) => {
-          return $.connectors.providerSettings.feishuLark.backToIntegrations;
+          return inSettings
+            ? $.appShell.sidebar.rail.works
+            : $.connectors.providerSettings.feishuLark.backToIntegrations;
         })}
       />
       <main className="flex-1 overflow-auto px-4 pb-safe-or-8 pt-3 sm:px-6">

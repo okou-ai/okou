@@ -11,6 +11,7 @@ import {
   SelectValue,
   cn,
 } from "@okouai/ui";
+import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { useLastResolved, useGet, useSet } from "ccstate-react";
 import {
   Bug,
@@ -81,6 +82,12 @@ import { WalletSection } from "./sections/wallet-section.tsx";
 import { UsageRecordsSection } from "./sections/usage-records-section.tsx";
 import { MyOkouSection } from "./sections/my-okou-section.tsx";
 import { SkillsSection } from "../../../workflows-page/workflow-directory-page.tsx";
+import { FeishuSettingsPage, FeishuSetupPage } from "../../feishu-card.tsx";
+import {
+  channelDetail$,
+  feishuGuideCanvas,
+  reviewingChannelBot$,
+} from "../../../../signals/okou-page/feishu.ts";
 import { ChannelsSection } from "../../works-page.tsx";
 import { AuditHistorySection } from "../../../audit-page/audit-history-page.tsx";
 import { OrgGeneralTab } from "../org-manage/org-general-tab.tsx";
@@ -541,6 +548,9 @@ function SettingsDialogNavigation({
   readonly onSectionChange: (section: SettingsSection) => void;
 }) {
   const { t } = useTranslation();
+  const navigationLabel = t(($) => {
+    return $.settings.dialog.sectionNavigation;
+  });
   const hasAppGeneral = groups.some((group) => {
     return group.sections.includes("app-general");
   });
@@ -576,12 +586,7 @@ function SettingsDialogNavigation({
             }
           }}
         >
-          <SelectTrigger
-            className="h-9 w-full"
-            aria-label={t(($) => {
-              return $.settings.dialog.sectionNavigation;
-            })}
-          >
+          <SelectTrigger className="h-9 w-full" aria-label={navigationLabel}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -596,7 +601,10 @@ function SettingsDialogNavigation({
         </Select>
       </div>
 
-      <nav className="hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-[hsl(var(--gray-0))]">
+      <nav
+        aria-label={navigationLabel}
+        className="hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-[hsl(var(--gray-0))]"
+      >
         {groups.map((group) => {
           return (
             <div
@@ -657,15 +665,8 @@ function SettingsDialogNavigation({
   );
 }
 
-function SettingsDialog({
-  open,
-  onOpenChange,
-  onOpenChangeComplete,
-}: SettingsDialogProps) {
-  const { t } = useTranslation();
+function useSettingsNavigation() {
   const activeSection = useGet(settingsActiveSection$);
-  const setActiveSection = useSet(setSettingsActiveSection$);
-  const signal = useGet(pageSignal$);
   const features = useLastResolved(featureSwitches$);
   const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
@@ -691,9 +692,32 @@ function SettingsDialog({
   const resolvedSection: SettingsSection = hiddenSections.has(availableSection)
     ? "preference"
     : availableSection;
+  return {
+    hiddenSections,
+    isAdmin,
+    showUsageDashboard,
+    resolvedSection,
+  };
+}
+
+function SettingsDialog({
+  open,
+  onOpenChange,
+  onOpenChangeComplete,
+}: SettingsDialogProps) {
+  const { t } = useTranslation();
+  const { hiddenSections, isAdmin, showUsageDashboard, resolvedSection } =
+    useSettingsNavigation();
+  const setActiveSection = useSet(setSettingsActiveSection$);
+  const signal = useGet(pageSignal$);
+  const syncGuide = useSet(feishuGuideCanvas.syncLayout$);
   const system = shortcutSystemName(useGet(editableShortcutPlatform$));
   const meta = sectionMetaFor(resolvedSection, showUsageDashboard, system);
   const SectionComponent = SECTION_CONFIG[resolvedSection].Component;
+  const detail = useGet(channelDetail$);
+  const channel = resolvedSection === "channels" ? detail : null;
+  const reviewing = useLastResolved(reviewingChannelBot$);
+  const expanded = !!channel?.bot && reviewing === true;
 
   return (
     <Dialog
@@ -705,7 +729,17 @@ function SettingsDialog({
         closeLabel={t(($) => {
           return $.settings.shared.close;
         })}
-        maxWidth={1200}
+        maxWidth={expanded ? 1440 : 1200}
+        animateWidth
+        onTransitionEnd={(event) => {
+          if (
+            expanded &&
+            event.currentTarget === event.target &&
+            event.propertyName === "max-width"
+          ) {
+            syncGuide();
+          }
+        }}
         height="fill"
         contentClassName="flex flex-col p-0 gap-0 overflow-hidden bg-card"
       >
@@ -721,16 +755,24 @@ function SettingsDialog({
         </DialogDescription>
 
         <div className="flex flex-col sm:flex-row h-full min-h-0">
-          <SettingsDialogNavigation
-            groups={buildSidebarGroups(hiddenSections, isAdmin)}
-            resolvedSection={resolvedSection}
-            showUsageDashboard={showUsageDashboard}
-            onSectionChange={(section) => {
-              detach(setActiveSection(section, signal), Reason.DomCallback);
-            }}
-          />
-
-          <div className="relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-background">
+          <div hidden={expanded} className={expanded ? "hidden" : "contents"}>
+            <SettingsDialogNavigation
+              groups={buildSidebarGroups(hiddenSections, isAdmin)}
+              resolvedSection={resolvedSection}
+              showUsageDashboard={showUsageDashboard}
+              onSectionChange={(section) => {
+                detach(setActiveSection(section, signal), Reason.DomCallback);
+              }}
+            />
+          </div>
+          {/* Keep the channel grid and bot FAQ mounted across a guide visit. */}
+          <div
+            hidden={!!channel}
+            className={cn(
+              "relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-background",
+              channel && "hidden",
+            )}
+          >
             {resolvedSection !== "model" && (
               <header className="shrink-0 px-4 sm:px-10 pt-6 sm:pt-8 pb-1">
                 <div
@@ -769,6 +811,19 @@ function SettingsDialog({
               <SectionComponent />
             </div>
           </div>
+          {channel && (
+            <ViewLifetime key={channel.platform} value={channel.signal}>
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+                <div
+                  hidden={!!channel.bot}
+                  className={channel.bot ? "hidden" : "contents"}
+                >
+                  <FeishuSettingsPage />
+                </div>
+                {channel.bot && <FeishuSetupPage />}
+              </div>
+            </ViewLifetime>
+          )}
         </div>
       </DialogContent>
     </Dialog>

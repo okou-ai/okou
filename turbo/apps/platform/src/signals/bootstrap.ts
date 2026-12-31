@@ -75,7 +75,8 @@ import { setupArtifactWindow$ } from "./artifacts-page/artifact-window.ts";
 import { setupArtifactsPage$ } from "./artifacts-page/artifacts-page-setup.ts";
 import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
 import { setupWorkflowDetail$ } from "./workflows-page/workflow-detail-page-setup.ts";
-import { setupWorksPage$ } from "./works-page/works-page-setup.ts";
+import { channelDetailKeys } from "./okou-page/feishu-settings-route.ts";
+import { setupWorksRoute$ } from "./works-page/works-page-setup.ts";
 import { setupHomeChatPage$ } from "./okou-page/home-chat-page-setup.ts";
 import { setupProjectPage$ } from "./projects/project-page-setup.ts";
 import { restoreProjectExpansion$ } from "./projects/project-expansion.ts";
@@ -151,6 +152,7 @@ import { bootstrapOnboardingGuard$ } from "./okou-page/onboard-guard.ts";
 import {
   checkUnifiedSettingsParam$,
   openDefaultSettings$,
+  syncChannelDetail$,
 } from "./okou-page/settings/settings-dialog.ts";
 import { captureInvitationRedirect$ } from "./invitation-redirect.ts";
 import { captureDiscordApprovalFragment$ } from "./okou-page/discord-oauth-approval.ts";
@@ -209,6 +211,8 @@ function setupAuthSidebarPageWrapper(
 }
 
 const workspacePanelRoute = {
+  inPlaceSearchParams: channelDetailKeys,
+  onNavigate$: syncChannelDetail$,
   beforePanelChange$,
   setupSidebar$: setupWorkspaceSidebar$,
   syncPanel$,
@@ -368,7 +372,7 @@ const ROUTE_CONFIG = [
     path: ROUTES.forYou,
     ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupForYouPage$),
-    inPlaceSearchParams: ["suggestion"],
+    inPlaceSearchParams: [...channelDetailKeys, "suggestion"],
   },
   {
     path: ROUTES.me,
@@ -501,7 +505,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.works,
     ...workspacePanelRoute,
-    setup: setupAuthSidebarPageWrapper(setupWorksPage$),
+    setup: setupAuthSidebarPageWrapper(setupWorksRoute$),
   },
   {
     path: ROUTES.settings,
@@ -563,7 +567,10 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.home,
     ...workspacePanelRoute,
-    onNavigate$: revealHomeDirectory$,
+    onNavigate$: command(({ set }, signal: AbortSignal) => {
+      set(revealHomeDirectory$, signal);
+      return set(syncChannelDetail$, signal);
+    }),
     setup: setupAuthPageWrapper(setupHomeChatPage$),
   },
 
