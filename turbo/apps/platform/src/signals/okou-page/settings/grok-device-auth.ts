@@ -17,15 +17,12 @@ import {
   type PersonalDeviceAuthArgs,
 } from "./personal-device-dialog.ts";
 
+export const grokSignInEnabled$ = computed(async (get) => {
+  return (await get(featureSwitches$))[FeatureSwitchKey.GrokSubscription];
+});
+
 export const grokAccounts$ = computed(async (get) => {
-  const [switches, subscriptions] = await Promise.all([
-    get(featureSwitches$),
-    get(thirdPartySubscriptions$),
-  ]);
-  return {
-    canAdd: switches[FeatureSwitchKey.GrokSubscription],
-    accounts: subscriptions.grokAccounts ?? [],
-  };
+  return (await get(thirdPartySubscriptions$)).grokAccounts ?? [];
 });
 
 interface Pending {
@@ -44,6 +41,28 @@ export const grokDialog$ = dialog.dialogState$;
 export const grokFlow$ = dialog.flowState$;
 export const grokOperation$ = dialog.operation$;
 export const closeGrokDialog$ = dialog.close$;
+
+function expiredMessage() {
+  return i18n.t(($) => {
+    return $.connectors.connectDialog.errors.expired;
+  });
+}
+
+function completionError(error: { code: string; message: string }) {
+  switch (error.code) {
+    case "GROK_SIGN_IN_DENIED": {
+      return i18n.t(($) => {
+        return $.connectors.connectDialog.errors.denied;
+      });
+    }
+    case "GROK_SIGN_IN_EXPIRED": {
+      return expiredMessage();
+    }
+    default: {
+      return error.message;
+    }
+  }
+}
 
 const signIn$ = command(async ({ get, set }, signal: AbortSignal) => {
   const client = get(apiClient$)(grokDeviceAuthContract, { apiBase: "api" });
@@ -82,9 +101,7 @@ const signIn$ = command(async ({ get, set }, signal: AbortSignal) => {
       if (now() >= expiresAt) {
         set(dialog.showFailure$, {
           status: "error",
-          message: i18n.t(($) => {
-            return $.connectors.connectDialog.errors.expired;
-          }),
+          message: expiredMessage(),
         });
         return true;
       }
@@ -99,7 +116,7 @@ const signIn$ = command(async ({ get, set }, signal: AbortSignal) => {
       if (result.status !== 200) {
         set(dialog.showFailure$, {
           status: "error",
-          message: result.body.error.message,
+          message: completionError(result.body.error),
         });
         return true;
       }

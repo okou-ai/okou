@@ -393,7 +393,7 @@ export const loadPendingDeviceSession$ = command(
             message: "Sign-in expired. Start again.",
           } as const)
         : ({
-            status: "invalid_token",
+            status: "expired",
             message: `${sessionLabel[provider]} expired`,
           } as const);
     }

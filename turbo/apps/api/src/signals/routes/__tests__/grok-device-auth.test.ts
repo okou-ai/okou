@@ -201,7 +201,10 @@ test("grok-device-auth-002 preserves slow_down across polls and ends denied sess
   }
   mockNow(now() + 7000);
   const denied = await accept(fixture.api.complete(poll), [400]);
-  expect(denied.body.error.message).toBe("Grok sign-in was denied");
+  expect(denied.body.error).toStrictEqual({
+    code: "GROK_SIGN_IN_DENIED",
+    message: "Grok sign-in was denied",
+  });
   await accept(fixture.api.complete(poll), [400]);
   expect(fixture.polls).toHaveLength(4);
   await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
@@ -277,10 +280,11 @@ test("grok-device-auth-004 isolates pending approvals by user and workspace and 
   await accept(api.complete(poll), [400]);
   const next = await fixture.start();
   mockNow(now() + 90_000);
-  await accept(
+  const expired = await accept(
     api.complete({ headers, body: { sessionToken: next.sessionToken } }),
     [400],
   );
+  expect(expired.body.error.code).toBe("GROK_SIGN_IN_EXPIRED");
   expect(fixture.polls).toHaveLength(0);
 });
 
@@ -345,4 +349,42 @@ test("grok-device-auth-006 cancellation during the token request prevents public
   await completing;
   expect(fixture.polls).toHaveLength(0);
   await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+});
+
+test("grok-device-auth-007 uses the standard poll interval and recognizes early issuer expiry", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  server.use(
+    http.post(issuer + "/device/code", () => {
+      return HttpResponse.json({ ...code, interval: undefined });
+    }),
+  );
+  fixture.upstream.errors.push("expired_token");
+  const { sessionToken, interval } = await fixture.start();
+  expect(interval).toBe(5);
+  mockNow(now() + 5000);
+  const expired = await accept(
+    fixture.api.complete({ headers, body: { sessionToken } }),
+    [400],
+  );
+  expect(expired.body.error.code).toBe("GROK_SIGN_IN_EXPIRED");
+  await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+});
+
+test("grok-device-auth-008 displays the verified subject instead of an unverified email", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  server.use(
+    http.get(issuer + "/userinfo", () => {
+      return HttpResponse.json({
+        sub: fixture.upstream.subject,
+        email: "unverified@example.com",
+        email_verified: false,
+      });
+    }),
+  );
+  await fixture.connect("verified-subject");
+  expect((await fixture.list()).grokAccounts).toStrictEqual([
+    { id: expect.any(String), isActive: true, label: "verified-subject" },
+  ]);
 });

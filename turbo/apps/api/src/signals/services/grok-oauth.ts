@@ -89,13 +89,25 @@ export async function pollGrokCode(
         return { status: "pending", slowDown: error === "slow_down" } as const;
       }
       case "access_denied": {
-        return { status: "error", message: "Grok sign-in was denied" } as const;
+        return {
+          status: "error",
+          errorKey: "GROK_SIGN_IN_DENIED",
+          message: "Grok sign-in was denied",
+        } as const;
       }
       case "expired_token": {
-        return { status: "error", message: "Grok sign-in expired" } as const;
+        return {
+          status: "error",
+          errorKey: "GROK_SIGN_IN_EXPIRED",
+          message: "Grok sign-in expired",
+        } as const;
       }
       default: {
-        return { status: "error", message: "Grok sign-in failed" } as const;
+        return {
+          status: "error",
+          errorKey: "BAD_REQUEST",
+          message: "Grok sign-in failed",
+        } as const;
       }
     }
   }
@@ -107,6 +119,7 @@ export async function pollGrokCode(
   ) {
     return {
       status: "error",
+      errorKey: "BAD_REQUEST",
       message: "Grok CLI access was not granted",
     } as const;
   }

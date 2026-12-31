@@ -1,3 +1,4 @@
+import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
@@ -130,6 +131,9 @@ export const completeGrokDeviceAuth$ = command(
     if (loaded.status === "forbidden") {
       return notFound("Resource not found");
     }
+    if (loaded.status === "expired") {
+      return createErrorResponse("GROK_SIGN_IN_EXPIRED", loaded.message);
+    }
     if (loaded.status !== "ready") {
       return badRequestMessage(
         loaded.status === "pending"
@@ -172,7 +176,7 @@ export const completeGrokDeviceAuth$ = command(
     }
     if (result.value.status === "error") {
       await set(failDeviceSession$, session, result.value, signal);
-      return badRequestMessage(result.value.message);
+      return createErrorResponse(result.value.errorKey, result.value.message);
     }
     if (result.value.status === "pending") {
       const slower = result.value.slowDown

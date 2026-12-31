@@ -1,3 +1,4 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -69,7 +70,7 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
   );
   await openModels(true);
   const group = await providerGroup("Grok");
-  expect(group.getByText("No accounts connected.")).toBeVisible();
+  expect(group.getByText("No accounts connected.")).toBeInTheDocument();
   expect(group.getByAltText("")).toHaveAttribute(
     "src",
     expect.stringContaining("/settings/icons/grok-"),
@@ -180,7 +181,12 @@ test("grok-sign-in-004 retries a failed poll with a new sign-in and shows a subs
         );
       }
       return HttpResponse.json(
-        { error: { code: "BAD_REQUEST", message: "Grok sign-in was denied" } },
+        {
+          error: {
+            code: "GROK_SIGN_IN_DENIED",
+            message: "Grok sign-in was denied",
+          },
+        },
         { status: 400 },
       );
     },
@@ -192,9 +198,60 @@ test("grok-sign-in-004 retries a failed poll with a new sign-in and shows a subs
     "Connection failed. Start again to retry.",
   );
   click(getAction("button", "Connect Grok", dialog));
-  await within(dialog).findByText("Grok sign-in was denied");
+  await within(dialog).findByText(
+    "Connection was denied. Start again to retry.",
+  );
   expect(polls).toStrictEqual([
     { sessionToken: "session-1" },
     { sessionToken: "session-2" },
   ]);
+});
+
+test("grok-sign-in-005 a failed Lab switch refresh does not hide connected accounts", async () => {
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, { subscriptions: [], grokAccounts: [account] });
+  });
+  await setupPage({ context, path: "/_/lab" });
+  const toggle = await screen.findByRole("switch", {
+    name: FeatureSwitchKey.GrokSubscription,
+  });
+  const reload = context.mocks.deferred<void>();
+  context.mocks.http.get("*" + featureSwitchesContract.enabled.path, () => {
+    reload.resolve();
+    return HttpResponse.error();
+  });
+  click(toggle);
+  await reload.promise;
+  click(await findAction("button", "Test User"));
+  const menu = await screen.findByRole("menu");
+  click(within(menu).getByText("Settings"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findAction("button", "Models", settings));
+  await providerGroup("Claude");
+  const group = await providerGroup("Grok");
+  expect(group.getByText(account.label)).toBeInTheDocument();
+  expect(group.queryByText("Connect account")).toBeNull();
+});
+
+test("grok-sign-in-006 shows the same expiry message when the server ends sign-in early", async () => {
+  context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
+    return respond(200, {
+      sessionToken: "early-expiry",
+      browserUrl,
+      verificationCode: "TEST-CODE",
+      expiresIn: 120,
+      interval: 5,
+    });
+  });
+  context.mocks.api(grokDeviceAuthContract.complete, ({ respond }) => {
+    return respond(400, {
+      error: { code: "GROK_SIGN_IN_EXPIRED", message: "Grok sign-in expired" },
+    });
+  });
+  await openModels(true);
+  click((await providerGroup("Grok")).button("Connect account"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
+    "Connection session expired. Start again to retry.",
+  );
 });

@@ -50,6 +50,7 @@ import { openClaudeCodeDeviceAuthDialogPersonal$ } from "../../../../signals/oko
 import {
   changeGrokAccount$,
   grokAccounts$,
+  grokSignInEnabled$,
   openGrokSignIn$,
 } from "../../../../signals/okou-page/settings/grok-device-auth.ts";
 import { openCodexDeviceAuthDialogPersonal$ } from "../../../../signals/okou-page/settings/codex-device-auth.ts";
@@ -301,6 +302,7 @@ function ConnectPersonalAccountAction({
 
 function GrokAccounts() {
   const result = useLastLoadable(grokAccounts$);
+  const enabled = useLastLoadable(grokSignInEnabled$);
   const open = useSet(openGrokSignIn$);
   const setDisconnect = useSet(setPersonalAccountDisconnectDialog$);
   const [activation, change] = useLoadableSet(changeGrokAccount$);
@@ -308,7 +310,8 @@ function GrokAccounts() {
   if (result.state !== "hasData") {
     return null;
   }
-  const { accounts, canAdd } = result.data;
+  const accounts = result.data;
+  const canAdd = enabled.state === "hasData" && enabled.data;
   if (!canAdd && accounts.length === 0) {
     return null;
   }

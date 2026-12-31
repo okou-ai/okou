@@ -175,6 +175,7 @@ function completeRoute(provider: DeviceProvider): RouteEntry {
       case "pending": {
         return { status: 200 as const, body: result };
       }
+      case "expired":
       case "invalid_token": {
         return badRequestMessage(result.message);
       }
