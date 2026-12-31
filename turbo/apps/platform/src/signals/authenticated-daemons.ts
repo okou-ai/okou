@@ -1,6 +1,7 @@
+import { startComputers$, retireComputers$ } from "./owned-computers.ts";
 import { routeSessionChanged$ } from "./route.ts";
 import {
-  startArtifactDirectory$,
+  runArtifactDirectory$,
   retireArtifactDirectory$,
 } from "./artifacts-page/owned-artifacts.ts";
 import { subscribeRemoteDeviceStatus$ } from "./remote-devices.ts";
@@ -76,6 +77,7 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   // watchOrgSwitch$ bootstraps the next member in a new document. Retire
   // this member's transport before a pending renewal can use the new session.
   if (change === "replaced") {
+    set(retireComputers$);
     set(retireArtifactDirectory$);
     set(resetMemberRealtime$);
   }
@@ -90,7 +92,7 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   }
 });
 
-const initializeAuthenticatedRealtime$ = command(
+const prepareMember$ = command(
   async (
     { get, set },
     root: AbortSignal,
@@ -103,15 +105,22 @@ const initializeAuthenticatedRealtime$ = command(
     signal.throwIfAborted();
     const clerk = await get(clerk$);
     signal.throwIfAborted();
-    if (!user || !clerk.organization) {
+    return Boolean(user && clerk.organization);
+  },
+);
+
+const initializeAuthenticatedRealtime$ = command(
+  async ({ get, set }, member: Promise<boolean>, signal: AbortSignal) => {
+    const authenticated = await member;
+    signal.throwIfAborted();
+    if (!authenticated) {
       return false;
     }
 
-    // A cached directory can render before the transport finishes connecting.
     detach(
-      set(startArtifactDirectory$, signal),
+      set(startComputers$, signal),
       Reason.Daemon,
-      "personal artifact directory",
+      "personal computer directory",
     );
     await get(chatDatabaseReady$);
     signal.throwIfAborted();
@@ -128,7 +137,12 @@ export const setupAuthenticatedRealtime$ = command(
     set(prepareChatThreadEventSource$, root);
     set(closeNodeTunnelsOnExit$, root);
     const signal = set(resetMemberRealtime$, root);
-    const initialization = set(initializeAuthenticatedRealtime$, root, signal);
+    const member = set(prepareMember$, root, signal);
+    const initialization = set(
+      initializeAuthenticatedRealtime$,
+      member,
+      signal,
+    );
     // Claim readiness before authentication or realtime setup settles, so
     // startup failures remain visible to consumers.
     const chatDatabaseRealtime = set(
@@ -146,6 +160,9 @@ export const setupAuthenticatedRealtime$ = command(
         await Promise.all([
           chatDatabaseRealtime,
           templates,
+          // Read the local directory before transport startup, but own its
+          // subscription here so a failed connection is reported only once.
+          set(runArtifactDirectory$, member, ownerSignal),
           set(setupServiceStatus$, initialization, ownerSignal),
           set(runAppRealtimeDaemons$, initialization, ownerSignal),
         ]);

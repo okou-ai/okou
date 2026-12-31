@@ -430,6 +430,7 @@ export default [
     rules: {
       "api/no-direct-chat-thread-write": "error",
       "api/no-direct-artifact-write": "error",
+      "api/no-direct-remote-device-write": "error",
     },
   },
   {

@@ -1,3 +1,5 @@
+import { savedComputers$ } from "../../signals/owned-computers.ts";
+import { ApiError } from "../../lib/api-error.ts";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -274,6 +276,52 @@ export function RemoteDevicePolicyControl({
       fullWidth={fullWidth}
       formatExpiry={remoteDeviceAccessUntilText}
     />
+  );
+}
+
+// No device actions are mounted until the live directory has resolved.
+export function SavedComputers({
+  term,
+  error,
+  children,
+}: {
+  readonly term: string;
+  readonly error?: unknown;
+  readonly children: React.ReactNode;
+}) {
+  const rows = useGet(savedComputers$);
+  const { t } = useTranslation();
+  const matches = rows.filter((row) => {
+    return row.displayName.toLocaleLowerCase().includes(term);
+  });
+  if (
+    !matches.length ||
+    (error instanceof ApiError && error.status >= 400 && error.status < 500)
+  ) {
+    return <>{children}</>;
+  }
+  return (
+    <section className="grid gap-2 px-3 py-2">
+      <p className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.computers.mine;
+        })}
+      </p>
+      {matches.map((row) => {
+        return (
+          <div
+            key={row.id}
+            className="min-w-0 rounded-surface border border-divider px-3 py-2"
+          >
+            <p className="truncate text-sm font-medium">{row.displayName}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {row.osVersion}
+            </p>
+          </div>
+        );
+      })}
+      {error !== undefined && children}
+    </section>
   );
 }
 
@@ -1822,9 +1870,13 @@ export function RemoteDeviceDirectory() {
     >
       {!unified && <RemoteSharingDialog />}
       {loading ? (
-        <Skeleton className="w-full h-40 rounded-surface" />
+        <SavedComputers term={term}>
+          <Skeleton className="w-full h-40 rounded-surface" />
+        </SavedComputers>
       ) : load.state === "hasError" ? (
-        <RemoteDeviceLoadError />
+        <SavedComputers term={term} error={load.error}>
+          <RemoteDeviceLoadError />
+        </SavedComputers>
       ) : devices?.length === 0 ? (
         <ConnectFirstDevice />
       ) : visible && (visible.length || !term) ? (

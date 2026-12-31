@@ -74,12 +74,15 @@ final class WorkspaceResources {
     let featureSnapshot = WorkspaceFeatureSwitches(
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
-    remoteDevices = RemoteDeviceResources(
-      client: client, graph: store,
-      lifetime: lifetime, lifecycleTasks: lifecycleTasks, sleep: sleep)
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       readiness: modelReadiness, read: featureSnapshot.refresh)
+    remoteDevices = RemoteDeviceResources(
+      client: client, graph: store, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
+      sleep: sleep,
+      savedDirectory: SavedComputerDirectory(
+        sync: sync, features: featureSnapshot, switches: features.value, graph: store,
+        lifecycleTasks: lifecycleTasks))
     self.userModels = userModels
     self.features = features
     artifactDirectory = WorkspaceArtifactDirectory(
@@ -214,6 +217,8 @@ final class RemoteDeviceResources {
   var didRequireUpgrade: (@MainActor (Error) -> Void)? {
     didSet { read.didRequireUpgrade = didRequireUpgrade }
   }
+  private let savedDirectory: SavedComputerDirectory?
+  let savedComputers: Computed<[SavedComputer]>
   let viewer = ComputerViewer()
   private(set) lazy var computers = makeComputers()
   private let accesses = CCState.State([UUID: Int]())
@@ -232,8 +237,14 @@ final class RemoteDeviceResources {
   init(
     client: APIClient, graph: CCState.Store,
     lifetime: CCState.State<Bool>, lifecycleTasks: LifecycleTasks,
-    sleep: @escaping @Sendable (Duration) async throws -> Void
+    sleep: @escaping @Sendable (Duration) async throws -> Void,
+    savedDirectory: SavedComputerDirectory? = nil
   ) {
+    self.savedDirectory = savedDirectory
+    savedComputers = Computed { get in
+      guard let savedDirectory else { return [] }
+      return try get(savedDirectory.value)
+    }
     self.graph = graph
     self.lifecycleTasks = lifecycleTasks
     #if DEBUG || STAGING
@@ -281,6 +292,7 @@ final class RemoteDeviceResources {
     checks = LifecycleTasks()
     accessAtReadStart = try graph.get(accesses).values.max() ?? 0
     try graph.set(read.reload)
+    savedDirectory?.refresh()
   }
 
   func reload() async {
@@ -433,6 +445,7 @@ final class RemoteDeviceResources {
   func close() {
     closed = true
     viewer.close()
+    savedDirectory?.close()
     lifecycleTasks.track(checks.close())
     read.close()
   }

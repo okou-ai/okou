@@ -1,3 +1,4 @@
+import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatActionsRoutes } from "../chat-actions";
@@ -1243,7 +1244,7 @@ describe("Native Computer Use session authentication", () => {
       installationId,
       hostKind: "android" as const,
       hostName: "Pixel",
-      appVersion: "0.229.0",
+      appVersion: androidCompatibility.minimumSupportedVersion,
       osVersion: "Android 17",
       supportedCapabilities: [
         "node.tunnel.v3",
@@ -1286,13 +1287,13 @@ describe("Native Computer Use session authentication", () => {
     const old = await accept(
       deviceHost().register({
         headers,
-        body: { ...body, appVersion: "0.228.9" },
+        body: { ...body, appVersion: "0.234.9" },
       }),
       [426],
     );
     expect(old.body).toMatchObject({
       error: { code: "ANDROID_UPDATE_REQUIRED" },
-      minimumSupportedVersion: "0.229.0",
+      minimumSupportedVersion: body.appVersion,
     });
     await accept(
       deviceHost().register({
@@ -1471,18 +1472,25 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect((await readListedHost(api, owner, hostId)).status).toBe("online");
-    androidClientCompatibility.minimumSupportedVersion = "0.230.0";
+    const upgradedAndroidVersion = "0.236.0";
+    androidClientCompatibility.minimumSupportedVersion = upgradedAndroidVersion;
     expect((await readListedHost(api, owner, hostId)).status).toBe("offline");
     signInDesktop(owner);
     const v3State = { ...body, hostId, ...registration };
     const oldV3 = await accept(v3.state({ headers, body: v3State }), [426]);
     expect(oldV3.body.error.code).toBe("ANDROID_UPDATE_REQUIRED");
     await accept(
-      v3.state({ headers, body: { ...v3State, appVersion: "0.230.0" } }),
+      v3.state({
+        headers,
+        body: { ...v3State, appVersion: upgradedAndroidVersion },
+      }),
       [200],
     );
     const updated = await api.readComputerUseHost(owner, hostId);
-    expect(updated).toMatchObject({ id: hostId, appVersion: "0.230.0" });
+    expect(updated).toMatchObject({
+      id: hostId,
+      appVersion: upgradedAndroidVersion,
+    });
     signInDesktop(owner);
     const access = await accept(
       host.v3Access({ headers, params, body: registration }),
@@ -1516,7 +1524,10 @@ describe("Native Computer Use session authentication", () => {
     );
     for (const rejected of [
       await accept(
-        v3.register({ headers, body: { ...body, appVersion: "0.230.0" } }),
+        v3.register({
+          headers,
+          body: { ...body, appVersion: upgradedAndroidVersion },
+        }),
         [403],
       ),
       await accept(
@@ -1537,7 +1548,7 @@ describe("Native Computer Use session authentication", () => {
             hostId: desktopReg.body.hostId,
             endpointId: desktopReg.body.endpointId,
             ...body,
-            appVersion: "0.230.0",
+            appVersion: upgradedAndroidVersion,
           },
         }),
         [403],
@@ -1839,6 +1850,25 @@ describe("Native Computer Use session authentication", () => {
       sessionHosts().enroll({ headers: oauthHeaders, body }),
       [200],
     );
+    await updateFeatureSwitchesForUser(context, owner, {
+      remoteDeviceLocalSync: true,
+    });
+    signInDesktop(owner);
+    const directory = await accept(
+      setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDeviceSyncContract,
+      ).read({
+        headers: sessionHeaders,
+        query: { since: 0 },
+      }),
+      [200],
+    );
+    expect(directory.body.deletes).toStrictEqual([node.body.hostId]);
+    expect(
+      directory.body.upserts.map((row) => {
+        return row.id;
+      }),
+    ).toStrictEqual([desktop.hostId, replacement.body.hostId]);
     expect(replacement.body.hostId).not.toBe(node.body.hostId);
     expect((await readListedHost(api, owner, desktop.hostId)).id).toBe(
       desktop.hostId,

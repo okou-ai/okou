@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.5](https://github.com/okou-ai/okou/compare/okou-node-v1.57.4...okou-node-v1.57.5) (2026-12-31)
+
+
+### Performance Improvements
+
+* **okou-node:** reduce unchanged svc:fs scan and manifest cpu ([#61576](https://github.com/okou-ai/okou/issues/61576)) ([0b04551](https://github.com/okou-ai/okou/commit/0b04551d328422056461f98cee71ebb432d1f1f3))
+
 ## [1.57.4](https://github.com/okou-ai/okou/compare/okou-node-v1.57.3...okou-node-v1.57.4) (2026-12-30)
 
 

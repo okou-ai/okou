@@ -267,6 +267,9 @@ final class ProjectFolderTests: XCTestCase {
     let host = UUID()
     let shared = Mutex(true)
     let fixture = workspaceStoreFixture { request in
+      if matchesChatRequest(request, method: "GET", path: "/api/feature-switches/enabled") {
+        return .init(body: #"{"enabled":[]}"#)
+      }
       if matchesChatRequest(request, method: "GET", path: "/api/remote-devices/directory") {
         guard shared.withLock({ $0 }) else { return .init(body: #"{"devices":[]}"#) }
         return .init(

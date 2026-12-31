@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.6.0](https://github.com/okou-ai/okou/compare/app-v1.5.1...app-v1.6.0) (2026-12-31)
+
+
+### Features
+
+* **app:** split the workspace sidebar into its own sheet ([#61591](https://github.com/okou-ai/okou/issues/61591)) ([d65e220](https://github.com/okou-ai/okou/commit/d65e220f694b74f9e5644cbcc57b1e423e5295f4))
+
+
+### Bug Fixes
+
+* **app:** show model icons in the existing chat reply avatar ([#61586](https://github.com/okou-ai/okou/issues/61586)) ([bf1a7d1](https://github.com/okou-ai/okou/commit/bf1a7d17bfce4133424288caaf6b3927a48c22a4))
+* **i18n:** clarify gmail attachment access and chat recovery actions ([#61626](https://github.com/okou-ai/okou/issues/61626)) ([b2e336f](https://github.com/okou-ai/okou/commit/b2e336f44946f859a1eb193cd8e4f6d30f829a6e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.132.1
+    * @okouai/core bumped to 8.1071.1
+    * @okouai/ui bumped to 1.40.7
+
 ## [1.5.1](https://github.com/okou-ai/okou/compare/app-v1.5.0...app-v1.5.1) (2026-12-31)
 
 

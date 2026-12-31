@@ -142,6 +142,27 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun returningFromTemplatesAndReopeningStartsAtUsableAddActions() {
+        val fixture = start()
+        waitExists(hasTestTag("message_input") and isEnabled())
+        templates()
+        pressDialogBack()
+        val templatesRow = hasText("Templates") and hasClickAction() and hasAnyAncestor(sheet)
+        waitExists(templatesRow)
+        dismissByDragHandle()
+        waitGone(sheet)
+
+        tag("chat-options-button").performTouchInput { click() }
+        awaitMatch(templatesRow and isEnabled()).scrollAndAssertDisplayed()
+        text("周报").assertDoesNotExist()
+        text("Add to chat").assertIsDisplayed()
+        pressDialogBack()
+        waitGone(sheet)
+        input().assertIsNotFocused()
+        assertTrue(fixture.inputs.isEmpty())
+    }
+
+    @Test
     fun workspaceTemplateAloneSendsOnlyTheBoundIdAndTitle() {
         val fixture = start()
         waitExists(hasTestTag("message_input") and isEnabled())

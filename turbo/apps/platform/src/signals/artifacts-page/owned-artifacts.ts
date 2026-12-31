@@ -14,7 +14,7 @@ import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { canonicalProjectChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { artifactCache } from "../external/artifact-idb.ts";
-import { setAblyInvalidationLoop$ } from "../realtime.ts";
+import { waitAblyInvalidationLoopUntil$ } from "../realtime.ts";
 import {
   onDomEventFn,
   resetSignal,
@@ -143,29 +143,37 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
     directory: stored,
   });
-  // Reconcile also covers online and visibility changes before Ably attaches.
-  set(
-    setAblyInvalidationLoop$,
-    {
-      scope: "member",
-      topic: artifactChangedTopic,
-      invalidations: [reconcileDirectory$],
-      reconcile: true,
-    },
-    signal,
-  );
   set(reconcileDirectory$);
 });
 
-export const startArtifactDirectory$ = command(
-  ({ set }, parent: AbortSignal) => {
+export const runArtifactDirectory$ = command(
+  async ({ get, set }, member: Promise<boolean>, parent: AbortSignal) => {
+    const authenticated = await member;
     parent.throwIfAborted();
+    if (!authenticated) {
+      return;
+    }
     const signal = set(resetDirectory$, parent);
     set(current$, null);
     set(initialRead$, null);
     const opening = set(openDirectory$, signal);
     set(opening$, opening);
-    return opening;
+    await opening;
+    signal.throwIfAborted();
+    if (!get(artifactOwner$)) {
+      return;
+    }
+    // Reconcile also covers online and visibility changes before Ably attaches.
+    await set(
+      waitAblyInvalidationLoopUntil$,
+      {
+        scope: "member",
+        topic: artifactChangedTopic,
+        invalidations: [reconcileDirectory$],
+        reconcile: true,
+      },
+      signal,
+    );
   },
 );
 

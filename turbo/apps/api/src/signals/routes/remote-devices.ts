@@ -1,3 +1,5 @@
+import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
+import { syncRemoteDevices$ } from "../services/remote-device-sync";
 import { HTTPException } from "hono/http-exception";
 import { registeredEndpointSql } from "../services/computer-use-endpoint";
 import {
@@ -26,10 +28,11 @@ import {
 import {
   readRemoteDeviceDirectory$,
   remoteDeviceView,
-  connectionFields,
-  ownedConnection,
 } from "../services/remote-device-directory";
-import { remoteConnectionAuditSql } from "../services/audit-event-sql";
+import {
+  updateRemoteDevice$,
+  deleteRemoteDevice$,
+} from "../services/remote-device-mutation";
 import { command } from "ccstate";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
@@ -75,6 +78,7 @@ import {
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
+  ownedConnection,
   type RemoteDeviceOwner,
   remoteDeviceStatementTime,
 } from "../services/remote-device-access";
@@ -176,6 +180,20 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const owner = get(organizationAuthContext$);
+  const flags = await get(flags$);
+  signal.throwIfAborted();
+  if (!isFeatureEnabled(FeatureSwitchKey.RemoteDeviceLocalSync, flags)) {
+    return missing;
+  }
+  const { since } = get(queryOf(remoteDeviceSyncContract.read));
+  const body = await set(syncRemoteDevices$, owner, since, signal);
+  signal.throwIfAborted();
+  return { status: 200 as const, body };
+});
+
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const owner = get(organizationAuthContext$);
@@ -262,11 +280,13 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const [row] = await set(writeDb$)
-    .update(computerUseHosts)
-    .set({ displayName: body.data.displayName, nameCustomized: true })
-    .where(and(ownedConnection(owner, deviceId), get(activeAgentRun$)))
-    .returning(connectionFields());
+  const row = await set(
+    updateRemoteDevice$,
+    { userId: owner.userId, orgId: owner.orgId, connectionId: deviceId },
+    get(activeAgentRun$),
+    { displayName: body.data.displayName, nameCustomized: true },
+    signal,
+  );
   signal.throwIfAborted();
   if (!row) {
     return missing;
@@ -597,19 +617,13 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
 const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(pathParamsOf(remoteDevicesContract.delete));
-  const db = set(writeDb$);
-  const [deleted] = await db
-    .delete(computerUseHosts)
-    .where(and(ownedConnection(owner, deviceId), get(activeAgentRun$)))
-    .returning({
-      id: computerUseHosts.id,
-      hostKind: computerUseHosts.hostKind,
-      endpointId: registeredEndpointSql,
-      auditEventId: remoteConnectionAuditSql(
-        "connection.node_removed",
-        eq(computerUseHosts.hostKind, "standalone"),
-      ).as("audit_event_id"),
-    });
+  const deleted = await set(
+    deleteRemoteDevice$,
+    owner,
+    deviceId,
+    get(activeAgentRun$),
+    signal,
+  );
   signal.throwIfAborted();
   if (!deleted) {
     return missing;
@@ -809,6 +823,10 @@ const manageAuth = {
 } as const;
 
 export const remoteDevicesRoutes: readonly RouteEntry[] = [
+  {
+    route: remoteDeviceSyncContract.read,
+    handler: authRoute(ownerAuth, sync$),
+  },
   {
     route: remoteDevicesContract.agentCatalog,
     handler: authRoute(ownerAuth, catalog$),

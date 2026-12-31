@@ -38,13 +38,15 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
         awaitText(fixture.image.title)
         awaitThumbnail(fixture.image.id)
-        fixture.imageUpdatedAt = Instant.parse(fixture.image.date).plusSeconds(1).toString()
         fixture.imageGrantUrl = { "$it-edited" }
         fixture.imageGrantThumbnailUrl = serverUrl("/artifacts/newcover01.png")
+        fixture.imageUpdatedAt = Instant.parse(fixture.image.date).plusSeconds(1).toString()
         resumeArtifactRoute()
-        compose.waitUntil(8_000) {
-            coverRequests.get() > 0 && cachedThumbnail(fixture.image.id) == null
+        waitMainIdle("the resumed catalog requests the edited image's cover", 8_000) {
+            catalogItems()?.find { it.id == fixture.image.id }?.updatedAt ==
+                fixture.imageUpdatedAt && coverRequests.get() > 0
         }
+        assertNull(cachedThumbnail(fixture.image.id))
         assertEquals(0, editedReads.get())
         text(fixture.image.title).clickAndExpect { awaitImage(fixture.image.title) }
         assertEquals(1, editedReads.get())

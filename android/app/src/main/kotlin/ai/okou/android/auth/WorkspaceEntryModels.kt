@@ -247,6 +247,18 @@ internal fun ViewModelStore.workspaceEntries(
                 )
             }
         }
+    if (computers != null) {
+        computers.viewModelScope.launch {
+            observeSavedComputers(
+                computers,
+                identity,
+                cache,
+                featureSwitches,
+                authorized,
+                onFailure,
+            )
+        }
+    }
     return WorkspaceEntryModels(
         artifacts,
         chatArtifacts,

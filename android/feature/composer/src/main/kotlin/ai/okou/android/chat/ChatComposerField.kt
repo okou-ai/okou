@@ -664,7 +664,13 @@ fun ChatComposerField(
     fun openOptions(page: ComposerOptionsPage) {
         synchronizeAll()
         val direct = page != ComposerOptionsPage.Options
-        val active = latestActiveControllerState.value.snapshot()
+        // Reopening before focus returns must not replace the original selection with the
+        // collapsed one left by clearFocus().
+        val pending = options.value.takeIf { it.restoreEditor && it.blockId == activeBlock?.id }
+        val current = latestActiveControllerState.value.snapshot()
+        val active =
+            inputBeforeOptions?.active?.takeIf { pending != null && it.content == current?.content }
+                ?: current
         val computers =
             if (direct || model.mentionSource?.chromeProfiles == null) emptyList()
             else
@@ -677,8 +683,8 @@ fun ChatComposerField(
         options.value =
             ComposerOptionsPresentation(
                 page,
-                anyEditorFocused,
-                imeVisible,
+                restoreEditor = pending != null || anyEditorFocused,
+                restoreKeyboard = pending?.restoreKeyboard ?: imeVisible,
                 direct = direct,
                 blockId = activeBlock?.id,
             )
