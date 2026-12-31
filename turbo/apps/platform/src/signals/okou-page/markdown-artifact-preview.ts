@@ -18,11 +18,15 @@ import {
 export const openMessageAttachment$ = command(
   async (
     { get, set },
-    card: Extract<MarkdownCardRef, { kind: "artifact" }> | MessageImage,
+    target: (Extract<MarkdownCardRef, { kind: "artifact" }> | MessageImage) & {
+      readonly imagePreviewMode?: "sidebar";
+    },
     signal: AbortSignal,
   ) => {
     // Capture the choice before resolving an untyped link's file details.
-    const dialog = get(imagePreviewMode$) === "dialog";
+    const { imagePreviewMode, ...card } = target;
+    const dialog =
+      imagePreviewMode !== "sidebar" && get(imagePreviewMode$) === "dialog";
     if (card.kind === "image") {
       await set(openMessageImage$, card, dialog, signal);
       return;

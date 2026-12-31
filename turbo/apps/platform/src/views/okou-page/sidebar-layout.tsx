@@ -72,6 +72,7 @@ import {
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 
 import { queuePanelOpen$ } from "../../signals/queue-page/queue-panel-state.ts";
+import { WorkflowWebhookUpgradeDialog } from "../workflows-page/workflow-webhook-upgrade-dialog.tsx";
 import { QueuePlanUpgradeDialog } from "../queue-page/queue-plan-upgrade-dialog.tsx";
 import { QueuePanel } from "../queue-page/queue-panel.tsx";
 import {
@@ -611,6 +612,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <DriveReviewDialog />
       <SkillImportDialogMount />
 
+      <WorkflowWebhookUpgradeDialog />
       <QueuePlanUpgradeDialog />
       {/* Keep in-flight remote permission actions with the workspace owner. */}
       <ThreadComposerDialogsMount />

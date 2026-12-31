@@ -41,7 +41,7 @@ import { billingStatusAsync$ } from "../../signals/okou-page/billing.ts";
 type ChatImagePreviewLinkProps = {
   threadId: string;
   attachment: boolean;
-  preview: () => unknown;
+  preview: (mode?: "sidebar") => unknown;
   alt: string;
   ariaLabel: string;
   load: ImageLoadSignals;
@@ -326,7 +326,7 @@ export function MessageMediaPreview({
   signals: ArtifactSignals;
   filename: string;
   threadId: string;
-  preview?: () => unknown;
+  preview?: (mode?: "sidebar") => unknown;
   attachment?: boolean;
   onPreview: () => void;
 }) {
@@ -377,9 +377,9 @@ function ArtifactCardView({
 }) {
   const viewSignal = useViewSignal();
   const openArtifact = useSet(openMessageAttachment$);
-  const preview = () => {
+  const preview = (imagePreviewMode?: "sidebar") => {
     return openArtifact(
-      { kind: "artifact", eventId, threadId, signals },
+      { kind: "artifact", eventId, threadId, signals, imagePreviewMode },
       viewSignal,
     );
   };

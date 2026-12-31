@@ -294,11 +294,11 @@ function useGalleryPreview() {
   const open = useSet(openMessageAttachment$);
   const signal = useGet(pageSignal$);
   const menu = useDesktopFileMenu();
-  const preview = async (item: ChatMedia) => {
+  const preview = async (item: ChatMedia, imagePreviewMode?: "sidebar") => {
     if (item.card) {
-      await open(item.card, signal);
+      await open({ ...item.card, imagePreviewMode }, signal);
     } else if (item.kind === "image") {
-      await open(galleryImageInput(item), signal);
+      await open({ ...galleryImageInput(item), imagePreviewMode }, signal);
     }
   };
   return {
@@ -311,8 +311,8 @@ function useGalleryPreview() {
         threadId: item.threadId,
         label: item.label,
         image: item.kind === "image",
-        preview: () => {
-          return preview(item);
+        preview: (mode) => {
+          return preview(item, mode);
         },
         shareAvailable: !!item.card,
       });

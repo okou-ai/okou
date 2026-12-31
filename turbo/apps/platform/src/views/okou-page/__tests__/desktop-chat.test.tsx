@@ -1,3 +1,5 @@
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { mockAuthorization, mockReview } from "./chat-action-fixture.ts";
 import {
@@ -1179,7 +1181,7 @@ test("Mac chat menus can mark an unread chat read without opening it", async () 
   expect(location.pathname).toBe("/");
 });
 
-async function openMacImagePreview(show: DesktopMenu) {
+async function setupMacImage(show: DesktopMenu) {
   desktop(undefined, show);
   const fileId = "quay.png";
   mockAttachmentChat(context, {
@@ -1210,6 +1212,26 @@ async function openMacImagePreview(show: DesktopMenu) {
     });
   });
   await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  return { fileId, downloadUrl };
+}
+
+test("Mac Preview in Side Panel opens only this image in the panel and keeps Dialog for ordinary clicks", async () => {
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
+  await setupMacImage(() => {
+    return Promise.resolve({ action: "preview" });
+  });
+  const image = await findNamedLink("Preview quay.png");
+  fireEvent.load(await within(image).findByRole("img", { name: "quay.png" }));
+  fireEvent.contextMenu(image);
+  const panel = await screen.findByTestId("artifact-sidebar");
+  await within(panel).findByRole("group", { name: "quay.png preview" });
+  click(image);
+  await screen.findByRole("dialog", { name: "quay.png preview" });
+  expect(panel).toBeInTheDocument();
+});
+
+async function openMacImagePreview(show: DesktopMenu) {
+  const { fileId, downloadUrl } = await setupMacImage(show);
   click(await findNamedLink("Preview quay.png"));
   const viewer = await screen.findByTestId("artifact-sidebar");
   return { viewer, fileId, downloadUrl };
@@ -1343,10 +1365,19 @@ test("Mac file sharing opens the existing private access picker without creating
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
     return respond(200, { shares: [], invitations: [] });
   });
+  const previewChoices: string[] = [];
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
+  context.mocks.api(userPreferencesContract.update, ({ body, respond }) => {
+    if (body.imagePreviewMode) {
+      previewChoices.push(body.imagePreviewMode);
+    }
+    return respond(200, defaultPreferences());
+  });
   await setupPage({
     context,
     host: "app.okou.ai",
     path: "/chats/" + ATTACHMENT_THREAD_ID,
+    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: true },
   });
   fireEvent.contextMenu(await findNamedLink("chart"));
   expect(show).toHaveBeenCalledWith(
@@ -1356,6 +1387,7 @@ test("Mac file sharing opens the existing private access picker without creating
   await expect(
     screen.findByRole("combobox", { name: "Who can access" }),
   ).resolves.toHaveTextContent("Invited people");
+  expect(previewChoices).toStrictEqual([]);
 });
 
 test("Mac Copy Message uses the same structured payload as the composer", async () => {

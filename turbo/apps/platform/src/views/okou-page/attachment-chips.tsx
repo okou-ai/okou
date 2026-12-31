@@ -60,6 +60,7 @@ import {
   lightboxGallery$,
   navigateImageLightbox$,
   lightboxDialogFullscreen$,
+  openAttachmentLightbox$,
   openLightboxInSplitView$,
   toggleLightboxDialogFullscreen$,
   type AttachmentLightboxState,
@@ -533,7 +534,7 @@ export function FileAttachmentChip({
 }) {
   const { t } = useTranslation();
   const download = useSet(downloadAttachment$);
-  const open = useOpenAttachmentPreview();
+  const open = useSet(openAttachmentLightbox$);
   const viewSignal = useViewSignal();
   const isDocument = kind !== "audio" && kind !== "file";
   const canPreview =
@@ -561,12 +562,7 @@ export function FileAttachmentChip({
         surface: "attachment_chip",
         artifact_type: artifactDownloadType({ filename, contentType }),
       });
-      detach(
-        download({ filename, url }, viewSignal),
-        Reason.DomCallback,
-        "attachment download",
-      );
-      return;
+      return download({ filename, url }, viewSignal);
     }
     const input = {
       threadId,
@@ -576,8 +572,9 @@ export function FileAttachmentChip({
       shareAvailable,
       splitViewAvailable,
     };
-    open(
+    return open(
       isDocument ? { ...input, kind, text$ } : { ...input, kind, contentType },
+      viewSignal,
     );
   }
   const link = useAttachmentLink(
@@ -617,7 +614,13 @@ export function FileAttachmentChip({
       {body}
     </a>
   ) : (
-    <button type="button" onClick={activate} {...props}>
+    <button
+      type="button"
+      onClick={() => {
+        return detach(activate(), Reason.DomCallback);
+      }}
+      {...props}
+    >
       {body}
     </button>
   );

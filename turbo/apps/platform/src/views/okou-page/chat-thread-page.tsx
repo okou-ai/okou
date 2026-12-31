@@ -6425,6 +6425,7 @@ function UserMessageContent({
   onOpenMedia: (
     entry: Extract<UserMessageRenderPart, { type: "file" }>,
     kind: "image" | "video",
+    imagePreviewMode?: "sidebar",
   ) => void;
   document: UserMessageRenderDocument;
   /** Sits directly left of the bubble, for example the pending spinner. */
@@ -6454,6 +6455,9 @@ function UserMessageContent({
             signals={signals}
             filename={filename}
             attachment
+            preview={(mode) => {
+              onOpenMedia(entry, kind, mode);
+            }}
             onPreview={() => {
               onOpenMedia(entry, kind);
             }}
@@ -6849,7 +6853,7 @@ function UserMessageRow({
                 folding={thread.userMessageFolding}
                 threadId={thread.threadId}
                 document={renderDocument}
-                onOpenMedia={({ part, signals }, kind) => {
+                onOpenMedia={({ part, signals }, kind, imagePreviewMode) => {
                   const input = {
                     threadId: thread.threadId,
                     filename: part.filenameSnapshot,
@@ -6861,7 +6865,7 @@ function UserMessageRow({
                   if (kind === "image") {
                     detach(
                       openMessage(
-                        { ...input, kind, eventId: event.id },
+                        { ...input, kind, eventId: event.id, imagePreviewMode },
                         viewSignal,
                       ),
                       Reason.DomCallback,

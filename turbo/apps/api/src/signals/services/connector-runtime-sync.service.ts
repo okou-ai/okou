@@ -283,7 +283,8 @@ const loadCustomSnapshot$ = command(
   async (
     { get },
     args: {
-      readonly scope: ConnectorRuntimeScope;
+      readonly scope: Pick<ConnectorRuntimeScope, "orgId" | "userId">;
+      readonly variablesOnly?: boolean;
       readonly registrations: readonly Extract<
         ConnectorRuntimeTargetRegistration,
         { readonly kind: "custom" }
@@ -377,6 +378,82 @@ const loadCustomSnapshot$ = command(
       customTargets,
       accountResolutions,
       memberRules: args.memberRules,
+      definitions: sections.definitionRows,
+      accounts: sections.storageRows,
+    };
+  },
+);
+
+/** Resolve an exact member account with the same definitions and policy as
+ * runtime sync. No Chat selection or encrypted field values enter this read. */
+export const resolveCustomProxyTarget$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly customConnectorId: string;
+      readonly connectionId: string;
+      readonly memberRules: readonly ConnectorPermissionGrant[];
+    },
+    signal: AbortSignal,
+  ) => {
+    const { customConnectorId, connectionId, memberRules } = args;
+    const snapshot = await set(loadCustomSnapshot$, {
+      scope: args,
+      variablesOnly: true,
+      memberRules,
+      registrations: [
+        {
+          kind: "custom",
+          customConnectorId,
+          sourceId: connectionId,
+          baseUrlVars: {},
+        },
+      ],
+    });
+    signal.throwIfAborted();
+    const current = snapshot.customTargets.get(customConnectorId);
+    const accountUpdatedAt = snapshot.accounts.find((row) => {
+      return row.id === connectionId;
+    })?.updatedAt;
+    const definitionUpdatedAt = snapshot.definitions.find((row) => {
+      return row.connector.id === customConnectorId;
+    })?.connector.updatedAt;
+    if (
+      !current ||
+      current.credentialAccess.kind !== "current" ||
+      !current.credentialAccess.runtimeAvailable ||
+      !definitionUpdatedAt ||
+      !accountUpdatedAt
+    ) {
+      return null;
+    }
+    if (current.connector.kind !== "http") {
+      return { kind: "denied" as const };
+    }
+    const checkedAt = nowDate();
+    const result = await resolveCustomTarget({
+      customConnectorId,
+      snapshot: {
+        ...snapshot,
+        memberRules: memberRules.filter((rule) => {
+          return !rule.expiresAt || rule.expiresAt > checkedAt;
+        }),
+      },
+    });
+    signal.throwIfAborted();
+    if (result.state !== "available") {
+      return { kind: "denied" as const };
+    }
+    return {
+      kind: "custom" as const,
+      customConnectorId,
+      definitionUpdatedAt,
+      accountUpdatedAt,
+      firewall: result.firewall.firewall,
+      policy: result.networkPolicy,
+      nextRefreshAt: result.nextSyncAt,
     };
   },
 );
