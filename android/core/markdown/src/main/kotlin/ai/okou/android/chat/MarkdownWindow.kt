@@ -2,6 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.state.rememberPageStateHolder
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.layout.LazyLayout
+import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
+import androidx.compose.foundation.lazy.layout.LazyLayoutPrefetchState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -21,7 +24,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RemeasurementModifier
-import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -29,6 +31,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import kotlin.math.abs
@@ -57,10 +60,7 @@ sealed interface MarkdownDemand {
 
     data class Full(override val offset: Int) : MarkdownDemand
 
-    // Fill one screen beyond what is visible. Refill when less than half remains.
-    data class Viewport(val height: Int, override val offset: Int = 0) : MarkdownDemand {
-        val through = offset + height * 2
-    }
+    data class Viewport(val height: Int, override val offset: Int = 0) : MarkdownDemand
 }
 
 fun (() -> MarkdownDemand).expandMarkdownWhen(requested: () -> Boolean): () -> MarkdownDemand = {
@@ -96,6 +96,61 @@ class MarkdownScrollAhead(private val viewportHeight: Int) : NestedScrollConnect
 }
 
 val LocalMarkdownScrollAhead = compositionLocalOf<MarkdownScrollAhead?> { null }
+
+// All distances are measured from the end of the reply. A missing upper limit means
+// we need the true beginning, except for a pin which keeps the previous first index.
+private class BlockPlan(
+    val needsMeasure: Boolean,
+    val skipThrough: Int = 0,
+    val measureThrough: Int? = null,
+    val pinnedFirst: Int? = null,
+    val prefetchThrough: Int = 0,
+)
+
+// Snapshot the edges before the next measure mutates the cumulative heights. Drag
+// prediction, scroll observation and measurement must use the same boundaries.
+private class BlockWindow(private val first: Int, tops: List<Int>, private val skipped: Int) {
+    private val top = tops.last()
+    private val bottom = tops[skipped]
+    private val beforeFirst = tops.getOrNull(tops.lastIndex - 1) ?: 0
+    private val afterLast = tops.getOrNull(skipped + 1) ?: top
+
+    fun plan(request: MarkdownDemand, trailing: Int?, advance: Int): BlockPlan =
+        when (request) {
+            MarkdownDemand.Pinned -> BlockPlan(false, skipThrough = bottom, pinnedFirst = first)
+            is MarkdownDemand.Full -> BlockPlan(first > 0 || skipped > 0)
+            is MarkdownDemand.Top -> {
+                val height = request.height
+                val end = top + minOf(0, advance)
+                BlockPlan(
+                    first > 0 ||
+                        skipped > 0 && end - bottom < height ||
+                        top - afterLast > height * 3,
+                    skipThrough = end - height * 2,
+                )
+            }
+            is MarkdownDemand.Viewport -> {
+                // Refill to a screen of slack when less than half remains. Keep the
+                // origin and destination of a drag until the list publishes its offset.
+                val height = request.height
+                val reserve = height / 2
+                val visibleTop = request.offset + height
+                val target = visibleTop + height
+                val below =
+                    if (trailing == null) 0 else (request.offset - trailing).coerceAtLeast(0)
+                val end = below + minOf(0, advance)
+                BlockPlan(
+                    first > 0 && top < visibleTop + maxOf(reserve, advance) ||
+                        skipped > 0 && end < bottom + reserve ||
+                        beforeFirst > target + height ||
+                        below > afterLast + height + reserve,
+                    skipThrough = end - height,
+                    measureThrough = target + maxOf(0, advance),
+                    prefetchThrough = target + reserve,
+                )
+            }
+        }
+}
 
 // tops[n] is the exact height of the last n blocks. Only blocks below the window
 // need space. The reverse timeline anchors the bottom, so the prefix can disappear.
@@ -136,11 +191,11 @@ private class BlockHeights {
         blocks: List<MarkdownBlock>,
         spans: Map<String, List<MarkdownMediaSpan>>,
         maxWidth: Int,
-        request: MarkdownDemand,
-        limit: Int,
+        plan: BlockPlan,
     ): Previous? {
+        val limit = plan.skipThrough
         if (blocks === source && width == maxWidth && spans == media) {
-            if (request != MarkdownDemand.Pinned) {
+            if (plan.pinnedFirst == null) {
                 skipped =
                     if (limit <= 0) 0
                     else tops.binarySearch(limit).let { if (it >= 0) it else -it - 2 }
@@ -164,7 +219,9 @@ private class BlockHeights {
 internal class MeasuredBlocks : RemeasurementModifier {
     private lateinit var layout: Remeasurement
     private var needsMore: ((Int) -> Boolean)? = null
-    private var trailing by mutableStateOf<Int?>(null)
+    var trailing by mutableStateOf<Int?>(null)
+        private set
+
     var trimPass by mutableIntStateOf(0)
     var placementPass by mutableIntStateOf(0)
     var first = 0
@@ -190,50 +247,79 @@ internal class MeasuredBlocks : RemeasurementModifier {
         trailing = if (below > 0) (demand.offset - below).coerceAtLeast(0) else null
     }
 
-    fun belowViewport(request: MarkdownDemand): Int {
-        if (request !is MarkdownDemand.Viewport) return 0
-        val inset = trailing ?: return 0
-        return (request.offset - inset).coerceAtLeast(0)
-    }
-
     fun observeDemand(
         tops: List<Int>,
         skipped: Int,
         demand: () -> MarkdownDemand,
     ): MarkdownDemand? {
-        val bottom = tops[skipped]
-        val height = tops.last()
-        val beforeFirst = tops.getOrNull(tops.lastIndex - 1) ?: 0
-        val afterLast = tops.getOrNull(skipped + 1) ?: height
-        // Observe boundary crossings, never each pixel of list motion. Leave a screen
-        // of slack on the way back to avoid recycling on every direction change.
-        val outside = { request: MarkdownDemand, advance: Int ->
-            when (request) {
-                MarkdownDemand.Pinned -> false
-                is MarkdownDemand.Top ->
-                    first > 0 ||
-                        skipped > 0 && height - bottom < request.height + maxOf(0, -advance) ||
-                        height - afterLast > request.height * 3
-                is MarkdownDemand.Full -> first > 0 || skipped > 0
-                is MarkdownDemand.Viewport -> {
-                    val below = belowViewport(request)
-                    first > 0 &&
-                        height <
-                            request.offset + request.height + maxOf(request.height / 2, advance) ||
-                        skipped > 0 && below + minOf(0, advance) < bottom + request.height / 2 ||
-                        beforeFirst > request.through + request.height ||
-                        below > afterLast + request.height * 3 / 2
-                }
-            }
-        }
-        needsMore = { advance -> outside(demand(), advance) }
+        val window = BlockWindow(first, tops, skipped)
+        needsMore = { advance -> window.plan(demand(), trailing, advance).needsMeasure }
         // A jump can leave a larger-than-needed window until the next pass. Another
         // jump or an explicit expansion must still invalidate that pass.
-        return derivedStateOf { demand().takeIf { outside(it, 0) } }.value
+        return derivedStateOf { demand().takeIf { window.plan(it, trailing, 0).needsMeasure } }
+            .value
     }
 
     fun extendIfNeeded(advance: Int) {
         if (needsMore?.invoke(advance) == true) layout.forceRemeasure()
+    }
+}
+
+// Do not start image loads, previews or embedded actions speculatively.
+private fun MarkdownContent.hasNoEmbeds() = images.isEmpty() && cards.isEmpty() && actions.isEmpty()
+
+private fun MarkdownBlock.canPrefetch() =
+    when (this) {
+        is MarkdownBlock.Paragraph -> content.hasNoEmbeds()
+        is MarkdownBlock.Code -> !htmlPreview && !source.isMermaid
+        is MarkdownBlock.Table -> rows.all { row -> row.all { it.content.hasNoEmbeds() } }
+        else -> false
+    }
+
+// A table may be separated from the window by a caption. Walk only the next
+// half screen, one item at a time, stopping at the first table. Prefetched
+// heights never contribute to the row until normal measurement reaches them.
+private class TablePrefetch {
+    private data class Request(val index: Int, val constraints: Constraints, val remaining: Int)
+
+    val state = LazyLayoutPrefetchState()
+    private val handles = mutableListOf<LazyLayoutPrefetchState.PrefetchHandle>()
+    private var active: Request? = null
+
+    fun update(
+        blocks: List<MarkdownBlock>,
+        first: Int,
+        constraints: Constraints,
+        remaining: Int,
+        hasTable: Boolean,
+    ) {
+        if (first == 0 || remaining <= 0) return cancel()
+        // Skip plain replies unless the first table is immediately outside the window.
+        if (!hasTable && blocks[first - 1] !is MarkdownBlock.Table) return cancel()
+        val next = Request(first - 1, constraints, remaining)
+        if (next == active) return
+        cancel()
+        active = next
+
+        fun prepare(index: Int, pixels: Int) {
+            val block = blocks.getOrNull(index) ?: return
+            if (!block.canPrefetch()) return
+            handles +=
+                state.schedulePrecompositionAndPremeasure(index, constraints) {
+                    val height = (0 until placeablesCount).sumOf { getSize(it).height }
+                    if (block !is MarkdownBlock.Table && height in 1 until pixels) {
+                        prepare(index - 1, pixels - height)
+                    }
+                }
+        }
+        prepare(next.index, remaining)
+    }
+
+    fun cancel() {
+        if (active == null) return
+        handles.forEach { it.cancel() }
+        handles.clear()
+        active = null
     }
 }
 
@@ -270,8 +356,26 @@ internal fun MarkdownLayout(
             BlockHeights()
         }
     val measured = remember { MeasuredBlocks() }
-    // A layout slot alone cannot retain horizontal scroll after the block is disposed.
+    // Keep horizontal offsets even if both the block and then its reply leave the list.
     val states = rememberPageStateHolder()
+    val items =
+        remember(blocks, content, states) {
+            object : LazyLayoutItemProvider {
+                override val itemCount = blocks.size
+
+                // Compose estimates prefetch time by type. Captions are much cheaper than tables.
+                override fun getContentType(index: Int) = blocks[index] is MarkdownBlock.Table
+
+                @Composable
+                override fun Item(index: Int, key: Any) {
+                    states.SaveableStateProvider(index) {
+                        content(index, blocks[index], blocks.getOrNull(index - 1))
+                    }
+                }
+            }
+        }
+    val prefetch = remember { TablePrefetch() }
+    DisposableEffect(blocks, heights, prefetch) { onDispose { prefetch.cancel() } }
     val footnotes = LocalMarkdownFootnotes.current
     val demand =
         if (footnotes == null) measureFromEnd
@@ -282,36 +386,28 @@ internal fun MarkdownLayout(
             onDispose { scroll.mounted.remove(measured) }
         }
     }
-    SubcomposeLayout(
-        modifier.then(measured).onGloballyPositioned { measured.placed(it, demand()) },
+    LazyLayout(
+        itemProvider = { items },
+        modifier = modifier.then(measured).onGloballyPositioned { measured.placed(it, demand()) },
+        prefetchState = prefetch.state,
     ) { constraints ->
         val request = Snapshot.withoutReadObservation(demand)
         val advance = scroll?.advance ?: 0
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val placeables = mutableListOf<Placeable>()
-        // Leave one screen beyond the visible content, including the destination of a fling.
-        val limit =
-            when (request) {
-                // A stream can publish a new parse while the list holds the old top.
-                // Reuse the measured tail until the list publishes its new offset.
-                MarkdownDemand.Pinned -> heights.tops[heights.skipped]
-                is MarkdownDemand.Top ->
-                    heights.tops.last() - request.height * 2 + minOf(0, advance)
-                is MarkdownDemand.Viewport -> {
-                    val below = Snapshot.withoutReadObservation { measured.belowViewport(request) }
-                    below - request.height + minOf(0, advance)
-                }
-                is MarkdownDemand.Full -> 0
-            }
-        val previous = heights.start(blocks, embeds.media, constraints.maxWidth, request, limit)
+        val plan = Snapshot.withoutReadObservation {
+            BlockWindow(measured.first, heights.tops, heights.skipped)
+                .plan(request, measured.trailing, advance)
+        }
+        val limit = plan.skipThrough
+        val previous = heights.start(blocks, embeds.media, constraints.maxWidth, plan)
         val tops = heights.tops
         var height = tops.last()
         var width = 0
         var measuredBelow = 0
-        for (index in blocks.lastIndex - heights.skipped downTo 0) {
-            if (request == MarkdownDemand.Pinned && index < measured.first) break
-            if (request is MarkdownDemand.Viewport && height >= request.through + maxOf(0, advance))
-                break
+        var hasTable = false
+        for (index in blocks.lastIndex - heights.skipped downTo (plan.pinnedFirst ?: 0)) {
+            if (plan.measureThrough != null && height >= plan.measureThrough) break
             // The first non-empty child also sets the frame marker for this parse.
             if (previous != null && height > 0 && height < limit) {
                 val cached = previous.height(index)
@@ -322,14 +418,8 @@ internal fun MarkdownLayout(
                     continue
                 }
             }
-            // A slot can recompose before the next measure removes it. Bind its
-            // inputs to this parse so an old index never addresses a shorter list.
-            val children =
-                subcompose(index) {
-                    states.SaveableStateProvider(index) {
-                        content(index, blocks[index], blocks.getOrNull(index - 1))
-                    }
-                }
+            if (blocks[index] is MarkdownBlock.Table) hasTable = true
+            val children = compose(index)
             // A block can emit several children or none, as with a gallery continuation.
             for (childIndex in children.indices.reversed()) {
                 val child = children[childIndex].measure(childConstraints)
@@ -349,6 +439,13 @@ internal fun MarkdownLayout(
         val skipped = heights.skipped
         measured.first = blocks.size - tops.lastIndex
         val pending = measured.observeDemand(tops, skipped, demand)
+        prefetch.update(
+            blocks,
+            measured.first,
+            childConstraints,
+            plan.prefetchThrough - height,
+            hasTable,
+        )
         // A jump or new parse may have measured a distant tail to locate the beginning.
         // Release those slots even if scrolling stops. The signal must survive the
         // snapshot that measures and places a new reply in the same pass.

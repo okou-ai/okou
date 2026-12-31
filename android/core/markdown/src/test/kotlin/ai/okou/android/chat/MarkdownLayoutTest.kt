@@ -132,6 +132,48 @@ class MarkdownLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aPageStepReachesTheTableAboveATallImageWithoutIdleTime() {
+        val blocks =
+            markdownBlocks(
+                "| Region |\n| --- |\n| North |\n| South |\n\n![Chart](https://example.org/chart)",
+                inlineImages = true,
+            )
+        val position = LazyListState()
+        compose.setContent {
+            OkouTheme {
+                val height = with(LocalDensity.current) { 100.dp.roundToPx() }
+                LazyColumn(Modifier.height(100.dp), state = position, reverseLayout = true) {
+                    item {
+                        MarkdownBlocks(
+                            blocks,
+                            MaterialTheme.typography.bodyLarge,
+                            "reply",
+                            embeds =
+                                MarkdownEmbedSlots(
+                                    renderImage = { _, _ ->
+                                        Spacer(Modifier.height(160.dp).fillMaxWidth())
+                                    },
+                                ),
+                            measureFromEnd = {
+                                MarkdownDemand.Viewport(
+                                    height,
+                                    position.firstVisibleItemScrollOffset,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        // A direct page step can consume the entire second screen before another measure.
+        val page = compose.runOnIdle { position.layoutInfo.viewportSize.height }
+        compose.runOnIdle { position.dispatchRawDelta(page.toFloat()) }
+        compose.onNodeWithTag("conversation_table").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(page, position.firstVisibleItemScrollOffset) }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun returningToAGrowingReplyRestoresHorizontalScrollToTheOriginalTable() {
         val wide = "W".repeat(12)
         fun table(label: String) = "| $wide | $wide | $wide | $label |\n| --- | --- | --- | --- |"

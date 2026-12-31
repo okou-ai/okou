@@ -139,6 +139,29 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     @Test
+    fun consecutivePageStepsKeepTheirDistanceWithoutTablePrefetch() {
+        // Direct scrolling bypasses nested pre-scroll. Robolectric also leaves the
+        // prefetch queue idle, as can happen when the next frame has no spare time.
+        val entry = ConversationMessage(testReply(mixedReply(14)))
+        val position = LazyListState(1)
+        compose.setOkouContent { Timeline(entry, position) }
+        val end = text("End of reply")
+        val before = end.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val step = onIdle { (position.layoutInfo.viewportSize.height * .78f).toInt() }
+        var distance = 0
+        for (delta in listOf(step, step, -step, -step)) {
+            distance += delta
+            onIdle { position.dispatchRawDelta(delta.toFloat()) }
+            onIdle {
+                assertEquals(1, position.firstVisibleItemIndex)
+                assertEquals(distance, position.firstVisibleItemScrollOffset)
+            }
+            text("Item 14.0").assertDoesNotExist()
+        }
+        assertEquals(before, end.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
     fun oneLargeDragDoesNotSkipTheUnmeasuredPartOfTheReply() {
         val body = (1..90).joinToString("\n\n") { "Paragraph $it" }
         val entry = ConversationMessage(testReply(body))
