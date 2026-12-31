@@ -9,10 +9,8 @@ import type {
 } from "react";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { useGet, useSet } from "ccstate-react";
-import {
-  panelCollapsed$,
-  panelSession$,
-} from "../../signals/chat-page/panel-location.ts";
+import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
+import { panelRouter } from "../../signals/route.ts";
 import {
   useViewSignal,
   ViewLifetime,
@@ -413,7 +411,7 @@ function SplitPane({
 }: FrameProps) {
   const unified = useGet(desktopWorkspaceMode$);
   const titlebar = useGet(macWorkspaceTitlebar$);
-  const session = useGet(panelSession$);
+  const panelSignal = panelRouter.useSignal();
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
   const collapsed = useGet(panelCollapsed$);
   const visible = panel.open && !collapsed;
@@ -465,15 +463,15 @@ function SplitPane({
           inert={collapsed}
           aria-hidden={!open}
         >
-          {session && !panel.overlay && (
-            <ViewLifetime value={session.signal}>
+          {panelSignal && !panel.overlay && (
+            <ViewLifetime value={panelSignal}>
               {open && <span ref={ready} hidden />}
               <PanelContent panel={panel} showTabs={showTabs} />
             </ViewLifetime>
           )}
         </div>
-        {session && visible && panel.overlay && (
-          <ViewLifetime value={session.signal}>
+        {panelSignal && visible && panel.overlay && (
+          <ViewLifetime value={panelSignal}>
             <span ref={ready} hidden />
             {panel.content}
           </ViewLifetime>
