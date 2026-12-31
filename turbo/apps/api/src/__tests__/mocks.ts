@@ -11,28 +11,13 @@ import type {
   S3ClientConfig,
 } from "@aws-sdk/client-s3";
 import type { ClientOptions } from "ably";
-import { ws } from "msw";
 import type StripeSDK from "stripe";
 import { vi, type Mock } from "vitest";
-import {
-  array,
-  number,
-  object,
-  record,
-  string,
-  unknown as zUnknown,
-} from "zod";
+import { object, string } from "zod";
 
 import { mockStripeClient } from "../signals/external/stripe-client";
 import { settleIncludingAbort } from "../signals/utils";
 import { apiTestStripeProduct } from "../test-fixtures/reward-catalog";
-import {
-  TEST_EXTENSION_TARGETS,
-  browserExtensionBootstrap,
-  browserExtensionBootstrapEvents,
-  browserExtensionRequest,
-  browserExtensionReply,
-} from "./browser-extension";
 
 type ClerkHttpEndpoint =
   "memberships" | "organization" | "users" | "invitations" | "roles";
@@ -80,19 +65,10 @@ function resolveDefaultStripePrice(priceId: unknown): Promise<unknown> {
 }
 
 interface AxiomSdkClientMock {
-  readonly options: AxiomSdkConstructorArguments[0];
   readonly flush: Mock<AxiomSdkClient["flush"]>;
   readonly ingest: Mock<AxiomSdkClient["ingest"]>;
 }
-interface BrowserUseCdpCommand {
-  readonly id: number;
-  readonly method: string;
-  readonly params: Record<string, unknown>;
-  readonly sessionId?: string;
-}
-type BrowserUseCdpCommandMock = Mock<
-  (command: BrowserUseCdpCommand) => unknown
->;
+
 interface RequestOptionsLike {
   readonly agent?: boolean;
   readonly headers?: RequestInit["headers"];
@@ -124,31 +100,17 @@ export interface ApiTestMocks {
     readonly resolve4: Mock<(hostname: string) => Promise<string[]>>;
     readonly resolve6: Mock<(hostname: string) => Promise<string[]>>;
   };
-  readonly clerkRetryJitter: (value: number) => () => void;
   readonly axiom: {
     readonly useRealTelemetry: Mock<() => boolean>;
-    readonly clientError: Mock<(error: Error) => void>;
-    readonly clients: AxiomSdkClientMock[];
     readonly flush: AsyncMock;
     readonly ingest: BooleanMock;
   };
   readonly axiomLogging: {
-    readonly useRealTransport: Mock<() => boolean>;
     readonly debug: SyncMock;
     readonly info: SyncMock;
     readonly warn: SyncMock;
     readonly error: SyncMock;
     readonly flush: AsyncMock;
-  };
-  readonly console: {
-    readonly capture: () => () => void;
-    readonly log: SyncMock;
-    readonly error: SyncMock;
-    readonly warn: SyncMock;
-  };
-  readonly httpResponse: {
-    /** Own the gap after body consumption, before the caller resumes. */
-    readonly observeText: (observe: (text: string) => void) => () => void;
   };
   readonly runnerControl: Mock<RunnerControlReply>;
   readonly ably: {
@@ -170,7 +132,6 @@ export interface ApiTestMocks {
       readonly getOrganizationInvitationList: AsyncMock;
       readonly getOrganizationMembershipList: AsyncMock;
       readonly deleteOrganizationMembership: AsyncMock;
-      readonly deleteOrganizationLogo: AsyncMock;
       readonly revokeOrganizationInvitation: AsyncMock;
       readonly deleteOrganization: AsyncMock;
       readonly updateOrganization: AsyncMock;
@@ -188,10 +149,6 @@ export interface ApiTestMocks {
       readonly getBlocklistIdentifierList: AsyncMock;
     };
   };
-  readonly browserUseCdp: {
-    readonly connect: Mock<(url: string) => void>;
-    readonly command: BrowserUseCdpCommandMock;
-  };
   readonly s3: {
     readonly send: AsyncMock;
     readonly useRealGetObject: Mock<() => boolean>;
@@ -199,7 +156,6 @@ export interface ApiTestMocks {
     readonly useRealListObjects: Mock<() => boolean>;
     readonly useRealUploads: Mock<() => boolean>;
     readonly getSignedUrl: AsyncMock;
-    readonly clientConfig: SyncMock;
     readonly requestConfig: SyncMock;
   };
   readonly resend: {
@@ -223,7 +179,6 @@ export interface ApiTestMocks {
     };
     readonly conversations: {
       readonly members: AsyncMock;
-      readonly list: AsyncMock;
       readonly open: AsyncMock;
       readonly history: AsyncMock;
       readonly replies: AsyncMock;
@@ -324,7 +279,6 @@ export interface ApiTestMocks {
     };
     readonly prices: {
       readonly retrieve: AsyncMock;
-      readonly create: AsyncMock;
     };
     readonly products: {
       readonly retrieve: AsyncMock;
@@ -358,35 +312,13 @@ type SlackWebClientMock = Omit<
   ApiTestMocks["slack"],
   "createClient" | "useRealClient"
 >;
-type AxiomLoggerMock = Omit<ApiTestMocks["axiomLogging"], "useRealTransport">;
 type AxiomJSTransportMock = Readonly<Record<string, never>>;
 
 const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   const axiom = {
     useRealTelemetry: vi.fn<() => boolean>(),
-    clientError: vi.fn<(error: Error) => void>(),
-    clients: [],
     flush: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     ingest: vi.fn<(...args: unknown[]) => boolean>(),
-  };
-
-  const consoleWarn = vi.fn<(...args: unknown[]) => void>();
-  const consoleError = vi.fn<(...args: unknown[]) => void>();
-  const consoleLog = vi.fn<(...args: unknown[]) => void>();
-  const consoleOutput = {
-    capture: (): (() => void) => {
-      const log = vi.spyOn(console, "log").mockImplementation(consoleLog);
-      const warn = vi.spyOn(console, "warn").mockImplementation(consoleWarn);
-      const error = vi.spyOn(console, "error").mockImplementation(consoleError);
-      return () => {
-        log.mockRestore();
-        warn.mockRestore();
-        error.mockRestore();
-      };
-    },
-    log: consoleLog,
-    error: consoleError,
-    warn: consoleWarn,
   };
 
   const clerk = {
@@ -405,7 +337,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
         vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       deleteOrganizationMembership:
         vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-      deleteOrganizationLogo: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       revokeOrganizationInvitation:
         vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       deleteOrganization: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -444,7 +375,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     },
     conversations: {
       members: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-      list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       open: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       history: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       replies: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -548,7 +478,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(
         resolveDefaultStripePrice,
       ),
-      create: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     products: {
       retrieve: vi
@@ -565,7 +494,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   };
 
   const axiomLogging = {
-    useRealTransport: vi.fn<() => boolean>(),
     debug: vi.fn<(...args: unknown[]) => void>(),
     info: vi.fn<(...args: unknown[]) => void>(),
     warn: vi.fn<(...args: unknown[]) => void>(),
@@ -574,12 +502,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   };
 
   return {
-    clerkRetryJitter: (value) => {
-      const spy = vi.spyOn(Math, "random").mockReturnValue(value);
-      return () => {
-        spy.mockRestore();
-      };
-    },
     runnerControl: vi.fn<RunnerControlReply>(),
     ably: {
       channelGet: vi.fn<(channelName: string) => void>(),
@@ -590,26 +512,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     },
     axiom,
     axiomLogging,
-    console: consoleOutput,
-    httpResponse: {
-      observeText: (observe) => {
-        const original = Response.prototype.text;
-        const spy = vi
-          .spyOn(Response.prototype, "text")
-          .mockImplementation(async function (this: Response) {
-            const text = await original.call(this);
-            observe(text);
-            return text;
-          });
-        return () => {
-          spy.mockRestore();
-        };
-      },
-    },
-    browserUseCdp: {
-      connect: vi.fn<(url: string) => void>(),
-      command: vi.fn<(command: BrowserUseCdpCommand) => unknown>(),
-    },
     dns: {
       resolve4: vi.fn<(hostname: string) => Promise<string[]>>(),
       resolve6: vi.fn<(hostname: string) => Promise<string[]>>(),
@@ -622,7 +524,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       useRealListObjects: vi.fn<() => boolean>(),
       useRealUploads: vi.fn<() => boolean>(),
       getSignedUrl: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-      clientConfig: vi.fn<(...args: unknown[]) => void>(),
       requestConfig: vi.fn<(...args: unknown[]) => void>(),
     },
     resend: {
@@ -657,142 +558,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     },
   };
 });
-
-const browserUseCdpCommandSchema = object({
-  id: number().int(),
-  method: string(),
-  params: record(string(), zUnknown()),
-  sessionId: string().optional(),
-});
-
-function defaultBrowserUseCdpResult(command: BrowserUseCdpCommand): unknown {
-  const bootstrap = browserExtensionBootstrap(command);
-  if (bootstrap !== undefined) {
-    return bootstrap;
-  }
-  const native = browserExtensionRequest(command);
-  if (native) {
-    const window = {
-      id: 7,
-      focused: true,
-      tabs: [
-        {
-          id: 1,
-          windowId: 7,
-          index: 0,
-          active: true,
-          pinned: false,
-          discarded: false,
-          url: "about:blank",
-        },
-      ],
-    };
-    if (native.method === "hello") {
-      return browserExtensionReply({
-        protocol: 1,
-        capabilities: ["windows", "tabs", "events", "identity-probe"],
-      });
-    }
-    if (native.method === "listWindows") {
-      return browserExtensionReply([window]);
-    }
-    if (native.method === "getWindow") {
-      return browserExtensionReply(native.windowId === 7 ? window : null);
-    }
-    if (native.method === "closeWindow") {
-      return browserExtensionReply(null);
-    }
-    throw new Error(`Unhandled native browser request: ${native.method}`);
-  }
-  if (command.method === "Target.getTargets") {
-    return {
-      targetInfos: [
-        { targetId: "page-target", type: "page", url: "about:blank" },
-      ],
-    };
-  }
-  if (command.method === "Target.createTarget") {
-    return { targetId: "page-target" };
-  }
-  if (command.method === "Browser.getWindowForTarget") {
-    return { windowId: 7 };
-  }
-  if (command.method === "Browser.getWindowBounds") {
-    return {
-      bounds: {
-        left: 0,
-        top: 0,
-        width: 800,
-        height: 600,
-        windowState: "normal",
-      },
-    };
-  }
-  return {};
-}
-
-export function browserUseCdpHandler(
-  url: string,
-  eventsBeforeReply?: (
-    command: BrowserUseCdpCommand,
-  ) => readonly Readonly<Record<string, unknown>>[],
-  withholdReply?: (command: BrowserUseCdpCommand) => boolean,
-  afterReply?: (command: BrowserUseCdpCommand) => void,
-) {
-  const cdp = ws.link(url);
-  return cdp.addEventListener("connection", ({ client }) => {
-    apiTestMocks.browserUseCdp.connect(url);
-    client.addEventListener("message", (event) => {
-      if (typeof event.data !== "string") {
-        throw new Error("Expected a text CDP command");
-      }
-      const command = browserUseCdpCommandSchema.parse(JSON.parse(event.data));
-      const mockedResult = apiTestMocks.browserUseCdp.command(command);
-      let result =
-        browserExtensionRequest(command) ||
-        browserExtensionBootstrap(command) !== undefined
-          ? defaultBrowserUseCdpResult(command)
-          : (mockedResult ?? defaultBrowserUseCdpResult(command));
-      if (
-        command.method === "Target.getTargets" &&
-        !(result instanceof Error)
-      ) {
-        const inventory = object({ targetInfos: array(zUnknown()) }).parse(
-          result,
-        );
-        result = {
-          targetInfos: [...inventory.targetInfos, ...TEST_EXTENSION_TARGETS],
-        };
-      }
-      for (const beforeReply of [
-        ...browserExtensionBootstrapEvents(command),
-        ...(eventsBeforeReply?.(command) ?? []),
-      ]) {
-        client.send(JSON.stringify(beforeReply));
-      }
-      if (withholdReply?.(command)) {
-        return;
-      }
-      if (result instanceof Error) {
-        client.send(
-          JSON.stringify({
-            id: command.id,
-            error: { message: result.message },
-          }),
-        );
-        afterReply?.(command);
-        return;
-      }
-      client.send(
-        JSON.stringify({
-          id: command.id,
-          result,
-        }),
-      );
-      afterReply?.(command);
-    });
-  });
-}
 
 vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   type ActualS3Module = typeof import("@aws-sdk/client-s3");
@@ -915,7 +680,6 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
           },
         },
       };
-      apiTestMocks.s3.clientConfig(config);
     }
 
     send(
@@ -1433,7 +1197,6 @@ vi.mock("stripe", async (importOriginal) => {
         },
         prices: {
           retrieve: apiTestMocks.stripe.prices.retrieve,
-          create: apiTestMocks.stripe.prices.create,
         },
         products: {
           retrieve: apiTestMocks.stripe.products.retrieve,
@@ -1463,7 +1226,6 @@ vi.mock("@slack/web-api", async (importOriginal) => {
       },
       conversations: {
         members: apiTestMocks.slack.conversations.members,
-        list: apiTestMocks.slack.conversations.list,
         open: apiTestMocks.slack.conversations.open,
         history: apiTestMocks.slack.conversations.history,
         replies: apiTestMocks.slack.conversations.replies,
@@ -1541,31 +1303,18 @@ vi.mock("../signals/external/axiom", async () => {
   };
 });
 
-async function createAxiomSdkMock() {
-  const actual =
-    await vi.importActual<typeof import("@axiomhq/js")>("@axiomhq/js");
+function createAxiomSdkMock() {
   return {
-    Axiom: vi.fn<
-      (
-        ...args: AxiomSdkConstructorArguments
-      ) => AxiomSdkClientMock | AxiomSdkClient
-    >(function (options) {
-      if (apiTestMocks.axiomLogging.useRealTransport()) {
-        return new actual.Axiom(options);
-      }
-      apiTestMocks.axiom.clientError.mockImplementation((error: Error) => {
-        options.onError?.(error);
-      });
-      const client: AxiomSdkClientMock = {
-        options,
-        flush: vi.fn<AxiomSdkClient["flush"]>(async (...args) => {
-          await apiTestMocks.axiom.flush(...args);
-        }),
-        ingest: vi.fn<AxiomSdkClient["ingest"]>(),
-      };
-      apiTestMocks.axiom.clients.push(client);
-      return client;
-    }),
+    Axiom: vi.fn<(...args: AxiomSdkConstructorArguments) => AxiomSdkClientMock>(
+      function () {
+        return {
+          flush: vi.fn<AxiomSdkClient["flush"]>(async (...args) => {
+            await apiTestMocks.axiom.flush(...args);
+          }),
+          ingest: vi.fn<AxiomSdkClient["ingest"]>(),
+        };
+      },
+    ),
   };
 }
 
@@ -1579,54 +1328,19 @@ async function createAxiomLoggingMock() {
   return {
     EVENT: actual.EVENT,
     Logger: vi.fn<
-      (
-        ...args: AxiomLoggerConstructorArguments
-      ) => AxiomLoggerMock | InstanceType<typeof actual.Logger>
-    >(function (...args) {
-      if (apiTestMocks.axiomLogging.useRealTransport()) {
-        return new actual.Logger(...args);
-      }
-      const logger: AxiomLoggerMock = {
-        debug: apiTestMocks.axiomLogging.debug,
-        info: apiTestMocks.axiomLogging.info,
-        warn: apiTestMocks.axiomLogging.warn,
-        error: apiTestMocks.axiomLogging.error,
-        flush: apiTestMocks.axiomLogging.flush,
-      };
-      return logger;
+      (...args: AxiomLoggerConstructorArguments) => ApiTestMocks["axiomLogging"]
+    >(function () {
+      return { ...apiTestMocks.axiomLogging };
     }),
     AxiomJSTransport: vi.fn<
-      (
-        ...args: AxiomJSTransportConstructorArguments
-      ) => AxiomJSTransportMock | InstanceType<typeof actual.AxiomJSTransport>
-    >(function (...args) {
-      if (apiTestMocks.axiomLogging.useRealTransport()) {
-        return new actual.AxiomJSTransport(...args);
-      }
-      const transport: AxiomJSTransportMock = {};
-      return transport;
+      (...args: AxiomJSTransportConstructorArguments) => AxiomJSTransportMock
+    >(function () {
+      return {};
     }),
   };
 }
 
 vi.mock("@axiomhq/logging", createAxiomLoggingMock);
-
-// Logging integration tests import the application logger after entering this
-// scope so both SDKs and the logger's cached instances belong to that test.
-export async function withRealAxiomLoggingForTest(
-  runTest: () => Promise<void>,
-): Promise<void> {
-  vi.doUnmock("@axiomhq/logging");
-  vi.doUnmock("@axiomhq/js");
-  vi.resetModules();
-  await Promise.resolve()
-    .then(runTest)
-    .finally(() => {
-      vi.doMock("@axiomhq/js", createAxiomSdkMock);
-      vi.doMock("@axiomhq/logging", createAxiomLoggingMock);
-      vi.resetModules();
-    });
-}
 
 export function useAxiomTelemetrySdkStub(): void {
   apiTestMocks.axiom.useRealTelemetry.mockReturnValue(true);
@@ -1673,23 +1387,14 @@ export function resetApiTestMocks(): void {
   apiTestMocks.ably.createTokenRequest.mockReset();
   apiTestMocks.axiom.useRealTelemetry.mockReset();
   apiTestMocks.axiom.useRealTelemetry.mockReturnValue(false);
-  apiTestMocks.axiom.clientError.mockReset();
-  apiTestMocks.axiom.clients.splice(0);
   apiTestMocks.axiom.flush.mockReset();
   apiTestMocks.axiom.ingest.mockReset();
   apiTestMocks.axiom.ingest.mockReturnValue(true);
-  apiTestMocks.axiomLogging.useRealTransport.mockReset();
-  apiTestMocks.axiomLogging.useRealTransport.mockReturnValue(false);
   apiTestMocks.axiomLogging.debug.mockReset();
   apiTestMocks.axiomLogging.info.mockReset();
   apiTestMocks.axiomLogging.warn.mockReset();
   apiTestMocks.axiomLogging.error.mockReset();
   apiTestMocks.axiomLogging.flush.mockReset();
-  apiTestMocks.console.error.mockReset();
-  apiTestMocks.console.log.mockReset();
-  apiTestMocks.console.warn.mockReset();
-  apiTestMocks.browserUseCdp.connect.mockReset();
-  apiTestMocks.browserUseCdp.command.mockReset();
   apiTestMocks.clerk.directoryHttp.mockReset();
   apiTestMocks.clerk.sessions.getSession.mockReset();
   apiTestMocks.clerk.authenticateRequest.mockReset();
@@ -1699,7 +1404,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.clerk.organizations.getOrganization.mockReset();
   apiTestMocks.clerk.organizations.getOrganizationInvitationList.mockReset();
   apiTestMocks.clerk.organizations.getOrganizationMembershipList.mockReset();
-  apiTestMocks.clerk.organizations.deleteOrganizationLogo.mockReset();
   apiTestMocks.clerk.organizations.deleteOrganizationMembership.mockReset();
   apiTestMocks.clerk.organizations.revokeOrganizationInvitation.mockReset();
   apiTestMocks.clerk.organizations.deleteOrganization.mockReset();
@@ -1727,7 +1431,6 @@ export function resetApiTestMocks(): void {
       return Promise.resolve(apiTestS3PresignedUrl(command));
     },
   );
-  apiTestMocks.s3.clientConfig.mockReset();
   apiTestMocks.resend.useRealClient.mockReset();
   apiTestMocks.resend.send.mockReset();
   apiTestMocks.signalTimers.delay.mockReset();
@@ -1738,7 +1441,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.slack.chat.getPermalink.mockReset();
   apiTestMocks.slack.chat.postMessage.mockReset();
   apiTestMocks.slack.chat.postEphemeral.mockReset();
-  apiTestMocks.slack.conversations.list.mockReset();
   apiTestMocks.slack.conversations.open.mockReset();
   apiTestMocks.slack.conversations.history.mockReset();
   apiTestMocks.slack.conversations.replies.mockReset();
@@ -1826,7 +1528,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.stripe.prices.retrieve.mockImplementation(
     resolveDefaultStripePrice,
   );
-  apiTestMocks.stripe.prices.create.mockReset();
   apiTestMocks.stripe.products.retrieve.mockReset();
   apiTestMocks.stripe.products.retrieve.mockImplementation((id) => {
     return Promise.resolve(apiTestStripeProduct(id));

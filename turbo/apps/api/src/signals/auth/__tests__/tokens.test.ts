@@ -491,10 +491,7 @@ async function setupTokenRunMember() {
     addPersonalClaudeProvider(actor),
   ]);
 
-  async function launchChatRun(args: {
-    readonly prompt: string;
-    readonly threadId?: string;
-  }) {
+  async function launchChatRun(args: { readonly prompt: string }) {
     const beforeCount = runner.acceptedCount();
     const clientEventId = randomUUID();
     signIn(actor);
@@ -506,7 +503,6 @@ async function setupTokenRunMember() {
           hasTextContent: true,
           clientEventId,
           model: CLAUDE_MODEL,
-          ...(args.threadId === undefined ? {} : { threadId: args.threadId }),
           userMessage: {
             version: 1,
             parts: [{ type: "text", text: args.prompt }],

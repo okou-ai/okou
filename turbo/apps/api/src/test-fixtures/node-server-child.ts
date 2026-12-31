@@ -1,5 +1,4 @@
 import { EventEmitter, once } from "node:events";
-import { createServer } from "node:net";
 
 import { serveWithShutdown } from "../node-server";
 
@@ -9,7 +8,6 @@ function report(event: string, port?: number): void {
 
 function main(): void {
   const instance = new AbortController();
-  const background = createServer();
   const controls = new EventEmitter();
 
   instance.signal.addEventListener("abort", () => {
@@ -19,11 +17,6 @@ function main(): void {
   process.on("message", (message: unknown) => {
     if (message === "finish") {
       controls.emit("finish");
-      if (background.listening) {
-        background.close(() => {
-          report("cleaned");
-        });
-      }
     } else if (message === "ping") {
       report("pong");
     }
@@ -31,7 +24,7 @@ function main(): void {
   // IPC coordinates tests but must not be the handle keeping this child alive.
   process.channel?.unref();
 
-  const server = serveWithShutdown(
+  serveWithShutdown(
     {
       hostname: "127.0.0.1",
       port: Number(process.argv[2] ?? 0),
@@ -43,11 +36,6 @@ function main(): void {
           await finished;
           return Response.json({ cancelled: instance.signal.aborted });
         }
-        if (path === "/background") {
-          const listening = once(background, "listening");
-          background.listen(0, "127.0.0.1");
-          await listening;
-        }
         return Response.json({ status: "ok" });
       },
     },
@@ -56,13 +44,6 @@ function main(): void {
       report("ready", info.port);
     },
   );
-
-  // Acknowledge receipt before the parent releases the earlier pipelined request.
-  server.on("request", (request) => {
-    if (request.headers["x-shutdown-probe"] === "true") {
-      report("probe");
-    }
-  });
 }
 
 main();
