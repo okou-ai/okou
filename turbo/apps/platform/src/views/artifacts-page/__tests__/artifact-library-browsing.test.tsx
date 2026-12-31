@@ -797,10 +797,8 @@ test("The library uses no catalog requests on cold start, search, filtering or r
       upserts.push({ artifact: replacement, threadId: null });
     }
     return respond(200, {
-      userId: "test-user-123",
-      orgId: "org_default",
+      ...artifactSnapshot([]),
       throughSeq: renamed ? 3 : 2,
-      more: false,
       reset: query.since === undefined,
       upserts,
       deletes: [],
@@ -935,15 +933,7 @@ test("Try again recovers a failed first personal sync without a reconnect", asyn
         error: { code: "BAD_REQUEST", message: "Directory unavailable" },
       });
     }
-    return respond(200, {
-      userId: "test-user-123",
-      orgId: "org_default",
-      throughSeq: 1,
-      reset: true,
-      more: false,
-      upserts: [{ artifact: recovered, threadId: null }],
-      deletes: [],
-    });
+    return respond(200, artifactSnapshot([recovered]));
   });
   await setupLibraryPage();
   const alert = await screen.findByRole("alert");

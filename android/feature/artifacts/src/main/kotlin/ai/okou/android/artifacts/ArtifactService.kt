@@ -19,7 +19,6 @@ import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant5
 import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant6
 import ai.okou.android.api.generated.artifacts.ArtifactDownloadVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactFavoriteRequestVariant1
-import ai.okou.android.api.generated.artifacts.ArtifactFavoritesQuery
 import ai.okou.android.api.generated.artifacts.ArtifactReference
 import ai.okou.android.api.generated.artifacts.ArtifactReferenceTargetKind
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
@@ -32,7 +31,6 @@ import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant2Kin
 import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant3
 import ai.okou.android.api.generated.artifacts.ResolveArtifactReferenceQuery
 import ai.okou.android.api.generated.artifacts.artifactDetail
-import ai.okou.android.api.generated.artifacts.artifactFavorites
 import ai.okou.android.api.generated.artifacts.resolveArtifactReference
 import ai.okou.android.api.imageVersion
 import ai.okou.android.api.isTransientApiFailure
@@ -374,8 +372,8 @@ class ArtifactService(
     private val directorySource = ArtifactDirectorySource()
 
     val directoryAvailable = directorySource.available
-    private val favoriteWrites = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val favoriteChanges = favoriteWrites.asSharedFlow()
+    private val directoryWrites = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val directoryChanges = directoryWrites.asSharedFlow()
     internal val localFavorites
         get() = directorySource.current?.favoriteTimes
 
@@ -410,47 +408,7 @@ class ArtifactService(
         limit: Int = 40,
     ): ArtifactPage {
         val directory = directorySource.read()
-        // Drop Android's list and status reads once directory-only APIs are
-        // neither serving traffic nor retained for production rollback.
-        if (query.filter == ArtifactFilter.Favorites && directory.favoriteTimes == null) {
-            val page =
-                transport.read(service) {
-                    artifactFavorites(
-                        it,
-                        ArtifactFavoritesQuery(
-                            limit = limit.toLong(),
-                            cursor = cursor,
-                            keyword = query.keyword.ifBlank { null },
-                        ),
-                    )
-                }
-            if (page.nextCursor != null && page.nextCursor == cursor) {
-                throw ApiFailure.IncompatibleResponse()
-            }
-            return withContext(Dispatchers.Default) {
-                ArtifactPage(
-                    page.favorites.map { favorite ->
-                        val saved = parseArtifactTimestamp(favorite.createdAt)
-                        val item = favorite.artifact?.toItem()
-                        if (item != null && item.id != favorite.artifactId)
-                            throw ApiFailure.IncompatibleResponse()
-                        item?.copy(favoritedAt = saved, isOwner = null)
-                            ?: unavailableFavorite(favorite.artifactId, saved)
-                    },
-                    page.nextCursor,
-                )
-            }
-        }
         return withContext(Dispatchers.Default) { directory.page(query, cursor, limit) }
-    }
-
-    internal suspend fun favoriteStatus(ids: List<String>): Map<String, Boolean> {
-        localFavorites?.let { times ->
-            return ids.associateWith { it in times }
-        }
-        return transport
-            .read(service) { artifactFavoriteStatus(it, ids.joinToString(",")) }
-            .favorites
     }
 
     internal suspend fun resolveFavorite(url: String) =
@@ -466,11 +424,12 @@ class ArtifactService(
                 transport.write(service) { unfavoriteArtifact(it, id) }.artifactId
             }
         if (confirmed != id) throw ApiFailure.IncompatibleResponse()
-        if (localFavorites != null) favoriteWrites.tryEmit(Unit)
+        directoryWrites.tryEmit(Unit)
     }
 
     internal suspend fun delete(id: String) {
         transport.write(service) { deleteArtifact(it, id) }
+        directoryWrites.tryEmit(Unit)
     }
 
     internal suspend fun favoriteInfo(id: String): ArtifactInfo =
@@ -1398,9 +1357,6 @@ fun fileArtifactKind(contentType: String, filename: String): ArtifactKind {
         else -> ArtifactKind.File
     }
 }
-
-internal fun unavailableFavorite(id: String, saved: Long) =
-    ArtifactItem(id, "", ArtifactKind.Unavailable, null, favoritedAt = saved)
 
 internal fun ArtifactCatalogArtifactsItem.toItem(): ArtifactItem =
     when (this) {
