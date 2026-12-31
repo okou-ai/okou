@@ -34,6 +34,7 @@ while IFS= read -r -d '' path; do
       .github/workflows/android.yml | .github/workflows/android-node.yml | .github/workflows/android-release-apk.yml | \
       .github/scripts/artifacts/*okou-android-apk.sh | .github/scripts/artifacts/*okou-android-aab.sh | \
       .github/scripts/download-verified.sh | .github/scripts/r2_cache_core.py | \
+      .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py | \
       .github/scripts/checks/changed-base-ref.sh | .github/scripts/checks/android_launcher.py | \
       ios/Okou/Resources/Fonts/* | turbo/packages/api-contracts/src/validators/fixtures/*)
       needed=true

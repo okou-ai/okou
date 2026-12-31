@@ -57,18 +57,19 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.ChatExternalLinkCopy,
+    FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.UsageSubscriptionTokens,
-    FeatureSwitchKey.UnifiedBuildHome,
     FeatureSwitchKey.SessionRestore,
-    FeatureSwitchKey.KeepPanelOnNavigation,
-    FeatureSwitchKey.WorkspacePanelToggle,
+    FeatureSwitchKey.WorkflowAsSkills,
+    FeatureSwitchKey.WorkspaceMode,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
+    FeatureSwitchKey.RemoteDeviceLocalSync,
+    FeatureSwitchKey.ArtifactLocalSync,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ImageModelGuidance,
@@ -94,16 +95,13 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
+    [FeatureSwitchKey.GeminiAntigravity, "released"],
+    [FeatureSwitchKey.UnifiedBuildHome, "released"],
+    [FeatureSwitchKey.GooglePostmasterConnector, "released"],
+    [FeatureSwitchKey.ImagePreviewMode, "released"],
+    [FeatureSwitchKey.QwenImage35, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.ComposerImageCategories, "released"],
-    [FeatureSwitchKey.HolidayTemplates, "released"],
-    [FeatureSwitchKey.NewYear, "released"],
-    [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
-    [FeatureSwitchKey.PresentationColorThemes, "released"],
-    [FeatureSwitchKey.ChatForms, "released"],
-    [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
-    [FeatureSwitchKey.ComposerVoiceOnly, "released"],
-    [FeatureSwitchKey.AppStoreConnect, "released"],
+    [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -125,8 +123,8 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
+    FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.ChallengeTemplates,
-    FeatureSwitchKey.GooglePostmasterConnector,
   ])("keeps %s opt-in for all workspaces", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
@@ -134,18 +132,6 @@ describe("isFeatureEnabled", () => {
       expect(
         getAllFeatureStates({ orgId, overrides: { [key]: true } })[key],
       ).toBe(true);
-    }
-  });
-
-  it("keeps image preview modes off by default for other users, including staff", () => {
-    const key = FeatureSwitchKey.ImagePreviewMode;
-    for (const identity of [
-      {},
-      { userId: "external-user", orgId: "external-org" },
-      { userId: "staff-colleague", orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
-    ]) {
-      expect(isFeatureEnabled(key, identity)).toBe(false);
-      expect(getAllFeatureStates(identity)[key]).toBe(false);
     }
   });
 
@@ -364,15 +350,19 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
+    expect(metadata[FeatureSwitchKey.ChatForms].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
     );
-    expect(metadata[FeatureSwitchKey.DeveloperOnboarding].rolloutStage).toBe(
-      "released",
-    );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.ArtifactLocalSync].rolloutStage).toBe(
+      "beta",
+    );
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.DesktopWebChat].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.WorkflowAsSkills].rolloutStage).toBe(
+      "beta",
+    );
   });
 });
 

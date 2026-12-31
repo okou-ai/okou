@@ -7,7 +7,6 @@ import {
 } from "./computer-use-guidance";
 import {
   currentPermissionCallbackThread,
-  finalizePermissionActionUrl,
   permissionActionUrl,
 } from "./permission-action-url";
 import {
@@ -124,12 +123,10 @@ async function outputPermissionRequestMessage(
   permission: string,
   callbackPrompt: string | undefined,
 ): Promise<void> {
-  const actionUrl = await permissionActionUrl("single");
-  actionUrl.searchParams.set("connectorSlug", connectorSlug);
-  actionUrl.searchParams.set("permission", permission);
-  actionUrl.searchParams.set("action", "allow");
-  const url = finalizePermissionActionUrl(actionUrl, callbackPrompt);
-
+  const url = await permissionActionUrl(
+    [{ connectorSlug, permission }],
+    callbackPrompt,
+  );
   printSensitivePermissionGuidance(connectorSlug, permission);
   console.log(
     `You can allow ${permissionDescription(permission)} for your connector access: [Manage ${label} permissions](${url})`,

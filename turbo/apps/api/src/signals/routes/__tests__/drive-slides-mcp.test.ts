@@ -1,3 +1,5 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import {
   mcpConnectorsContract,
   type ToolRequest,
@@ -17,6 +19,9 @@ import { createRouteMocks } from "./helpers/route-test";
 import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
+const actions = setupApp({ context, routes: chatActionsRoutes })(
+  chatActionsContract,
+);
 const slug = "google-workspace-drive-mcp";
 const slides = "google-workspace-slides-mcp";
 const docs = "google-workspace-docs-mcp";
@@ -329,7 +334,11 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
         actor.orgId,
         actor.orgRole,
       );
-      const authorize = async (requestId: string, provider: boolean) => {
+      const authorize = async (
+        requestId: string,
+        actionUrl: string,
+        provider: boolean,
+      ) => {
         const query = { requestId, threadId };
         const form = await accept(
           mcp.toolForm({ headers: member, query }),
@@ -338,19 +347,18 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
         if (!("token" in form.body)) {
           throw new Error("Missing pending Drive approval");
         }
-        const verified = provider
-          ? { answer }
-          : {
-              grant,
-              answer: {
-                action: "accept" as const,
-                content: { duration: "1h" },
-              },
-            };
+        const decision = provider
+          ? answer
+          : { action: "accept" as const, content: { duration: "1h" } };
         await accept(
-          mcp.answerToolForm({
+          actions.decide({
             headers: member,
-            body: { ...query, token: form.body.token, ...verified },
+            params: { actionId: new URL(actionUrl).pathname.slice(9) },
+            body: {
+              choice: "respond",
+              token: form.body.token,
+              answer: decision,
+            },
           }),
           [200],
         );
@@ -375,7 +383,11 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
       ) {
         throw new Error("Missing Okou grant");
       }
-      await authorize(permission.body.requestId, false);
+      await authorize(
+        permission.body.requestId,
+        permission.body.actionUrl,
+        false,
+      );
       const provider = await accept(
         mcp.tools({
           headers,
@@ -411,7 +423,7 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
         throw new Error("Missing Drive confirmation");
       }
       const confirmationId = provider.body.requestId;
-      await authorize(confirmationId, true);
+      await authorize(confirmationId, provider.body.actionUrl, true);
       const endpoint = "https://drivemcp.googleapis.com/mcp/v1";
       const firewall = createFirewallApi(context);
       const check = (ref: typeof upload, status: 200 | 403) => {
@@ -569,12 +581,14 @@ test.each(editorChanges)(
             toolName,
         );
         await accept(
-          mcp.answerToolForm({
+          actions.decide({
             headers: member,
+            params: {
+              actionId: new URL(pending.body.actionUrl).pathname.slice(9),
+            },
             body: {
-              ...query,
+              choice: "respond",
               token: form.body.token,
-              grant,
               answer: { action: "accept", content: { duration: "1h" } },
             },
           }),

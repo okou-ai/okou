@@ -1,9 +1,6 @@
 //! Ephemeral in-memory Ed25519 `iroh` identity and domain-separated signatures.
 
 use std::fmt;
-use std::fs;
-use std::io;
-use std::path::Path;
 use std::str::FromStr;
 
 use base64::Engine as _;
@@ -12,9 +9,6 @@ use iroh::{EndpointId, SecretKey, Signature};
 use serde::{Deserialize, Serialize};
 
 const ENDPOINT_PROOF_DOMAIN: &str = "okou-iroh-endpoint-proof-v3";
-
-/// Legacy plaintext key filename created by older Desktop/Standalone releases.
-pub(crate) const LEGACY_IDENTITY_FILE_NAME: &str = "iroh-identity.key";
 
 /// In-memory Ed25519 identity backing an `iroh::Endpoint`.
 #[derive(Clone)]
@@ -40,6 +34,7 @@ impl IrohIdentity {
             endpoint_proof: self.sign_endpoint_proof(installation_id, proof_timestamp),
             proof_timestamp,
             relay_urls: Vec::new(),
+            relay_status: None,
             direct_addrs: Vec::new(),
         }
     }
@@ -74,38 +69,6 @@ impl IrohIdentity {
     }
 }
 
-/// Best-effort startup cleanup for legacy plaintext `iroh-identity.key` files written by older
-/// Desktop and Standalone releases. Only regular files are removed (symlinks and directories are
-/// left untouched), missing files are ignored, and removal errors warn without blocking startup.
-/// Surface: Desktop and Standalone host upgrade. Removable once both minimum supported versions
-/// exclude key-writing releases and the upgrade window has elapsed (tracked in #60062).
-pub(crate) fn remove_legacy_file(path: &Path) {
-    let meta = match fs::symlink_metadata(path) {
-        Ok(meta) => meta,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return,
-        Err(err) => {
-            tracing::warn!(
-                path = %path.display(),
-                error = %err,
-                "Failed to inspect legacy iroh identity path"
-            );
-            return;
-        }
-    };
-    if !meta.file_type().is_file() {
-        return;
-    }
-    if let Err(err) = fs::remove_file(path)
-        && err.kind() != io::ErrorKind::NotFound
-    {
-        tracing::warn!(
-            path = %path.display(),
-            error = %err,
-            "Failed to remove legacy iroh identity file"
-        );
-    }
-}
-
 /// Transport registration payload sent to Okou API on host register/state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -117,8 +80,17 @@ pub struct IrohTransportRegistration {
     pub proof_timestamp: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relay_urls: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay_status: Option<RelayStatus>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub direct_addrs: Vec<String>,
+}
+
+/// A sandbox snapshot. A null index means no advertised relay was connected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayStatus {
+    pub connected_index: Option<usize>,
 }
 
 /// Canonical message for host endpoint proof-of-possession.
@@ -162,44 +134,6 @@ mod tests {
         assert_ne!(first.endpoint_id(), second.endpoint_id());
         assert_eq!(first.endpoint_id_hex().len(), 64);
         assert_eq!(second.endpoint_id_hex().len(), 64);
-    }
-
-    #[test]
-    fn remove_legacy_file_deletes_regular_file_and_ignores_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        let key = dir.path().join(LEGACY_IDENTITY_FILE_NAME);
-        remove_legacy_file(&key);
-        fs::write(&key, b"legacy-plaintext-seed").unwrap();
-        assert!(key.exists());
-
-        remove_legacy_file(&key);
-        assert!(!key.exists());
-    }
-
-    #[test]
-    fn remove_legacy_file_preserves_directory_and_symlink() {
-        let dir = tempfile::tempdir().unwrap();
-        let nested_dir = dir.path().join("dir-as-key");
-        fs::create_dir(&nested_dir).unwrap();
-        remove_legacy_file(&nested_dir);
-        assert!(nested_dir.is_dir());
-
-        #[cfg(unix)]
-        {
-            let target = dir.path().join("target.txt");
-            fs::write(&target, b"keep-me").unwrap();
-            let link = dir.path().join(LEGACY_IDENTITY_FILE_NAME);
-            std::os::unix::fs::symlink(&target, &link).unwrap();
-
-            remove_legacy_file(&link);
-            assert!(
-                fs::symlink_metadata(&link)
-                    .unwrap()
-                    .file_type()
-                    .is_symlink()
-            );
-            assert_eq!(fs::read(&target).unwrap(), b"keep-me");
-        }
     }
 
     #[test]

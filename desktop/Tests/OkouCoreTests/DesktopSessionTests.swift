@@ -157,6 +157,27 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  func testChatResumesOnlyTheLastVerifiedNativeSessionAndWorkspace() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let owner = try XCTUnwrap(signedInSnapshot().identity)
+    let preferences = try Preferences(directory: directory)
+    XCTAssertFalse(preferences.canResumeChat(for: owner))
+    try preferences.setChatSession(owner)
+
+    let reopened = try Preferences(directory: directory)
+    XCTAssertTrue(reopened.canResumeChat(for: owner))
+    for other in [
+      DesktopSessionIdentity(userId: "user_b", sessionId: "session_a", organizationId: "org_a"),
+      DesktopSessionIdentity(userId: "user_a", sessionId: "session_b", organizationId: "org_a"),
+      DesktopSessionIdentity(userId: "user_a", sessionId: "session_a", organizationId: "org_b"),
+    ] {
+      XCTAssertFalse(reopened.canResumeChat(for: other))
+    }
+    try reopened.setChatSession(nil)
+    XCTAssertFalse(try Preferences(directory: directory).canResumeChat(for: owner))
+  }
+
   func testChatAccountRequestsRequireOneCurrentWorkspaceAndAnExplicitSwitchTarget() {
     let change = #"{"action":"switchWorkspace","currentOrgId":"org_A","organizationId":"org_B"}"#
     let request = DesktopChatRequest.parse(change)

@@ -241,12 +241,12 @@ export const closeLightboxWithDialogExit$ = command(
 );
 
 export const openLightboxInSplitView$ = command(
-  ({ set }, preview: AttachmentLightboxState, signal: AbortSignal) => {
+  async ({ set }, preview: AttachmentLightboxState, signal: AbortSignal) => {
     if (set(openArtifactSidebar$, preview)) {
-      if (preview.kind === "image") {
-        set(setImagePreviewMode$, "sidebar");
-      }
       set(closeLightboxWithDialogExit$, signal);
+      if (preview.kind === "image") {
+        await set(setImagePreviewMode$, "sidebar", signal);
+      }
     }
   },
 );
@@ -353,7 +353,12 @@ const openMessageLink$ = command(
 );
 
 export const openAttachmentLightbox$ = command(
-  async ({ set }, value: AttachmentOpenInput, signal: AbortSignal) => {
+  async (
+    { set },
+    value: AttachmentOpenInput,
+    rootSignal: AbortSignal,
+    signal: AbortSignal,
+  ) => {
     const input =
       value.kind === "image"
         ? {
@@ -370,15 +375,21 @@ export const openAttachmentLightbox$ = command(
           }
         : value;
     signal.throwIfAborted();
-    if (input.kind === "image" && input.imagePreviewMode) {
-      set(setImagePreviewMode$, input.imagePreviewMode);
-    }
+    // A new image or route can cancel this preview, but the member's
+    // choice must survive navigation and share one owner across views.
+    const saveMode =
+      input.kind === "image" && input.imagePreviewMode
+        ? set(setImagePreviewMode$, input.imagePreviewMode, rootSignal)
+        : undefined;
     const current = set(resetLink$, signal);
     if (input.splitViewAvailable === false || ("file" in input && input.file)) {
       set(openAttachmentDialog$, input);
     } else if (!set(openArtifactSidebar$, input)) {
-      await set(openMessageLink$, input, current);
+      await Promise.all([set(openMessageLink$, input, current), saveMode]);
+      signal.throwIfAborted();
+      return;
     }
+    await saveMode;
   },
 );
 

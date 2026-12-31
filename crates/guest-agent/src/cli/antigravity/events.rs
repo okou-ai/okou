@@ -277,6 +277,9 @@ pub(super) struct EventProjector<'a> {
     model: &'a str,
     session_id: Option<String>,
     output: Option<SessionOutputSender>,
+    agent_message_id: Option<String>,
+    /// An ID can arrive before its text. Wait for text before releasing a possible terminal error.
+    text_boundary_pending: bool,
     active_text: Option<ActiveText>,
     next_message_seq: u64,
     tools: HashMap<String, ToolState>,
@@ -300,6 +303,8 @@ impl<'a> EventProjector<'a> {
             model,
             session_id: None,
             output,
+            agent_message_id: None,
+            text_boundary_pending: false,
             active_text: None,
             next_message_seq: 0,
             tools: HashMap::new(),
@@ -358,8 +363,14 @@ impl<'a> EventProjector<'a> {
         let mut projected = ProjectedNotification::default();
         match kind {
             "agent_message_chunk" => {
+                if let Some(id) = update.get("messageId").and_then(Value::as_str)
+                    && self.agent_message_id.as_deref() != Some(id)
+                {
+                    self.text_boundary_pending = self.agent_message_id.is_some();
+                    self.agent_message_id = Some(id.to_owned());
+                }
                 if let Some(delta) = extract_text_chunk(update).filter(|text| !text.is_empty()) {
-                    projected.activity = self.project_text_delta(delta)?;
+                    projected = self.project_text_delta(delta)?;
                 }
             }
             "agent_thought_chunk"
@@ -524,6 +535,12 @@ impl<'a> EventProjector<'a> {
     }
 
     fn flush_active_text(&mut self) -> Option<Value> {
+        self.agent_message_id = None;
+        self.text_boundary_pending = false;
+        self.take_text_event()
+    }
+
+    fn take_text_event(&mut self) -> Option<Value> {
         let active = self.active_text.take()?;
         self.last_text = active.text.clone();
         let mut event = self.assistant_event(json!({"type": "text", "text": active.text}));
@@ -536,16 +553,26 @@ impl<'a> EventProjector<'a> {
         Some(event)
     }
 
-    fn project_text_delta(&mut self, delta: &str) -> Result<TurnActivity, AgentError> {
-        let current_len = self
-            .active_text
-            .as_ref()
-            .map_or(0, |a| a.text.len())
-            .saturating_add(self.pending_notice.text.len());
+    fn project_text_delta(&mut self, delta: &str) -> Result<ProjectedNotification, AgentError> {
+        // On error, shutdown still needs the previous text for flush_safe_text().
+        let current_len = if self.text_boundary_pending {
+            0
+        } else {
+            self.active_text
+                .as_ref()
+                .map_or(0, |a| a.text.len())
+                .saturating_add(self.pending_notice.text.len())
+        };
         if current_len.saturating_add(delta.len()) > ORDINARY_CLI_STDOUT_MAX_LINE_BYTES {
             return Err(AgentError::Execution(
                 "Antigravity response exceeded the guest message limit".into(),
             ));
+        }
+        let mut projected = ProjectedNotification::default();
+        if self.text_boundary_pending {
+            self.release_pending_notice();
+            projected.events.extend(self.take_text_event());
+            self.text_boundary_pending = false;
         }
         let mut buffer = std::mem::take(&mut self.pending_notice).text;
         let text = if buffer.is_empty() {
@@ -577,11 +604,12 @@ impl<'a> EventProjector<'a> {
             }
         }
         self.pending_notice = pending;
-        Ok(if self.pending_notice.failure.is_some() {
+        projected.activity = if self.pending_notice.failure.is_some() {
             TurnActivity::TerminalNotice
         } else {
             TurnActivity::Text
-        })
+        };
+        Ok(projected)
     }
 
     fn release_pending_notice(&mut self) {

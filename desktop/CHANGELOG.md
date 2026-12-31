@@ -1,5 +1,113 @@
 # Changelog
 
+## [1.70.6](https://github.com/okou-ai/okou/compare/desktop-v1.70.5...desktop-v1.70.6) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.70.5](https://github.com/okou-ai/okou/compare/desktop-v1.70.4...desktop-v1.70.5) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop:** run okou in a single electron application ([#61524](https://github.com/okou-ai/okou/issues/61524)) ([e3bc7a9](https://github.com/okou-ai/okou/commit/e3bc7a9619c6726d42ce0ed64fa5c7222effec24))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.70.4](https://github.com/okou-ai/okou/compare/desktop-v1.70.3...desktop-v1.70.4) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.70.3](https://github.com/okou-ai/okou/compare/desktop-v1.70.2...desktop-v1.70.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** remove the extra frame and tighten the mac workspace title bar ([#61509](https://github.com/okou-ai/okou/issues/61509)) ([c88e1f4](https://github.com/okou-ai/okou/commit/c88e1f433d5b8fdeb80ca1ce3c0a0f55050b5751))
+
+## [1.70.2](https://github.com/okou-ai/okou/compare/desktop-v1.70.1...desktop-v1.70.2) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop:** extract native services into a swift library ([#61454](https://github.com/okou-ai/okou/issues/61454)) ([0312b85](https://github.com/okou-ai/okou/commit/0312b8587e5bb6862862b692e746807a7772befa))
+
+## [1.70.1](https://github.com/okou-ai/okou/compare/desktop-v1.70.0...desktop-v1.70.1) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.70.0](https://github.com/okou-ai/okou/compare/desktop-v1.69.1...desktop-v1.70.0) (2026-12-30)
+
+
+### Features
+
+* **app:** customize keyboard shortcuts by installed desktop platform ([#61462](https://github.com/okou-ai/okou/issues/61462)) ([996c324](https://github.com/okou-ai/okou/commit/996c32476607f306c38cd0ac1267b3c997c6cb7f))
+
+
+### Bug Fixes
+
+* **desktop:** check for updates every 24 hours and place the reminder beside usage ([#61477](https://github.com/okou-ai/okou/issues/61477)) ([b3006eb](https://github.com/okou-ai/okou/commit/b3006ebf100138894273fadc8a7d3d452dccbe0f))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.69.1](https://github.com/okou-ai/okou/compare/desktop-v1.69.0...desktop-v1.69.1) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.69.0](https://github.com/okou-ai/okou/compare/desktop-v1.68.0...desktop-v1.69.0) (2026-12-30)
+
+
+### Features
+
+* **app:** keep workspace context on new chat and add desktop and pwa shortcuts ([#61429](https://github.com/okou-ai/okou/issues/61429)) ([a0d1aa8](https://github.com/okou-ai/okou/commit/a0d1aa87a98449d8d0bb690ddf15094633eabd16))
+* **desktop:** move Mac window buttons into the workspace sidebar ([#61405](https://github.com/okou-ai/okou/issues/61405)) ([fc5ecf4](https://github.com/okou-ai/okou/commit/fc5ecf4d867f028c4bee40df423401149a553dbe))
+
+
+### Bug Fixes
+
+* **app:** use cmd+k or ctrl+k for search in the workspace sidebar ([#61423](https://github.com/okou-ai/okou/issues/61423)) ([c7ceb79](https://github.com/okou-ai/okou/commit/c7ceb79539130570f9fd601417ed3a1989d70c3d))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.68.0](https://github.com/okou-ai/okou/compare/desktop-v1.67.4...desktop-v1.68.0) (2026-12-30)
+
+
+### Features
+
+* **desktop:** surface sign-up and offer local Mac setup during onboarding ([#61394](https://github.com/okou-ai/okou/issues/61394)) ([637016e](https://github.com/okou-ai/okou/commit/637016e149d607402c783319aaa9aefc3a441719))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.67.4](https://github.com/okou-ai/okou/compare/desktop-v1.67.3...desktop-v1.67.4) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** retire blocking chat confirmations ([#61343](https://github.com/okou-ai/okou/issues/61343)) ([08fd6d9](https://github.com/okou-ai/okou/commit/08fd6d980d8d08dc37f7f19060cad3b0dfbe3aef))
+* **desktop:** reuse google sign-in from the default browser on mac ([#61345](https://github.com/okou-ai/okou/issues/61345)) ([d7433b8](https://github.com/okou-ai/okou/commit/d7433b8570b67f445aa288be8c30467aced3eee6))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.67.3](https://github.com/okou-ai/okou/compare/desktop-v1.67.2...desktop-v1.67.3) (2026-12-30)
 
 

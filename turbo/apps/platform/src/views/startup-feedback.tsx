@@ -1,9 +1,9 @@
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import { onboardingStatusContract } from "@okouai/api-contracts/client/onboarding";
 import { userPreferencesContract } from "@okouai/api-contracts/client/user-preferences";
-import { Button } from "@okouai/ui";
+import { RefreshButton } from "./components/refresh-button.tsx";
 import { useLoadable, useSet } from "ccstate-react";
-import { AlertCircle, RotateCw } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -12,8 +12,10 @@ import {
 } from "../lib/network-error.ts";
 import { platformStaticAssetUrl } from "../lib/static-assets.ts";
 import { hideAppSkeletonOnContentReadyRef$ } from "../signals/app-skeleton.ts";
-import { retryStartup$, startup$ } from "../signals/bootstrap.ts";
+import { startup$ } from "../signals/bootstrap.ts";
 import { historyIndicators$ } from "../signals/chat-database/realtime.ts";
+import { realtimeStartup$ } from "../signals/realtime.ts";
+import { isAbortError } from "../signals/utils.ts";
 import { OkouLogomark } from "./components/okou-logomark.tsx";
 
 const reconnectImage = platformStaticAssetUrl(
@@ -28,24 +30,6 @@ function failedStartupRead(error: unknown) {
     (failure.operation === userPreferencesContract.get.path ||
       failure.operation === onboardingStatusContract.getStatus.path ||
       failure.operation === chatThreadsContract.indicators.path)
-  );
-}
-
-function RefreshButton({ fullPage = false }: { readonly fullPage?: boolean }) {
-  const { t } = useTranslation();
-  const refresh = useSet(retryStartup$);
-  return (
-    <Button
-      type="button"
-      onClick={refresh}
-      size={fullPage ? "lg" : "default"}
-      className={fullPage ? "mt-6 min-w-36" : undefined}
-    >
-      {fullPage && <RotateCw aria-hidden="true" />}
-      {t(($) => {
-        return $.global.sessionChanged.refresh;
-      })}
-    </Button>
   );
 }
 
@@ -104,12 +88,14 @@ export function StartupError({ fallback }: { readonly fallback?: ReactNode }) {
 export function WorkspaceLoadNotice() {
   const startup = useLoadable(startup$);
   const indicators = useLoadable(historyIndicators$);
+  const realtime = useLoadable(realtimeStartup$);
   const { t } = useTranslation();
   const failed =
     (startup.state === "hasError" && failedStartupRead(startup.error)) ||
     (indicators.state === "hasError" &&
       isNetworkRequestError(indicators.error));
-  if (!failed) {
+  const paused = realtime.state === "hasError" && !isAbortError(realtime.error);
+  if (!failed && !paused) {
     return null;
   }
   return (
@@ -123,9 +109,13 @@ export function WorkspaceLoadNotice() {
         className="shrink-0 text-destructive"
       />
       <span>
-        {t(($) => {
-          return $.global.errors.loadFailed;
-        })}
+        {failed
+          ? t(($) => {
+              return $.global.errors.loadFailed;
+            })
+          : t(($) => {
+              return $.agentContext.liveUpdatesPaused;
+            })}
       </span>
       <RefreshButton />
     </div>

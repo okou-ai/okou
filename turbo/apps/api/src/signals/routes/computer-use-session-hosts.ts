@@ -1,4 +1,5 @@
 import { nodeMemberVersions$ } from "../services/node-access-versions";
+import { number } from "zod";
 import {
   type IrohHostTransport,
   NODE_V3_PRESENCE,
@@ -667,6 +668,39 @@ const realtimeTokenHandlers = registrationHandlers(
   },
 );
 
+type DeviceHostHandler = Command<Promise<unknown>, [AbortSignal]>;
+
+// Pre-endpoint Desktop installations send one last stop while handling 426.
+// A generation cannot identify the current endpoint. Acknowledge the session
+// without touching host state. Remove once these installations have drained.
+const generationStopRoute = Object.freeze({
+  ...deviceNodeContract.unregister,
+  body: deviceNodeContract.unregister.body
+    .pick({ hostId: true })
+    .extend({ connectionGeneration: number().int().positive() }),
+});
+const generationStopBody$ = bodyResultOf(generationStopRoute);
+export const desktopGenerationStop: {
+  readonly body: typeof generationStopRoute.body;
+  readonly handler: DeviceHostHandler;
+} = Object.freeze({
+  body: generationStopRoute.body,
+  handler: hostRoute(
+    "session",
+    command(async ({ get }, _auth: HostRouteAuth, signal: AbortSignal) => {
+      const body = await get(generationStopBody$);
+      signal.throwIfAborted();
+      if (!body.ok) {
+        return body.response;
+      }
+      return {
+        status: 200 as const,
+        body: { ok: true as const, hostId: body.data.hostId },
+      };
+    }),
+  ),
+});
+
 const unregisterHandlers = registrationHandlers(
   pathParamsOf(contract.stop),
   bodyResultOf(contract.stop),
@@ -798,10 +832,7 @@ const syncPersonalSkills$ = createSyncSkillsHandler("personal");
 const syncWorkspaceSkillsRoute$ = createSyncSkillsHandler("workspace");
 
 export const deviceHostHandlers: Readonly<
-  Record<
-    keyof typeof deviceNodeContract,
-    Command<Promise<unknown>, [AbortSignal]>
-  >
+  Record<keyof typeof deviceNodeContract, DeviceHostHandler>
 > = {
   register: hostRoute("session-or-node", register$),
   state: stateHandlers.v3,

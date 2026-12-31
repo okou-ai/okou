@@ -1,3 +1,4 @@
+import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
 import {
   CipherSuite,
   DhkemP256HkdfSha256,
@@ -1819,7 +1820,7 @@ test("the desktop toolbar folds and restores the panel in view-only mode without
   await setupPage({
     context,
     path: `/?pnl_type=desktop&pnl_connectionId=${connectionId}`,
-    featureSwitches: { [FeatureSwitchKey.WorkspacePanelToggle]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   const input = await within(panel).findByLabelText("Remote input");
@@ -2028,6 +2029,52 @@ test("Mac Desktop only connects again on request when access returns", async () 
   expect(screen.queryByLabelText("Remote input")).toBeNull();
 });
 
+test("choosing a workspace preserves the open shell and sets the next terminal's folder", async () => {
+  const connectionId = crypto.randomUUID();
+  const local = { ...project("Docs"), connectionId, path: "/Users/dev/docs" };
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  const id = crypto.randomUUID();
+  arrangeDesktop({
+    ids: [id],
+    requests,
+    fs({ path }) {
+      if (path === "/v1/fs/git/status") {
+        return {
+          status: 200,
+          body: { branch: "docs-edit", oid: "abcd1234", files: [] },
+        };
+      }
+      return { status: 404, body: {} };
+    },
+  });
+  await projectEditor(context, [local], {
+    path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
+  });
+  await screen.findByLabelText("Terminal input");
+  await findFastControl("tab", "Build");
+  click(await findFastControl("tab", "Projects"));
+  click(await findFastControl("button", /Docs.*docs/u));
+  await screen.findByText("docs-edit");
+  click(await findFastControl("tab", "Terminal"));
+  const shell = await findFastControl("tab", "Build");
+  expect(shell).toHaveAttribute("aria-selected", "true");
+  expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(id);
+  fireEvent.input(await screen.findByLabelText("Terminal input"), {
+    target: { value: "pwd" },
+  });
+  await waitFor(() => {
+    expect(requests).toContainEqual({ type: "input", id, data: "pwd" });
+  });
+  click(shell);
+  click(await findFastControl("menuitem", "New terminal"));
+  await waitFor(() => {
+    expect(requests).toContainEqual({ type: "create", cwd: local.path });
+  });
+});
+
 test.each(["project", "chat", "Mac chat"])(
   "new terminals from the %s composer start in the bound folder",
   async (entry) => {
@@ -2145,6 +2192,9 @@ function catalogRelay(...connections: string[]) {
     },
     admit(ids: string[]) {
       accepted = ids;
+    },
+    disconnect() {
+      socket.close(1006);
     },
     pauseRenewal() {
       const hold = context.mocks.deferred<void>();
@@ -2271,16 +2321,13 @@ async function pairingPage(two = false, homeEnabled = true) {
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
   arrangeDesktop({ ids: [], requests: [], agent: true });
-  const user = { id: "catalog-owner", fullName: "Agent owner" };
   await setupPage({
-    auth: { user, session: { id: "first", token: "first" } },
     context,
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: homeEnabled },
   });
   return {
     relay,
-    user,
     id,
     peer: relay.computer(id),
     desk: other ? relay.computer(other) : undefined,
@@ -2345,34 +2392,6 @@ test("the device menu opens the selected Agent instance with the Home list off",
   expect(new URLSearchParams(location.search).get("pnl_agentRef")).toBe(
     instanceId,
   );
-});
-
-test("a renewed login by the same workspace member keeps this browser paired", async () => {
-  const { peer, relay, user } = await pairingPage();
-  await peer.pair("Build Mac");
-  await relay.home();
-  const resumed = relay.nextConnection();
-  const clerk = context.mocks.clerk();
-  act(() => {
-    clerk.user(user, { id: "new-login", token: "new" });
-    clerk.stateChanged();
-  });
-  await resumed;
-  const viewer = await peer.subscribe();
-  await viewer.update(1, {
-    kind: "snapshot",
-    sessions: [
-      {
-        instanceId: crypto.randomUUID(),
-        agent: "codex",
-        folderLabel: "web",
-        name: "one",
-        state: "working",
-      },
-    ],
-  });
-  const row = await findFastControl("button", /one.*Working/);
-  expect(row).toBeEnabled();
 });
 
 test("Retrying a computer leaves the other computer's live pairing controls usable", async () => {
@@ -2480,6 +2499,22 @@ test("Devices can retry a failed subscription renewal without pairing again", as
   expect(queryFastControl("menuitem", /Retry/)).toBeNull();
 });
 
+test("Devices detects a silent computer after reconnecting the Agent directory", async () => {
+  const { relay, peer } = await pairingPage();
+  await peer.pair("Build Mac");
+  relay.disconnect();
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
+  await relay.retry(await findFastControl("menuitem", /Retry.*Not synced/));
+  const viewer = await peer.subscribe();
+  await viewer.update(1, { kind: "snapshot", sessions: [] });
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
+  await findFastControl("menuitem", "Manage pairing");
+  mockNow(now() + 61_000, context.signal);
+  await expect(
+    findFastControl("menuitem", /Retry.*Not synced/),
+  ).resolves.toBeEnabled();
+});
+
 test("partial admission preserves the other browser pairing", async () => {
   const { relay, id, peer, desk } = await pairingPage(true);
   await peer.pair("Build Mac");
@@ -2514,11 +2549,7 @@ test("Devices manages pairing and a single computer never gets a separate home s
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
   arrangeDesktop({ ids: [], requests: [], agent: true });
-  await setupPage({
-    context,
-    path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-  });
+  await setupPage({ context, path: "/computers" });
   await peer.pair("Build Mac");
   peer.offline();
   click(await findFastControl("button", "Agent sessions · Build Mac"));
@@ -2568,11 +2599,7 @@ test("home merges computers, updates status and opens only the selected Agent in
   context.mocks.browser.visibilityState("visible");
   const requests: unknown[] = [];
   arrangeDesktop({ ids: [], requests, agent: true });
-  await setupPage({
-    context,
-    path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-  });
+  await setupPage({ context, path: "/computers" });
   await peer.pair("Build Mac");
   await desk.pair("Desk");
   await relay.home();
@@ -2716,8 +2743,7 @@ test.each([
         context,
         path: "/?pnl_type=" + type + "&pnl_connectionId=" + id,
         featureSwitches: {
-          [FeatureSwitchKey.KeepPanelOnNavigation]: true,
-          [FeatureSwitchKey.WorkspacePanelToggle]: true,
+          [FeatureSwitchKey.WorkspaceMode]: true,
         },
       });
       const popout = "Open in a new window";
@@ -2729,12 +2755,7 @@ test.each([
       click(await findFastControl("button", "Enter fullscreen"));
       const exit = await findFastControl("button", "More options");
       fireEvent.keyDown(exit, { key: "Escape" });
-      click(
-        await findFastControl(
-          "button",
-          "Keep panel open when switching chats or pages",
-        ),
-      );
+      click(await findFastControl("button", "Pin panel"));
       click(await findFastControl("button", "Toggle right panel"));
       expect(location.search).toContain("pnl_pinned=1");
       expect(location.search).toContain("pnl_collapsed=1");
@@ -3627,33 +3648,17 @@ test.each([
     "agent",
     "light",
     "deep-lagoon",
-    true,
     { backgroundColor: "#f4fbf9", color: "#183b37" },
   ],
   [
     "terminal",
     "dark",
     "cotton-sky",
-    true,
     { backgroundColor: "#252331", color: "#e1dcf3" },
   ],
-  [
-    "agent",
-    "dark",
-    "deep-lagoon",
-    false,
-    { backgroundColor: "#002b36", color: "#839496" },
-  ],
-  [
-    "terminal",
-    "light",
-    "cotton-sky",
-    false,
-    { backgroundColor: "#fdf6e3", color: "#657b83" },
-  ],
 ] as const)(
-  "the %s panel centers the unscaled %s %s canvas on matching margins (workspace colors: %s)",
-  async (tab, theme, colorTheme, enabled, { backgroundColor, color }) => {
+  "the %s panel centers the unscaled %s %s canvas on matching margins",
+  async (tab, theme, colorTheme, { backgroundColor, color }) => {
     context.mocks.data.userPreferences({ theme, colorTheme });
     const connectionId = crypto.randomUUID();
     const agent = tab === "agent";
@@ -3666,7 +3671,6 @@ test.each([
       path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}`,
       featureSwitches: {
         [FeatureSwitchKey.LocalCodingAgents]: false,
-        [FeatureSwitchKey.TerminalColorThemes]: enabled,
       },
     });
     const keyboard = await screen.findByLabelText("Terminal input");
@@ -3714,7 +3718,6 @@ test.each(["terminal", "agent"])(
       path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}&settings=preference`,
       featureSwitches: {
         [FeatureSwitchKey.LocalCodingAgents]: false,
-        [FeatureSwitchKey.TerminalColorThemes]: true,
       },
     });
     await screen.findByLabelText("Terminal input");
@@ -4029,6 +4032,37 @@ test("the standalone Agent requires host capability", async () => {
   expect(requests).toStrictEqual([]);
 });
 
+test.each(["Terminal", "Agent", "Desktop"])(
+  "opening %s in an unpinned device panel keeps it unpinned",
+  async (tab) => {
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId, false, true);
+    context.mocks.browser.matchMedia((query) => {
+      return query.includes("min-width");
+    });
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    context.mocks.browser.canvasRendering();
+    arrangeDesktop(
+      tab === "Desktop"
+        ? undefined
+        : { ids: [], requests: [], agent: tab === "Agent" },
+    );
+    await setupPage({
+      context,
+      path: `/?pnl_type=dashboard&pnl_connectionId=${connectionId}`,
+      featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+    });
+    click(await findFastControl("tab", tab));
+    const params = new URLSearchParams(location.search);
+    expect(params.get("pnl_type")).toBe(tab.toLowerCase());
+    expect(params.has("pnl_pinned")).toBeFalsy();
+    await expect(
+      findFastControl("button", "Pin panel"),
+    ).resolves.toHaveAttribute("aria-pressed", "false");
+  },
+);
+
 test("the terminal keeps its selected shell across pages until unpinned", async () => {
   const connectionId = crypto.randomUUID();
   const shell = crypto.randomUUID();
@@ -4042,30 +4076,43 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
   await setupPage({
     context,
     path: "/computers?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
-  click(await findFastControl("link", "Terminal"));
+  click(await findFastControl("button", "Build Mac"));
+  const label = "Pin panel";
+  click(await findFastControl("button", label));
+  click(await findFastControl("tab", "Terminal"));
   const input = await screen.findByLabelText("Terminal input");
-  const label = "Keep panel open when switching chats or pages";
   const pin = await findFastControl("button", label);
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  input.focus();
+  await userEvent.setup().keyboard("{Control>}{Alt>}s{/Alt}{/Control}");
   expect(pin).toHaveAttribute("aria-pressed", "true");
   await waitFor(() => {
     expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(
       shell,
     );
   });
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  await openWorkspaceChannels();
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
   click(await findFastControl("button", label));
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).has("pnl_pinned")).toBeFalsy();
-  click(await findFastControl("link", "Okou"));
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/");
-    expect(input).not.toBeInTheDocument();
+  const unpinned = location.search;
+  fireEvent.keyDown(document, {
+    key: "O",
+    code: "KeyO",
+    ctrlKey: true,
+    shiftKey: true,
   });
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/" + unpinned);
+  });
+  expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
+  await openWorkspaceChannels();
+  expect(location.search).toBe("?sb_type=devices");
+  expect(screen.queryByLabelText("Terminal input")).toBeNull();
 });
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {
@@ -4824,10 +4871,8 @@ test("desktop drop stages one named file and paste requires confirmation", async
   });
 });
 
-test("An authenticated desktop survives a token refresh but closes on session replacement", async () => {
+test("An authenticated desktop stays connected across a token refresh", async () => {
   context.mocks.browser.secureContext();
-  const sentry = context.mocks.sentry();
-  initSentry();
   const { ready, disconnected } = arrangeDesktop();
   const user = { id: "desktop-owner", fullName: "Desktop owner" };
   await setupPage({
@@ -4838,24 +4883,14 @@ test("An authenticated desktop survives a token refresh but closes on session re
   await (
     await ready
   )();
-  const desktop = await screen.findByRole("application");
+  await screen.findByRole("application");
   const clerk = context.mocks.clerk();
   act(() => {
     clerk.user(user, { id: "desktop-session", token: "renewed" });
     clerk.stateChanged();
   });
   expect(disconnected.size).toBe(0);
-  act(() => {
-    clerk.user(user, { id: "replacement-session", token: "new" });
-    clerk.stateChanged();
-  });
-  await waitFor(() => {
-    expect(disconnected.size).toBe(1);
-  });
-  await waitFor(() => {
-    expect(desktop).not.toBeInTheDocument();
-  });
-  expect(sentry.reports).toStrictEqual([]);
+  expect(screen.getByRole("application")).toBeInTheDocument();
 });
 
 test.each(["Interactive stream closed", "Invalid desktop packet"])(

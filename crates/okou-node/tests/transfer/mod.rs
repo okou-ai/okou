@@ -5,7 +5,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use okou_node::node::files::transfer::Outcome;
+use okou_node::node::files::transfer::tree::Direction::{Download, Upload};
 
 use super::*;
 
@@ -56,13 +56,7 @@ async fn with_file_grant(
         session.path_info().transport_path,
         if relay_only { "relay" } else { "direct" }
     );
-    assert!(
-        session
-            .welcome()
-            .fs_features
-            .iter()
-            .any(|f| f == "transfer")
-    );
+    assert!(session.welcome().fs_features.iter().any(|f| f == "tree"));
     let result = check(&session, &home).await;
     session.close();
     shutdown.cancel();
@@ -77,36 +71,47 @@ async fn round_trip(session: &IrohSession, dir: &Path) -> TestResult {
     let remote = "~/copy + 漢字%";
     let uploaded = dir.join("copy + 漢字%");
     let download = dir.join("download");
-    for size in [0, 17, 8 * 1024 * 1024] {
+    for size in [0u64, 17, 8 * 1024 * 1024] {
         let data: Vec<_> = (0..size).map(|i| (i % 251) as u8).collect();
         fs::write(&source, &data)?;
         let time = UNIX_EPOCH + Duration::new(1_728_000_000 + size, 123_456_789);
         fs::File::open(&source)?.set_modified(time)?;
-        assert_eq!(
-            session.upload_file(&source, remote).await?,
-            Outcome::Transferred(size)
-        );
+
+        let up = session.transfer_tree(Upload, &source, remote).await?;
+        assert_eq!((up.files, up.skipped, up.bytes), (1, 0, size));
         assert_eq!(fs::read(&uploaded)?, data);
         assert_eq!(uploaded.metadata()?.modified()?, time);
+
+        let repeat_up = session.transfer_tree(Upload, &source, remote).await?;
         assert_eq!(
-            session.upload_file(&source, remote).await?,
-            Outcome::Skipped
+            (repeat_up.files, repeat_up.skipped, repeat_up.bytes),
+            (1, 1, 0)
         );
-        assert_eq!(
-            session.download_file(remote, &download).await?,
-            Outcome::Transferred(size)
-        );
+
+        let down = session.transfer_tree(Download, &download, remote).await?;
+        assert_eq!((down.files, down.skipped, down.bytes), (1, 0, size));
         assert_eq!(fs::read(&download)?, data);
         assert_eq!(download.metadata()?.modified()?, time);
+
+        let repeat_down = session.transfer_tree(Download, &download, remote).await?;
         assert_eq!(
-            session.download_file(remote, &download).await?,
-            Outcome::Skipped
+            (repeat_down.files, repeat_down.skipped, repeat_down.bytes),
+            (1, 1, 0)
         );
     }
-    assert!(session.upload_file(dir, "~/extra").await.is_err());
-    assert!(session.upload_file(&source, "~").await.is_err());
-    assert!(session.upload_file(&source, "~/../extra").await.is_err());
-    assert!(session.download_file("~", &download).await.is_err());
+    assert!(session.transfer_tree(Upload, &source, "~").await.is_err());
+    assert!(
+        session
+            .transfer_tree(Upload, &source, "~/../extra")
+            .await
+            .is_err()
+    );
+    assert!(
+        session
+            .transfer_tree(Download, &download, "~")
+            .await
+            .is_err()
+    );
     assert_eq!(fs::read(&download)?, fs::read(&source)?);
     assert_eq!(fs::read_dir(dir)?.count(), 3);
     whole_second_edits(session, dir).await?;
@@ -122,8 +127,12 @@ async fn read_only_repeats(session: &IrohSession, dir: &Path) -> TestResult {
     fs::write(&source, b"original")?;
     fs::File::open(&source)?.set_modified(time)?;
     fs::set_permissions(&source, fs::Permissions::from_mode(0o444))?;
-    session.upload_file(&source, "~/immutable").await?;
-    session.download_file("~/source", &downloaded).await?;
+    session
+        .transfer_tree(Upload, &source, "~/immutable")
+        .await?;
+    session
+        .transfer_tree(Download, &downloaded, "~/source")
+        .await?;
     for target in [&uploaded, &downloaded] {
         assert!(target.metadata()?.permissions().readonly());
     }
@@ -131,17 +140,22 @@ async fn read_only_repeats(session: &IrohSession, dir: &Path) -> TestResult {
     // The receiver's access rules determine whether a repeat can be copied.
     fs::set_permissions(&source, fs::Permissions::from_mode(0o644))?;
     for result in [
-        session.upload_file(&source, "~/immutable").await,
-        session.download_file("~/source", &downloaded).await,
+        session.transfer_tree(Upload, &source, "~/immutable").await,
+        session
+            .transfer_tree(Download, &downloaded, "~/source")
+            .await,
     ] {
-        assert_eq!(result?, Outcome::Skipped);
+        let stats = result?;
+        assert_eq!((stats.files, stats.skipped, stats.bytes), (1, 1, 0));
     }
 
     fs::write(&source, b"modified")?;
     fs::File::open(&source)?.set_modified(time)?;
     for result in [
-        session.upload_file(&source, "~/immutable").await,
-        session.download_file("~/source", &downloaded).await,
+        session.transfer_tree(Upload, &source, "~/immutable").await,
+        session
+            .transfer_tree(Download, &downloaded, "~/source")
+            .await,
     ] {
         assert!(result.is_err_and(|err| err.to_string().contains("permission_denied")));
     }
@@ -158,34 +172,37 @@ async fn whole_second_edits(session: &IrohSession, dir: &Path) -> TestResult {
     let uploaded = dir.join("copy + 漢字%");
     let download = dir.join("download");
     let time = UNIX_EPOCH + Duration::from_secs(1_728_000_000);
-    for size in [4096, 4097, 256 * 1024 + 1] {
+    for size in [4096usize, 4097, 256 * 1024 + 1] {
         let mut bytes = vec![1; size];
-        let copied = Outcome::Transferred(size as u64);
         for path in [&source, &uploaded, &download] {
             fs::write(path, &bytes)?;
             fs::File::open(path)?.set_modified(time)?;
         }
-        let repeat = if size == 4096 {
-            Outcome::Transferred(4096)
-        } else {
-            Outcome::Skipped
-        };
         let inodes = (uploaded.metadata()?.ino(), download.metadata()?.ino());
-        assert_eq!(session.upload_file(&source, remote).await?, repeat);
-        assert_eq!(session.download_file(remote, &download).await?, repeat);
-        if repeat == Outcome::Skipped {
-            assert_eq!(
-                inodes,
-                (uploaded.metadata()?.ino(), download.metadata()?.ino())
-            );
+        let up_skip = session.transfer_tree(Upload, &source, remote).await?;
+        let down_skip = session.transfer_tree(Download, &download, remote).await?;
+        for stats in [up_skip, down_skip] {
+            assert_eq!((stats.files, stats.skipped, stats.bytes), (1, 1, 0));
+            assert_eq!(stats.comparison_batches, 1);
         }
+        assert_eq!(
+            inodes,
+            (uploaded.metadata()?.ino(), download.metadata()?.ino())
+        );
 
         // Keep size and mtime equal. The last byte can be in a second buffer.
         *bytes.last_mut().ok_or("Expected a nonempty test file")? = 2;
         fs::write(&source, &bytes)?;
         fs::File::open(&source)?.set_modified(time)?;
-        assert_eq!(session.upload_file(&source, remote).await?, copied);
-        assert_eq!(session.download_file(remote, &download).await?, copied);
+        let up_edit = session.transfer_tree(Upload, &source, remote).await?;
+        let down_edit = session.transfer_tree(Download, &download, remote).await?;
+        for stats in [up_edit, down_edit] {
+            assert_eq!(
+                (stats.files, stats.skipped, stats.bytes),
+                (1, 0, size as u64)
+            );
+            assert_eq!(stats.comparison_batches, 1);
+        }
         for path in [&uploaded, &download] {
             assert_eq!(fs::read(path)?, bytes);
             assert_eq!(path.metadata()?.modified()?, time);
@@ -210,8 +227,8 @@ async fn transfer_permissions(session: &IrohSession, dir: &Path) -> TestResult {
         .mode(0o777)
         .open(dir.join("reference"))?;
     let expected = reference.metadata()?.mode() & 0o777;
-    session.upload_file(&source, remote).await?;
-    session.download_file(remote, &downloaded).await?;
+    session.transfer_tree(Upload, &source, remote).await?;
+    session.transfer_tree(Download, &downloaded, remote).await?;
     for path in [&uploaded, &downloaded] {
         assert_eq!(path.metadata()?.mode() & 0o7777, expected);
     }
@@ -219,26 +236,16 @@ async fn transfer_permissions(session: &IrohSession, dir: &Path) -> TestResult {
     // Mode differences alone neither trigger payloads nor change existing access.
     fs::set_permissions(&uploaded, fs::Permissions::from_mode(0o640))?;
     fs::set_permissions(&downloaded, fs::Permissions::from_mode(0o750))?;
-    assert_eq!(
-        session.upload_file(&source, remote).await?,
-        Outcome::Skipped
-    );
-    assert_eq!(
-        session.download_file(remote, &downloaded).await?,
-        Outcome::Skipped
-    );
+    let up_skip = session.transfer_tree(Upload, &source, remote).await?;
+    let down_skip = session.transfer_tree(Download, &downloaded, remote).await?;
+    assert_eq!((up_skip.skipped, down_skip.skipped), (1, 1));
     assert_eq!(uploaded.metadata()?.mode() & 0o777, 0o640);
     assert_eq!(downloaded.metadata()?.mode() & 0o777, 0o750);
 
     fs::write(&source, b"changed")?;
-    assert_eq!(
-        session.upload_file(&source, remote).await?,
-        Outcome::Transferred(7)
-    );
-    assert_eq!(
-        session.download_file(remote, &downloaded).await?,
-        Outcome::Transferred(7)
-    );
+    let up = session.transfer_tree(Upload, &source, remote).await?;
+    let down = session.transfer_tree(Download, &downloaded, remote).await?;
+    assert_eq!((up.bytes, down.bytes), (7, 7));
     assert_eq!(uploaded.metadata()?.mode() & 0o777, 0o640);
     assert_eq!(downloaded.metadata()?.mode() & 0o777, 0o750);
     Ok(())
@@ -261,10 +268,8 @@ async fn whole_second_overwrite_does_not_require_read_access() -> TestResult {
             fs::File::open(path)?.set_modified(time)?;
         }
         fs::set_permissions(&target, fs::Permissions::from_mode(0o200))?;
-        assert_eq!(
-            session.upload_file(&source, "~/target").await?,
-            Outcome::Transferred(4097)
-        );
+        let stats = session.transfer_tree(Upload, &source, "~/target").await?;
+        assert_eq!((stats.files, stats.skipped, stats.bytes), (1, 0, 4097));
         assert_eq!(target.metadata()?.mode() & 0o777, 0o200);
         fs::set_permissions(&target, fs::Permissions::from_mode(0o600))?;
         assert_eq!(fs::read(target)?, fs::read(source)?);
@@ -309,8 +314,10 @@ async fn nonempty_sources_reporting_zero_length_cannot_clear_files() -> TestResu
         let download = home.join("download");
         fs::write(&upload, b"original")?;
         fs::write(&download, b"original")?;
-        let sent = session.upload_file(Path::new(source), "~/upload").await;
-        let received = session.download_file(source, &download).await;
+        let sent = session
+            .transfer_tree(Upload, Path::new(source), "~/upload")
+            .await;
+        let received = session.transfer_tree(Download, &download, source).await;
         for result in [sent, received] {
             assert!(result.unwrap_err().to_string().contains("unsupported"));
         }
@@ -330,14 +337,14 @@ async fn directory_addresses_cannot_become_file_destinations() -> TestResult {
         fs::write(&note, b"local")?;
         assert!(
             session
-                .download_file("~/source", &note.join("."))
+                .transfer_tree(Download, &note.join("."), "~/source")
                 .await
                 .is_err()
         );
         assert_eq!(fs::read(&note)?, b"local");
         assert!(
             session
-                .download_file("~/source", &home.join("missing/"))
+                .transfer_tree(Download, &home.join("missing/"), "~/source")
                 .await
                 .is_err()
         );
@@ -347,7 +354,7 @@ async fn directory_addresses_cannot_become_file_destinations() -> TestResult {
         fs::rename(home, &moved)?;
         assert!(
             session
-                .upload_file(&moved.join("source"), "~")
+                .transfer_tree(Upload, &moved.join("source"), "~")
                 .await
                 .is_err()
         );
@@ -368,7 +375,7 @@ async fn relayed_single_files() -> TestResult {
         .await
         .ok_or("missing relay counters")?
         .relayed_bytes;
-    assert!(bytes > 16 * 1024 * 1024);
+    assert!(bytes > 0);
     Ok(())
 }
 
@@ -391,30 +398,31 @@ async fn large_single_files() -> TestResult {
             for repeat in [false, true] {
                 let before = session.connection().stats();
                 let start = Instant::now();
-                let result = match direction {
+                let stats = match direction {
                     "upload" => {
                         session
-                            .upload_file(&source, target.to_str().ok_or("non-UTF-8 target")?)
+                            .transfer_tree(
+                                Upload,
+                                &source,
+                                target.to_str().ok_or("non-UTF-8 target")?,
+                            )
                             .await
                     }
-                    _ => session.download_file("~/sparse", &target).await,
+                    _ => session.transfer_tree(Download, &target, "~/sparse").await,
                 }?;
                 let elapsed = start.elapsed();
                 let after = session.connection().stats();
                 let bytes = (after.udp_tx.bytes - before.udp_tx.bytes)
                     + (after.udp_rx.bytes - before.udp_rx.bytes);
                 eprintln!(
-                    "{} {direction} {result:?} {elapsed:?}, {bytes} transport bytes",
+                    "{} {direction} {stats:?} {elapsed:?}, {bytes} transport bytes",
                     session.path_info().transport_path
                 );
-                assert_eq!(
-                    result,
-                    if repeat {
-                        Outcome::Skipped
-                    } else {
-                        Outcome::Transferred(SIZE)
-                    }
-                );
+                if repeat {
+                    assert_eq!((stats.skipped, stats.bytes), (1, 0));
+                } else {
+                    assert_eq!((stats.skipped, stats.bytes), (0, SIZE));
+                }
                 assert_eq!(target.metadata()?.len(), SIZE);
                 let mut tail = [0; 3];
                 fs::File::open(&target)?.read_exact_at(&mut tail, SIZE - 3)?;
@@ -427,5 +435,146 @@ async fn large_single_files() -> TestResult {
     let relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None).await?;
     with_file_grant(vec![relay.url()], measure).await?;
     relay.shutdown().await;
+    Ok(())
+}
+
+fn deterministic_incompressible(len: usize, seed: u8) -> Vec<u8> {
+    let mut out = vec![0u8; len];
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15 ^ u64::from(seed);
+    for b in &mut out {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        *b = (state >> 56) as u8;
+    }
+    out
+}
+
+async fn check_single_file_reuse(session: &IrohSession, home: &Path) -> TestResult {
+    let size = 2 * 1024 * 1024 + 333;
+    let base = deterministic_incompressible(size, 1);
+    let source = home.join("source.bin");
+    let remote = "~/uploaded.bin";
+    let uploaded = home.join("uploaded.bin");
+    let downloaded = home.join("downloaded.bin");
+    let t0 = UNIX_EPOCH + Duration::new(1_728_000_000, 100);
+
+    fs::write(&source, &base)?;
+    fs::File::open(&source)?.set_modified(t0)?;
+    let up0 = session.transfer_tree(Upload, &source, remote).await?;
+    assert_eq!(up0.bytes, size as u64);
+    let dn0 = session.transfer_tree(Download, &downloaded, remote).await?;
+    assert_eq!(dn0.bytes, size as u64);
+
+    let mut edit_4k = base.clone();
+    for b in edit_4k
+        .get_mut(1024 * 1024..1024 * 1024 + 4096)
+        .ok_or("missing edit slice")?
+    {
+        *b ^= 0x5a;
+    }
+    let mut prepend_1b = Vec::with_capacity(base.len() + 1);
+    prepend_1b.push(0x42);
+    prepend_1b.extend_from_slice(&base);
+    let mut append_4k = base.clone();
+    append_4k.extend_from_slice(&deterministic_incompressible(4096, 2));
+    let full_replace = deterministic_incompressible(size, 9);
+
+    for (idx, (label, data, expect_small)) in [
+        ("edit_4k", &edit_4k, true),
+        ("prepend_1b", &prepend_1b, true),
+        ("append_4k", &append_4k, true),
+        ("touch_mtime", &append_4k, true),
+        ("full_replace", &full_replace, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ts = UNIX_EPOCH + Duration::new(1_728_000_100 + idx as u64, 500 + idx as u32);
+        fs::write(&source, data)?;
+        fs::File::open(&source)?.set_modified(ts)?;
+
+        let up = session.transfer_tree(Upload, &source, remote).await?;
+        assert_eq!(up.bytes, data.len() as u64);
+        if expect_small {
+            assert!(
+                up.payload_bytes < 64 * 1024,
+                "{label} upload expected compact delta, sent {} payload bytes",
+                up.payload_bytes
+            );
+        }
+        assert_eq!(fs::read(&uploaded)?, *data);
+
+        let dn = session.transfer_tree(Download, &downloaded, remote).await?;
+        assert_eq!(dn.bytes, data.len() as u64);
+        if expect_small {
+            assert!(
+                dn.payload_bytes < 64 * 1024,
+                "{label} download expected compact delta, sent {} payload bytes",
+                dn.payload_bytes
+            );
+        }
+        assert_eq!(fs::read(&downloaded)?, *data);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn single_file_adaptive_block_reuse_reduces_wire_bytes_bidirectionally() -> TestResult {
+    with_file_grant(vec![], check_single_file_reuse).await
+}
+
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn relayed_single_file_adaptive_block_reuse() -> TestResult {
+    let relay =
+        LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Some(Vec::new())).await?;
+    with_file_grant(vec![relay.url()], async |session, home| {
+        let size = 2 * 1024 * 1024;
+        let base = deterministic_incompressible(size, 3);
+        let mut edited = base.clone();
+        for b in edited
+            .get_mut(512 * 1024..512 * 1024 + 4096)
+            .ok_or("missing edit slice")?
+        {
+            *b ^= 0xa5;
+        }
+        let source = home.join("source.bin");
+        let uploaded = home.join("uploaded.bin");
+        let downloaded = home.join("downloaded.bin");
+        let t0 = UNIX_EPOCH + Duration::new(1_728_000_000, 100);
+        let t1 = UNIX_EPOCH + Duration::new(1_728_000_010, 200);
+        // Seed destinations locally so relayed bytes measure only the modified transfers.
+        for path in [&uploaded, &downloaded] {
+            fs::write(path, &base)?;
+            fs::File::open(path)?.set_modified(t0)?;
+        }
+        fs::write(&source, &edited)?;
+        fs::File::open(&source)?.set_modified(t1)?;
+
+        let up = session
+            .transfer_tree(Upload, &source, "~/uploaded.bin")
+            .await?;
+        let dn = session
+            .transfer_tree(Download, &downloaded, "~/uploaded.bin")
+            .await?;
+        assert_eq!(up.bytes, size as u64);
+        assert_eq!(dn.bytes, size as u64);
+        assert!(up.payload_bytes < 64 * 1024);
+        assert!(dn.payload_bytes < 64 * 1024);
+        assert_eq!(fs::read(&uploaded)?, edited);
+        assert_eq!(fs::read(&downloaded)?, edited);
+        Ok(())
+    })
+    .await?;
+    let bytes = relay
+        .shutdown()
+        .await
+        .ok_or("missing relay counters")?
+        .relayed_bytes;
+    assert!(
+        bytes < 512 * 1024,
+        "expected compact relayed delta for two 2 MiB modified transfers, got {bytes} bytes"
+    );
     Ok(())
 }

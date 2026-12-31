@@ -1,6 +1,10 @@
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { sidebarRouter } from "../../signals/route.ts";
+import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
+import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
+import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { directoryFullscreen$ } from "../../signals/okou-page/workspace-directory-panel.ts";
 import { directoryPanel$ } from "../../signals/okou-page/workspace-directory.ts";
+import { WorkspaceConnectorPickerDialog } from "./workspace-connector-picker.tsx";
 import { WorkspaceSidebar } from "./workspace-sidebar.tsx";
 import { DirectoryPanel } from "./workspace-directory-panel.tsx";
 import { sidebarViewport } from "../../signals/remote-viewport.ts";
@@ -24,8 +28,7 @@ import {
   mailPanelTarget$,
 } from "../../signals/chat-page/mail-panel.ts";
 import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
-import { MailPanel, GitPanel, ThreadPanelSlot } from "./thread-panel.tsx";
-import { gitProjectId$ } from "../../signals/projects/project-git.ts";
+import { MailPanel, ThreadPanelSlot } from "./thread-panel.tsx";
 import { remotePanel$ } from "../../signals/remote-node.ts";
 import {
   panelStartOpen$,
@@ -43,6 +46,7 @@ import {
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
+import { ConnectorAccessManagementDialog } from "./components/settings/connector-access-management-dialog.tsx";
 import { ConnectorAccountDialogs } from "./connector-account-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
@@ -80,7 +84,10 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import { queuePanelOpen$ } from "../../signals/queue-page/queue-panel-state.ts";
 import { QueuePlanUpgradeDialog } from "../queue-page/queue-plan-upgrade-dialog.tsx";
 import { QueuePanel } from "../queue-page/queue-panel.tsx";
-import { isChatRoute } from "../../signals/okou-page/nav.ts";
+import {
+  isChatRoute,
+  macWorkspaceTitlebar$,
+} from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts";
 import { Link } from "../router/link.tsx";
@@ -111,7 +118,7 @@ import { MobileChatThreadMoreMenu } from "./chat-thread-header-actions.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { ChatResourcesButton } from "./chat-resources.tsx";
 import {
-  pwaChatListVisible$,
+  homeDirectory$,
   mobileChatViewport$,
 } from "../../signals/okou-page/pwa-navigation.ts";
 import {
@@ -120,7 +127,6 @@ import {
   PwaBottomNavigation,
 } from "./pwa-navigation.tsx";
 import { ChatThreadDialogs } from "./sidebar-threads.tsx";
-import { NotFoundPage } from "../not-found-page.tsx";
 import { ChatForwardDialogMount } from "./chat-feedback-selection.tsx";
 
 function ThreadComposerDialogs({ thread }: { thread: ChatPanelSignals }) {
@@ -379,12 +385,17 @@ export function Workspace({
   chat: boolean;
 }) {
   const panel = useWorkspacePanel();
-  const unified = useGet(workspaceSidebar$);
+  const sidebar = useGet(sidebarRouter.session$);
+  const unified = useGet(workspaceModeEnabled$);
   return (
     <PageLayout
       sidebar={
         unified ? (
-          <WorkspaceSidebar />
+          sidebar && (
+            <ViewLifetime value={sidebar.signal}>
+              <WorkspaceSidebar />
+            </ViewLifetime>
+          )
         ) : hasList ? (
           <ChatListColumn />
         ) : undefined
@@ -524,7 +535,7 @@ function usePanelImageFilename(dialog: boolean) {
   return ref?.kind === "image" ? ref.filename : undefined;
 }
 
-function useImageDialogPanel(panel: WorkspacePanel | undefined) {
+function useImageDialogPanel(panel: WorkspacePanel) {
   const dialog = useGet(imagePreviewMode$) === "dialog";
   const gallery = useGalleryPanel(dialog);
   const tools = useGet(toolPanel$);
@@ -544,7 +555,7 @@ function useImageDialogPanel(panel: WorkspacePanel | undefined) {
   if (gallery) {
     return gallery;
   }
-  if (!dialog || !panel?.open || !filename) {
+  if (!dialog || !panel.open || !filename) {
     return panel;
   }
   return imageDialogPanel(
@@ -566,7 +577,6 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const node = useGet(remotePanel$);
   const nodeFullscreen = useGet(sidebarViewport.active$);
-  const git = useGet(gitProjectId$);
   const close = useClosePanel(closeWorkspacePanel$);
 
   const chat = useGet(sideChatId$);
@@ -630,12 +640,6 @@ function useWorkspacePanel(): WorkspacePanel {
   if (chat) {
     return { open: true, content: <SideChatPanel /> };
   }
-  if (git) {
-    return {
-      open: true,
-      content: <GitPanel projectId={git} onClose={close} />,
-    };
-  }
   if (node) {
     return {
       open: true,
@@ -659,14 +663,16 @@ function PageLayout({
 }: {
   readonly children: ReactNode;
   readonly sidebar?: ReactNode;
-  readonly panel?: WorkspacePanel;
+  readonly panel: WorkspacePanel;
 }) {
   const pwaNavigation = useGet(mobileChatViewport$);
-  const chatListVisible = useGet(pwaChatListVisible$);
+  const homeDirectory = useGet(homeDirectory$);
   const workspacePanel = useImageDialogPanel(panel);
   const activeRoute = useGet(activeRoute$);
 
+  const titlebar = useGet(macWorkspaceTitlebar$);
   const agentChatPage = activeRoute === "home";
+  const unified = useGet(workspaceModeEnabled$);
 
   const workspaceHeader = (
     <>
@@ -674,7 +680,14 @@ function PageLayout({
       {activeRoute !== "chat" &&
         activeRoute !== "home" &&
         activeRoute !== "project" && (
-          <div className="shrink-0 empty:hidden [&_button]:mx-3 [&_button]:mt-2">
+          <div
+            className={cn(
+              "shrink-0 [&>div]:mt-2",
+              titlebar
+                ? "pl-[max(0.75rem,var(--mac-workspace-start,0px))] pr-3 group-data-[chat-list=collapsed]/workspace-sheet:min-h-12"
+                : "empty:hidden mac-window:pl-[var(--mac-workspace-start,0px)] [&>div]:mx-3",
+            )}
+          >
             <SidebarReveal />
           </div>
         )}
@@ -682,7 +695,7 @@ function PageLayout({
       <IosInstallModal />
       {pwaNavigation &&
         activeRoute !== "me" &&
-        !(agentChatPage && chatListVisible) && <MobileTopBar />}
+        !(agentChatPage && homeDirectory) && <MobileTopBar />}
     </>
   );
   // Keep the transcript mounted when rotation crosses the mobile breakpoint.
@@ -703,6 +716,7 @@ function PageLayout({
       sidebar={sidebar}
       panel={workspacePanel}
       header={workspaceHeader}
+      directoryRoot={unified && agentChatPage && homeDirectory}
       footer={workspaceFooter}
       pwaNavigation={pwaNavigation}
     >
@@ -711,9 +725,10 @@ function PageLayout({
   );
 }
 
-function AppLayoutInner({ children }: { children: ReactNode }) {
+export function AppLayout({ children }: { children: ReactNode }) {
+  const titlebar = useGet(macWorkspaceTitlebar$);
   const paletteColorTheme = useGet(paletteColorTheme$);
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(workspaceModeEnabled$);
   const route = useGet(activeRoute$);
   const shellRef = useSet(threadPanelLayoutRootRef$);
   const pwaNavigation = useGet(mobileChatViewport$);
@@ -724,6 +739,9 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       data-slot="app-shell"
       className={cn(
         "box-border flex h-full max-h-full min-h-full w-full overflow-hidden bg-background pb-0",
+        // Fill the root's padding box. Portals and fullscreen panels still
+        // need the native safe area to keep their controls clear.
+        titlebar && "absolute inset-0",
         // The workspace's ground is the whole rail, not a thin frame, so it
         // sits one stop below the sheet in either theme.
         "md:bg-workspace-ground",
@@ -735,6 +753,9 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
     >
       <ProjectDialogs />
       <ConnectorAccountDialogs />
+      <ConnectorAccessManagementDialog />
+      {unified && <RemoteSharingDialog />}
+      {unified && <WorkspaceConnectorPickerDialog />}
       {unified && route !== "connectors" && <CustomConnectorDirectoryDialogs />}
       <SettingsDialogMount />
       <PersonalSubscriptionDialogs />
@@ -760,22 +781,5 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       )}
       {children}
     </div>
-  );
-}
-
-function SidebarRouteGuard({ children }: { children: ReactNode }) {
-  const activeRoute = useGet(activeRoute$);
-  const pwaNavigation = useGet(mobileChatViewport$);
-
-  return activeRoute === "me" && !pwaNavigation ? <NotFoundPage /> : children;
-}
-
-export function AppLayout({ children }: { children: ReactNode }) {
-  // Route availability updates the guard while the shell keeps its element
-  // identity. Route-specific workspace and navigation own their subscriptions.
-  return (
-    <SidebarRouteGuard>
-      <AppLayoutInner>{children}</AppLayoutInner>
-    </SidebarRouteGuard>
   );
 }

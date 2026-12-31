@@ -1,3 +1,4 @@
+import { artifactSnapshots } from "@okouai/db/schema/artifact-event";
 import { projectSnapshots } from "@okouai/db/schema/project-snapshot";
 import { command } from "ccstate";
 import { createHash, randomUUID } from "node:crypto";
@@ -305,9 +306,13 @@ function metadataSnapshotGcPrefixes(now: Date) {
       "chat-thread-snapshots/v1/",
       "project-snapshots/v1/",
     );
-    return Math.floor(now.getTime() / (10 * 60 * 1000)) % 2 === 0
-      ? [prefix, project]
-      : [project, prefix];
+    const artifact = prefix.replace(
+      "chat-thread-snapshots/v1/",
+      "artifact-snapshots/v1/",
+    );
+    const groups = [prefix, project, artifact];
+    const offset = Math.floor(now.getTime() / (10 * 60 * 1000)) % groups.length;
+    return [...groups.slice(offset), ...groups.slice(0, offset)];
   });
 }
 
@@ -343,7 +348,13 @@ const findChatThreadSnapshotGarbage$ = command(
         db
           .select({ objectKey: projectSnapshots.objectKey })
           .from(projectSnapshots)
-          .where(inArray(projectSnapshots.objectKey, keys)),
+          .where(inArray(projectSnapshots.objectKey, keys))
+          .unionAll(
+            db
+              .select({ objectKey: artifactSnapshots.objectKey })
+              .from(artifactSnapshots)
+              .where(inArray(artifactSnapshots.objectKey, keys)),
+          ),
       ]);
     signal.throwIfAborted();
     const referenced = new Set(

@@ -184,8 +184,6 @@ struct Registered {
     run_id: Uuid,
     subject: String,
     v3_channel: String,
-    #[serde(default)]
-    relay_on_demand: bool,
     #[serde(flatten)]
     keys: PublicKeySet,
     iroh_relays: Vec<String>,
@@ -330,12 +328,6 @@ impl Host for ThreadHost {
     ) -> Result<host_runtime::Registration<String>, HostFailure> {
         let services = &self.node.services;
         let registered = self.node.write_transport("register", transport).await?;
-        // New sandboxes can register with an API that issues tickets without waking
-        // the host. Remove eager binding and the serde default once those APIs have
-        // drained and are no longer supported rollback targets.
-        if !registered.relay_on_demand {
-            self.relay_requested.notify_one();
-        }
         let thread_id = services.dispatch.chat_thread_id;
         let ctx = NodeContext::new(NodeContextOptions {
             kind: NodeKind::Sandbox,
@@ -428,7 +420,7 @@ impl Host for ThreadHost {
     async fn drain(&self) {
         self.node.services.stopped.cancel();
     }
-    async fn unregister(&self, _: Option<&String>, failure: Option<&HostFailure>) {
+    async fn unregister(&self, _: Option<&String>, failure: Option<&mut HostFailure>) {
         // A slow API must not delay the safe diagnostic sent to the Guest.
         let report = async {
             if let Some(error) = failure {

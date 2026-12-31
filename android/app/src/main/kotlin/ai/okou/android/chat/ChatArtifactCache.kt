@@ -9,13 +9,16 @@ import ai.okou.android.artifacts.ConfirmedRelatedChats
 import ai.okou.android.artifacts.ConfirmedWorkflowResources
 
 internal class ChatArtifactCache(private val lease: ChatCacheStore.Lease) : ArtifactCatalogCache {
-    override suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? =
-        lease.readArtifactCatalog(threadId) { catalog, rows ->
-            val items = rows.map {
+    override suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? {
+        val catalog =
+            lease.readArtifactCatalog(threadId) {
                 ArtifactItem(it.id, it.title, ArtifactKind.valueOf(it.kind), it.createdAt)
-            }
-            ConfirmedArtifactCatalog(ArtifactPage(items, catalog.nextCursor), catalog.confirmedAt)
-        }
+            } ?: return null
+        return ConfirmedArtifactCatalog(
+            ArtifactPage(catalog.items, catalog.nextCursor),
+            catalog.confirmedAt,
+        )
+    }
 
     override suspend fun saveArtifactCatalog(
         threadId: String,
@@ -24,23 +27,16 @@ internal class ChatArtifactCache(private val lease: ChatCacheStore.Lease) : Arti
     ) {
         lease.writeArtifactCatalog(
             threadId,
-            snapshot.confirmedAt,
-            snapshot.page.nextCursor,
+            CachedArtifactCatalog(
+                snapshot.page.items,
+                snapshot.page.nextCursor,
+                snapshot.confirmedAt,
+            ),
             appendedTo?.let {
                 ArtifactCatalogPrefix(it.confirmedAt, it.page.nextCursor, it.page.items.size)
             },
-        ) { scope, start ->
-            snapshot.page.items.drop(start).mapIndexed { index, item ->
-                ChatArtifactItemRecord(
-                    scope,
-                    threadId,
-                    start + index,
-                    item.id,
-                    item.title,
-                    item.kind.name,
-                    checkNotNull(item.createdAt),
-                )
-            }
+        ) { item ->
+            CachedArtifactItem(item.id, item.title, item.kind.name, checkNotNull(item.createdAt))
         }
     }
 

@@ -54,7 +54,13 @@ children. Compression and other publisher intermediates stay inside the
 transport-owned output tree, so cleanup also contains a forcibly retired publisher.
 
 Build inventory includes the complete `runner-binary-build/` module and production
-crate inputs by committed Git mode, path and blob identity. Materialized commands
+crate inputs by committed Git mode, path and blob identity (excluding test,
+benchmark, example directories and non-compiled `CHANGELOG.md` / `README.md`).
+`context.sh normalized-inventory`, `digest.sh`, `guest-cache.py`, and
+`build.sh materialize` share `runner-binary-build/stabilize-ci-versions.py` to
+normalize local Cargo workspace versions to `999.0.0` in CI so release-please
+bumps do not invalidate Runner, Guest, or compiler caches. Production release
+workflows continue compiling from real committed versions. Materialized commands
 must use those same paths. The SSH action exports this owner directory for recovery
 helpers; guarded SSH/SCP/SFTP operations remain single-shot. Lifecycle commands
 retain shared lock identities and cancellation/cleanup ownership.

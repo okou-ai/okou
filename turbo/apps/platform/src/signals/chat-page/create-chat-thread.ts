@@ -4,12 +4,7 @@ import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-thread-pane-state.ts";
-import { gmailTriggerLink } from "@okouai/api-contracts/validators/gmail-trigger";
-import { createGmailTriggerRegistry } from "./gmail-trigger.ts";
-import {
-  gmailAttachmentRequest,
-  isGmailRunFile,
-} from "@okouai/api-contracts/validators/gmail-attachments";
+import { isGmailRunFile } from "@okouai/api-contracts/validators/gmail-attachments";
 import { createAgentActivity } from "./run-activity.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import type { ChatOptionsSelection } from "@okouai/api-contracts/validators/chat-options";
@@ -43,13 +38,7 @@ import {
   createDraftSignals,
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
-import {
-  debounceCommand,
-  detach,
-  onDomEventFn,
-  Reason,
-  settle,
-} from "../utils.ts";
+import { debounceCommand, detach, onDomEventFn, Reason } from "../utils.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 import { createChatComposerLayoutOnRef } from "./chat-layout.ts";
 import { createChatRunUsageSignals } from "./chat-run-usage.ts";
@@ -133,7 +122,6 @@ import {
   type ArtifactCardSignalsRegistry,
 } from "./artifact-card-signals.ts";
 import { createAssistantErrorRecoverySignals } from "./assistant-error-recovery.ts";
-import { createBankingCardSignalsRegistry } from "./banking-action-block.ts";
 import { createBrowserSessionSignals } from "./browser-session-block.ts";
 
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
@@ -174,11 +162,7 @@ import type {
   UserMessageRenderDocument,
   UserMessageRenderPart,
 } from "./chat-event.ts";
-import type {
-  ChatForwardComposerState,
-  ChatForwardContext,
-  ChatForwardTarget,
-} from "./chat-forward.ts";
+import type { ChatForwardContext } from "./chat-forward.ts";
 import type {
   ChatPanelSignals,
   MessageListSignals,
@@ -206,39 +190,16 @@ import {
 import { createChatThreadSharingSignals } from "./chat-thread-sharing.ts";
 import { getChatThreadTitleParts } from "./chat-thread-title.ts";
 import { compareCreatedAt } from "./compare-created-at.ts";
-import { createBrowserAuthorizationCardSignalsRegistry } from "./browser-authorization-block.ts";
-import { createConnectorAccountActionCardSignalsRegistry } from "./connector-account-action-block.ts";
-import { createRemoteDeviceApprovalRegistry } from "./remote-device-approval-block.ts";
-import {
-  createThreadConnectorSignals,
-  type ThreadConnectorSignals,
-} from "./thread-connector-signals.ts";
-import { createIntegrationCardRegistry } from "./integration-action-block.ts";
-import { createConnectorCardSignalsRegistry } from "./connector-action-block.ts";
-import { createWalletCardSignalsRegistry } from "./wallet-action-block.ts";
-import {
-  createMailDraftCardSignalsRegistry,
-  type MailDraftCardSignalsRegistry,
-} from "./mail-draft.ts";
-import {
-  createMailDraftBatchCardSignalsRegistry,
-  type MailDraftBatchCardSignalsRegistry,
-} from "./mail-draft-batch.ts";
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
 import { createChatMediaGalleries } from "./chat-media-gallery.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
-import { embedMarkdownMailDrafts$ } from "./markdown-mail-drafts.ts";
+import { createChatActionRegistry } from "./chat-action.ts";
 import { runOptionsFromModelProviderSelection } from "./model-selection-request.ts";
 import {
   cardSlotUrl,
   classifyChatAttachment,
-  markdownMailDraftBatchLinks,
   type CardDescriptorBlock,
 } from "./parse-body-blocks.ts";
-import { createPermissionCardSignalsRegistry } from "./permission-card-signals.ts";
-import { createPermissionBatchCardSignalsRegistry } from "./permission-batch-signals.ts";
-import { createGmailAttachmentRegistry } from "./gmail-attachment.ts";
-import { createSubscriptionResetCardSignalsRegistry } from "./subscription-reset-block.ts";
 import { createPlanUpgradeCardSignalsRegistry } from "./plan-upgrade-block.ts";
 import { serverUnreadAt$ } from "./sidebar-unread-threads.ts";
 import {
@@ -829,10 +790,8 @@ function createEventSemanticSignals(
   const thinkingIndicatorsShown$ = computed(async (get): Promise<boolean> => {
     return (await get(thinkingIndicators$)) !== null;
   });
-  const runFinished$ = computed((get): Promise<boolean> => {
-    return Promise.resolve(
-      !get(runActive$) && runFinishedFromGroups(get(semanticGroups$)),
-    );
+  const runFinished$ = computed((get) => {
+    return !get(runActive$) && runFinishedFromGroups(get(semanticGroups$));
   });
   const donePhrase$ = computed((get): Promise<string> => {
     get(locale$);
@@ -867,36 +826,9 @@ function latestRunFinishFromRaw(
 }
 
 interface EventTreeRegistries {
-  readonly gmailTriggers: ReturnType<typeof createGmailTriggerRegistry>;
-  readonly gmailAttachments: ReturnType<typeof createGmailAttachmentRegistry>;
   readonly chatActionContext: ChatActionContext;
-  readonly subscriptionResetCardSignals: ReturnType<
-    typeof createSubscriptionResetCardSignalsRegistry
-  >;
+  readonly chatActions: ReturnType<typeof createChatActionRegistry>;
   readonly artifactCardSignals: ArtifactCardSignalsRegistry;
-  readonly threadConnectors: ThreadConnectorSignals;
-  readonly integrationCards: ReturnType<typeof createIntegrationCardRegistry>;
-  readonly connectorCardSignals: ReturnType<
-    typeof createConnectorCardSignalsRegistry
-  >;
-  readonly connectorAccountActionCardSignals: ReturnType<
-    typeof createConnectorAccountActionCardSignalsRegistry
-  >;
-  readonly remoteDeviceApprovalSignals: ReturnType<
-    typeof createRemoteDeviceApprovalRegistry
-  >;
-  readonly permissionCardSignals: ReturnType<
-    typeof createPermissionCardSignalsRegistry
-  >;
-  readonly permissionBatchCardSignals: ReturnType<
-    typeof createPermissionBatchCardSignalsRegistry
-  >;
-  readonly bankingCardSignals: ReturnType<
-    typeof createBankingCardSignalsRegistry
-  >;
-  readonly walletCardSignals: ReturnType<
-    typeof createWalletCardSignalsRegistry
-  >;
   readonly browserUserActionCardSignals: ReturnType<
     typeof createBrowserUserActionCardSignalsRegistry
   >;
@@ -906,14 +838,9 @@ interface EventTreeRegistries {
   readonly optionsActionCardSignals: ReturnType<
     typeof createOptionsActionCardSignalsRegistry
   >;
-  readonly browserAuthorizationCardSignals: ReturnType<
-    typeof createBrowserAuthorizationCardSignalsRegistry
-  >;
   readonly planUpgradeCardSignals: ReturnType<
     typeof createPlanUpgradeCardSignalsRegistry
   >;
-  readonly mailDraftCardSignals: MailDraftCardSignalsRegistry;
-  readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly browserSessionSignals: ReturnType<
     typeof createBrowserSessionSignals
   >;
@@ -935,62 +862,14 @@ function createCardRefRegistrar(cards: EventTreeRegistries) {
         refs.set(key, ref);
       };
       switch (kind) {
-        case "gmail-trigger": {
-          const { register$ } = cards.gmailTriggers;
-          return insert({ kind, signals: set(register$, descriptor) });
-        }
-        case "gmail-attachment": {
-          const signals = set(cards.gmailAttachments.register$, descriptor);
-          return insert({ kind, signals });
-        }
-        case "subscription-reset": {
-          const { register$ } = cards.subscriptionResetCardSignals;
-          return insert({ kind, signals: set(register$, descriptor) });
-        }
-        case "integration-action": {
-          const { register$ } = cards.integrationCards;
-          return insert({ kind, signals: set(register$, descriptor) });
-        }
-        case "connector-action": {
-          const { register$ } = cards.connectorCardSignals;
-          return insert({ kind, signals: set(register$, descriptor) });
-        }
-        case "connector-account-action": {
-          const { register$ } = cards.connectorAccountActionCardSignals;
-          return insert({ kind, signals: set(register$, descriptor) });
-        }
-        case "remote-device-approval": {
-          const { register$ } = cards.remoteDeviceApprovalSignals;
-          const signals = set(register$, descriptor);
-          return insert({ kind, signals });
-        }
-        case "permission-batch-action": {
+        case "chat-action": {
           return insert({
             kind,
-            originalUrl: descriptor.originalUrl,
-            signals: set(
-              cards.permissionBatchCardSignals.register$,
-              descriptor,
-            ),
-          });
-        }
-        case "permission-action": {
-          return insert({
-            kind,
-            signals: set(cards.permissionCardSignals.register$, descriptor),
+            signals: set(cards.chatActions.register$, descriptor),
           });
         }
         case "unavailable-action": {
           return insert({ kind });
-        }
-        case "browser-authorization": {
-          return insert({
-            kind,
-            signals: set(
-              cards.browserAuthorizationCardSignals.register$,
-              descriptor,
-            ),
-          });
         }
         case "plan-upgrade": {
           return insert({
@@ -998,28 +877,10 @@ function createCardRefRegistrar(cards: EventTreeRegistries) {
             signals: set(cards.planUpgradeCardSignals.register$, descriptor),
           });
         }
-        case "mail-draft": {
-          return insert({
-            kind,
-            signals: set(cards.mailDraftCardSignals.register$, descriptor),
-          });
-        }
         case "browser-session": {
           return insert({
             kind,
             signals: cards.browserSessionSignals,
-          });
-        }
-        case "banking-action": {
-          return insert({
-            kind,
-            signals: set(cards.bankingCardSignals.register$, descriptor),
-          });
-        }
-        case "wallet-action": {
-          return insert({
-            kind,
-            signals: set(cards.walletCardSignals.register$, descriptor),
           });
         }
         case "browser-user-action": {
@@ -1058,7 +919,6 @@ interface EventBodyIdentity {
   readonly streaming: boolean;
   readonly chatFormsEnabled: boolean;
   readonly mediaGalleryEnabled: boolean;
-  readonly gmailActionsEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
 
@@ -1082,19 +942,12 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.streaming === body.streaming &&
     entry.chatFormsEnabled === body.chatFormsEnabled &&
     entry.mediaGalleryEnabled === body.mediaGalleryEnabled &&
-    entry.gmailActionsEnabled === body.gmailActionsEnabled &&
     entry.htmlPreview === body.htmlPreview
   );
 }
 
 function createEventTreeParser(registries: EventTreeRegistries) {
-  const {
-    chatActionContext,
-    artifactCardSignals,
-    mailDraftCardSignals,
-    mailDraftBatch,
-    imageLoads,
-  } = registries;
+  const { chatActionContext, artifactCardSignals, imageLoads } = registries;
   const registerCardRef$ = createCardRefRegistrar(registries);
   const embedGalleries$ = createChatMediaGalleries(chatActionContext.threadId);
   return command(
@@ -1155,13 +1008,6 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         chatActionContext.threadId,
         plan.eventId,
       );
-      set(embedMarkdownMailDrafts$, tree, mailDraftCardSignals, {
-        registry: mailDraftBatch,
-        sourceLinks: markdownMailDraftBatchLinks(
-          plan.treeSource,
-          plan.body.streaming && !/\s$/u.test(plan.body.content),
-        ),
-      });
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
       });
@@ -1183,12 +1029,7 @@ function needsTreeFeatures(event: ChatEvent): boolean {
   const content = event.content;
   if (
     !content ||
-    !(
-      hasChatFormContent(event, content) ||
-      mayContainMedia(event, content) ||
-      content.includes("#gmail-trigger?") ||
-      content.includes("#gmail-attachment")
-    )
+    !(hasChatFormContent(event, content) || mayContainMedia(event, content))
   ) {
     return false;
   }
@@ -1219,28 +1060,9 @@ function hasChatFormContent(event: ChatEvent, content: string) {
   );
 }
 
-function allowsGmailAction(
-  threadId: string,
-  event: ChatEvent,
-  features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
-  content: string,
-) {
-  return (
-    features?.[FeatureSwitchKey.GoogleOAuthRemediation] === true &&
-    event.eventType === "output.message" &&
-    !(
-      content.includes("#gmail-attachment?") &&
-      content.includes("#gmail-trigger?")
-    ) &&
-    (gmailAttachmentRequest(content, threadId) !== null ||
-      gmailTriggerLink(content, threadId) !== null)
-  );
-}
-
 function eventBodyIdentity(
   event: ChatEvent,
   content: string,
-  threadId: string,
   features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
 ): EventBodyIdentity {
   const streaming = isTransientOutputMessage(event);
@@ -1257,8 +1079,6 @@ function eventBodyIdentity(
     mediaGalleryEnabled:
       features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
       mayContainMedia(event, content),
-    gmailActionsEnabled:
-      !streaming && allowsGmailAction(threadId, event, features, content),
     htmlPreview:
       event.eventType === "output.message" &&
       content.includes("html-preview") &&
@@ -1280,24 +1100,13 @@ function planEventTreeUpdates(
       continue;
     }
     const eventId = event.id;
-    const body = eventBodyIdentity(
-      event,
-      content,
-      chatActionContext.threadId,
-      features,
-    );
+    const body = eventBodyIdentity(event, content, features);
     const existing = current.get(eventId);
     const matchesExisting = sameEventBody(existing, body);
     if (matchesExisting && existing?.tree !== undefined) {
       continue;
     }
-    const plan = planChatEventBody(
-      body,
-      eventId,
-      body.gmailActionsEnabled
-        ? chatActionContext
-        : { threadId: chatActionContext.threadId },
-    );
+    const plan = planChatEventBody(body, eventId, chatActionContext);
     if (matchesExisting) {
       richPlans.push({
         eventId,
@@ -1477,17 +1286,10 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       signal.throwIfAborted();
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
+      set(registries.chatActions.subscribe$, signal);
       set(registries.artifactCardSignals.subscribe$, signal);
-      set(registries.threadConnectors.subscribe$, signal);
-      set(registries.integrationCards.subscribe$, signal);
-      set(registries.connectorAccountActionCardSignals.subscribe$, signal);
-      set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
-      set(registries.bankingCardSignals.subscribe$, signal);
       set(registries.elicitationActionCardSignals.subscribe$, signal);
       set(registries.browserUserActionCardSignals.subscribe$, signal);
-      set(registries.browserAuthorizationCardSignals.subscribe$, signal);
-      set(registries.walletCardSignals.subscribe$, signal);
-      set(registries.mailDraftBatch.subscribe$, signal);
     },
   );
 
@@ -1619,35 +1421,13 @@ function createPagedEventResources({
 }) {
   const { threadId } = chatActionContext;
   const artifactDetails = createMessageArtifactDetails(threadId);
-  const mailDraftCardSignals = createMailDraftCardSignalsRegistry(threadId);
-  const mailDraftBatch = createMailDraftBatchCardSignalsRegistry(
-    threadId,
-    mailDraftCardSignals,
-  );
   const browserSessionSignals = createBrowserSessionSignals(
     threadId,
     summaryOnly$,
   );
   const artifactCardSignals =
     createArtifactCardSignalsRegistry(artifactDetails);
-  const subscriptionResetCardSignals =
-    createSubscriptionResetCardSignalsRegistry();
   const receipts$ = createCardInputReceipts(chatEvents.chatEvents$);
-  const threadConnectors = createThreadConnectorSignals();
-  const connectorCardSignals = createConnectorCardSignalsRegistry(
-    threadConnectors,
-    receipts$,
-  );
-  const connectorAccountActionCardSignals =
-    createConnectorAccountActionCardSignalsRegistry(
-      threadConnectors,
-      receipts$,
-    );
-  const permissionCardSignals = createPermissionCardSignalsRegistry(receipts$);
-  const permissionBatchCardSignals =
-    createPermissionBatchCardSignalsRegistry(receipts$);
-  const bankingCardSignals = createBankingCardSignalsRegistry(receipts$);
-  const walletCardSignals = createWalletCardSignalsRegistry(chatActionContext);
   const browserUserActionCardSignals =
     createBrowserUserActionCardSignalsRegistry();
   const elicitationActionCardSignals =
@@ -1663,8 +1443,6 @@ function createPagedEventResources({
     selections$: optionsSelections$,
     prefillComposer$,
   });
-  const browserAuthorizationCardSignals =
-    createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
   const mermaidDiagrams = createMermaidDiagramRegistry(openDiagramLightbox$);
   const patchPreviews = createPatchPreviewRegistry();
@@ -1672,32 +1450,12 @@ function createPagedEventResources({
 
   const trees = createEventTreeSignals({
     chatActionContext,
-    gmailTriggers: createGmailTriggerRegistry(receipts$),
-    gmailAttachments: createGmailAttachmentRegistry(
-      receipts$,
-      threadConnectors,
-    ),
-    subscriptionResetCardSignals,
-    integrationCards: createIntegrationCardRegistry(
-      receipts$,
-      chatEvents.chatEvents$,
-    ),
+    chatActions: createChatActionRegistry(),
     artifactCardSignals,
-    threadConnectors,
-    connectorCardSignals,
-    connectorAccountActionCardSignals,
-    remoteDeviceApprovalSignals: createRemoteDeviceApprovalRegistry(receipts$),
-    permissionCardSignals,
-    permissionBatchCardSignals,
-    bankingCardSignals,
-    walletCardSignals,
     browserUserActionCardSignals,
     elicitationActionCardSignals,
     optionsActionCardSignals,
-    browserAuthorizationCardSignals,
     planUpgradeCardSignals,
-    mailDraftCardSignals,
-    mailDraftBatch,
     browserSessionSignals,
     mermaidDiagrams,
     patchPreviews,
@@ -2002,6 +1760,10 @@ function createChatEventPresentationLifecycle({
   >;
   readonly initialEventsReady$: State<boolean>;
 }) {
+  const request$ = state<Promise<void> | null>(null);
+  const initialEventsRequest$ = computed((get) => {
+    return get(request$);
+  });
   const setup$ = command(
     async ({ set }, signal: AbortSignal): Promise<void> => {
       set(
@@ -2013,25 +1775,22 @@ function createChatEventPresentationLifecycle({
       set(watchVisibility$, signal);
       set(subscribeEstimates$, signal);
       await set(syncVisibleEventTrees$, false, signal);
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const result = await settle(set(chatEvents.setup$, signal), signal);
-      if (!result.ok) {
-        set(initialEventsReady$, true);
-        throw result.error;
-      }
+      signal.throwIfAborted();
+      const setup = set(chatEvents.setup$, signal);
+      set(request$, setup);
+      await setup;
     },
   );
   const catchUp$ = command(
     async ({ set }, signal: AbortSignal): Promise<void> => {
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const result = await settle(set(chatEvents.catchUp$, signal), signal);
+      const catchUp = set(chatEvents.catchUp$, signal);
+      set(request$, catchUp);
+      await catchUp;
+      signal.throwIfAborted();
       set(initialEventsReady$, true);
-      if (!result.ok) {
-        throw result.error;
-      }
     },
   );
-  return { setup$, catchUp$ };
+  return { setup$, catchUp$, initialEventsRequest$ };
 }
 
 const EARLIER_GROUPS_LOAD_TOP_THRESHOLD_PX = 100;
@@ -2946,6 +2705,7 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
     transcriptPages: events.transcriptPages,
     visibleRunUsageSignals$: events.visibleRunUsageSignals$,
     initialEventsReady$: events.initialEventsReady$,
+    initialEventsRequest$: events.initialEventsRequest$,
     assistantErrorRecovery$: events.assistantErrorRecovery$,
     assistantErrorRecoveryEventId$: events.assistantErrorRecoveryEventId$,
     retryAssistantError$: events.retryAssistantError$,
@@ -3099,7 +2859,6 @@ function createThreadComposerSignalsWithContext(
  * Forks a passage into a new Chat with the default executor.
  */
 const createChatForwardComposerSignals: ChatForwardComposerFactory = (
-  target: ChatForwardTarget,
   forward: ChatForwardContext,
   onOptimisticSend: () => void,
   projectId?: string,
@@ -3109,16 +2868,14 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
     onOptimisticSend,
     projectId,
   );
-  const prepare$ = command(
-    ({ set }, signal: AbortSignal): ChatForwardComposerState => {
-      signal.throwIfAborted();
-      set(composer.setup$, signal);
-      if ("quote" in forward) {
-        set(composer.feedback.add$, forward);
-      }
-      return { target, composer };
-    },
-  );
+  const prepare$ = command(({ set }, signal: AbortSignal): ComposerSignals => {
+    signal.throwIfAborted();
+    set(composer.setup$, signal);
+    if ("quote" in forward) {
+      set(composer.feedback.add$, forward);
+    }
+    return composer;
+  });
   return { prepare$ };
 };
 
@@ -3201,7 +2958,6 @@ export function createChatPanelSignals(
   const messages = createChatThreadMessagePipeline({
     chatActionContext: {
       threadId,
-      gmailActionsEnabled: true,
     },
     chatEvents,
     activity,

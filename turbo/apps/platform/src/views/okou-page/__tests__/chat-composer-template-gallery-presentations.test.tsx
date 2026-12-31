@@ -26,7 +26,6 @@ import {
   presentationPart,
   serveDeck,
 } from "./template-submission-fixtures.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
 import { HttpResponse } from "msw";
 
@@ -52,7 +51,7 @@ test("closing the presentation tray removes its controls and sends the draft as 
   const { sent, editor } = await presentationDraft();
   await screen.findByLabelText("Slide count");
   click(await findAction("button", "All capabilities"));
-  await screen.findByRole("region", { name: "Find people" });
+  await screen.findByRole("region", { name: "Build" });
   expect(screen.queryByLabelText("Slide count")).toBeNull();
   expect(screen.queryByLabelText("Remove Presentation")).toBeNull();
   expect(editor).toHaveTextContent(/^Our launch$/);
@@ -151,9 +150,6 @@ test("color swatches open the existing preview without applying the template", a
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.PresentationColorThemes]: true,
-    },
   });
   const editor = await screen.findByLabelText("Message");
   click(await findAction("button", "Presentation"));
@@ -231,14 +227,10 @@ test("color swatches open the existing preview without applying the template", a
 
 test("confirmed presentation color theme persists across reload and is reused by direct template selection", async () => {
   serveDeck(context, "<section data-slide>Revenue</section>");
-  const featureSwitches = {
-    [FeatureSwitchKey.PresentationColorThemes]: true,
-  };
   await setupPage({
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches,
   });
   click(await findAction("button", "Presentation"));
   click(await findAction("button", "Color Play · " + deck.title));
@@ -255,7 +247,6 @@ test("confirmed presentation color theme persists across reload and is reused by
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches,
   });
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Build the annual review.");
@@ -282,47 +273,6 @@ test("confirmed presentation color theme persists across reload and is reused by
   click(await findAction("button", "Send"));
   const parts = (await sent.promise).userMessage?.parts;
   expect(parts).toContainEqual(presentationPart("color-system:ocean-deep"));
-});
-
-test("when presentationColorThemes is disabled, color swatches are hidden and confirmed theme does not mutate card cover or persist across reload", async () => {
-  serveDeck(context, "<section data-slide>Revenue</section>");
-  const featureSwitches = {
-    [FeatureSwitchKey.PresentationColorThemes]: false,
-  };
-  await setupPage({
-    context,
-    path: "/",
-    host: "app.okou.ai",
-    featureSwitches,
-  });
-  click(await findAction("button", "Presentation"));
-  const card = await findAction("button", deck.title);
-  expect(queryAction("button", "Color Play · " + deck.title)).toBeNull();
-  const initialCover = card.querySelector("img")?.getAttribute("src");
-
-  click(card);
-  const preview = await screen.findByRole("dialog");
-  click(await findAction("button", "Deep dive", preview));
-  click(getAction("button", "Use this template", preview));
-  await waitFor(() => {
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  expect(card.querySelector("img")?.getAttribute("src")).toBe(initialCover);
-
-  cleanup();
-  await setupPage({
-    context,
-    path: "/",
-    host: "app.okou.ai",
-    featureSwitches,
-  });
-  click(await findAction("button", "Presentation"));
-  click(await findAction("button", deck.title));
-  const reopened = await screen.findByRole("dialog");
-  await expect(
-    findAction("button", "Deep dive", reopened),
-  ).resolves.toHaveAttribute("aria-pressed", "false");
 });
 
 test("presentation tabs filter the available designs and keep import in All", async () => {

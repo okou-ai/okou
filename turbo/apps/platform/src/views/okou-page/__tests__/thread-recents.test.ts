@@ -15,6 +15,7 @@ import { project } from "./project-editor-fixtures.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import sidebarStyles from "./project-row-fixture.css?inline";
 
 const context = testContext();
 
@@ -107,6 +108,30 @@ test("thread-recents-002 Recents keeps its order on open and moves a newly finis
   expect(mainLinks()[0]?.pathname).toBe("/chats/" + roadmap.id);
 });
 
+test("thread-recents-010 The expanded heading and chats share the same row spacing", async () => {
+  context.mocks.data.userPreferences({ threadRecentsCollapsed: false });
+  await visitWorkspace(true);
+  const panel = screen.getByRole("region", { name: "Recents" });
+  const header = await findFastControl("button", "Recents", panel);
+  await findFastControl("link", /Launch notes/u, panel);
+  const sheet = document.createElement("style");
+  sheet.textContent = sidebarStyles;
+  document.head.append(sheet);
+  try {
+    for (const stack of [
+      header.parentElement!,
+      within(panel).getByRole("list"),
+    ]) {
+      const style = getComputedStyle(stack);
+      expect(style.display).toBe("flex");
+      expect(style.flexDirection).toBe("column");
+      expect(style.gap).toBe("0.25rem");
+    }
+  } finally {
+    sheet.remove();
+  }
+});
+
 function resizeHandle(panel: HTMLElement) {
   const seam = within(panel).getByRole("separator", { name: "Resize recents" });
   Object.defineProperties(seam, {
@@ -197,7 +222,7 @@ test("thread-recents-004 Collapsing Recents gives the virtual list more rows wit
   expect(within(panel).getByText("No recent chats")).toBeInTheDocument();
   const viewport = screen.getByLabelText("Chat threads");
   vi.spyOn(viewport, "clientHeight", "get").mockImplementation(() => {
-    return header.getAttribute("aria-expanded") === "true" ? 360 : 392;
+    return header.getAttribute("aria-expanded") === "true" ? 360 : 396;
   });
   viewport.scrollTop = 720;
   fireEvent.scroll(viewport);

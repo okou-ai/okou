@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.148.0](https://github.com/okou-ai/okou/compare/ios-v0.147.1...ios-v0.148.0) (2026-12-30)
+
+
+### Features
+
+* sync personal artifact lists across web, ios and android ([#61505](https://github.com/okou-ai/okou/issues/61505)) ([83eb526](https://github.com/okou-ai/okou/commit/83eb5260fae09f5cf79828e34debcd25bca24fa0))
+* unify chat approval requests across clients ([#61503](https://github.com/okou-ai/okou/issues/61503)) ([f296456](https://github.com/okou-ai/okou/commit/f296456cdace080f9b03033093639b647bd74c79))
+
+## [0.147.1](https://github.com/okou-ai/okou/compare/ios-v0.147.0...ios-v0.147.1) (2026-12-30)
+
+
+### Refactoring
+
+* retire nine fully rolled out feature switches ([#61433](https://github.com/okou-ai/okou/issues/61433)) ([7fbaef3](https://github.com/okou-ai/okou/commit/7fbaef3009b8f13a1f52335e321a19936b413709))
+
+## [0.147.0](https://github.com/okou-ai/okou/compare/ios-v0.146.0...ios-v0.147.0) (2026-12-30)
+
+
+### Features
+
+* **image:** replace qwen image 3 with qwen image 3.5 on fal ([#61445](https://github.com/okou-ai/okou/issues/61445)) ([450bdcc](https://github.com/okou-ai/okou/commit/450bdccfc660841f4a4b2be0884b4c9047a9ef7e))
+
+## [0.146.0](https://github.com/okou-ai/okou/compare/ios-v0.145.4...ios-v0.146.0) (2026-12-30)
+
+
+### Features
+
+* **app:** gate the client rename from workflows to skills ([#61451](https://github.com/okou-ai/okou/issues/61451)) ([8e36cb0](https://github.com/okou-ai/okou/commit/8e36cb04f6dd1d7f5770033d13fc060f240cae02))
+
+## [0.145.4](https://github.com/okou-ai/okou/compare/ios-v0.145.3...ios-v0.145.4) (2026-12-30)
+
+
+### CI
+
+* **ios:** keep trusted queue builds eligible as main advances ([#61431](https://github.com/okou-ai/okou/issues/61431)) ([f6f09f8](https://github.com/okou-ai/okou/commit/f6f09f83bfea3c38033e1f96857848c90033c4d6))
+
 ## [0.145.3](https://github.com/okou-ai/okou/compare/ios-v0.145.2...ios-v0.145.3) (2026-12-30)
 
 

@@ -4,6 +4,7 @@ import ai.okou.android.ConnectorAuthorizationReturnInbox
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.WorkspaceForYouResponses
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.InterruptibleRetryWait
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.readWithBoundedRetry
@@ -495,6 +496,7 @@ class SessionModel(
     // A launch belongs to this opening from the moment it is accepted, even while the
     // membership read is pending. Dismissing its error does not change the entry decision.
     private inner class InitialWorkspaceEntry : WorkspaceEntry {
+        val retryWait = InterruptibleRetryWait()
         var memberships: List<WorkspaceMembership>? = null
         var chat: Activation? = null
 
@@ -775,7 +777,12 @@ class SessionModel(
         private val authorized = { current(ticket, snapshot) }
         private val onFailure: (Exception) -> Unit = { businessFailure(ticket, snapshot, it) }
         private val responses = CompletableDeferred<ForYouResponses>()
-        private val preparation = workspacePreparation(ticket, snapshot)
+        private val preparation =
+            workspacePreparation(
+                ticket,
+                snapshot,
+                retryStartup = identity != null && checkingFrom == null && selection == null,
+            )
 
         fun start(verifiedAccess: VerifiedWorkspaceAccess?) {
             workspaceEntry = startup ?: selection
@@ -830,6 +837,7 @@ class SessionModel(
                                 prepared
                             },
                             onChanged = ::replaceAccess,
+                            onUnavailable = { responses.completeExceptionally(it) },
                         ) ?: return@launchOperation
                     if (
                         access.cached == null && verifiedAccess == null && access.membership != null
@@ -842,7 +850,7 @@ class SessionModel(
                 } catch (error: Exception) {
                     failed(error)
                 } finally {
-                    responses.cancel()
+                    if (!responses.isCompleted) responses.cancel()
                     local.close()
                 }
             }
@@ -875,7 +883,7 @@ class SessionModel(
                     identity,
                     launchMemberships,
                     cachedMembership,
-                )
+                ) ?: return
             val memberships = selected.memberships
             val role = selected.role
             if (checkingFrom != null) sessionSetup(session)?.creationDenied = false
@@ -900,7 +908,8 @@ class SessionModel(
             local.prepareList(scoped)
             val owner = createWorkspaceSession(scoped, ticket, snapshot)
             // Fresh selected permissions authorize the scoped list while metadata loads.
-            val organization = if (selected.hasPermissions) null else owner.organization()
+            val organization =
+                if (selected.hasPermissions) null else preparation.organization(owner) ?: return
             preparation.ensureCurrent()
             if (organization != null) authenticatedWebProfileStore?.observeRole(organization.role)
             val prepared = prepareModels(owner, scoped, role, local)
@@ -1047,7 +1056,6 @@ class SessionModel(
                             generation,
                             SessionStage.Unavailable,
                             cachedPreferences = state.cachedPreferences,
-                            opening = identity?.let { OpeningWorkspace.CheckingAccess(it) },
                             entryFailure =
                                 state.entryFailure?.takeIf { it == SessionEntryFailure.SignOut },
                             entryReadFailed = identity == null,
@@ -1197,6 +1205,7 @@ class SessionModel(
                 }
                 true
             },
+            retryWait = retryWait,
             read = {
                 requireCurrent(ticket, snapshot)
                 authentication.refresh(session)
@@ -1590,7 +1599,7 @@ class SessionModel(
         val realtime = opened.entries.realtime
         val updates =
             realtime.attach(
-                owner,
+                owner.realtime,
                 opened.chats,
                 opened.history,
                 opened.entries.warming,
@@ -1643,7 +1652,11 @@ class SessionModel(
             .collect { preferencesCache.save(opened.identity, it) }
     }
 
-    private fun workspacePreparation(ticket: Long, snapshot: AuthenticationState) =
+    private fun workspacePreparation(
+        ticket: Long,
+        snapshot: AuthenticationState,
+        retryStartup: Boolean = true,
+    ) =
         WorkspacePreparation(
             authentication,
             snapshot,
@@ -1652,17 +1665,20 @@ class SessionModel(
             onFailure = { error, retryable ->
                 if (!current(ticket, snapshot) || workspaceFailure(ticket, snapshot, error)) {
                     false
+                } else if (retryable) {
+                    true
                 } else {
                     setUiState(
                         mutable.value.copy(
                             stage = SessionStage.Unavailable,
-                            working = retryable,
-                            retrying = retryable,
+                            working = false,
+                            retrying = false,
                         ),
                     )
-                    retryable
+                    false
                 }
             },
+            retryStartup = retryStartup,
         )
 
     private fun sessionSetup(session: NativeSession): SessionWorkspaceSetupState? =
@@ -1839,8 +1855,7 @@ class SessionModel(
             return true
         }
         val accessRemoved =
-            error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.Http && error.status in setOf(403, 404)
+            error is ApiFailure.Unauthenticated || error.isConfirmedApiAccessDenial()
         if (!accessRemoved) return false
         val identity = snapshot.session?.workspaceIdentity()
         identity?.let(::discardFirstInputsAndInstructions)
@@ -1864,6 +1879,11 @@ class SessionModel(
         val state = mutable.value
         if (state.signingOut || state.checkingWorkspace) return
         val snapshot = checkNotNull(observed)
+        if (state.stage == SessionStage.Unavailable && state.entryReadFailed && state.retrying) {
+            if (state.entryFailure != null) setUiState(state.copy(entryFailure = null))
+            (workspaceEntry as? InitialWorkspaceEntry)?.retryWait?.advance()
+            return
+        }
         if (
             snapshot.session != null &&
                 (state.stage == SessionStage.ChooseWorkspace ||

@@ -1,3 +1,4 @@
+import { requestChatAction } from "../../../lib/api/domains/chat-actions";
 import { readManagementInput } from "../../../lib/management-input";
 import { readCustomConnectorIcon } from "../../../lib/custom-connector-icon";
 import { customConnectorMetadata } from "../management";
@@ -11,13 +12,12 @@ import { withErrorHandler } from "../../../lib/command/with-error-handler";
 import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
-  finalizeActionUrl,
+  resolveActionCallback,
 } from "../action-url";
 import {
   printCallbackTurnInstruction,
   printLinkInstruction,
 } from "../../shared/action-link-instruction";
-import { getPlatformOrigin } from "../../../lib/platform-url";
 import { createCustomConnectorDefinitionFileSchema } from "./definition";
 
 interface CreateOptions {
@@ -255,16 +255,18 @@ Notes
         options.icon !== undefined
           ? await readCustomConnectorIcon(options.icon)
           : definition.iconDataUrl;
-      const actionUrl = new URL("/connectors", await getPlatformOrigin());
-      // Validate the callback before creating a definition that needs connection.
-      const connectUrl = new URL(
-        finalizeActionUrl(actionUrl, options.callbackPrompt),
-      );
+      const callback = resolveActionCallback(options.callbackPrompt);
       const connector = await createCustomConnector({
         ...definition,
         iconDataUrl,
       });
-      connectUrl.pathname = `/connectors/${connector.slug}/connect`;
+      const connectUrl = await requestChatAction(
+        {
+          actionType: "connector.connect",
+          arguments: { connectorSlug: connector.slug },
+        },
+        callback?.prompt,
+      );
       printCreateResult(connector, options, connectUrl.toString());
     }),
   );

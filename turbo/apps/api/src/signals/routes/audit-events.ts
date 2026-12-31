@@ -39,7 +39,7 @@ import { queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { db$, type ReadonlyDb } from "../external/db";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
-import { ownedConnection } from "../services/remote-device-directory";
+import { ownedConnection } from "../services/remote-device-access";
 import type { RouteEntry } from "../route-entry";
 
 const grantDetailsSchema = auditDetailsSchema.required({ permissions: true });

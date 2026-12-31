@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
@@ -453,6 +453,171 @@ function enableClerkMcp() {
   );
   return reports;
 }
+
+describe("MCP browser navigation", () => {
+  const navigation = {
+    "sec-fetch-dest": "document",
+    accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  };
+
+  it.each(["true", "false"] as const)(
+    "redirects a document GET to the locale-neutral setup page (Clerk=%s)",
+    async (enabled) => {
+      mockEnv("MCP_CLERK_ENABLED", enabled);
+      configureMcp();
+      const response = await accept(
+        client.get({ extraHeaders: navigation }),
+        [302],
+      );
+      expect(response.headers.get("location")).toBe("https://www.okou.ai/mcp");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    },
+  );
+
+  it("keeps campaign attribution on the short link without forwarding arbitrary parameters", async () => {
+    const request = setupRawAppRequest({ context, routes: mcpServerRoutes });
+    const response = await request(
+      "https://okou.ai/mcp?utm_source=x&utm_campaign=okou_dev&code=private&next=https://example.org",
+      { headers: navigation },
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "https://www.okou.ai/mcp?utm_source=x&utm_campaign=okou_dev",
+    );
+  });
+
+  it.each([
+    { accept: "text/html" },
+    { accept: "text/event-stream" },
+    { ...navigation, accept: "text/html;q=0, */*" },
+    { ...navigation, accept: "text/html, text/event-stream" },
+    { ...navigation, "mcp-protocol-version": LEGACY_VERSION },
+    { ...navigation, "mcp-session-id": "session" },
+    { ...navigation, "last-event-id": "resume" },
+    { ...navigation, authorization: "Bearer invalid" },
+  ])(
+    "preserves the OAuth challenge for client GETs with %j",
+    async (extraHeaders) => {
+      enableClerkMcp();
+      configureMcp();
+      const response = await accept(client.get({ extraHeaders }), [401]);
+      expect(response.headers.get("www-authenticate")).toContain(
+        `resource_metadata="${METADATA_URL}"`,
+      );
+    },
+  );
+
+  it("keeps POST and DELETE behind OAuth even with document headers", async () => {
+    enableClerkMcp();
+    configureMcp();
+    const post = await accept(
+      client.request({ extraHeaders: navigation, body: {} }),
+      [401],
+    );
+    const remove = await accept(
+      client.delete({ extraHeaders: navigation }),
+      [401],
+    );
+    for (const response of [post, remove]) {
+      expect(response.headers.get("www-authenticate")).toContain(
+        `resource_metadata="${METADATA_URL}"`,
+      );
+    }
+  });
+});
+
+describe.each(["true", "false"] as const)(
+  "MCP resource routing (Clerk=%s)",
+  (enabled) => {
+    const api = "https://api.okou.ai";
+    const apex = "https://okou.ai";
+    const tools = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
+    function endpoint(baseUrl: string) {
+      return setupApp({ context, routes: mcpServerRoutes, baseUrl })(
+        mcpServerContract,
+      );
+    }
+    beforeEach(() => {
+      if (enabled === "true") {
+        enableClerkMcp();
+      } else {
+        mockEnv("MCP_CLERK_ENABLED", "false");
+      }
+    });
+
+    it.each([apex, api])(
+      "binds discovery, challenges and grants to %s",
+      async (origin) => {
+        const identity = await member();
+        mockEnv("MCP_RESOURCE_URL", api + "/mcp");
+        const mcp = endpoint(origin);
+        const metadata = await accept(mcp.metadata(), [200]);
+        expect(metadata.body).toMatchObject({
+          resource: origin + "/mcp",
+          authorization_servers: [ISSUER],
+        });
+        const list = (token?: string) => {
+          return mcp.request({
+            body: tools,
+            extraHeaders: legacyHeaders(token),
+          });
+        };
+        const challenge = await accept(list(), [401]);
+        expect(challenge.headers.get("www-authenticate")).toContain(
+          `resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+        );
+        const other = origin === apex ? api : apex;
+        const token = (host: string) => {
+          return accessToken(identity, { claims: { aud: host + "/mcp" } });
+        };
+        await accept(list(token(other)), [401]);
+        await accept(list(token(origin)), [200]);
+      },
+    );
+
+    it("requires a grant exclusively for the new origin even during legacy rollback", async () => {
+      const identity = await member();
+      mockEnv("MCP_RESOURCE_URL", api + "/mcp");
+      for (const aud of [undefined, [apex + "/mcp", api + "/mcp"]]) {
+        const token = accessToken(identity, { claims: { aud } });
+        const response = await endpoint(apex).request({
+          body: tools,
+          extraHeaders: legacyHeaders(token),
+        });
+        expect([401, 403]).toContain(response.status);
+      }
+    });
+
+    it("keeps device login on the API host for a grant issued to the short link", async () => {
+      const identity = await member();
+      mockEnv("MCP_RESOURCE_URL", api + "/mcp");
+      const token = accessToken(identity, {
+        claims: {
+          aud: apex + "/mcp",
+          scope: "user:org:read okou:remote:read okou:remote:connect",
+        },
+      });
+      const result = await createMcpWebApi(context, apex).call(
+        token,
+        "remote_enroll",
+      );
+      expect(result.structuredContent).toMatchObject({
+        status: "prepare",
+        login: expect.stringContaining("login --api-url 'https://api.okou.ai'"),
+      });
+    });
+
+    it("rejects an unlisted origin instead of trusting a forwarded host", async () => {
+      configureMcp();
+      mockEnv("MCP_RESOURCE_URL", api + "/mcp");
+      const mcp = endpoint("https://unlisted.example.org");
+      const extraHeaders = { "x-forwarded-host": "okou.ai" };
+      const discovery = await mcp.metadata({ extraHeaders });
+      const request = await mcp.request({ body: tools, extraHeaders });
+      expect([discovery.status, request.status]).toStrictEqual([421, 421]);
+    });
+  },
+);
 
 describe("Clerk MCP migration", () => {
   it("prepares login on the configured host API without installing before approval", async () => {

@@ -22,7 +22,9 @@ import { Link } from "../router/link.tsx";
 export function ArtifactCatalogRowActions({
   artifact,
   entry,
+  workspace = false,
 }: {
+  readonly workspace?: boolean;
   readonly artifact: ArtifactSummary;
   readonly entry: CatalogRow;
 }) {
@@ -53,6 +55,7 @@ export function ArtifactCatalogRowActions({
         />
       )}
       <ArtifactMoreMenu
+        origin={workspace ? "workspace" : "row"}
         target={canDelete ? artifact : undefined}
         onOpenChange={(open) => {
           if (open && fromFavorites) {
@@ -86,7 +89,9 @@ export function ArtifactCatalogRowActions({
                 pathname={ROUTES.chat}
                 options={{ pathParams: { threadId: sourceId } }}
                 beforeNavigate={() => {
-                  rememberScrollTarget(artifact.id);
+                  if (!workspace) {
+                    rememberScrollTarget(artifact.id);
+                  }
                 }}
               />
             }

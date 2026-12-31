@@ -21,7 +21,7 @@ internal class ConversationGmailAttachments(
             scope,
             enabled = { switches.value[GmailReviewSwitch] == true },
             authorize = { access ->
-                val signIn = authorization.authorizeGmailWithTimeout(access.reconnectId)
+                val signIn = authorization.authorizeGmail(access.reconnectId)
                 (signIn as? GmailSignIn.Connected)?.connectionId
             },
             onAccepted = onAccepted,

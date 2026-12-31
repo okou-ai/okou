@@ -1,3 +1,4 @@
+import { mockReview } from "./chat-action-fixture.ts";
 import {
   connectorAccountsContract,
   type ConnectorAccountConnection,
@@ -28,9 +29,7 @@ import {
 } from "./connector-page-test-helpers.ts";
 
 const context = testContext();
-const AGENT_ID = "c0000000-0000-4000-a000-000000000d01";
 const THREAD_ID = "b0000000-0000-4000-a000-000000000d01";
-const CALLBACK_PROMPT = "Gmail is ready. Summarize my unread mail.";
 
 type GrantKind =
   PublicConnectorCatalogStatusItem["authMethods"][number]["grantKind"];
@@ -117,13 +116,11 @@ function mockContinuation(): { prompt?: string; text?: string } {
   return continuation;
 }
 
-function authorizationPath(connectorSlug: string): string {
-  const query = new URLSearchParams({
-    agentId: AGENT_ID,
-    threadId: THREAD_ID,
-    callbackPrompt: CALLBACK_PROMPT,
+function authorizationPath(connectorSlug: ConnectorSlug): string {
+  return mockReview(context, {
+    actionType: "connector.connect",
+    arguments: { connectorSlug },
   });
-  return `/connectors/${connectorSlug}/authorize?${query.toString()}`;
 }
 
 /** The provider window the connection opens, and where it navigated. */
@@ -153,11 +150,11 @@ async function findEnabledButton(name: string): Promise<HTMLElement> {
   });
 }
 
-async function openAuthorization(connectorSlug: string): Promise<void> {
+async function openAuthorization(connectorSlug: ConnectorSlug): Promise<void> {
   await setupPage({ context, path: authorizationPath(connectorSlug) });
 }
 
-test("Authorize an agent to use an already connected connector", async () => {
+test("Opening an already connected account does not send a continuation", async () => {
   mockConnector(catalogItem("gmail", "Gmail", "auth-code"), [
     connectedAccount("gmail", "e0000000-0000-4000-a000-000000000d01", "oauth"),
   ]);
@@ -167,15 +164,8 @@ test("Authorize an agent to use an already connected connector", async () => {
     screen.findByText("Gmail connected"),
   ).resolves.toBeInTheDocument();
 
-  click(await findEnabledButton("Continue"));
-
-  await waitFor(() => {
-    expect(button("Continue")).toBeUndefined();
-  });
-  expect(continuation).toStrictEqual({
-    prompt: CALLBACK_PROMPT,
-    text: CALLBACK_PROMPT,
-  });
+  expect(button("Continue")).toBeUndefined();
+  expect(continuation).toStrictEqual({});
   expect(screen.getByText("Gmail connected")).toBeInTheDocument();
 });
 
@@ -248,34 +238,32 @@ test("Leave an agent unauthorized when OAuth progress is closed", async () => {
   expect(continuation.prompt).toBeUndefined();
 });
 
-test.each(["Continue", "Reconnect"])(
-  "A changed default needs a fresh review before %s",
-  async (action) => {
-    const work = {
-      ...connectedAccount("github", crypto.randomUUID(), "oauth"),
-      displayName: "Work",
-    };
-    const personal = {
-      ...work,
-      id: crypto.randomUUID(),
-      displayName: "Personal",
-    };
-    const server = mockConnector(catalogItem("github", "GitHub", "auth-code"), [
-      work,
-    ]);
-    const continuation = mockContinuation();
-    const provider = providerWindow();
-    await openAuthorization("github");
-    await screen.findByText("Work");
-    const next = await findEnabledButton(action);
-    server.accounts.splice(0, 1, { ...work, isDefault: false }, personal);
-    click(next);
-    await screen.findByText(/default account changed/i);
-    expect(continuation.prompt).toBeUndefined();
-    expect(provider.location.href).not.toMatch(/^https:\/\/github/);
-    provider.window.close();
-  },
-);
+test("A changed default needs a fresh review before reconnecting", async () => {
+  const action = "Reconnect";
+  const work = {
+    ...connectedAccount("github", crypto.randomUUID(), "oauth"),
+    displayName: "Work",
+  };
+  const personal = {
+    ...work,
+    id: crypto.randomUUID(),
+    displayName: "Personal",
+  };
+  const server = mockConnector(catalogItem("github", "GitHub", "auth-code"), [
+    work,
+  ]);
+  const continuation = mockContinuation();
+  const provider = providerWindow();
+  await openAuthorization("github");
+  await screen.findByText("Work");
+  const next = await findEnabledButton(action);
+  server.accounts.splice(0, 1, { ...work, isDefault: false }, personal);
+  click(next);
+  await screen.findByText(/default account changed/i);
+  expect(continuation.prompt).toBeUndefined();
+  expect(provider.location.href).not.toMatch(/^https:\/\/github/);
+  provider.window.close();
+});
 
 test("Saved accounts without a default offer account management before authorization", async () => {
   mockConnector(catalogItem("github", "GitHub", "auth-code"), [

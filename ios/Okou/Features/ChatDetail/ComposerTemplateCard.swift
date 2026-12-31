@@ -69,6 +69,7 @@ struct SentTemplateCard: View {
 }
 
 private struct TemplateLabel: View {
+  @Environment(\.workflowAsSkills) private var asSkills
   let part: MessageJSON
   let template: ChatTemplate?
   let isLoading: Bool
@@ -76,7 +77,7 @@ private struct TemplateLabel: View {
 
   private var detail: Text {
     if isUnavailable { return Text("No longer available") }
-    return template.map { Text(verbatim: $0.detail(for: part)) }
+    return template.map { Text(verbatim: $0.detail(for: part, asSkills: asSkills)) }
       ?? Text("Template", tableName: "Templates")
   }
 

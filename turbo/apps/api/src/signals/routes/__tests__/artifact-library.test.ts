@@ -285,6 +285,19 @@ describe("artifact library batch covers", () => {
       [200],
     );
     expect(resolved.headers.get("cache-control")).toBe("private, no-store");
+    const outdated = await accept(
+      previews().resolve({
+        headers: signIn(member),
+        body: {
+          artifactIds: [artifactId],
+          expected: [
+            { id: artifactId, url: "https://example.com/outdated.png" },
+          ],
+        },
+      }),
+      [200],
+    );
+    expect(outdated.body.previews).toStrictEqual([]);
     expect(resolved.body.previews).toStrictEqual([
       {
         artifactId,

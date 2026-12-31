@@ -47,6 +47,19 @@ private const val HISTORY_RECORD_BATCH_SIZE = 128
 private const val HISTORY_SCOPE_BATCH_SIZE = 998
 private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 
+internal data class CachedArtifactItem(
+    val id: String,
+    val title: String,
+    val kind: String,
+    val createdAt: Long,
+)
+
+internal data class CachedArtifactCatalog<T>(
+    val items: List<T>,
+    val nextCursor: String?,
+    val confirmedAt: Long,
+)
+
 internal data class ArtifactCatalogPrefix(
     val confirmedAt: Long,
     val nextCursor: String?,
@@ -81,6 +94,7 @@ internal constructor(
     @Volatile private var writer: PendingWrite? = null
     private val unreadLock = Mutex()
     private val workflowsLock = Mutex()
+    private val directoryLock = Mutex()
     private val readingLock = Mutex()
     private val removalDirectory = directory.resolve("history-removals")
     @Volatile private var removals = HistoryRemovals(removalDirectory)
@@ -283,6 +297,10 @@ internal constructor(
             Collections.newSetFromMap(WeakHashMap<HistoryCacheRevision, Boolean>())
         private val unreadFile =
             ChatSnapshotFile(directory, "$key-unread.json", "the unread snapshot")
+        private val computersFile =
+            ChatSnapshotFile(directory, "$key-computers.json", "the owned computer directory")
+        private val directoryFile =
+            ChatSnapshotFile(directory, "$key-artifacts.json", "the owned artifact directory")
         private val workflowsFile =
             ChatSnapshotFile(directory, "$key-workflows.json", "workflow resources cache")
         private val readingFile = ReadingPositionFile(directory, key)
@@ -353,8 +371,8 @@ internal constructor(
 
         internal suspend fun <T> readArtifactCatalog(
             threadId: String,
-            decode: (ChatArtifactCatalogRecord, List<ChatArtifactItemRecord>) -> T,
-        ): T? =
+            decode: (CachedArtifactItem) -> T,
+        ): CachedArtifactCatalog<T>? =
             withContext(dispatcher) {
                 val pending = catalogRemovals.snapshot(key)
                 readSnapshot(this@Lease) { dao ->
@@ -364,16 +382,21 @@ internal constructor(
                     val items = dao.artifactItems(key, threadId)
                     if (pending.artifacts.isNotEmpty() && items.any { it.id in pending.artifacts })
                         return@readSnapshot null
-                    decode(catalog, items)
+                    CachedArtifactCatalog(
+                        items.map {
+                            decode(CachedArtifactItem(it.id, it.title, it.kind, it.createdAt))
+                        },
+                        catalog.nextCursor,
+                        catalog.confirmedAt,
+                    )
                 }
             }
 
-        internal suspend fun writeArtifactCatalog(
+        internal suspend fun <T> writeArtifactCatalog(
             threadId: String,
-            confirmedAt: Long,
-            nextCursor: String?,
+            catalog: CachedArtifactCatalog<T>,
             appendedTo: ArtifactCatalogPrefix?,
-            records: (scope: String, start: Int) -> List<ChatArtifactItemRecord>,
+            encode: (T) -> CachedArtifactItem,
         ) {
             withContext(dispatcher) {
                 catalogRemovals.save(key, threadId) { pending ->
@@ -405,11 +428,24 @@ internal constructor(
                                 key,
                                 threadId,
                                 authorization,
-                                confirmedAt,
-                                nextCursor,
+                                catalog.confirmedAt,
+                                catalog.nextCursor,
                             ),
                         )
-                        dao.putArtifactItems(records(key, previousSize))
+                        val rows =
+                            (previousSize until catalog.items.size).map { position ->
+                                val item = encode(catalog.items[position])
+                                ChatArtifactItemRecord(
+                                    key,
+                                    threadId,
+                                    position,
+                                    item.id,
+                                    item.title,
+                                    item.kind,
+                                    item.createdAt,
+                                )
+                            }
+                        dao.putArtifactItems(rows)
                         true
                     }
                 }
@@ -463,6 +499,34 @@ internal constructor(
             if (!current()) delete()
             checkCurrent()
         }
+
+        internal suspend fun <T> readComputers(serializer: KSerializer<T>): T? =
+            withContext(dispatcher) {
+                directoryLock.withLock { computersFile.readCurrent(serializer) }
+            }
+
+        internal suspend fun <T> writeComputers(serializer: KSerializer<T>, data: T?) =
+            withContext(dispatcher) {
+                directoryLock.withLock {
+                    checkCurrent()
+                    if (data == null) computersFile.evict()
+                    else computersFile.writeCurrent(serializer, data)
+                }
+            }
+
+        internal suspend fun <T> readArtifactDirectory(serializer: KSerializer<T>): T? =
+            withContext(dispatcher) {
+                directoryLock.withLock { directoryFile.readCurrent(serializer) }
+            }
+
+        internal suspend fun <T> writeArtifactDirectory(serializer: KSerializer<T>, data: T?) =
+            withContext(dispatcher) {
+                directoryLock.withLock {
+                    checkCurrent()
+                    if (data == null) directoryFile.evict()
+                    else directoryFile.writeCurrent(serializer, data)
+                }
+            }
 
         internal suspend fun <T> readWorkflowResources(serializer: KSerializer<T>): T? =
             withContext(dispatcher) {
@@ -755,6 +819,20 @@ internal constructor(
             else null
         }
 
+        private suspend fun ChatCacheDao.readHistoryScopes(
+            threadIds: List<String>,
+        ): Map<String, HistoryScopeRecord?> {
+            if (threadIds.size == 1) {
+                val id = threadIds.single()
+                return mapOf(id to historyScope(key, id))
+            }
+            return buildMap {
+                for (batch in threadIds.chunked(HISTORY_SCOPE_BATCH_SIZE)) {
+                    for (row in historyScopes(key, batch)) put(row.threadId, row)
+                }
+            }
+        }
+
         /** Warming only needs scope metadata, even for a batch of 100 histories. */
         override suspend fun historyBaselines(
             threadIds: List<String>,
@@ -762,21 +840,10 @@ internal constructor(
             withContext(dispatcher) {
                 // Register before pinning the WAL snapshot, including on a cold database.
                 val request = registerHistoryRead(threadIds, detailOnly = false)
-                val cursors =
-                    readSnapshot(this@Lease) { dao ->
-                        if (threadIds.size == 1) {
-                            val id = threadIds.single()
-                            return@readSnapshot mapOf(id to warmCursor(dao.historyScope(key, id)))
-                        }
-                        buildMap {
-                            for (batch in threadIds.chunked(HISTORY_SCOPE_BATCH_SIZE)) {
-                                for (row in dao.historyScopes(key, batch)) {
-                                    put(row.threadId, warmCursor(row))
-                                }
-                            }
-                        }
-                    }
-                threadIds.associateWith { HistoryWarmBaseline(it, cursors?.get(it), request) }
+                val scopes = readSnapshot(this@Lease) { it.readHistoryScopes(threadIds) }
+                threadIds.associateWith {
+                    HistoryWarmBaseline(it, warmCursor(scopes?.get(it)), request)
+                }
             }
 
         /** Compare the request baseline under the same transaction as the append. */
@@ -813,11 +880,19 @@ internal constructor(
                 ) { dao ->
                     written.clear()
                     repairs.clear()
-                    for ((threadId, rows) in events) {
-                        if (rows.isEmpty() || selected() == threadId) continue
+                    fun canAppend(id: String) =
+                        selected() != id && acceptsHistoryRead(id, expected.getValue(id).request)
+
+                    val eligible = events.mapNotNull { (id, rows) ->
+                        if (rows.isNotEmpty() && canAppend(id)) id else null
+                    }
+                    val scopes = dao.readHistoryScopes(eligible)
+                    for (threadId in eligible) {
+                        // Only the SQL rows are stable while earlier appends suspend.
+                        if (!canAppend(threadId)) continue
+                        val rows = events.getValue(threadId)
                         val baseline = expected.getValue(threadId)
-                        if (!acceptsHistoryRead(threadId, baseline.request)) continue
-                        val current = warmCursor(dao.historyScope(key, threadId))
+                        val current = warmCursor(scopes[threadId])
                         val start = baseline.continuationIndex(current, rows) ?: continue
                         if (start == rows.size) continue
                         if (current == null) {

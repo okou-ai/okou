@@ -267,6 +267,69 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun manualRetryOnUnavailableEntryReadAdvancesBackoffImmediately() {
+        val auth = noWorkspaceAuth()
+        val reads = EntryReads(auth)
+        reads.memberships.onRetry = { auth.available }
+        reads.invitations.onRetry = { attempt ->
+            if (attempt <= 3) throw httpError(503)
+            listOf(sampleInvitation)
+        }
+        check(auth) { model, _ ->
+            runStep { model.foregroundChanged(true) }
+            runStep { reads.invitations.fail(httpError(503)) }
+            expectAfter(6_000L) { assertEquals(3, reads.invitations.attempts) }
+            val unavailable = model.uiState.value
+            assertEquals(SessionStage.Unavailable, unavailable.stage)
+            assertTrue(unavailable.entryReadFailed)
+            assertTrue(unavailable.retrying)
+
+            // Next scheduled backoff is 6s; tapping retry advances immediately at +1s.
+            expectAfter(1_000L) { assertEquals(3, reads.invitations.attempts) }
+            runStep { model.retry(unavailable.generation) }
+            reads.assertAttempts(4)
+            val settled = model.uiState.value
+            settled.assertPicker(auth)
+            assertFalse(settled.entryReadFailed)
+        }
+    }
+
+    @Test
+    fun manualRetryAfterFailedSignOutClearsSignOutFailureAndAllowsAutoEntry() {
+        val single = WorkspaceMembership("org-only", "Only Workspace", "org:member")
+        val auth = noWorkspaceAuth().apply { available = listOf(single) }
+        val reads = EntryReads(auth)
+        reads.memberships.onRetry = { listOf(single) }
+        reads.invitations.onRetry = { attempt ->
+            if (attempt <= 4) throw httpError(503)
+            emptyList()
+        }
+        auth.signOutAction = { throw httpError(503) }
+        check(auth) { model, _ ->
+            runStep { model.foregroundChanged(true) }
+            runStep { reads.invitations.fail(httpError(503)) }
+            expectAfter(6_000L) { assertEquals(3, reads.invitations.attempts) }
+            val unavailable = model.uiState.value
+            assertEquals(SessionStage.Unavailable, unavailable.stage)
+
+            // Failed sign-out pauses and resumes the entry retry loop; attempt 4 fails and keeps
+            // Unavailable with the SignOut error visible while waiting in backoff.
+            runStep { model.signOut(unavailable.generation) }
+            assertEquals(4, reads.invitations.attempts)
+            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+            assertEquals(SessionEntryFailure.SignOut, model.uiState.value.entryFailure)
+            assertTrue(model.uiState.value.entryReadFailed)
+            assertTrue(model.uiState.value.retrying)
+
+            runStep { model.retry(model.uiState.value.generation) }
+            assertNull(model.uiState.value.entryFailure)
+            assertEquals(5, reads.invitations.attempts)
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertEquals(single.id, model.uiState.value.ready?.identity?.workspaceId)
+        }
+    }
+
+    @Test
     fun initialEntryNonRetryableInvitationFailureCancelsMembershipsWithoutEmptyFallback() {
         val auth = noWorkspaceAuth()
         val reads = EntryReads(auth)

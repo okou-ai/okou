@@ -17,6 +17,7 @@ export const openMarkdownArtifact$ = command(
     card: Extract<MarkdownCardRef, { kind: "artifact" }> & {
       readonly imagePreviewMode?: ImagePreviewMode;
     },
+    rootSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
     const { signals, threadId } = card;
@@ -66,6 +67,7 @@ export const openMarkdownArtifact$ = command(
         : isTextPreviewKind(kind)
           ? { ...input, kind, text$: signals.text$ }
           : { ...input, kind },
+      rootSignal,
       current,
     );
   },
@@ -76,10 +78,11 @@ export const openArtifactHoverCardPreview$ = command(
     { set },
     hoverCardKey: string,
     card: Extract<MarkdownCardRef, { kind: "artifact" }>,
+    rootSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
     set(closeArtifactHoverCard$, hoverCardKey);
-    await set(openMarkdownArtifact$, card, signal);
+    await set(openMarkdownArtifact$, card, rootSignal, signal);
   },
 );
 

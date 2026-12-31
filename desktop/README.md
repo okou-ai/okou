@@ -1,13 +1,15 @@
 # Okou Desktop
 
-Native SwiftUI/AppKit application for Apple silicon Macs running macOS 14 or
-later. The app hosts Computer Use and account/permission settings. Authentication
-uses Clerk's native macOS SDK.
+Okou is one macOS app for Apple silicon Macs running macOS 14 or later.
+Electron owns the application lifecycle and sandboxed chat. The in-process
+Swift module provides the native welcome window, Clerk authentication, Computer
+Use, permissions, native viewers and Sparkle updates.
 
 ## Open Okou
 
-A signed-out Mac shows a native welcome window. Choose **Sign in** to open
-Clerk’s native sign-in sheet. Google uses the system browser’s authentication
+A signed-out Mac shows a native welcome window. Choose **Sign in or sign up**
+to use an existing account or create one. Clerk handles authentication and any
+required workspace selection. Google uses the system browser’s authentication
 session and can reuse an account signed in to that browser profile. Desktop
 creates its own session and leaves the Web app signed in. For Apple, choose
 **Sign in with Apple in your browser** on the welcome screen and select Apple
@@ -24,7 +26,7 @@ its native Status page and opens the configured Web app in the default browser.
 
 If the chat session ends, Desktop checks the native account and workspace
 before trying one fresh transfer. An expired native session returns to the
-welcome window. Choose **Sign in** to authenticate again.
+welcome window. Choose **Sign in or sign up** to authenticate again.
 
 In the chat window, Command-W returns to the home page (`/`). On the home
 page, Command-W closes the window. The red close button works from any page.
@@ -38,7 +40,10 @@ Desktop connects this Mac automatically once it verifies your workspace and
 has both macOS permissions. If the connection drops, choose **Reconnect** in
 **App → General** or the menu bar.
 
-Choose a workspace in the upper-left menu to switch directly. Desktop checks
+With the workspace sidebar enabled, the window buttons share the sidebar
+header. Open the avatar menu at the bottom left and choose the current
+workspace to see your other workspaces. The original navigation rail keeps
+its workspace menu at the top left. Desktop checks
 membership, drains the previous host and connects to the verified workspace.
 **Sign out** in the avatar menu signs out of Desktop and closes chat. Neither
 action opens the native settings panel.
@@ -67,11 +72,13 @@ or all Chrome profiles requires confirmation inside Settings.
 Electron requires a trusted activation of the matching control and profile.
 Account actions require a trusted activation of the matching menu item.
 Only a trusted click can change the keep-awake preference. Chat receives
-display state over the private pipe. It never receives native session credentials.
+display state through a window-scoped preload. Native credentials stay in Swift.
 
-The helper keeps the Web app's per-user, per-workspace IndexedDB across launches.
-It clears only cookies before redeeming a single-use Clerk transfer over a
-private pipe. Never log the transfer URL. Command-R refreshes the Web app.
+The Web app keeps per-user, per-workspace IndexedDB across launches. A verified
+account, native session and workspace match lets Desktop attempt to reuse the
+Web session. The page must still verify its identity before display. A fresh
+transfer clears only cookies before redeeming a single-use Clerk URL in the
+Electron main process. Never log the transfer URL. Command-R refreshes the Web app.
 A hidden, idle window can reload a new Web version after ten minutes.
 Each full page load has 60 seconds to verify the account and workspace.
 If a reload fails while chat is hidden, the window stays hidden. Open Okou
@@ -332,9 +339,14 @@ agent-browser plugin run okou changes.list --payload "$profile"
 
 ## Development
 
-Use Xcode 26 or later. `Okou.xcodeproj` builds the application and packages the
-Clerk resource bundle and Sparkle framework. The root Swift package contains the
-transport, command executor, host lifecycle, and preferences. `desktop/scripts/build.py`
+Use Xcode 26 or later and Node.js with its Node-API headers. Build with
+`desktop/scripts/build.py` to supply the pinned Electron Framework to Xcode.
+The app executable links the `OkouNative` Swift library and calls `ElectronMain`.
+Only the main process loads `OkouNative.node`, which forwards lifecycle and
+window events to `NativeDesktop` on the AppKit thread. The renderer has no
+Node access. The app target keeps the artwork, Clerk resources and Sparkle
+framework. The root Swift package contains the transport, command executor,
+host lifecycle and preferences. `desktop/scripts/build.py`
 downloads, SHA-256 verifies, and bundles the pinned `vercel-labs/agent-desktop`
 release binaries (`agent-desktop` and `agent-desktop-macos-helper`) into
 `Contents/Helpers/`, which Desktop Shell prepends to `PATH`.
@@ -599,7 +611,7 @@ Unsigned development and CI apps keep production updates disabled.
 Changing workspace, signing out, quitting, and installing updates close
 command admission and drain claimed work before retiring the host connection. Native
 input is never replayed after a timeout. Signed builds silently check for optional
-updates when chat becomes available and every six hours thereafter. A missed
+updates when chat becomes available and every 24 hours thereafter. A missed
 check runs once on wake. The sidebar offers the native update dialog. Installing
 an optional release requires local confirmation or an explicit remote request
 from the owner. Remote installs wait for active

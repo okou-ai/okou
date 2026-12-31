@@ -17,9 +17,6 @@ async function start(enabled: boolean) {
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.ChallengeTemplates]: enabled,
-      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
-      [FeatureSwitchKey.HolidayTemplates]: false,
-      [FeatureSwitchKey.NewYear]: false,
     },
   });
   return screen.findByRole("region", { name: "Create" });

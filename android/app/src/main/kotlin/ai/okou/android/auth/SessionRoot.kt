@@ -1,9 +1,8 @@
 package ai.okou.android.auth
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalWorkflowAsSkills
 import ai.okou.android.LocalWorkspaceFeedbackRequest
-import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouAppConfig
 import ai.okou.android.OkouAppHost
@@ -71,7 +70,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -233,16 +231,7 @@ internal fun SessionRoot(
                             avatarDismissToken = 0
                         }
                     }
-                    val startupRecovery: (@Composable () -> Unit)? =
-                        if (state.stage == SessionStage.Unavailable && !state.working) {
-                            {
-                                WorkspaceStartupRecovery(
-                                    signOut,
-                                    signOutFailed =
-                                        state.entryFailure == SessionEntryFailure.SignOut,
-                                )
-                            }
-                        } else null
+                    val startupFailed = state.stage == SessionStage.Unavailable && !state.working
                     val settingsModel = entries?.settings
                     val preferences =
                         models.memberPreferences?.uiState?.collectAsStateWithLifecycle()?.value
@@ -259,7 +248,7 @@ internal fun SessionRoot(
                             inbox.pending.collectAsStateWithLifecycle().value?.takeIf {
                                 it.userId == identity.userId &&
                                     it.workspaceId == identity.workspaceId &&
-                                    startupRecovery == null &&
+                                    !startupFailed &&
                                     workspaceSwitch?.failed != false
                             }
                         remember(inbox, destination) {
@@ -269,7 +258,7 @@ internal fun SessionRoot(
                     val pendingAppEntry = appEntries?.let { inbox ->
                         val request =
                             inbox.pending.collectAsStateWithLifecycle().value?.takeIf { entry ->
-                                startupRecovery == null &&
+                                !startupFailed &&
                                     workspaceSwitch?.failed != false &&
                                     when (val action = entry.action) {
                                         is AppEntryAction.OpenChat ->
@@ -281,6 +270,7 @@ internal fun SessionRoot(
                         remember(inbox, request) { request?.let { WorkspaceAppEntry(it, inbox) } }
                     }
                     CompositionLocalProvider(
+                        LocalWorkflowAsSkills provides (switches?.workflowAsSkills == true),
                         LocalWorkspaceAccount provides
                             account?.takeIf { it.userId == identity.userId },
                     ) {
@@ -391,7 +381,6 @@ internal fun SessionRoot(
                                             dismissToken = avatarDismissToken,
                                         )
                                     },
-                                    startupRecovery = startupRecovery,
                                     settingsProgress = { destination ->
                                         settingsModel?.let {
                                             WorkspaceSettingsProgress(destination, it)
@@ -423,6 +412,7 @@ internal fun SessionRoot(
                                         ConversationDebugVisibility(settingsModel, visible)
                                     },
                                     consumeIncomingShare = consumeIncomingShare,
+                                    retryStartup = retry,
                                 ),
                             config =
                                 OkouAppConfig(
@@ -436,7 +426,6 @@ internal fun SessionRoot(
                                     debugRunLinksEnabled = switches?.debug == true,
                                     chatFormsEnabled = switches?.chatForms == true,
                                     mediaGalleryEnabled = switches?.chatMediaGallery == true,
-                                    composerVoiceOnly = switches?.composerVoiceOnly == true,
                                     showReplyAvatars = switches?.hideChatReplyAvatar == false,
                                     actionOrgId = identity.workspaceId,
                                     actionUserId = identity.userId,
@@ -448,8 +437,7 @@ internal fun SessionRoot(
                                     updateAvailable = updateAvailable,
                                     incomingShare =
                                         incomingShare.takeUnless {
-                                            startupRecovery != null ||
-                                                workspaceSwitch?.failed == false
+                                            startupFailed || workspaceSwitch?.failed == false
                                         },
                                     pendingNotification = pendingNotification,
                                     pendingAppEntry = pendingAppEntry,
@@ -537,40 +525,7 @@ internal fun SessionRoot(
 
 @StringRes
 private fun workspacePreparationMessage(state: SessionUiState): Int? =
-    when {
-        !state.working -> null
-        state.stage == SessionStage.Unavailable -> UiR.string.chat_list_first_load_failed
-        else -> R.string.auth_preparing_workspace
-    }
-
-@Composable
-private fun WorkspaceStartupRecovery(signOut: () -> Unit, signOutFailed: Boolean) {
-    Column {
-        Text(
-            stringResource(R.string.auth_unavailable),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        SettingsTrigger(
-            content = { dismiss ->
-                SignOutConfirmation(
-                    dismiss = dismiss,
-                    signOut = {
-                        dismiss.withoutFocusReturn()
-                        signOut()
-                    },
-                )
-            },
-        ) { modifier, open ->
-            OkouActionButton(
-                label = stringResource(R.string.auth_sign_out),
-                onClick = open,
-                modifier = modifier,
-                treatment = OkouActionTreatment.Text,
-            )
-        }
-        if (signOutFailed) SignOutFailure(Modifier.padding(top = 8.dp))
-    }
-}
+    if (state.working) R.string.auth_preparing_workspace else null
 
 @Composable
 private fun WorkspaceSettings(

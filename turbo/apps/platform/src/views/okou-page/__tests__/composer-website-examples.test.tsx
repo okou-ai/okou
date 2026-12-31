@@ -1,7 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
@@ -25,9 +24,6 @@ async function setupWebsitePage() {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
-    },
   });
 }
 
@@ -35,24 +31,6 @@ async function openWebsite() {
   const panel = await openCreateTab("Website");
   return await within(panel).findByRole("region", { name: "Website examples" });
 }
-
-test("Website offers plain templates when website categories are off", async () => {
-  mockTemplateChat();
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: { [FeatureSwitchKey.ComposerWebsiteCategories]: false },
-  });
-  const picker = await openCreateTab("Website");
-  const template = await within(picker).findByLabelText(
-    "Use template Blueprint Grid",
-  );
-  expect(
-    within(picker).queryByRole("tablist", { name: "Website purpose" }),
-  ).not.toBeInTheDocument();
-  click(template);
-  await expectInlineTemplate("Blueprint Grid");
-});
 
 test("a website example matches its displayed name, English example name and catalog style", async () => {
   const catalog = buildBuiltinTemplatesResponse();
@@ -81,9 +59,6 @@ test("a website example matches its displayed name, English example name and cat
     context,
     path: "/",
     locale: "es-ES",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
-    },
   });
   const gallery = await openWebsite();
   const search = screen.getByLabelText("Search examples");
@@ -297,21 +272,6 @@ test("narrowing a scrolled template page shows its catalog from the top", async 
   expect(
     panel.querySelector<HTMLElement>("[data-template-scroller]")!.scrollTop,
   ).toBe(0);
-});
-
-test("plain website templates show static covers", async () => {
-  mockTemplateChat();
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerWebsiteCategories]: false,
-    },
-  });
-  const panel = await openCreateTab("Website");
-  const card = await within(panel).findByLabelText("Cobalt");
-  expect(card.querySelector("img")).toBeInTheDocument();
-  expect(card.querySelector("video")).toBeNull();
 });
 
 test("website example previews follow visibility and reduced motion", async () => {

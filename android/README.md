@@ -991,7 +991,10 @@ R8 mapping right after packaging. App-owned (`ai.okou.android.*`) methods that
 reach ART's pathological compilation limit (`>= 16,383` code units, where ART
 skips both AOT and JIT) fail the build; app-owned methods above ART's huge-method
 threshold (`> 10,000` code units) or Dalvik's 8-bit register boundary (`> 255`
-registers) emit retraced warnings.
+registers) emit retraced warnings. The checker scans all DEX methods first.
+It indexes R8 method mappings only for classes with a threshold violation or
+a reported maximum. It retains all class names to distinguish overloads by
+their parameter types.
 
 If `sdkmanager` reports `Error on ZipFile unknown archive` for the system
 image, CI reports the size of any retained image ZIP and retries once with
@@ -1223,6 +1226,8 @@ specification checks (`.github/scripts/checks/check-mobile-design-docs.py`) run
 once per PR and merge group in `Security Scanning` (`Workflow Lint`) rather than
 triggering Android builds.
 
+After change selection, `detect` runs shell and selection checks alongside the
+reuse tests when Android checks are needed. Both must pass before lookup.
 For each full run, `detect` requires `android/gradle/wrapper/gradle-wrapper.jar`
 and runs Gradle's official Wrapper validation once before the Gradle jobs start.
 This includes fork and Dependabot PRs regardless of R2 access. The local action
@@ -1290,6 +1295,13 @@ The validation workflow builds and tests the application; it does not publish
 releases or configure FCM credentials.
 
 ### Gradle dependency cache
+
+In `android.yml`, workers can install the SDK during dependency restore when
+the checked-out installer matches the Git blob in the trusted cache revision.
+The SDK process runs without the cache credentials or GitHub token. Workers
+wait for both commands and propagate failures. When restore is skipped, the
+installer differs or its identity is unavailable, the separate SDK step runs.
+`module-tests` keeps that step after shallow dependency discovery.
 
 Android CI, capture runs and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
@@ -1524,6 +1536,12 @@ Play and Release share the application ID, version and R8 optimization.
 The bundle includes `arm64-v8a`, `armeabi-v7a` and `x86_64`. Google Play
 delivers the native libraries for the device's ABI. The Play mapping is
 `app/build/outputs/mapping/play/mapping.txt`.
+
+On Android 10+, an authorized ADB shell can use `simpleperf` to sample the
+official APK distributed through the website, in-app updates and GitHub Releases.
+Both manual formats also allow profiling, even after redistribution. Automatic
+Google Play releases keep shell profiling disabled. All four builds keep release
+optimizations enabled and debugging disabled.
 
 Play installs include all 12 supported app locales so a workspace can switch
 languages offline even when the device uses a different language. This adds

@@ -7,29 +7,16 @@ import SwiftUI
 /// Signed preview URLs never become part of the message or persisted draft.
 @MainActor
 final class ComposerTemplateSource {
-  struct Access: Equatable {
-    var extraImages = false
-    var themes = false
-  }
-
   let store: CCState.Store
-  let access: Computed<Access>
   let builtin: Computed<Task<[ChatTemplate], Error>>
   let workspace: Computed<Task<[ChatTemplate], Error>>
   private let revision = CCState.State(0)
 
   init(
     commands: ChatCommands, store: CCState.Store,
-    switches: Computed<WorkspaceFeatureSwitches.Confirmed>,
     didFail: @escaping @MainActor (Error) -> Void
   ) {
     self.store = store
-    access = Computed { get in
-      let enabled = try get(switches).switches?.enabled ?? []
-      return Access(
-        extraImages: enabled.contains("composerImageCategories"),
-        themes: enabled.contains("presentationColorThemes"))
-    }
     builtin = Self.catalog(revision: revision, didFail: didFail) {
       try await commands.builtinTemplates()
     }

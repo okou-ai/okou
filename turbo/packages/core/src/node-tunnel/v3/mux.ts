@@ -7,6 +7,7 @@ const encoder = new TextEncoder();
 const MAX_HEADER_BYTES = 64 * 1024;
 
 export interface ByteDuplexStream {
+  readonly readAhead?: StreamChannel["readAhead"];
   readonly readable: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>;
   readonly writable: WritableStream<Uint8Array>;
   abort(error: Error): void;
@@ -26,6 +27,19 @@ async function* chunks(stream: ReadableStream<Uint8Array>) {
   }
 }
 
+export function underReadBytes(error: unknown): number | undefined {
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "ERR_UNDER_READ" &&
+    "buffer" in error &&
+    isUint8ArrayList(error.buffer)
+  ) {
+    return error.buffer.byteLength;
+  }
+  return undefined;
+}
+
 /**
  * Wraps any Web `ReadableStream`/`WritableStream` byte duplex (e.g. an
  * `iroh-wasm` QUIC bidirectional stream) as a tunnel `StreamChannel` with
@@ -43,6 +57,10 @@ export class ByteStreamChannel implements StreamChannel {
         : duplex.readable,
     );
     this.writer = duplex.writable.getWriter();
+  }
+
+  get readAhead() {
+    return this.duplex.readAhead;
   }
 
   onClose(callback: () => void): void {
@@ -71,15 +89,7 @@ export class ByteStreamChannel implements StreamChannel {
   async readControl(): Promise<Record<string, unknown> | null> {
     const prefix = await this.reader.next(4).catch((error: unknown) => {
       // EOF between control records is a clean FIN. A partial prefix is not.
-      if (
-        error instanceof Error &&
-        "code" in error &&
-        error.code === "ERR_UNDER_READ" &&
-        "buffer" in error &&
-        isUint8ArrayList(error.buffer) &&
-        !error.buffer.byteLength
-      )
-        return null;
+      if (underReadBytes(error) === 0) return null;
       throw error;
     });
     if (!prefix || prefix.done) return null;

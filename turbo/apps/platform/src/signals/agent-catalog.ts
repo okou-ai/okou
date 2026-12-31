@@ -27,11 +27,7 @@ import {
   type DeferredPromise,
 } from "./utils.ts";
 import { reverify$ } from "./reverification.ts";
-import {
-  panelRouteParams$,
-  updatePanelParams$,
-  searchParams$,
-} from "./route.ts";
+import { panelRouteParams$, navigatePanel$, searchParams$ } from "./route.ts";
 
 type Host = {
   id: string;
@@ -304,7 +300,7 @@ export type HomeDirectory = NonNullable<
 export const openCatalogSession$ = command(({ set }, row: HostRow) => {
   if (!row.renewing) {
     set(
-      updatePanelParams$,
+      navigatePanel$,
       new URLSearchParams({
         pnl_type: "agent",
         pnl_connectionId: row.host,
@@ -425,6 +421,23 @@ const readCatalog$ = command(
     if (!readers.size) {
       return;
     }
+    // A closed or failed stream must retire its health check even when the
+    // page stays visible. A renewal already owns a different signal.
+    const finish = (code?: number) => {
+      if (signal.aborted) {
+        return;
+      }
+      if (code === 4001) {
+        set(resumeCatalog$);
+        return;
+      }
+      for (const id of readers.keys()) {
+        publish(id, "disconnected");
+      }
+      set(retryReader$, null);
+      set(begin$);
+    };
+    using _connection = { [Symbol.dispose]: finish };
     await watchCatalog(
       {
         url,
@@ -438,9 +451,7 @@ const readCatalog$ = command(
             return retry;
           });
         },
-        renew: () => {
-          return set(resumeCatalog$);
-        },
+        close: finish,
       },
       signal,
     );
@@ -479,7 +490,7 @@ async function watchCatalog(
     missed,
     publish,
     registerRetry,
-    renew,
+    close,
   }: {
     url: string;
     key: string;
@@ -488,7 +499,7 @@ async function watchCatalog(
     missed: Set<string>;
     publish: (id: string, reading: Host["reading"]) => void;
     registerRetry: (retry: (host: string) => Promise<boolean>) => void;
-    renew: () => void;
+    close: (code: number) => void;
   },
   signal: AbortSignal,
 ) {
@@ -500,18 +511,7 @@ async function watchCatalog(
     },
     { once: true },
   );
-  const events = catalogEvents(socket, (code) => {
-    if (signal.aborted) {
-      return;
-    }
-    if (code === 4001) {
-      renew();
-      return;
-    }
-    for (const id of readers.keys()) {
-      publish(id, "disconnected");
-    }
-  });
+  const events = catalogEvents(socket, close);
   const subscribe = async (id: string, reader: Reader) => {
     const request = await reader.subscribe();
     signal.throwIfAborted();
@@ -542,18 +542,16 @@ async function watchCatalog(
     },
     5000,
     signal,
-    { testIntervalMs: 5000 },
+    { testIntervalMs: 0 },
   );
-  const stream = events.getReader();
-  for (;;) {
-    const result = await stream.read();
+  // The socket's close event owns closing the stream, including on early exit.
+  for await (const value of events.values({ preventCancel: true })) {
     signal.throwIfAborted();
-    if (result.done || socket.readyState !== WebSocket.OPEN) {
-      return;
+    if (socket.readyState !== WebSocket.OPEN) {
+      // Let the close event distinguish a lease renewal from a disconnect.
+      continue;
     }
-    const { from, box, online, renewing } = packet.parse(
-      JSON.parse(result.value),
-    );
+    const { from, box, online, renewing } = packet.parse(JSON.parse(value));
     const reader = readers.get(from);
     if (!reader) {
       continue;

@@ -67,12 +67,9 @@ import java.util.Locale
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 interface WorkspaceSession :
-    Closeable,
-    PersonalInstructionsService,
-    MemberPreferencesService,
-    WorkspaceSettingsService,
-    RealtimeService,
-    WorkspaceSearchService {
+    Closeable, PersonalInstructionsService, MemberPreferencesService, WorkspaceSettingsService {
+    val realtime: RealtimeService
+    val search: WorkspaceSearchService
     val chatList: ChatListService
     val artifacts: ArtifactService
     val composer: ChatComposerService
@@ -117,6 +114,9 @@ interface WorkspaceSession :
     val workflowService: WorkflowService?
         get() = null
 
+    val approvals: ai.okou.android.chat.ApprovalService?
+        get() = null
+
     val remoteDevices: RemoteDeviceActionService?
         get() = null
 
@@ -150,7 +150,6 @@ private class WorkspaceSessionCore(
     val imageContext: () -> android.content.Context,
     val transport: ApiTransport,
     val api: ApiClient,
-    val realtime: CanonicalRealtimeService,
     val settingsService: CanonicalWorkspaceSettingsService,
     val preferencesService: MemberPreferencesService,
     val instructionsService: PersonalInstructionsService,
@@ -175,8 +174,6 @@ private class WorkspaceSessionCore(
                     allowLoopbackCleartext = BuildConfig.DEBUG,
                 )
             val api = ApiClient(transport)
-            val realtime =
-                CanonicalRealtimeService(identity.userId, identity.workspaceId, api::realtimeToken)
             val settingsService =
                 CanonicalWorkspaceSettingsService(
                     transport,
@@ -198,7 +195,6 @@ private class WorkspaceSessionCore(
                 imageContext = imageContext,
                 transport = transport,
                 api = api,
-                realtime = realtime,
                 settingsService = settingsService,
                 preferencesService = settingsService.memberPreferences(locale, timezone),
                 instructionsService = settingsService.personalInstructions(identity),
@@ -216,8 +212,7 @@ private constructor(
     WorkspaceSession,
     WorkspaceSettingsService by core.settingsService,
     MemberPreferencesService by core.preferencesService,
-    PersonalInstructionsService by core.instructionsService,
-    RealtimeService by core.realtime {
+    PersonalInstructionsService by core.instructionsService {
     constructor(
         identity: WorkspaceIdentity,
         tokens: WorkspaceTokenProvider,
@@ -247,6 +242,8 @@ private constructor(
     private val transport = core.transport
     private val api = core.api
     private val settingsService = core.settingsService
+    override val realtime: RealtimeService =
+        CanonicalRealtimeService(identity.userId, identity.workspaceId, api::realtimeToken)
 
     override val forYou: ai.okou.android.foryou.ForYouService by lazy {
         ai.okou.android.foryou.CanonicalForYouService(
@@ -276,6 +273,7 @@ private constructor(
     override val gmailTriggers = ai.okou.android.chat.GmailTriggerService(transport)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(transport)
+    override val approvals = ai.okou.android.chat.ApprovalService(transport, api::reverify)
     override val remoteDevices: RemoteDeviceActionService =
         CanonicalRemoteDeviceActionService(transport, api::reverify)
     private val remoteDeviceWorkspaceResources =
@@ -422,16 +420,8 @@ private constructor(
             onUploaded = artifacts::cacheUploadedVisual,
         )
 
-    override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
-        val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = null, limit = 25)
-        return SearchArtifactPage(
-            page.items.map { SearchArtifactHit(it.id, it.title, it.kind, it.thumbnail) },
-            page.nextCursor,
-        )
-    }
-
-    override suspend fun searchMessages(keyword: String) =
-        conversationService.searchMessages(keyword)
+    override val search: WorkspaceSearchService =
+        CanonicalWorkspaceSearchService(conversationService, artifacts)
 
     override suspend fun organization(): Organization {
         val organization = api.organization()
@@ -455,5 +445,20 @@ private constructor(
                 settingsService.close()
             }
         }
+    }
+}
+
+private class CanonicalWorkspaceSearchService(
+    private val conversation: CanonicalConversationService,
+    private val artifacts: ArtifactService,
+) : WorkspaceSearchService {
+    override suspend fun searchMessages(keyword: String) = conversation.searchMessages(keyword)
+
+    override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
+        val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = null, limit = 25)
+        return SearchArtifactPage(
+            page.items.map { SearchArtifactHit(it.id, it.title, it.kind, it.thumbnail) },
+            page.nextCursor,
+        )
     }
 }

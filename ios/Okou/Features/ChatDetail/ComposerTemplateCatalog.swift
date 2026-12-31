@@ -7,7 +7,6 @@ import SwiftUI
 struct ComposerTemplateCatalog {
   let builtin: Loadable<[ChatTemplate]>
   let workspace: Loadable<[ChatTemplate]>
-  let access: ComposerTemplateSource.Access
 
   /// The workspace's own templates can still be missing when the built-in ones are ready.
   /// Waiting for both keeps the covers from moving under a finger.
@@ -19,9 +18,7 @@ struct ComposerTemplateCatalog {
   }
 
   func official(_ mode: ChatCreationOptions.Mode) -> [ChatTemplate] {
-    (builtin.data ?? []).filter {
-      $0.mode == mode && (!$0.requiresImageCategories || access.extraImages)
-    }
+    (builtin.data ?? []).filter { $0.mode == mode }
   }
 
   func template(for part: MessageJSON) -> ChatTemplate? {
@@ -64,7 +61,6 @@ struct ComposerTemplateReader<Content: View>: View {
     let content: (ComposerTemplateCatalog) -> Content
     @LoadableValue private var builtin: Loadable<[ChatTemplate]>
     @LoadableValue private var workspace: Loadable<[ChatTemplate]>
-    @ResolvedValue private var access: ComposerTemplateSource.Access?
 
     init(
       source: ComposerTemplateSource, content: @escaping (ComposerTemplateCatalog) -> Content
@@ -72,14 +68,12 @@ struct ComposerTemplateReader<Content: View>: View {
       self.content = content
       _builtin = LoadableValue(task: source.builtin)
       _workspace = LoadableValue(task: source.workspace)
-      _access = ResolvedValue(source.access)
     }
 
     var body: some View {
       content(
         ComposerTemplateCatalog(
-          builtin: builtin, workspace: workspace,
-          access: access ?? ComposerTemplateSource.Access()))
+          builtin: builtin, workspace: workspace))
     }
   }
 }

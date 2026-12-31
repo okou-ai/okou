@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../okou-page/settings/user-preferences.ts";
 import { projectActionShortcutId } from "../../lib/list-shortcut-owner.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import { shouldHandleShortcutPress } from "../okou-page/nav.ts";
@@ -22,7 +22,7 @@ export const setupProjectActionShortcuts$ = command(
     };
     setupGlobalShortcut(
       {
-        [GLOBAL_KEYBOARD_SHORTCUTS.rename.binding]: {
+        rename: {
           allowInEditableTarget: true,
           shouldHandle,
           run: (event) => {
@@ -32,7 +32,7 @@ export const setupProjectActionShortcuts$ = command(
             }
             // Let Base UI dismiss the open menu as it hands focus to the editor.
             const renameItem = document.querySelector<HTMLElement>(
-              `[data-project-menu-content-id="${project.id}"][data-open] [aria-keyshortcuts="${GLOBAL_KEYBOARD_SHORTCUTS.rename.ariaKeyShortcuts}"]`,
+              `[data-project-menu-content-id="${project.id}"][data-open] [aria-keyshortcuts="${get(shortcuts$).rename.ariaKeyShortcuts}"]`,
             );
             if (renameItem) {
               renameItem.click();
@@ -41,7 +41,7 @@ export const setupProjectActionShortcuts$ = command(
             }
           },
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.toggleArchive.binding]: {
+        toggleArchive: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
             return shouldHandle(event);
@@ -60,6 +60,11 @@ export const setupProjectActionShortcuts$ = command(
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );

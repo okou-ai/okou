@@ -3391,90 +3391,50 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
 }
 
 #[tokio::test]
-async fn desktop_uses_ephemeral_identity_and_cleans_legacy_key_file() {
+async fn desktop_reports_a_new_endpoint_on_restart() {
     let home = tempfile::tempdir().unwrap();
-    let config = home.path().join(".okou");
-    std::fs::create_dir(&config).unwrap();
-    let key = config.join("iroh-identity.key");
-    std::fs::write(&key, b"legacy-plaintext-key").unwrap();
+    let installation_id = uuid::Uuid::new_v4().to_string();
 
-    let keys = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/node-tunnel/tickets.json");
-    let spawn_desktop = || {
-        tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+    let start_desktop = async || {
+        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
             .args([
                 "desktop",
                 "--app-version",
                 "1.0.0-test",
-                "--dev-ticket-keys",
+                "--host-ticket-keys",
+                "--installation-id",
+                &installation_id,
             ])
-            .arg(&keys)
             .env("HOME", home.path())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true)
             .spawn()
-            .unwrap()
-    };
-
-    let mut first = spawn_desktop();
-    let mut first_lines = tokio::io::BufReader::new(first.stdout.take().unwrap()).lines();
-    let ready1: Value = serde_json::from_str(
-        &tokio::time::timeout(Duration::from_secs(10), first_lines.next_line())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(ready1["type"], "ready");
-    let eid1 = ready1["endpointId"].as_str().unwrap().to_string();
-    assert_eq!(eid1.len(), 64);
-    assert!(!key.exists(), "legacy plaintext key file must be removed");
-    let _ = first.kill().await;
-    let _ = first.wait().await;
-
-    #[cfg(unix)]
-    let symlink_target = {
-        let target = home.path().join("keep-target.txt");
-        std::fs::write(&target, b"keep-me").unwrap();
-        std::os::unix::fs::symlink(&target, &key).unwrap();
-        target
-    };
-
-    let mut second = spawn_desktop();
-    let mut second_lines = tokio::io::BufReader::new(second.stdout.take().unwrap()).lines();
-    let ready2: Value = serde_json::from_str(
-        &tokio::time::timeout(Duration::from_secs(10), second_lines.next_line())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(ready2["type"], "ready");
-    let eid2 = ready2["endpointId"].as_str().unwrap().to_string();
-    assert_eq!(eid2.len(), 64);
-    assert_ne!(
-        eid1, eid2,
-        "desktop restart must generate a fresh ephemeral endpointId"
-    );
-    #[cfg(unix)]
-    {
-        assert!(
-            std::fs::symlink_metadata(&key)
+            .unwrap();
+        let mut lines = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut receive = async || {
+            let line = tokio::time::timeout(Duration::from_secs(10), lines.next_line())
+                .await
                 .unwrap()
-                .file_type()
-                .is_symlink(),
-            "legacy cleanup must not delete symlinks"
-        );
-        assert_eq!(std::fs::read(&symlink_target).unwrap(), b"keep-me");
-    }
-    #[cfg(not(unix))]
-    assert!(!key.exists());
-    let _ = second.kill().await;
-    let _ = second.wait().await;
+                .unwrap()
+                .expect("desktop exited before reporting its transport");
+            serde_json::from_str::<Value>(&line).unwrap()
+        };
+        let ready = receive().await;
+        assert_eq!(ready["type"], "ready");
+        let endpoint_id = ready["endpointId"].as_str().unwrap().to_owned();
+        assert_eq!(endpoint_id.len(), 64);
+        let transport = receive().await;
+        assert_eq!(transport["type"], "irohTransport");
+        assert_eq!(transport["irohTransport"]["endpointId"], endpoint_id);
+        child.kill().await.unwrap();
+        endpoint_id
+    };
+
+    let first = start_desktop().await;
+    let second = start_desktop().await;
+    assert_ne!(first, second);
 }
 
 /// Only the ticket authority is a fixture. Use the released command surface

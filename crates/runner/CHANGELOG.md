@@ -1,5 +1,88 @@
 # Changelog
 
+## [0.288.35](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.34...runner-rs-v0.288.35) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.34](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.33...runner-rs-v0.288.34) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.33](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.32...runner-rs-v0.288.33) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.32](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.31...runner-rs-v0.288.32) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.31](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.30...runner-rs-v0.288.31) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.30](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.29...runner-rs-v0.288.30) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.29](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.28...runner-rs-v0.288.29) (2026-12-30)
+
+
+### Performance Improvements
+
+* **runner:** stop read-only lock churn, retire locks on eviction, and batch gc scans ([#61484](https://github.com/okou-ai/okou/issues/61484)) ([79f7120](https://github.com/okou-ai/okou/commit/79f712034a2483418e368d6965c2b62e5ba759ce))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.28](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.27...runner-rs-v0.288.28) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.27](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.26...runner-rs-v0.288.27) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.26](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.25...runner-rs-v0.288.26) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.25](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.24...runner-rs-v0.288.25) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.24](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.23...runner-rs-v0.288.24) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.23](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.22...runner-rs-v0.288.23) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.21...runner-rs-v0.288.22) (2026-12-30)
 
 ### Release Dependencies

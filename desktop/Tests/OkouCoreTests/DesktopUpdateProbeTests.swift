@@ -3,22 +3,22 @@ import XCTest
 @testable import OkouCore
 
 final class DesktopUpdateProbeTests: XCTestCase {
-  func testLaunchAndWakeShareOneSixHourSchedule() {
+  func testLaunchAndWakeShareOneDailySchedule() {
     let launch = ContinuousClock.now
-    let sixHours = Duration.seconds(21_600)
+    let day = Duration.seconds(86_400)
     var probe = DesktopUpdateProbe()
     XCTAssertTrue(probe.beginIfDue(at: launch))
-    XCTAssertFalse(probe.beginIfDue(at: launch + sixHours))
+    XCTAssertFalse(probe.beginIfDue(at: launch + day))
     XCTAssertNil(probe.finish(owner: nil))
-    XCTAssertFalse(probe.beginIfDue(at: launch + sixHours - .seconds(1)))
-    XCTAssertTrue(probe.beginIfDue(at: launch + sixHours))
+    XCTAssertFalse(probe.beginIfDue(at: launch + day - .seconds(1)))
+    XCTAssertTrue(probe.beginIfDue(at: launch + day))
     XCTAssertNil(probe.finish(owner: nil))
 
-    let wake = launch + .seconds(86_400)
+    let wake = launch + day * 3 + .seconds(1)
     XCTAssertTrue(probe.beginIfDue(at: wake))
     XCTAssertNil(probe.finish(owner: nil))
     XCTAssertFalse(probe.beginIfDue(at: wake))
-    XCTAssertEqual(probe.nextCheck, wake + sixHours)
+    XCTAssertEqual(probe.nextCheck, wake + day)
   }
 
   func testLocalCheckKeepsConfirmationAndRunsOnceAfterProbe() {

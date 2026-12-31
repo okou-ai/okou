@@ -8,7 +8,6 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.targetUnavailable
 import ai.okou.android.chat.trimJsWhitespace
@@ -82,7 +81,14 @@ data class ComputerSetupState(
     val checked: Boolean = false,
 )
 
+// A return to the same computer and name starts a new review after any interruption.
+class ComputerDeleteTarget internal constructor(val deviceId: String, val displayName: String)
+
+// Saved rows are presentation only. They cannot enter a session or grant review.
+data class SavedComputer(val id: String, val displayName: String, val osVersion: String)
+
 data class RemoteDeviceDirectoryUiState(
+    val savedComputers: List<SavedComputer> = emptyList(),
     val devices: List<RemoteDeviceItem>? = null,
     val recentAccess: Map<String, Int> = emptyMap(),
     val setup: ComputerSetupState? = null,
@@ -110,6 +116,7 @@ data class RemoteDeviceDirectoryUiState(
     val cloudFailed: Boolean = false,
     val cloudFailureRound: Long? = null,
     val detailFeedback: List<FeedbackReceipt<RemoteDeviceDetailFeedback>> = emptyList(),
+    internal val deleteTarget: ComputerDeleteTarget? = null,
 ) {
     val myDevices: List<RemoteDeviceItem>
         get() = devices?.filter { !it.sharedWithMe }.orEmpty()
@@ -208,6 +215,15 @@ class RemoteDeviceDirectoryModel(
     private val onSessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RemoteDeviceDirectoryUiState())
+    private val syncRevision = MutableStateFlow(0L)
+    val computerRefreshes = syncRevision.asStateFlow()
+
+    suspend fun readComputerChanges(since: Long?) = service.syncComputers(since)
+
+    fun showSavedComputers(rows: List<SavedComputer>) {
+        if (authorized()) mutableState.update { it.copy(savedComputers = rows) }
+    }
+
     val uiState = mutableState.asStateFlow()
     internal var editor by mutableStateOf<ComputerEditor?>(null)
         private set
@@ -238,7 +254,6 @@ class RemoteDeviceDirectoryModel(
                 invalidationVersionAtReadStart = directoryInvalidationVersion
                 service.listDevices()
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = ::onDirectoryLoaded,
             onFailure = { _, denied -> onDirectoryFailed(denied) },
             onFinish = {
@@ -258,7 +273,6 @@ class RemoteDeviceDirectoryModel(
             canRead = { canLoad() && catalogOpen },
             onStart = ::markCloudRefreshStarted,
             read = { service.cloudComputersUsage() },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = ::onCloudUsageLoaded,
             onFailure = { _, denied -> onCloudUsageFailed(denied) },
             onFinish = {
@@ -347,6 +361,7 @@ class RemoteDeviceDirectoryModel(
             viewModelScope.launch {
                 var previous: PhoneLink = PhoneLink.Loading
                 phone.link.collect { current ->
+                    updateDevices { it }
                     if (current is PhoneLink.Linked) {
                         cancelLocalPhonePresenceProbes(current.id)
                     }
@@ -719,7 +734,7 @@ class RemoteDeviceDirectoryModel(
         selectedRoute = deviceId
         if (changed) {
             retireEditor()
-            mutableState.update { state ->
+            updateDevices { state ->
                 if (state.detailFeedback.isEmpty()) state
                 else state.copy(detailFeedback = emptyList())
             }
@@ -922,10 +937,17 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    fun deleteDevice(deviceId: String, onResult: (RemoteDeviceMutationResult) -> Unit = {}) {
+    internal fun deleteDevice(
+        reviewed: ComputerDeleteTarget,
+        onResult: (RemoteDeviceMutationResult) -> Unit = {},
+    ) {
+        val deviceId = reviewed.deviceId
         fun canDelete(): Boolean {
-            val device = mutableState.value.deviceById(deviceId) ?: return false
-            return device.canManage && phone?.link?.value.canManageRemotely(device)
+            val state = mutableState.value
+            if (state.deleteTarget !== reviewed) return false
+            // Phone identity can change independently of the directory during token lookup.
+            val device = state.deviceById(deviceId) ?: return false
+            return phone?.link?.value.canManageRemotely(device)
         }
         if (
             !authorized() || deviceId in mutableState.value.pendingDeleteDeviceIds || !canDelete()
@@ -951,7 +973,12 @@ class RemoteDeviceDirectoryModel(
                 }
             },
         ) {
-            writeDevice(::canDelete) { service.deleteDevice(deviceId) }
+            writeDevice(
+                ::canDelete,
+                awaitRetired = { mutableState.first { it.deleteTarget !== reviewed } },
+            ) { beforeWrite ->
+                service.deleteDevice(deviceId, beforeWrite)
+            }
             removeConfirmedDevice(deviceId)
         }
     }
@@ -985,7 +1012,7 @@ class RemoteDeviceDirectoryModel(
         removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
         probedHostsThisVisit -= removedHostIds
         removeCheckedHosts(removedHostIds)
-        mutableState.update { current ->
+        updateDevices { current ->
             current.copy(
                 devices = current.devices?.filterNot { it.id == deviceId },
                 directoryConfirmedAt =
@@ -1058,7 +1085,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun expireStaleSnapshotsOnEntry(enteringCatalog: Boolean) {
-        mutableState.update { current ->
+        updateDevices { current ->
             val keepDirectory = current.directoryConfirmedAt.isFreshMemorySnapshot()
             val keepCloud = !enteringCatalog || current.cloudConfirmedAt.isFreshMemorySnapshot()
             val keepOrgMembers = current.orgMembersConfirmedAt.isFreshMemorySnapshot()
@@ -1143,11 +1170,32 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
+    // Reconcile the reviewed selection at publication, including changes within a single frame.
+    private fun updateDevices(
+        change: (RemoteDeviceDirectoryUiState) -> RemoteDeviceDirectoryUiState,
+    ) {
+        val selected = selectedRoute
+        val link = phone?.link?.value
+        mutableState.update { current ->
+            val next = change(current)
+            val target =
+                next
+                    .deviceById(selected)
+                    ?.takeIf { it.canManage && link.canManageRemotely(it) }
+                    ?.let { device ->
+                        current.deleteTarget?.takeIf {
+                            it.deviceId == device.id && it.displayName == device.displayName
+                        } ?: ComputerDeleteTarget(device.id, device.displayName)
+                    }
+            if (target === current.deleteTarget) next else next.copy(deleteTarget = target)
+        }
+    }
+
     private fun updateConfirmedDevice(
         deviceId: String,
         transform: (RemoteDeviceItem) -> RemoteDeviceItem,
     ) {
-        mutableState.update { current ->
+        updateDevices { current ->
             val updated =
                 current.devices?.map { item -> if (item.id == deviceId) transform(item) else item }
             current.copy(
@@ -1165,6 +1213,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun markDirectoryRefreshStarted() {
+        syncRevision.update { it + 1 }
         if (checkedHosts?.version == invalidationVersionAtReadStart) checkedHosts = null
         accessAtReadStart = mutableState.value.recentAccess.values.maxOrNull() ?: 0
         val startedAt = markContentReadStart(snapshotClock)
@@ -1220,7 +1269,7 @@ class RemoteDeviceDirectoryModel(
             clearPresenceProbes()
         }
         val feedbackOrder = nextPaneFeedbackOrder()
-        mutableState.update { current ->
+        updateDevices { current ->
             current.copy(
                 devices =
                     if (denied) null
@@ -1228,6 +1277,7 @@ class RemoteDeviceDirectoryModel(
                         current.devices?.withSavedPolicyStatus(
                             RemoteDeviceControlPolicy.Saved.Unconfirmed,
                         ),
+                savedComputers = if (denied) emptyList() else current.savedComputers,
                 setup = if (denied) null else current.setup,
                 directoryConfirmedAt = if (denied) null else current.directoryConfirmedAt,
                 directoryRefreshing = false,
@@ -1261,7 +1311,7 @@ class RemoteDeviceDirectoryModel(
             retireEditor(clearMembers = true)
         }
         val confirmedAt = if (fresh) snapshotClock.markNow() else null
-        mutableState.update { current ->
+        updateDevices { current ->
             val retainedUpdating =
                 current.updatingDeviceVersions.filter { (id, requestedVersion) ->
                     val currentVersion = byId[id]?.software?.version
@@ -1525,7 +1575,8 @@ class RemoteDeviceDirectoryModel(
     private suspend fun <T> writeDevice(
         isCurrent: () -> Boolean,
         reverify: Boolean = false,
-        write: suspend () -> T,
+        awaitRetired: (suspend () -> Unit)? = null,
+        write: suspend (beforeWrite: () -> Unit) -> T,
     ): T {
         fun requireCurrentChoice() {
             if (!isCurrent()) throw CancellationException("Computer action no longer available")
@@ -1535,9 +1586,9 @@ class RemoteDeviceDirectoryModel(
             service.reverify()
         }
         // The retry owner check also runs after failures. Only check the choice before dispatch.
-        return retryUnexecutedWrite(canWrite = authorized) {
+        return retryUnexecutedWrite(canWrite = authorized, awaitRetired = awaitRetired) {
             requireCurrentChoice()
-            write()
+            write(::requireCurrentChoice)
         }
     }
 
@@ -1597,7 +1648,7 @@ class RemoteDeviceDirectoryModel(
         cloudRead.cancel()
         releasesRead.cancel()
         clearPresenceProbes()
-        mutableState.update { current ->
+        updateDevices { current ->
             current.copy(
                 devices = null,
                 setup = null,

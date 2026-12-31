@@ -97,7 +97,7 @@ struct DesktopView: View {
   @ViewBuilder private var chatPane: some View {
     switch model.chatPane {
     case .opening:
-      ProgressView("Opening Okou…").frame(maxWidth: .infinity, maxHeight: .infinity)
+      EmptyView()
     case .failure:
       ContentUnavailableView {
         Label("Couldn’t open the Okou chat window.", systemImage: "exclamationmark.circle")
@@ -1481,8 +1481,7 @@ private struct WelcomeView: View {
       } else if model.destination == .retry || model.connectionNotice != nil {
         retry
       } else {
-        ProgressView(model.destination == .chat
-          ? String(localized: "Opening Okou…") : String(localized: "Connecting to Okou…"))
+        ProgressView("Connecting to Okou…")
           .controlSize(.small).padding(.top, 24)
       }
     }
@@ -1513,19 +1512,19 @@ private struct WelcomeView: View {
   }
 
   @ViewBuilder private var signIn: some View {
-    Text(model.signingIn ? String(localized: "Finish signing in") : String(localized: "Welcome to Okou"))
+    Text("Welcome to Okou")
       .font(.system(size: 29, weight: .semibold)).tracking(-0.65).padding(.top, 20)
     if model.signingIn {
-      Text("Complete sign-in in the window that opened. We’ll continue automatically.")
+      Text("Continue in the window that opened. You’ll return here automatically.")
         .foregroundStyle(.secondary).padding(.top, 12)
       ProgressView().controlSize(.small).padding(.top, 24)
     } else {
-      Text("Sign in to continue on this Mac.")
+      Text("Use an existing account or create a new one.")
         .font(.system(size: 15)).foregroundStyle(.secondary).padding(.top, 9)
       Button {
         model.signIn()
       } label: {
-        Text("Sign in")
+        Text("Sign in or sign up")
           .font(.system(size: 15, weight: .medium))
           .foregroundStyle(Color(nsColor: .textBackgroundColor))
           .frame(width: 270, height: 44)

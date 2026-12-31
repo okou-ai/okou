@@ -22,52 +22,11 @@ import {
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 const context = testContext(),
   pointerId = 21;
-function browserStorageForReload() {
-  let entries = new Map<string, string>();
-  const storage: Storage = {
-    get length() {
-      return entries.size;
-    },
-    key(i) {
-      return [...entries.keys()][i] ?? null;
-    },
-    getItem(key) {
-      return entries.get(key) ?? null;
-    },
-    setItem(key, value) {
-      entries.set(key, String(value));
-    },
-    removeItem(key) {
-      entries.delete(key);
-    },
-    clear() {
-      entries = new Map<string, string>();
-    },
-  };
-  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: storage,
+
+async function workspace(width: number, workspaceMode = false) {
+  const runtime = createTestRuntime(context, {
+    preserveStorageOnDispose: true,
   });
-  context.signal.addEventListener(
-    "abort",
-    () => {
-      if (original) {
-        Object.defineProperty(globalThis, "localStorage", original);
-      } else {
-        Reflect.deleteProperty(globalThis, "localStorage");
-      }
-    },
-    { once: true },
-  );
-  return (dispose: () => void) => {
-    const persisted = new Map(entries);
-    dispose();
-    entries = persisted;
-  };
-}
-async function workspace(width: number, keepPanel = false) {
-  const runtime = createTestRuntime(context);
   installPlatformLifecycle(runtime.signal);
   mockAttachmentChat(runtime);
   runtime.mocks.browser.matchMedia((q) => {
@@ -76,7 +35,7 @@ async function workspace(width: number, keepPanel = false) {
   await setupPage({
     context: runtime,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
-    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel },
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: workspaceMode },
   });
   const user = userEvent.setup({ delay: null });
   async function openPanel(action: string) {
@@ -224,7 +183,6 @@ test("unified-chat-workspace-003 The conversation list folds at its minimum and 
   expect(panel.hasPointerCapture(pointerId)).toBeFalsy();
 });
 test("unified-chat-workspace-005 Reopening a folded chat list after reload restores both pointer-release widths and preserves the grab offset", async () => {
-  const reload = browserStorageForReload();
   const first = await workspace(1440);
   expect(first.share()).toContain("55%");
   expect(first.list).toHaveAttribute("aria-valuenow", "300");
@@ -249,7 +207,7 @@ test("unified-chat-workspace-005 Reopening a folded chat list after reload resto
   await waitFor(() => {
     return expect(first.list).toHaveAttribute("aria-valuenow", "0");
   });
-  reload(first.unload);
+  first.unload();
   const next = await workspace(1440);
   expect(next.list).toHaveAttribute("aria-valuenow", "0");
   await next.user.click(await findFastControl("button", "Show chat list"));
@@ -259,7 +217,6 @@ test("unified-chat-workspace-005 Reopening a folded chat list after reload resto
   expect(next.share()).toContain("632px");
 });
 test("unified-chat-workspace-006 Cancellation and window blur release both dividers and preserve their last visible widths across reload", async () => {
-  const reload = browserStorageForReload();
   const first = await workspace(1440);
   expect(first.share()).toContain("55%");
   expect(first.list).toHaveAttribute("aria-valuenow", "300");
@@ -287,7 +244,7 @@ test("unified-chat-workspace-006 Cancellation and window blur release both divid
   await waitFor(() => {
     return expect(first.share()).toContain("600px");
   });
-  reload(first.unload);
+  first.unload();
   const next = await workspace(1440);
   expect(next.list).toHaveAttribute("aria-valuenow", "340");
   expect(next.share()).toContain("600px");
@@ -340,19 +297,19 @@ test("Widening a catalog preview leaves the conversation list at its original wi
 });
 
 test.each([
-  { x: 380, width: "260" },
-  { x: 359, width: "0" },
+  { x: 392, width: "260" },
+  { x: 371, width: "0" },
 ])(
   "Navigation cancels a held sidebar resize with a $width px chat list even when the panel stays open",
   async ({ x, width }) => {
     const { panel, list, user } = await workspace(1000, true);
-    click(
-      await findFastControl(
-        "button",
-        "Keep panel open when switching chats or pages",
-      ),
+    click(await findFastControl("button", "Pin panel"));
+    const column = screen
+      .getByTestId("chat-list-column")
+      .closest<HTMLElement>('[data-sidebar-layout-owner="chat-list"]')!;
+    vi.spyOn(column, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 288, 900),
     );
-    const workflows = await findFastControl("link", "Workflows");
     capture(panel);
     pointer(panel, "pointerdown", 450);
     pointer(panel, "pointermove", x);
@@ -361,8 +318,15 @@ test.each([
     });
     expect(panel.hasPointerCapture(pointerId)).toBeTruthy();
 
-    click(workflows);
-    await screen.findByRole("heading", { name: "Workflows" });
+    fireEvent.keyDown(document, {
+      key: "O",
+      code: "KeyO",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    await waitFor(() => {
+      expect(location.pathname).toBe("/");
+    });
     expect(overlay()).toBeNull();
     expect(panel.hasPointerCapture(pointerId)).toBeFalsy();
     const retained = await screen.findByRole("separator", {
@@ -376,11 +340,10 @@ test.each([
       expect(retained).toHaveAttribute("aria-valuenow", "400");
     });
 
-    click(await findFastControl("link", "Okou"));
     const restored = await screen.findByRole("separator", {
       name: "Resize chat list",
     });
-    expect(restored).toHaveAttribute("aria-valuenow", "300");
+    expect(restored).toHaveAttribute("aria-valuenow", "288");
   },
 );
 

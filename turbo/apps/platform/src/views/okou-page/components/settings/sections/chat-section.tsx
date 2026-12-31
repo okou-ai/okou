@@ -1,24 +1,25 @@
-import type { SendMode } from "@okouai/api-contracts/contracts/user-preferences";
 import { ToggleButton } from "@okouai/ui";
-import { useGet, useLastResolved, useLastLoadable } from "ccstate-react";
+import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Cpu, Keyboard } from "lucide-react";
+import { Cpu, ImageIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { userModels$ } from "../../../../../signals/external/user-models.ts";
+import {
+  imagePreviewMode$,
+  setImagePreviewMode$,
+  type ImagePreviewMode,
+} from "../../../../../signals/image-preview-mode.ts";
 import { resolveModelFirstStoredUserSelection } from "../../../../../signals/okou-page/model-default-selection.ts";
 import { updateDefaultModelPreference$ } from "../../../../../signals/okou-page/settings/default-model-preference.ts";
-import { updateSendMode$ } from "../../../../../signals/okou-page/settings/send-mode-preference.ts";
-import { pageSignal$ } from "../../../../../signals/page-signal.ts";
-import { sendMode$ } from "../../../../../signals/send-mode.ts";
+import { rootSignal$ } from "../../../../../signals/root-signal.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import {
   ModelProviderPicker,
   useExplicitModelSelectionChange,
 } from "../../model-provider-picker.tsx";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
-
-const SEND_OPTIONS: readonly SendMode[] = ["enter", "cmd-enter"];
+import { SendModePreference } from "../send-mode-preference.tsx";
 
 function DefaultModelPreference() {
   const { t } = useTranslation();
@@ -49,57 +50,53 @@ function DefaultModelPreference() {
   );
 }
 
-function SendModePreference() {
+const PREVIEW_MODES: readonly ImagePreviewMode[] = ["dialog", "sidebar"];
+
+function ImagePreviewPreference() {
   const { t } = useTranslation();
-  const prefsLoadable = useLastLoadable(sendMode$);
-  const current: SendMode =
-    prefsLoadable.state === "hasData" ? prefsLoadable.data : "enter";
-  const [saveLoadable, saveSendMode] = useLoadableSet(updateSendMode$);
-  const saving = saveLoadable.state === "loading";
-  const pageSignal = useGet(pageSignal$);
+  const current = useGet(imagePreviewMode$);
+  const [save, setMode] = useLoadableSet(setImagePreviewMode$);
+  const rootSignal = useGet(rootSignal$);
+  if (current === null) {
+    return null;
+  }
 
-  const handleChange = (value: SendMode) => {
-    detach(saveSendMode(value, pageSignal), Reason.DomCallback);
-  };
-
+  const title = t(($) => {
+    return $.settings.preferences.chat.imagePreview.title;
+  });
   return (
     <PreferenceCardRow
-      icon={Keyboard}
-      title={t(($) => {
-        return $.settings.preferences.send.title;
+      icon={ImageIcon}
+      title={title}
+      description={t(($) => {
+        return $.settings.preferences.chat.imagePreview.description;
       })}
-      description={
-        current === "enter"
-          ? t(($) => {
-              return $.settings.preferences.send.enterDescription;
-            })
-          : t(($) => {
-              return $.settings.preferences.send.cmdEnterDescription;
-            })
-      }
     >
-      <div className="flex flex-wrap gap-2 shrink-0">
-        {SEND_OPTIONS.map((value) => {
-          const isActive = current === value;
-          const label =
-            value === "enter"
-              ? t(($) => {
-                  return $.settings.preferences.send.enter;
-                })
-              : t(($) => {
-                  return $.settings.preferences.send.cmdEnter;
-                });
+      <div
+        role="group"
+        aria-label={title}
+        className="flex flex-wrap gap-2 shrink-0"
+      >
+        {PREVIEW_MODES.map((mode) => {
           return (
             <ToggleButton
-              key={value}
+              key={mode}
               type="button"
-              selected={isActive}
-              disabled={saving || prefsLoadable.state !== "hasData"}
+              selected={current === mode}
+              disabled={save.state === "loading"}
               onClick={() => {
-                handleChange(value);
+                if (current !== mode) {
+                  detach(setMode(mode, rootSignal), Reason.DomCallback);
+                }
               }}
             >
-              {label}
+              {mode === "dialog"
+                ? t(($) => {
+                    return $.settings.preferences.chat.imagePreview.dialog;
+                  })
+                : t(($) => {
+                    return $.settings.preferences.chat.imagePreview.sidebar;
+                  })}
             </ToggleButton>
           );
         })}
@@ -113,6 +110,7 @@ export function ChatSection() {
     <section className="flex flex-col gap-3">
       <DefaultModelPreference />
       <SendModePreference />
+      <ImagePreviewPreference />
     </section>
   );
 }

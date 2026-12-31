@@ -18,6 +18,7 @@ import java.io.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlin.math.*
+import kotlinx.coroutines.job
 import okhttp3.mockwebserver.*
 import org.junit.*
 import org.junit.Assert.*
@@ -54,6 +55,8 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         }
         val session = compose.activity.sessionModel()
         val original = ready
+        // AccessRemoved clears ready before teardown can discover this cache writer.
+        retiringCatalogJob = original.chatArtifacts.scope.coroutineContext.job
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         waitMainIdle {

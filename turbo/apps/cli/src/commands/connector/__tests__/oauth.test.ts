@@ -14,7 +14,8 @@ import { connectorOAuthCommand, connectorOAuthStartCommand } from "../oauth";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const SECRET = "oauth-secret-must-not-appear";
-const URL = `https://app.okou.ai/connectors/oauth/confirm?attemptId=${ID}`;
+const URL =
+  "http://localhost:3000/actions/a72c2739-e57b-41bd-9f61-ac14b47eb612";
 
 describe("connector oauth start", () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});

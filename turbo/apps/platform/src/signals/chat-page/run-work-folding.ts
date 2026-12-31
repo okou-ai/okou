@@ -97,9 +97,8 @@ function foldedActionKey(
   card: MarkdownCardRef | undefined,
   url: string,
 ): string {
-  // A repeated approval can have different callback wording in the final reply.
-  return card?.kind === "remote-device-approval"
-    ? `remote-device-approval:${card.signals.action.actionId}`
+  return card?.kind === "chat-action"
+    ? `chat-action:${card.signals.actionId}`
     : url;
 }
 

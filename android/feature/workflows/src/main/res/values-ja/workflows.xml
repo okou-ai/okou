@@ -133,4 +133,15 @@
     <string name="workflow_subject_required">件名に含まれるテキストを入力してください。</string>
     <string name="workflow_calendar_id_required">カレンダー ID を入力してください。</string>
     <string name="workspace_workflows">ワークフロー</string>
+    <string name="skill_catalog_refresh_failed">スキル一覧を更新できませんでした。読み込み済みのスキルを表示しています。</string>
+    <string name="skill_empty">スキルはまだありません</string>
+    <string name="skill_empty_scope">この範囲にスキルはありません</string>
+    <string name="skill_instructions_heading">スキルの手順</string>
+    <string name="skill_no_matches">一致するスキルがありません</string>
+    <string name="skill_scope_filter">スキルの範囲で絞り込む</string>
+    <string name="skill_select">スキルを選ぶと詳細が表示されます</string>
+    <string name="skill_shadowed">このコマンドは非公開のスキルで使われています。</string>
+    <string name="skill_unavailable">スキルを利用できません</string>
+    <string name="skill_write_conflict">保存中にこのスキルが更新されました。編集内容は保持されています。</string>
+    <string name="workspace_skills">スキル</string>
 </resources>

@@ -10,8 +10,7 @@ import {
   Search,
 } from "lucide-react";
 import { Button, cn, Input, ScrollArea, ScrollBar } from "@okouai/ui";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { localCodingAgentsEnabled$ } from "../../signals/external/feature-switch.ts";
 import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { pathname$ } from "../../signals/route.ts";
 import {
@@ -31,9 +30,8 @@ export function HomeAgentSessions({
 }: {
   readonly children: ReactNode;
 }) {
-  const enabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.LocalCodingAgents] ===
-    true;
+  // Choose the wrapper on the first render so the capability cards stay mounted.
+  const enabled = useGet(localCodingAgentsEnabled$);
   const root = useGet(pathname$) === "/";
   const guide = useGet(developerGuideVisible$);
   if (!enabled || !root || guide) {

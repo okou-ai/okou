@@ -381,8 +381,9 @@ export function installActivity(key) {
   // between two edits, but it must not reset the document's draft protection.
   const edits = new WeakMap();
   const pendingFields = new Set();
-  const editedForms = new WeakSet();
   let focused;
+  let clickFocus;
+  let pendingClick;
   let inserting;
   let committing;
   function sensitive(field) {
@@ -425,10 +426,69 @@ export function installActivity(key) {
     if (allowWritten && written.has(field)) return false;
     return field.matches(":user-valid,:user-invalid");
   }
-  function canLeave(next, backgroundOnly) {
-    const form = next.form ?? next.closest("form");
-    if (!intact() || editedForms.has(form)) return false;
+  function isToggle(field) {
+    return field.matches("input[type=checkbox],input[type=radio]");
+  }
+  function textField(field) {
+    return (
+      field.matches("input,textarea") &&
+      ["text", "search", "textarea"].includes(field.type)
+    );
+  }
+  function snapshot(field) {
+    return { field, type: field.type, form: field.form, value: field.value };
+  }
+  // A native button can focus a different control. Match the actual node
+  // after dispatch to its untouched default before the click. Never mark
+  // that default as written or allow the click to authorize typing.
+  function trackClick(id, control) {
+    pendingClick = undefined;
+    if (!document.hidden) return false;
     const active = document.activeElement;
+    // Do not transfer an existing click's permission to a different field.
+    const target = control ?? clickFocus?.field;
+    const fields = target
+      ? [target]
+      : document.querySelectorAll('input[value]:not([value=""]),textarea');
+    let defaults;
+    for (const field of fields) {
+      if (field === active) {
+        if (clickFocus) defaults = new WeakMap([[field, clickFocus]]);
+        continue;
+      }
+      if (
+        !textField(field) ||
+        written.has(field) ||
+        editing(field) ||
+        sensitive(field) ||
+        !field.value ||
+        field.value !== field.defaultValue
+      )
+        continue;
+      defaults ??= new WeakMap();
+      defaults.set(field, snapshot(field));
+    }
+    if (!defaults) return false;
+    pendingClick = { id, defaults };
+    return true;
+  }
+  function finishClick(id) {
+    if (pendingClick?.id !== id) return;
+    clickFocus = pendingClick.defaults.get(document.activeElement);
+    pendingClick = undefined;
+  }
+  function canLeave(next, backgroundOnly, click = false) {
+    if (!intact()) return false;
+    const active = document.activeElement;
+    if (clickFocus?.field !== active) clickFocus = undefined;
+    if (click && clickFocus)
+      return (
+        backgroundOnly &&
+        document.hidden &&
+        unchanged(active, clickFocus) &&
+        active.defaultValue === clickFocus.value &&
+        !active.matches(":user-valid,:user-invalid")
+      );
     if (!active || active === next) return true;
     if (
       active.matches("input,textarea,select,iframe") ||
@@ -436,11 +496,13 @@ export function installActivity(key) {
       active.shadowRoot?.activeElement
     ) {
       if (edits.has(active)) return unchanged(active, edits.get(active));
+      // A completed choice can retain focus. Protect the control itself
+      // without treating that focus as an unfinished text edit.
+      if (isToggle(active)) return !sensitive(active);
       return (
         backgroundOnly &&
         document.hidden &&
-        active.matches("input,textarea") &&
-        ["text", "search", "textarea"].includes(active.type) &&
+        textField(active) &&
         active.value === "" &&
         active.defaultValue === "" &&
         !sensitive(active) &&
@@ -468,12 +530,7 @@ export function installActivity(key) {
     )
       return false;
     if (!focus) return true;
-    const edit = {
-      field,
-      type: field.type,
-      form: field.form,
-      value: field.value,
-    };
+    const edit = snapshot(field);
     field.focus({ preventScroll: true });
     if (
       document.activeElement !== field ||
@@ -642,12 +699,8 @@ export function installActivity(key) {
     }
     // A scripted checkbox click also generates trusted input/change events.
     // Only the originating click distinguishes a person's toggle from ours.
-    const toggle = target.matches("input[type=checkbox],input[type=radio]");
-    if (toggle ? type === "click" : type !== "click") {
+    if (isToggle(target) ? type === "click" : type !== "click")
       edited.add(target);
-      if (target.form && target.matches("input,textarea"))
-        editedForms.add(target.form);
-    }
   }
   let captures = 0;
   function capture(hide) {
@@ -664,6 +717,8 @@ export function installActivity(key) {
     prepare,
     insert,
     canLeave,
+    trackClick,
+    finishClick,
     recordEdit,
     finishEdit,
     written,
@@ -676,6 +731,7 @@ export function installActivity(key) {
     "visibilitychange",
     () => {
       activity.enterFocus = undefined;
+      clickFocus = pendingClick = undefined;
     },
     { signal },
   );
@@ -687,6 +743,7 @@ export function installActivity(key) {
         focused = undefined;
       }
       if (event.target === activity.enterFocus) activity.enterFocus = undefined;
+      if (event.target === clickFocus?.field) clickFocus = undefined;
     },
     { capture: true, signal },
   );

@@ -302,12 +302,9 @@ open class TestOkouApplication : OkouApplication() {
         val canonical = lazy {
             CanonicalWorkspaceSession(identity, tokens, { this }, installedVersion.name)
         }
-        return object :
-            WorkspaceSession,
-            AssistantRecoveryService by recoveryService,
-            RealtimeService by realtimeService,
-            ai.okou.android.chat.WorkspaceSearchService by searchService {
-
+        return object : WorkspaceSession, AssistantRecoveryService by recoveryService {
+            override val realtime = realtimeService
+            override val search = searchService
             override val chatList = fixture?.chatList ?: testChats
             override val composer = composerService
             override val artifacts = (fixture ?: canonical.value).artifacts

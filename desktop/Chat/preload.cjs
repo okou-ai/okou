@@ -6,6 +6,19 @@ if (
   process.isMainFrame &&
   process.argv.includes("--okou-origin=" + location.origin)
 ) {
+  // A missing entry module still counts as a successful HTML navigation.
+  document.addEventListener(
+    "error",
+    ({ target }) => {
+      if (
+        target instanceof HTMLScriptElement &&
+        target.type === "module" &&
+        !target.async
+      )
+        ipcRenderer.send("chat:failed", "load");
+    },
+    true,
+  );
   // Only a real context click in this frame can request one native popup.
   let contextClick;
   let settingsClick;
@@ -154,20 +167,24 @@ if (
   });
 
   let menuCommand;
+  let newProject = false;
   let chatList = null;
   const menuState = () =>
-    ipcRenderer.send("chat:menu-state", !!menuCommand, chatList);
+    ipcRenderer.send("chat:menu-state", !!menuCommand, chatList, newProject);
   ipcRenderer.on("chat:command", (_, action) => menuCommand?.(action));
 
   contextBridge.exposeInMainWorld("okouDesktop", {
+    setWorkspaceTitlebar: (enabled) =>
+      ipcRenderer.send("chat:workspace-titlebar", enabled),
     onWindowVisibilityChange: (listener) => {
       visibilityListeners.add(listener);
       listener(windowVisible);
       return () => visibilityListeners.delete(listener);
     },
     applicationMenu: {
-      subscribe: (run) => {
+      subscribe: (run, capabilities) => {
         menuCommand = run;
+        newProject = capabilities?.newProject === true;
         menuState();
         return () => {
           if (menuCommand !== run) return;
@@ -199,7 +216,7 @@ if (
         orgId,
         document.querySelector('meta[name="okou-app-version"]')?.content,
       ),
-    failed: () => ipcRenderer.send("chat:failed"),
+    failed: (reason) => ipcRenderer.send("chat:failed", reason),
     manageAccount: (action, organizationId) => {
       if (action === undefined) {
         ipcRenderer.send("chat:open", "settings");

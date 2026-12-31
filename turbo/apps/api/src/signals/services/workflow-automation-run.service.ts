@@ -1,3 +1,6 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { wakeThreadInput$ } from "./runner-input.service";
 import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
@@ -509,6 +512,7 @@ function workflowQueueArgs(
   args: RunWorkflowAutomationNowArgs,
   model: EnqueuedChatInputModel,
   displayName: string | null,
+  asSkills: boolean,
 ) {
   return {
     displayName,
@@ -516,7 +520,10 @@ function workflowQueueArgs(
     automation: args.automation,
     queueEventId: args.queueEventId,
     workflowName: args.automationContext.workflowName,
-    displayPrompt: workflowAutomationDisplayMessage(args.automationContext),
+    displayPrompt: workflowAutomationDisplayMessage(
+      args.automationContext,
+      asSkills,
+    ),
     chatRunSource: args.chatRunSource,
     sourceAutonomyBudget: args.sourceAutonomyBudget,
     workflowAutomationEventType: args.automationContext.eventType,
@@ -555,15 +562,31 @@ const prepareWorkflowAdmission$ = command(
       return null;
     }
     signal.throwIfAborted();
-    const displayName = await set(
-      workflowQueueDisplayName$,
-      automation,
-      timing,
-      signal,
-    );
+    const event = args.automationContext;
+    const needsTerminology =
+      event.eventType === "manual" ||
+      (event.eventType === "schedule" && event.event.scheduleType === "cron");
+    const [displayName, features] = await Promise.all([
+      set(workflowQueueDisplayName$, automation, timing, signal),
+      needsTerminology
+        ? set(
+            loadUserFeatureSwitchContext$,
+            automation.orgId,
+            automation.ownerUserId,
+            signal,
+          )
+        : null,
+    ]);
+    signal.throwIfAborted();
     const source = await set(prepareWorkflowQueueSource$, args, signal);
     const plan = workflowAutomationQueueEventPlan(
-      workflowQueueArgs(args, model, displayName),
+      workflowQueueArgs(
+        args,
+        model,
+        displayName,
+        features !== null &&
+          isFeatureEnabled(FeatureSwitchKey.WorkflowAsSkills, features),
+      ),
     );
     signal.throwIfAborted();
     return {

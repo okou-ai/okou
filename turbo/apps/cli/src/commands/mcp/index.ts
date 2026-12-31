@@ -24,7 +24,6 @@ import {
 } from "@okouai/api-contracts/contracts/mcp-tool-errors";
 import {
   MCP_ELICITATION_MAX_SOURCE_LENGTH,
-  buildElicitationActionUrl,
   mcpElicitationActionSchema,
   normalizeRequestedSchema,
   truncateUtf16Safe,
@@ -50,7 +49,10 @@ import {
 } from "../../lib/api/core/client-factory";
 import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
 import { getOkouChatThreadId } from "../../lib/okou-env";
-import { getPlatformOrigin } from "../../lib/platform-url";
+import {
+  requestChatAction,
+  trustedActionUrl,
+} from "../../lib/api/domains/chat-actions";
 import {
   formatLinkInstruction,
   printLinkInstruction,
@@ -291,8 +293,7 @@ async function emitPendingElicitation(
   },
   signal: AbortSignal,
 ): Promise<void> {
-  const threadId = resolveCurrentChatThreadId();
-  const origin = await getPlatformOrigin();
+  resolveCurrentChatThreadId();
   const requestId = randomUUID();
   const rawSource = args.connector.displayName.trim() || args.connector.slug;
   const source = truncateUtf16Safe(
@@ -302,21 +303,6 @@ async function emitPendingElicitation(
   const normalizedSchema = normalizeRequestedSchema(
     args.elicitation.requestedSchema,
   );
-  const actionUrl = buildElicitationActionUrl({
-    origin,
-    requestId,
-    threadId,
-    payload: {
-      v: 1,
-      source,
-      ...(args.elicitation.title !== undefined
-        ? { title: args.elicitation.title }
-        : {}),
-      message: args.elicitation.message,
-      requestedSchema: normalizedSchema,
-    },
-  });
-
   const api = initClient(mcpConnectorsContract, await getClientConfig());
   const saved = await api.createElicitation({
     fetchOptions: { signal },
@@ -336,6 +322,22 @@ async function emitPendingElicitation(
   if (saved.status !== 201) {
     handleError(saved, "Unable to save the pending MCP form");
   }
+
+  const actionUrl = await requestChatAction({
+    actionType: "mcp.elicitation",
+    arguments: {
+      elicitationId: requestId,
+      payload: {
+        v: 1,
+        source,
+        ...(args.elicitation.title !== undefined
+          ? { title: args.elicitation.title }
+          : {}),
+        message: args.elicitation.message,
+        requestedSchema: normalizedSchema,
+      },
+    },
+  });
 
   const selector = args.connector.server
     ? " --server " + shellQuoteArg(args.connector.server)
@@ -437,6 +439,8 @@ async function runAccountTool(request: ToolRequest, signal: AbortSignal) {
     const { code, message } = response.body.error;
     throw new McpCallFailure("client", code, message, false);
   }
+  if (response.body.kind === "approval")
+    await trustedActionUrl(response.body.actionUrl);
   return response.body;
 }
 
@@ -451,6 +455,7 @@ function showApproval(result: ToolResult, options: CallOptions) {
   }
   if (result.kind !== "approval")
     throw new Error("Unexpected tool confirmation response");
+
   if (options.json) {
     console.log(
       JSON.stringify({

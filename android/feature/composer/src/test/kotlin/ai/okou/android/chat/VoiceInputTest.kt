@@ -10,7 +10,6 @@ import ai.okou.android.chat.ComposerTextController as TextController
 import ai.okou.android.feature.composer.R
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.ui.text.TextRange
 import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -37,22 +36,25 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
     protected val project = ComposerTarget(projectId = CHAT_PROJECT)
     protected val existingRemote = ServerDraftTarget(CHAT_PERSONAL)
 
-    protected class Speech(
-        private val transcript: suspend () -> String? = { null },
-        private val clip: suspend () -> ByteArray = { error("Unexpected download") },
-    ) : VoiceService {
+    protected class PlaybackService : VoiceService {
         override suspend fun resolve(fileId: String): VoicePlaybackSource =
             error("Unexpected playback")
-
-        override suspend fun readClip(file: File?, fileId: String?): ByteArray = clip()
-
-        override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int) =
-            transcript()
     }
 
     protected fun waveRecord(
-        action: VoiceAction = VoiceAction.Text,
-    ): suspend (VoiceCapture) -> VoiceResult = { VoiceResult(wave, action) }
+        action: VoiceAction,
+    ): suspend (VoiceCapture, File) -> VoiceResult = { _, file -> recorded(file, action) }
+
+    protected fun recorded(
+        file: File,
+        action: VoiceAction,
+        end: VoiceEnd = VoiceEnd.Released,
+        audio: ByteArray = wave,
+    ): VoiceResult {
+        file.parentFile?.mkdirs()
+        file.writeBytes(audio)
+        return VoiceResult(file, audio.size.toLong(), action, end)
+    }
 
     protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) = runStep {
         model.open(target)
@@ -84,19 +86,17 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         model: ChatComposerModel,
         target: ComposerTarget = existing,
         editor: JournalEditor = JournalEditor(TextFieldState()),
-        speech: VoiceService = Speech(),
         playback: VoicePlayback? = null,
-        record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
-        voiceOnly: () -> Boolean = { false },
+        record: suspend (VoiceCapture, File) -> VoiceResult? = VoiceCapture::record,
+        blockId: String? = null,
         onSend: () -> Boolean = { error("Unexpected send") },
     ) =
         VoiceInput(
-            TextController(editor, model, target),
+            TextController(editor, model, target, blockId),
             model.uiState.value.draftKey(target),
-            speech,
+            PlaybackService(),
             playback,
             record = record,
-            voiceOnly = voiceOnly,
             send = onSend,
         )
 
@@ -123,21 +123,41 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class VoiceInputTest : VoiceInputTestFixture() {
     @Test
-    fun dictationReplacesOnlyTheSelectionAndNeverUploadsOrSends() = check { service, _, create ->
-        val model = openModel(create)
-        val text = "before old after"
-        model.edit(existing, text)
-        val editor = JournalEditor(TextFieldState(text, TextRange(7, 10)))
-        val speech = Speech(transcript = { "new" })
-        val voice = voiceInput(model, editor = editor, speech = speech, record = waveRecord())
-        startVoice(voice, idle = true)
-        assertEquals("before new after", editor.text)
-        assertFalse(editor.keyboardRequested)
-        assertEquals(TextRange(10), editor.selection)
-        assertEquals(editor.text, model.entry().text)
-        assertTrue(model.attachments().isEmpty())
-        assertTrue(service.requests.isEmpty())
-    }
+    fun timeoutStagesOneDraftAndTheNextRecordingUsesTheRemainingSpace() =
+        check { service, _, create ->
+            service.enableAttachments()
+            val model = openModel(create)
+            val release = service.gate()
+            val limits = mutableListOf<Int>()
+            val voice =
+                voiceInput(
+                    model,
+                    record = { session, file ->
+                        limits += session.limitSeconds
+                        if (limits.size == 1) {
+                            release.await()
+                            recorded(file, VoiceAction.Draft, VoiceEnd.Limit)
+                        } else {
+                            session.discard()
+                            null
+                        }
+                    },
+                )
+            startVoice(voice, holding = true)
+            val held = checkNotNull(voice.capture)
+            held.action = VoiceAction.Send
+            completeAndRun(release)
+            held.finish(VoiceAction.Send)
+            val clip = model.awaitUploaded().attachments(existing).single()
+            assertTrue(clip.staged)
+            assertArrayEquals(wave, model.attachmentFile(clip.key).readBytes())
+            assertEquals(R.string.voice_limit_saved, voice.noticeFor(listOf(clip)))
+            assertNull(voice.noticeFor(emptyList()))
+            startVoice(voice)
+            assertEquals(listOf(819, 818), limits)
+            assertNull(voice.noticeFor(listOf(clip)))
+            assertTrue(service.requests.isEmpty())
+        }
 
     @Test
     fun directSendWaitsForPrivateClipAndDispatchesOnce() = check { service, _, create ->
@@ -172,6 +192,114 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     }
 
     @Test
+    fun tapSendWaitsForAnEarlierFileAfterTheRecordingUploads() =
+        sendWithUploadingFile(holding = false, fileFirst = false)
+
+    @Test
+    fun holdSendWaitsForTheRecordingAfterAnEarlierFileUploads() =
+        sendWithUploadingFile(holding = true, fileFirst = true)
+
+    private fun sendWithUploadingFile(holding: Boolean, fileFirst: Boolean) =
+        checkAfterFirstUpload(holding, fileFirst) { service, model, last ->
+            completeAndRun(last)
+            val expected = wireMessage(listOf(voicePart(listOf(sampleClip)), notesFile.draftPart()))
+            assertEquals(expected, service.requests.single().userMessage)
+            assertTrue(model.attachments().isEmpty())
+        }
+
+    @Test
+    fun retryingAnEarlierFileDoesNotSendTheUploadedRecording() =
+        checkAfterFirstUpload(holding = true, fileFirst = false) { service, model, file ->
+            runStep { file.completeExceptionally(networkError()) }
+            val failed = model.attachments().single { it.failure != null }
+            assertFalse(failed.voice)
+            service.enableAttachments()
+            model.retryAttachment(failed.key)
+            model.uiState.first { state ->
+                state.attachments(existing).all { it.reference != null }
+            }
+            advanceUntilIdle()
+            assertTrue(service.requests.isEmpty())
+            assertEquals(2, model.attachments().size)
+            assertTrue(model.canSend())
+        }
+
+    @Test
+    fun clearingTheVisualizationWhileAFileUploadsKeepsTheRecordingAsADraft() =
+        checkAfterFirstUpload(
+            holding = false,
+            fileFirst = false,
+            prepare = {
+                editVisualization(existing) { VisualizationSelection(VisualizationOutput.Report) }
+            },
+        ) { service, model, file ->
+            assertNotNull(model.uiState.value.visualization(existing))
+            runStep { model.editVisualization(existing) { VisualizationSelection() } }
+            completeAndRun(file)
+            assertTrue(service.requests.isEmpty())
+            assertNull(model.uiState.value.visualization(existing))
+            assertEquals(2, model.attachments().size)
+            assertTrue(model.canSend())
+        }
+
+    @Test
+    fun editingTextOutsideTheActiveQuoteWhileAFileUploadsCancelsVoiceSend() =
+        checkAfterFirstUpload(
+            holding = true,
+            fileFirst = false,
+            prepare = { assertTrue(addFeedback(existing, ComposerFeedbackSelection("Quote"))) },
+        ) { service, model, file ->
+            val gap = checkNotNull(model.uiState.value.draft(existing)).textGaps.first()
+            runStep { model.edit(existing, ComposerInlineContent("Revised"), gap.id) }
+            completeAndRun(file)
+            assertTrue(service.requests.isEmpty())
+            assertEquals("Revised", model.uiState.value.draft(existing)?.blockContent(gap.id)?.text)
+            assertEquals(2, model.attachments().size)
+            assertTrue(model.canSend())
+        }
+
+    private fun checkAfterFirstUpload(
+        holding: Boolean,
+        fileFirst: Boolean,
+        prepare: ChatComposerModel.() -> Unit = {},
+        finish: suspend TestScope.(Service, ChatComposerModel, CompletableDeferred<Unit>) -> Unit,
+    ) = check { service, store, create ->
+        val fileStarted = service.gate()
+        val clipStarted = service.gate()
+        val file = service.gate()
+        val clip = service.gate()
+        service.setAttachmentService({ _, attachment ->
+            if (attachment.voice) {
+                clipStarted.complete(Unit)
+                clip.await()
+                sampleClip
+            } else {
+                fileStarted.complete(Unit)
+                file.await()
+                notesFile
+            }
+        })
+        val model = openModel(create).apply(prepare)
+        val source = store.registerAttachment(notesFile.filename)
+        model.addAttachments(existing.key, existing.key, listOf(source))
+        fileStarted.await()
+        val blockId = model.uiState.value.draft(existing)?.feedbackBlocks?.lastOrNull()?.id
+        val voice =
+            voiceInput(model, record = waveRecord(VoiceAction.Send), blockId = blockId) {
+                model.send(existing)
+                true
+            }
+        voice.start(holding)
+        clipStarted.await()
+        completeAndRun(if (fileFirst) file else clip)
+        assertTrue(service.requests.isEmpty())
+        assertEquals(VoiceTray.Sending, voice.tray())
+
+        finish(service, model, if (fileFirst) clip else file)
+        assertFalse(voice.busy)
+    }
+
+    @Test
     fun retryingAFailedReleaseUploadsWithoutSending() = check { service, _, create ->
         service.enableAttachments { error("Initial voice upload failed") }
         val model = openModel(create)
@@ -203,101 +331,6 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         settleAfter { model.send(existing, null, skip) }
         assertTrue(service.requests.isEmpty())
     }
-
-    @Test
-    fun dictationSessionFailuresReportToModelPreserveFreshClipAndSkipLocalError() {
-        var authorized = true
-        val failures = mutableListOf<Exception>()
-        check(
-            authorized = { authorized },
-            onFailure = {
-                authorized = false
-                failures += it
-            },
-        ) { service, _, create ->
-            service.enableAttachments()
-            val cases =
-                listOf(
-                    httpError(401),
-                    ApiFailure.Unauthenticated(),
-                    ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")),
-                )
-            for ((index, failure) in cases.withIndex()) {
-                val label = "failure=$failure"
-                authorized = true
-                val model = openModel(create, replace = index > 0)
-                val beforeKeys = model.attachments().map { it.key }.toSet()
-                assertEquals(label, index, beforeKeys.size)
-                val speech = Speech(transcript = { throw failure })
-                val voice = voiceInput(model, speech = speech, record = waveRecord())
-                voice.start(holding = false)
-                val state =
-                    model.uiState.first { current ->
-                        current.attachments(existing).any { it.key !in beforeKeys && it.staged }
-                    }
-                advanceUntilIdle()
-                assertFalse(label, voice.converting)
-                assertEquals(label, 0, voice.error)
-                assertEquals(label, listOf(failure), failures.takeLast(1))
-                val added = state.attachments(existing).single { it.key !in beforeKeys }
-                assertTrue(label, added.voice)
-                assertTrue(label, model.attachmentFile(added.key).readBytes().contentEquals(wave))
-            }
-            assertEquals(cases, failures)
-        }
-    }
-
-    @Test
-    fun dictationKeepsQuotaAndSignedDownloadFailuresLocalWithoutReportingSessionFailure() {
-        val failures = mutableListOf<Exception>()
-        check(onFailure = { failures += it }) { service, _, create ->
-            service.drafts[existingRemote] = plainDraftDocument("", listOf(sampleClip))
-            val model = openIdle(create)
-            val recording = model.attachments().single { it.voice }
-
-            for ((failure, expectedError) in
-                listOf(
-                    VoiceQuotaExceeded() to R.string.voice_quota,
-                    httpError(402) to R.string.voice_quota,
-                    httpError(429) to R.string.voice_quota,
-                )) {
-                val label = "failure=$failure"
-                val voice = voiceInput(model, speech = Speech({ throw failure }) { wave })
-                settleAfter { voice.convert(recording) }
-                assertFalse(label, voice.converting)
-                assertEquals(label, expectedError, voice.error)
-                assertTrue(label, failures.isEmpty())
-            }
-
-            val speech = Speech(clip = { throw SignedTransferHttpException(401, null) })
-            val voice = voiceInput(model, speech = speech)
-            settleAfter { voice.convert(recording) }
-            assertFalse(voice.converting)
-            assertEquals(R.string.voice_dictation_failed, voice.error)
-            assertTrue(failures.isEmpty())
-        }
-    }
-
-    @Test
-    fun staleDictationAuthFailureAfterRetirementDoesNotReportSaveOrShowError() {
-        var authorized = true
-        val failures = mutableListOf<Exception>()
-        check(authorized = { authorized }, onFailure = { failures += it }) { service, _, create ->
-            service.enableAttachments()
-            val model = openModel(create)
-            val transcript = CompletableDeferred<String>()
-            val voice = voiceInput(model, speech = Speech(transcript::await), record = waveRecord())
-            startVoice(voice)
-            assertTrue(voice.converting)
-
-            authorized = false
-            settleAfter { transcript.completeExceptionally(httpError(401)) }
-            assertFalse(voice.converting)
-            assertEquals(0, voice.error)
-            assertTrue(failures.isEmpty())
-            assertTrue(model.attachments().isEmpty())
-        }
-    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -312,9 +345,9 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         val voice =
             voiceInput(
                 model,
-                record = {
+                record = { _, file ->
                     release.await()
-                    VoiceResult(wave, VoiceAction.Send)
+                    recorded(file, VoiceAction.Send)
                 },
             )
         startVoice(voice, holding = true)
@@ -332,15 +365,14 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     }
 
     @Test
-    fun aHoldStartedBeforeTheChatIsListedCanOnlyDraftOrTranscribe() = check { service, _, create ->
+    fun aHoldStartedBeforeTheChatIsListedCanOnlyDraft() = check { service, _, create ->
         service.enableAttachments()
         val model = openModel(create)
         val voice =
             voiceInput(
                 model,
-                record = { session ->
-                    assertEquals(VoiceAction.Text, session.releaseAction(VoiceAction.Text))
-                    VoiceResult(wave, session.releaseAction(VoiceAction.Send))
+                record = { session, file ->
+                    recorded(file, session.releaseAction(VoiceAction.Send))
                 },
             )
         voice.start(holding = true, sendAvailable = false)
@@ -399,7 +431,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             model.edit(project, "Keep in project")
             openAndRun(model, home)
             val editor = JournalEditor(TextFieldState(model.entry(home).text))
-            val voice = voiceInput(model, home, editor, record = { null })
+            val voice = voiceInput(model, home, editor, record = { _, _ -> null })
             startVoice(voice)
             assertEquals(R.string.voice_record_failed, voice.error)
             completeAndRun(receipt)
@@ -438,9 +470,9 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                 model,
                 target,
                 editor,
-                record = {
+                record = { _, file ->
                     release.await()
-                    VoiceResult(wave, VoiceAction.Draft)
+                    recorded(file, VoiceAction.Draft)
                 },
             )
             .also { it.start(false) }

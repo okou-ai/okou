@@ -28,6 +28,7 @@ export interface AdmittedExecutionFacts {
   };
   readonly nodeAccess: boolean;
   readonly okouToken: string;
+  readonly workflowAsSkills: boolean;
   readonly workspaceMcpOnly?: boolean;
   readonly driveMcpOnly?: boolean;
   readonly slidesMcpOnly?: boolean;

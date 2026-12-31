@@ -57,7 +57,7 @@ while preserving adjacent content, quotes and sent history.
   already present. Spaces in a title do not separate commands.
 - If Android recognizes a reference without changing the text, retain focus
   and typing and move the selection to its boundaries. On replacement, close
-  obsolete pickers and return focus. Never apply typing, a choice or dictation
+  obsolete pickers and return focus. Never apply typing or a choice
   intended for replaced text to another field.
 - Keep each occurrence on its own side of a [quote](composer.md#quoted-passages),
   even with identical labels. Keep note edits with their quote and drop them

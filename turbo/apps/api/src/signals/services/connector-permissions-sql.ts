@@ -1,3 +1,4 @@
+import type { ActionWrite } from "./chat-action-continuation";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
 import { currentBinding, matchingToolPolicy } from "./connector-tool-route";
@@ -65,6 +66,7 @@ interface ToolApproval {
   catalogHash: string;
   connectionId: string;
   binding: string;
+  write?: ActionWrite;
   answerable: ReturnType<typeof and>;
   encryptedInvocation: string;
 }
@@ -96,12 +98,17 @@ function permissionWriteGuard(
       AND (${connectorCatalog.hash}=${approval.catalogHash} OR ${exists(unchanged)}))`;
   // Only the first answer can grant access. Commit both changes in one statement
   // so a lost response or a later resume can never reapply a revoked permission.
-  return sql`UPDATE ${mcpElicitations} SET encrypted_invocation=${approval.encryptedInvocation}
-    WHERE ${approval.answerable} AND EXISTS (${active}
+  const guard = sql`${approval.answerable} AND EXISTS (${active}
       AND ${connectors.id}=${approval.connectionId}
       AND NOT ${connectors.needsReconnect} AND ${memberConnectorAccountAllowedSql()}
-      AND ${currentBinding({ ...owner, slug })}=${approval.binding})
-    RETURNING id`;
+      AND ${currentBinding({ ...owner, slug })}=${approval.binding})`;
+  const write = approval.write;
+  const update = sql`UPDATE ${mcpElicitations} SET encrypted_invocation=${approval.encryptedInvocation} WHERE ${guard}`;
+  if (!write) {
+    return sql`${update} RETURNING id`;
+  }
+  return sql`${write.claim(sql`EXISTS (SELECT 1 FROM ${mcpElicitations} WHERE ${guard})`)})${write.continuation},
+   owned_connector AS MATERIALIZED (${update} AND EXISTS (SELECT 1 FROM claimed) RETURNING id`;
 }
 
 /** Patch or replace the member's explicit overlay in one owning statement. */
@@ -196,7 +203,7 @@ export function connectorPermissionMutationSql(
         expires_at = ${savedExpiry}
       WHERE ${changed}
       RETURNING id, ${auditPermission(undefined)} AS audit_event_id`;
-  return sql`WITH owned_connector AS MATERIALIZED (
+  return sql`WITH ${approval?.write ? sql`claimed` : sql`owned_connector`} AS MATERIALIZED (
     ${permissionWriteGuard(owner, [...(apply.personal ?? [])], approval)}
   ), removed_connector_grants AS (
     DELETE FROM ${connectorPermissionGrants} WHERE ${connectorPermissionGrantOwner(owner)}

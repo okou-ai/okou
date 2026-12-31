@@ -68,6 +68,7 @@ fun classifyBuiltInConversationActionUrl(
     val invalid = ConversationActionBlock.Unavailable(value)
     if (path.startsWith(ElicitationPath)) {
         val request = parseElicitationRequest(value, url, context.threadId) ?: return invalid
+        if (!request.payload.isChatQuestion) return null
         return ConversationActionBlock.Elicitation(value, request)
     }
     if (path.startsWith(OptionsPath)) {

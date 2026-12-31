@@ -427,7 +427,11 @@ export default [
   {
     files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,sql}"],
     ignores: ["src/scripts/dev-bench-seed.ts"],
-    rules: { "api/no-direct-chat-thread-write": "error" },
+    rules: {
+      "api/no-direct-chat-thread-write": "error",
+      "api/no-direct-artifact-write": "error",
+      "api/no-direct-remote-device-write": "error",
+    },
   },
   {
     files: ["src/**/*.ts", "scripts/**/*.ts"],

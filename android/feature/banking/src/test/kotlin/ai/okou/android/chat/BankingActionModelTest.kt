@@ -361,17 +361,23 @@ class BankingActionModelTest {
             assertFailedWrite(Save)
 
             api.status = granted()
-            refresh { it.activeGrant != null }
+            api.addSecondAccount("Savings")
+            refresh { it.status == api.status }
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginChange(key, checkNotNull(st().activeGrant))
+            model.toggleAccount(key, BANK_REPAIR_ACCOUNT, true)
             api.mutationStatus = 502
             revoke()
             assertFailedWrite(Revoke)
             assertTrue(st().writeFailed)
             assertEquals(api.status.grant, st().activeGrant)
+            assertEquals(setOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT), st().editor?.selectedAccountIds)
 
             api.mutationStatus = 200
             revoke()
             assertNull(st().activeGrant)
             assertFalse(st().writeFailed)
+            assertEquals(emptySet<String>(), st().editor?.selectedAccountIds)
         }
 
     @Test
@@ -503,6 +509,54 @@ class BankingActionModelTest {
     }
 
     @Test
+    fun saveAtTheDeadlineRequiresANewChoiceEvenBeforeRefresh() {
+        var now = Clock.System.now()
+        bankingTest(granted(), clock = testClock { now }) {
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginChange(key, checkNotNull(st().activeGrant))
+            model.selectDuration(key, BankingGrantDuration.VALUE_30D)
+            assertEquals(setOf(BANK_ACCOUNT), st().editor?.selectedAccountIds)
+
+            now = checkNotNull(st().activeDeadline)
+            model.saveEditorGrant(key)
+            awaitIdle()
+            assertEquals(0, count("POST"))
+            assertTrue(st().grantExpired)
+            assertEquals(emptySet<String>(), st().editor?.selectedAccountIds)
+
+            model.toggleAccount(key, BANK_ACCOUNT, true)
+            model.saveEditorGrant(key)
+            awaitIdle()
+            assertEquals(listOf(BANK_ACCOUNT), api.savedGrant().accountIds)
+            assertEquals(BankingGrantDuration.VALUE_30D, api.savedGrant().duration)
+            assertEquals(0, api.continuation.attempts.get())
+        }
+    }
+
+    @Test
+    fun serverExpiryKeepsOnlyAccountsExplicitlyCheckedDuringChange() =
+        bankingTest(granted(), configure = { it.addSecondAccount("Savings") }) {
+            val grant = checkNotNull(st().activeGrant)
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginChange(key, grant)
+            model.toggleAccount(key, BANK_REPAIR_ACCOUNT, true)
+
+            val connection = checkNotNull(api.status.connection)
+            val reordered = connection.copy(accounts = connection.accounts.reversed())
+            api.status = api.status.copy(connection = reordered)
+            refresh { it.status == api.status }
+            assertEquals(setOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT), st().editor?.selectedAccountIds)
+
+            api.status = api.status.copy(grant = grant.copy(status = GrantStatus.EXPIRED))
+            refresh { it.grantExpired }
+            assertEquals(setOf(BANK_REPAIR_ACCOUNT), st().editor?.selectedAccountIds)
+            model.saveEditorGrant(key)
+            awaitIdle()
+            assertEquals(listOf(BANK_REPAIR_ACCOUNT), api.savedGrant().accountIds)
+            assertEquals(0, api.continuation.attempts.get())
+        }
+
+    @Test
     fun expiryRechecksOnInteractionAndOnReturn() {
         var now = Instant.parse("2026-12-01T00:00:00Z")
         val initial = granted()
@@ -537,14 +591,19 @@ class BankingActionModelTest {
             assertEquals(2, api.requests.size)
             assertTrue(api.continuation.inputs.isEmpty())
 
+            model.dismissEditor(key)
             renew(5)
             model.refresh()
             awaitState { it.matches(bankingRequest) }
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginChange(key, checkNotNull(st().activeGrant))
+            assertEquals(setOf(BANK_ACCOUNT), st().editor?.selectedAccountIds)
             model.deactivate(key)
             now += 6.seconds
             api.readStatus = 400
             model.activate(key)
             assertFalse(st().matches(bankingRequest))
+            assertEquals(emptySet<String>(), st().editor?.selectedAccountIds)
             awaitState { it.failed }
             assertTrue(st().grantExpired)
         }

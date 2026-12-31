@@ -7,8 +7,17 @@ pub(super) const MAX_HEADER_BYTES: usize = 64 * 1024;
 pub async fn read_json<T: DeserializeOwned>(
     reader: &mut (impl AsyncRead + Unpin),
 ) -> io::Result<T> {
+    Ok(serde_json::from_slice(
+        &read_bytes(reader, MAX_HEADER_BYTES).await?,
+    )?)
+}
+
+pub(super) async fn read_bytes(
+    reader: &mut (impl AsyncRead + Unpin),
+    limit: usize,
+) -> io::Result<Vec<u8>> {
     let len = reader.read_u32().await? as usize;
-    if len > MAX_HEADER_BYTES {
+    if len > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Tunnel header too large",
@@ -16,7 +25,7 @@ pub async fn read_json<T: DeserializeOwned>(
     }
     let mut bytes = vec![0; len];
     reader.read_exact(&mut bytes).await?;
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(bytes)
 }
 
 pub async fn write_json(
@@ -24,14 +33,22 @@ pub async fn write_json(
     value: &impl Serialize,
 ) -> io::Result<()> {
     let bytes = serde_json::to_vec(value)?;
-    if bytes.len() > MAX_HEADER_BYTES {
+    write_bytes(writer, &bytes, MAX_HEADER_BYTES).await
+}
+
+pub(super) async fn write_bytes(
+    writer: &mut (impl AsyncWrite + Unpin),
+    bytes: &[u8],
+    limit: usize,
+) -> io::Result<()> {
+    if bytes.len() > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "Tunnel header too large",
         ));
     }
     writer.write_u32(bytes.len() as u32).await?;
-    writer.write_all(&bytes).await?;
+    writer.write_all(bytes).await?;
     writer.flush().await
 }
 

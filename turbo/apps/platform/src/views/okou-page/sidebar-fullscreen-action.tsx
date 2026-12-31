@@ -1,5 +1,5 @@
 import { useGet } from "ccstate-react";
-import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { PanelFullscreen } from "@okouai/ui";
 
 import { useTranslation } from "react-i18next";
@@ -16,7 +16,7 @@ export function SidebarFullscreenAction({
   onToggleFullscreen: () => void;
 }) {
   const { t } = useTranslation();
-  const unified = useGet(workspaceSidebar$);
+  const unified = useGet(desktopWorkspaceMode$);
   const label = fullscreen
     ? t(($) => {
         return $.artifacts.actions.exitFullscreen;

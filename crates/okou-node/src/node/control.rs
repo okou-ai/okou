@@ -14,7 +14,6 @@ use tokio_util::sync::CancellationToken;
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
 use crate::node::iroh::host::{HostEvent, IrohHost};
-use crate::node::iroh::identity::{LEGACY_IDENTITY_FILE_NAME, remove_legacy_file};
 use crate::node::ticket::TicketKeys;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
@@ -94,13 +93,19 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         node_id: options.dev_node_id.clone(),
     });
 
-    remove_legacy_file(&options.home.join(".okou").join(LEGACY_IDENTITY_FILE_NAME));
     let mut iroh_runtime = IrohHost::start(ctx.clone(), CancellationToken::new()).await?;
 
     #[cfg(target_os = "macos")]
-    let _doctor = crate::doctor::listen(&crate::doctor::embedded_path(&options.home), ctx.clone())
-        .map(tokio_util::task::AbortOnDropHandle::new)
-        .map_err(|err| tracing::warn!(%err,"Desktop diagnostics unavailable"));
+    let _doctor = crate::doctor::listen(
+        &crate::doctor::embedded_path(&options.home),
+        Arc::new(crate::doctor::Diagnostics {
+            desktop: true,
+            native_screen: ctx.native_screen.clone(),
+            screen_check: Default::default(),
+        }),
+    )
+    .map(tokio_util::task::AbortOnDropHandle::new)
+    .map_err(|err| tracing::warn!(%err, "Desktop diagnostics unavailable"));
 
     let ready = serde_json::json!({
         "type": "ready",

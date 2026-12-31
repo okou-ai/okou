@@ -5,6 +5,7 @@ import Synchronization
 import XCTest
 
 final class MailDraftBatchHTTPFixture: Sendable {
+  static let actionID = "63010000-0000-4000-8000-0000000000a0"
   static let threadID = "63010000-0000-4000-8000-000000000002"
   static let ids = [
     "63010000-0000-4000-8000-0000000000aa", "63010000-0000-4000-8000-0000000000bb",
@@ -114,6 +115,17 @@ final class MailDraftBatchHTTPFixture: Sendable {
               "connectNotice":null,"permissionSummary":{"hasPermissions":true,
                 "permissionCount":1,"hasCategories":false,"hasDefaultPolicyOverrides":false},
               "icon":{"url":"https://icons.example.invalid/\(slug).svg","invertInDarkMode":false}}}
+              """)
+        }
+        if matchesChatRequest(request, method: "GET", path: "/api/chat/actions/\(Self.actionID)") {
+          value.requests.append(request)
+          return ChatHTTPResponse(
+            body: """
+              {"schemaVersion":1,"actionId":"\(Self.actionID)","threadId":"\(Self.threadID)",
+               "request":{"actionType":"email.review","arguments":{"batchId":"\(Self.batchID)"}},
+               "status":"pending","continued":false,"expiresAt":"2099-01-01T00:00:00Z",
+               "dialog":{"title":"Review email drafts","reviewRequired":true,
+               "description":"Review the recipients","details":[],"actions":[]}}
               """)
         }
         if let id = Self.requestedBatchReviewID(request) {
@@ -272,8 +284,8 @@ final class MailDraftBatchHTTPFixture: Sendable {
 
   static func batchReviewPath(_ id: String) -> String { "/api/mail/batches/" + id + "/review" }
 
-  static func link(batch: String = MailDraftBatchHTTPFixture.batchID) -> String {
-    "/mail/drafts/batch?batch=" + batch
+  static func link() -> String {
+    "/actions/" + actionID
   }
 
   /// A stored batch as the API returns it, for tests that begin after the card read it.

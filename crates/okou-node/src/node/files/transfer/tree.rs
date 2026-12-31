@@ -12,12 +12,18 @@ use hyper::StatusCode;
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use std::{
+    ffi::CStr,
     fs, io,
+    os::fd::BorrowedFd,
     path::{Path, PathBuf},
 };
 use tokio_util::io::{InspectReader, InspectWriter};
 
-use super::{Error, Native, Offer, TransferError, native, stream};
+use super::block::{self, MAX_BYTES};
+use super::{
+    Error, FileVersion, Native, Offer, REUSE, SHA256, TransferError, delta, native, stream,
+    verify_version,
+};
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
 use crate::node::{
     files::{self, Conflict},
@@ -31,7 +37,6 @@ pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
 pub(super) const PROTOCOL: &str = "okou-tree/1";
 const MAX_ENTRIES: usize = 256;
 const MAX_WINDOW: usize = 8 * MAX_ENTRIES;
-const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
 
 const MIN_DIRECTORIES: usize = MAX_DEPTH + 4;
@@ -90,10 +95,17 @@ struct Open {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 enum Entry {
     File(String, #[serde(with = "attributes")] Offer),
-    SameAttrs(String, u64),
     Directory(String, #[serde(with = "attributes")] Offer),
     Link(String, String),
     Leave,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum EntryRef<'a> {
+    File(&'a str, #[serde(with = "attributes")] Offer),
+    Directory(&'a str, #[serde(with = "attributes")] Offer),
+    Link(&'a str, &'a str),
 }
 
 // Keep one copy of the validation rules in Offer. Tree frames repeat these
@@ -129,11 +141,112 @@ mod attributes {
     }
 }
 
+// The header limit applies to the decoded JSON. Allow Zstd's worst-case
+// expansion on the wire, including tiny offers and scan errors.
+struct ManifestEncoder {
+    compressor: zstd::bulk::Compressor<'static>,
+    wire: Vec<u8>,
+}
+
+impl ManifestEncoder {
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            compressor: zstd::bulk::Compressor::new(-1)?,
+            wire: Vec::with_capacity(zstd::compress_bound(MAX_HEADER_BYTES)),
+        })
+    }
+
+    fn append_framed(&mut self, json: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
+        self.wire.clear();
+        let bound = zstd::compress_bound(json.len());
+        if self.wire.capacity() < bound {
+            self.wire.reserve(bound);
+        }
+        self.compressor.compress_to_buffer(json, &mut self.wire)?;
+        if self.wire.len() > zstd::compress_bound(MAX_HEADER_BYTES) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Tunnel header too large",
+            ));
+        }
+        out.extend_from_slice(&(self.wire.len() as u32).to_be_bytes());
+        out.extend_from_slice(&self.wire);
+        Ok(())
+    }
+}
+
+struct ManifestDecoder {
+    decompressor: zstd::bulk::Decompressor<'static>,
+    wire: Vec<u8>,
+    decoded: Box<[u8]>,
+}
+
+impl ManifestDecoder {
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            decompressor: zstd::bulk::Decompressor::new()?,
+            wire: Vec::with_capacity(8 * 1024),
+            decoded: vec![0u8; MAX_HEADER_BYTES].into_boxed_slice(),
+        })
+    }
+
+    async fn read(
+        &mut self,
+        reader: &mut (impl tokio::io::AsyncRead + Unpin),
+    ) -> Result<Vec<Entry>, TransferError> {
+        use tokio::io::AsyncReadExt;
+
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Failure {
+            scan_error: String,
+        }
+
+        let len = reader.read_u32().await? as usize;
+        if len > zstd::compress_bound(MAX_HEADER_BYTES) {
+            return Err(
+                io::Error::new(io::ErrorKind::InvalidData, "Tunnel header too large").into(),
+            );
+        }
+        self.wire.resize(len, 0);
+        reader.read_exact(&mut self.wire).await?;
+        let decoded_len = self
+            .decompressor
+            .decompress_to_buffer(&self.wire, &mut *self.decoded)?;
+        let json = self
+            .decoded
+            .get(..decoded_len)
+            .ok_or_else(|| io::Error::other("Decoded manifest exceeded buffer"))?;
+        if json.trim_ascii_start().starts_with(b"{") {
+            let failure: Failure = serde_json::from_slice(json).map_err(io::Error::from)?;
+            return Err(TransferError::Rejected(failure.scan_error));
+        }
+        Ok(serde_json::from_slice(json).map_err(io::Error::from)?)
+    }
+}
+
+async fn write_manifest(
+    writer: &mut (impl tokio::io::AsyncWrite + Unpin),
+    json: &[u8],
+) -> io::Result<()> {
+    let wire = zstd::bulk::compress(json, -1)?;
+    frame::write_bytes(writer, &wire, zstd::compress_bound(MAX_HEADER_BYTES)).await
+}
+
+#[cfg(test)]
+async fn read_manifest(
+    reader: &mut (impl tokio::io::AsyncRead + Unpin),
+) -> Result<Vec<Entry>, TransferError> {
+    ManifestDecoder::new()?.read(reader).await
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Requests {
     copy: Vec<usize>,
     compare: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reuse: Vec<usize>,
 }
 
 #[derive(Deserialize)]
@@ -162,30 +275,6 @@ fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
     batches
 }
 
-// Group ordinary files into one bounded block. A very large file streams
-// directly, and short writes avoid compression setup and length framing.
-fn packed(size: u64) -> bool {
-    (4096..=MAX_BYTES).contains(&size)
-}
-
-// Grow a transfer-scoped scratch buffer without copying stale bytes or doubling
-// past MAX_BYTES when consecutive blocks creep closer to the 8 MiB ceiling.
-fn ensure_scratch_len(buf: &mut Vec<u8>, len: usize) {
-    if buf.len() >= len {
-        return;
-    }
-    if buf.capacity() < len {
-        let cap = buf
-            .capacity()
-            .saturating_mul(2)
-            .min(MAX_BYTES as usize)
-            .max(len);
-        *buf = Vec::new();
-        buf.reserve_exact(cap);
-    }
-    buf.resize(len, 0);
-}
-
 #[derive(Default, Debug, Serialize)]
 pub struct Stats {
     pub files: u64,
@@ -206,8 +295,61 @@ fn check_name(name: &str) -> files::Result<()> {
     Ok(())
 }
 
-fn check_location(path: &Path, handle: &fs::File) -> files::Result<()> {
-    native::check_location(&fs::symlink_metadata(path)?, handle)
+#[derive(Clone, Copy)]
+struct LeafRef {
+    start: u32,
+    end: u32,
+}
+
+#[derive(Default)]
+struct LeafArena {
+    bytes: Vec<u8>,
+}
+
+impl LeafArena {
+    fn push_bytes(&mut self, name: &[u8]) -> files::Result<LeafRef> {
+        let start = u32::try_from(self.bytes.len())
+            .map_err(|_| Error::Internal("Leaf arena overflow".into()))?;
+        self.bytes.extend_from_slice(name);
+        self.bytes.push(0);
+        let end = u32::try_from(self.bytes.len())
+            .map_err(|_| Error::Internal("Leaf arena overflow".into()))?;
+        Ok(LeafRef { start, end })
+    }
+
+    fn cstr(&self, leaf: LeafRef) -> files::Result<&CStr> {
+        let slice = self
+            .bytes
+            .get(leaf.start as usize..leaf.end as usize)
+            .ok_or_else(|| Error::Internal("Invalid leaf reference".into()))?;
+        CStr::from_bytes_with_nul(slice)
+            .map_err(|_| Error::Internal("Invalid leaf C string".into()))
+    }
+
+    fn as_str(&self, leaf: LeafRef) -> files::Result<&str> {
+        self.cstr(leaf)?
+            .to_str()
+            .map_err(|_| Error::Internal("Invalid UTF-8 leaf".into()))
+    }
+}
+
+fn verify_entry(path: &Path, before: FileVersion) -> files::Result<()> {
+    use rustix::fs::{AtFlags, CWD, statat};
+    let current = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
+    verify_version(before, &current)
+}
+
+fn verify_entry_at(dir: BorrowedFd<'_>, leaf: &CStr, before: FileVersion) -> files::Result<()> {
+    use rustix::fs::{AtFlags, statat};
+    let current = statat(dir, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
+    verify_version(before, &current)
+}
+
+fn check_location(path: &Path, handle: &fs::File) -> files::Result<fs::Metadata> {
+    let current = fs::symlink_metadata(path)?;
+    let pinned = handle.metadata()?;
+    native::check_location(&current, &pinned)?;
+    Ok(pinned)
 }
 
 fn root(path: &Path) -> files::Result<PathBuf> {
@@ -254,15 +396,16 @@ impl Endpoint {
         self,
         io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
         caches: Option<&Caches>,
+        reuse_enabled: bool,
     ) -> Result<Stats, TransferError> {
         // Count the actual upgraded stream, including digests and receipts in both directions.
         let (mut read, mut written) = (0_u64, 0_u64);
         let io = InspectReader::new(io, |data| read += data.len() as u64);
         let io = InspectWriter::new(io, |data| written += data.len() as u64);
         let mut stats = match self {
-            Self::Send(path) => send::tree(io, path).await,
+            Self::Send(path) => send::tree(io, path, reuse_enabled).await,
             Self::Receive(root, budget) => {
-                receive::tree(io, *root, caches, budget.directories).await
+                receive::tree(io, *root, caches, budget.directories, reuse_enabled).await
             }
         }?;
         stats.control_bytes = read + written - stats.payload_bytes;
@@ -306,6 +449,7 @@ impl Drop for Activity {
 pub(super) async fn accept(
     host: Native<'_>,
     bytes: &[u8],
+    peer_reuse: bool,
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> files::Result<Response> {
@@ -336,8 +480,9 @@ pub(super) async fn accept(
         Direction::Upload => Endpoint::receiver(path).await?,
         Direction::Download => Endpoint::Send(path),
     };
+    let reuse = peer_reuse;
     upgrade.arm(on_upgrade, move |io| async move {
-        let result = endpoint.transfer(io, activity.caches.as_ref()).await;
+        let result = endpoint.transfer(io, activity.caches.as_ref(), reuse).await;
         // The receiver already invalidated caches before returning its result.
         activity.caches = None;
         if let Ok(stats) = &result {
@@ -347,20 +492,27 @@ pub(super) async fn accept(
         drop(activity);
         result.map(|_| ()).map_err(io::Error::other)
     });
-    Ok(http::upgrade_response(PROTOCOL, &[]))
+    let headers: &[(hyper::header::HeaderName, hyper::header::HeaderValue)] =
+        if reuse { &[(REUSE, SHA256)] } else { &[] };
+    Ok(http::upgrade_response(PROTOCOL, headers))
 }
 
 fn request(
     direction: Direction,
     remote: &str,
+    offer_reuse: bool,
 ) -> Result<hyper::Request<Full<Bytes>>, TransferError> {
     let path = files::target_address(remote.to_owned())?;
     let body = serde_json::to_vec(&Open { direction, path }).map_err(io::Error::other)?;
-    Ok(hyper::Request::post(ROUTE)
+    let mut builder = hyper::Request::post(ROUTE)
         .header("Host", "node")
         .header("Connection", "Upgrade")
         .header("Upgrade", PROTOCOL)
-        .header("Content-Type", "application/json")
+        .header("Content-Type", "application/json");
+    if offer_reuse {
+        builder = builder.header(REUSE, SHA256);
+    }
+    Ok(builder
         .body(Full::new(Bytes::from(body)))
         .map_err(io::Error::other)?)
 }
@@ -368,6 +520,7 @@ fn request(
 async fn run(
     response: hyper::Response<hyper::body::Incoming>,
     local: Endpoint,
+    offer_reuse: bool,
 ) -> Result<Stats, TransferError> {
     let status = response.status();
     if status != StatusCode::SWITCHING_PROTOCOLS || !http::has_upgrade(response.headers(), PROTOCOL)
@@ -382,12 +535,21 @@ async fn run(
             String::from_utf8_lossy(&body)
         )));
     }
+    let reuse = match response.headers().get(REUSE) {
+        None => false,
+        Some(value) if value == SHA256 && offer_reuse => true,
+        _ => {
+            return Err(TransferError::Rejected(
+                "Invalid tree reuse negotiation".into(),
+            ));
+        }
+    };
     let io = TokioIo::new(
         hyper::upgrade::on(response)
             .await
             .map_err(io::Error::other)?,
     );
-    local.transfer(io, None).await
+    local.transfer(io, None, reuse).await
 }
 
 impl IrohSession {
@@ -400,9 +562,9 @@ impl IrohSession {
     ) -> Result<Stats, TransferError> {
         let local = Endpoint::local(direction, local).await?;
         let response = self
-            .request(SCOPE_FS, request(direction, remote)?)
+            .request(SCOPE_FS, request(direction, remote, true)?)
             .await
             .map_err(TransferError::Rejected)?;
-        run(response, local).await
+        run(response, local, true).await
     }
 }

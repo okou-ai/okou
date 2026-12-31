@@ -1,23 +1,28 @@
 import { command, computed } from "ccstate";
 import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
+import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
 import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import {
   sidebarSections,
-  workspaceSidebar$,
+  desktopWorkspaceMode$,
 } from "./workspace-sidebar-mode.ts";
 import {
   sidebarSection$,
-  replaceSidebarSection$,
+  togglePanelPin$,
+  navigateSidebar$,
   detachedNavigateTo$,
 } from "../route.ts";
 import { onDomEventFn, waitForBrowserPaint } from "../utils.ts";
+import { ROUTES } from "../route-paths.ts";
+import { openProjectEditor$ } from "../projects/project-ui.ts";
 import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
 import {
   type GlobalShortcutBindings,
   setupGlobalShortcut,
 } from "../../lib/setup-global-shortcut.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "./settings/user-preferences.ts";
 import {
+  canTogglePanelPin$,
   canToggleWorkspacePanel$,
   toggleWorkspacePanel$,
 } from "../chat-page/workspace-panel-shortcut.ts";
@@ -31,6 +36,7 @@ import {
   chatRailNavigation$,
   desktopChatList$,
   navigateToNewChat$,
+  workspaceNewChatOptions$,
   shouldHandleShortcutPress,
   toggleSidebarOff$,
 } from "./nav.ts";
@@ -42,29 +48,46 @@ export const desktopMenuChatList$ = computed((get) => {
   return get(storedChatListHidden$) ? "hidden" : "shown";
 });
 
+// Remote desktop and terminal sessions own their keyboard input.
+function sessionOwnsKeyboard(event: KeyboardEvent) {
+  return (
+    event.target instanceof HTMLCanvasElement ||
+    event.target instanceof HTMLTextAreaElement
+  );
+}
+
 export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const canSwitch = (event: KeyboardEvent) => {
       return (
-        get(workspaceSidebar$) &&
+        get(desktopWorkspaceMode$) &&
         get(desktopChatList$) &&
         shouldHandleShortcutPress(event)
       );
     };
     const sectionBindings: GlobalShortcutBindings = {};
     for (const [index, section] of sidebarSections.entries()) {
-      sectionBindings["alt+" + String(index + 1)] = {
-        shouldHandle: canSwitch,
-        run: () => {
-          set(replaceSidebarSection$, section);
-          set(showChatSidebar$, signal);
-        },
+      const { alt, desktop } = sidebarSectionShortcuts(index);
+      const run = () => {
+        set(navigateSidebar$, section);
+        set(showChatSidebar$, signal);
       };
+      sectionBindings[alt] = { shouldHandle: canSwitch, run };
+      if (desktop) {
+        sectionBindings[desktop] = {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return canSwitch(event) && !sessionOwnsKeyboard(event);
+          },
+          run,
+        };
+      }
     }
     setupGlobalShortcut(
       {
         ...sectionBindings,
-        "mod+k": {
+        searchSidebar: {
+          allowInEditableTarget: true,
           shouldHandle: canSwitch,
           run: async () => {
             if (get(sidebarSection$) === "chats") {
@@ -74,12 +97,14 @@ export const setupChatListShortcut$ = command(
             set(showChatSidebar$, signal);
             await waitForBrowserPaint(signal);
             signal.throwIfAborted();
-            document
-              .querySelector<HTMLInputElement>("#workspace-directory-search")
-              ?.select();
+            const search = document.querySelector<HTMLInputElement>(
+              "#workspace-directory-search",
+            );
+            search?.focus();
+            search?.select();
           },
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding]: {
+        toggleChatList: {
           allowInEditableTarget: true,
           shouldHandle: () => {
             return get(desktopChatList$);
@@ -90,6 +115,11 @@ export const setupChatListShortcut$ = command(
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );
@@ -102,11 +132,19 @@ export const setupGlobalKeyboardShortcuts$ = command(
           set(navigateToNewChat$, signal);
           return;
         }
+        const options = get(workspaceNewChatOptions$);
+        if (options) {
+          set(detachedNavigateTo$, ROUTES.home, options);
+          return;
+        }
         const { active, destination } = get(chatRailNavigation$);
         if (active) {
           set(showChatThreadInbox$);
         }
         set(detachedNavigateTo$, destination.pathname, destination.options);
+      },
+      newProject: () => {
+        set(openProjectEditor$);
       },
       searchWorkspace: () => {
         set(openThreeColumnSearchDialog$);
@@ -130,13 +168,14 @@ export const setupGlobalKeyboardShortcuts$ = command(
           return actions[action]();
         }
       }),
+      { newProject: true },
     );
     if (unsubscribe) {
       signal.addEventListener("abort", unsubscribe, { once: true });
     }
     setupGlobalShortcut(
       {
-        [GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel.binding]: {
+        toggleWorkspacePanel: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {
             return (
@@ -147,21 +186,49 @@ export const setupGlobalKeyboardShortcuts$ = command(
             return set(toggleWorkspacePanel$, signal);
           },
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding]: {
+        togglePanelPin: {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return (
+              shouldHandleShortcutPress(event) &&
+              !(event.ctrlKey && event.getModifierState("AltGraph")) &&
+              !sessionOwnsKeyboard(event) &&
+              get(canTogglePanelPin$)
+            );
+          },
+          run: () => {
+            set(togglePanelPin$);
+          },
+        },
+        newChat: {
           allowInEditableTarget: true,
           shouldHandle: shouldHandleShortcutPress,
           run: actions.newChat,
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding]: {
+        newProject: {
           allowInEditableTarget: true,
           shouldHandle: shouldHandleShortcutPress,
+          run: actions.newProject,
+        },
+        searchWorkspace: {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return (
+              !get(desktopWorkspaceMode$) && shouldHandleShortcutPress(event)
+            );
+          },
           run: actions.searchWorkspace,
         },
-        [GLOBAL_KEYBOARD_SHORTCUTS.showShortcuts.binding]: {
+        showShortcuts: {
           run: actions.showShortcuts,
         },
       },
       signal,
+      {
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );

@@ -1,3 +1,4 @@
+import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
 import { CreateTemplatePage, isCreateTask } from "./create-template-page.tsx";
 import type { ReactNode } from "react";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
@@ -453,6 +454,34 @@ function HomeExploreSuggestions({
   );
 }
 
+function useWorkflowRecommendations() {
+  const { t } = useTranslation();
+  const asSkills = useGet(workflowAsSkills$);
+  const recommendations = t(
+    ($) => {
+      return $.chat.taskChips.workflows.items;
+    },
+    {
+      returnObjects: true,
+    },
+  );
+  // Get Started reuses the original recommendations, including their prompts.
+  const recommendationPrompt = (id: WorkflowRecommendation["id"]) => {
+    if (asSkills && id === "inbox") {
+      return t(($) => {
+        return $.chat.taskChips.workflows.inboxSkillPrompt;
+      });
+    }
+    if (asSkills && id === "invoices") {
+      return t(($) => {
+        return $.chat.taskChips.workflows.invoicesSkillPrompt;
+      });
+    }
+    return recommendations[id].prompt;
+  };
+  return { recommendations, recommendationPrompt };
+}
+
 /**
  * The Workflow tray's kinds, every one as the same shelf covers. Scheduled
  * leads with its two starters and then offers the recommendations that run on
@@ -471,14 +500,8 @@ function HomeWorkflowSuggestions({
     },
     { returnObjects: true },
   );
-  const recommendations = t(
-    ($) => {
-      return $.chat.taskChips.workflows.items;
-    },
-    {
-      returnObjects: true,
-    },
-  );
+  const { recommendations, recommendationPrompt } =
+    useWorkflowRecommendations();
   const kind = useGet(signals.taskChips.home.workflowKind$);
   const prepareWorkflow = useSet(signals.taskChips.home.prepareWorkflow$);
   const viewSignal = useViewSignal();
@@ -499,7 +522,7 @@ function HomeWorkflowSuggestions({
                   title: recommendations[item.id].templateTitle,
                 }
               : null,
-            prompt: recommendations[item.id].prompt,
+            prompt: recommendationPrompt(item.id),
           });
         }}
       />

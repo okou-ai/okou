@@ -426,6 +426,9 @@ internal fun workspaceCreationSlug(
     return "workspace-$prefix"
 }
 
+private fun Any?.hasClerkErrorEnvelope(): Boolean =
+    this is ClerkErrorResponse && errors.isNotEmpty()
+
 internal fun <T : Any> ClerkResult<T, ClerkErrorResponse>.requiredForWorkspaceAction(
     allowSlugConflict: Boolean = false,
     mapForbiddenToCreationDenied: Boolean = false,
@@ -434,9 +437,18 @@ internal fun <T : Any> ClerkResult<T, ClerkErrorResponse>.requiredForWorkspaceAc
         is ClerkResult.Success -> value
         is ClerkResult.Failure -> {
             val status = code
-            if (status == 401) throw ApiFailure.Unauthenticated()
-            if (mapForbiddenToCreationDenied && status == 403) {
-                throw WorkspaceCreationForbiddenException()
+            val structured = error.hasClerkErrorEnvelope()
+            if (status == 401) {
+                if (structured) throw ApiFailure.Unauthenticated()
+                throw ApiFailure.Network(IOException("Unverified authentication HTTP 401"))
+            }
+            if (status == 403) {
+                if (mapForbiddenToCreationDenied && structured) {
+                    throw WorkspaceCreationForbiddenException()
+                }
+                if (!structured) {
+                    throw ApiFailure.Network(IOException("Unverified authentication HTTP 403"))
+                }
             }
             if (
                 allowSlugConflict &&
@@ -456,6 +468,13 @@ internal fun <T : Any> ClerkResult<T, ClerkErrorResponse>.requiredForWorkspaceAc
             }
             val cause = throwable
             if (cause is IOException) throw ApiFailure.Network(cause)
+            if (
+                (status == null || status !in 400..499) &&
+                    !structured &&
+                    errorType != ClerkResult.Failure.ErrorType.API
+            ) {
+                throw ApiFailure.Network(IOException("Workspace action response failed", cause))
+            }
             throw IllegalStateException("Workspace action failed")
         }
     }
@@ -491,7 +510,11 @@ internal fun <T : Any, E : Any> ClerkResult<T, E>.required(): T =
         is ClerkResult.Success -> value
         is ClerkResult.Failure -> {
             val status = code
-            if (status == 401 || status == 403) throw ApiFailure.Unauthenticated()
+            val structured = error.hasClerkErrorEnvelope()
+            if (status == 401 || status == 403) {
+                if (structured) throw ApiFailure.Unauthenticated()
+                throw ApiFailure.Network(IOException("Unverified authentication HTTP $status"))
+            }
             if (status != null && isTransientHttpStatus(status)) {
                 val response = tags[Response::class] as? Response
                 throw ApiFailure.Http(
@@ -503,6 +526,13 @@ internal fun <T : Any, E : Any> ClerkResult<T, E>.required(): T =
             }
             val cause = throwable
             if (cause is IOException) throw ApiFailure.Network(cause)
+            if (
+                (status == null || status !in 400..499) &&
+                    !structured &&
+                    errorType != ClerkResult.Failure.ErrorType.API
+            ) {
+                throw ApiFailure.Network(IOException("Authentication response failed", cause))
+            }
             // Provider diagnostics may contain identifiers; the UI uses localized generic recovery.
             throw IllegalStateException("Authentication request failed")
         }

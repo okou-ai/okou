@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.remotedevices.*
 import androidx.activity.ComponentActivity
@@ -102,9 +101,8 @@ internal fun ActionCardMarkdown(
         externalActions = externalActions,
     )
 
-internal fun ComposeContentTestRule.renderMarkdownActionCard(
-    threadId: String,
-    markdown: String,
+internal fun ComposeContentTestRule.renderConversationCard(
+    content: @Composable () -> Unit,
     invalidations: Flow<ChatChanges> = emptyFlow(),
     fontScale: Float? = null,
     dark: Boolean = false,
@@ -120,7 +118,7 @@ internal fun ComposeContentTestRule.renderMarkdownActionCard(
             if (includeOverlayHost) ConversationCardOverlayHost(cards)
             if (showCard())
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                    ActionCardMarkdown(markdown, ConversationActionContext(threadId))
+                    content()
                 }
         }
     }
@@ -200,76 +198,6 @@ internal fun testRemoteDeviceService(
             approve(request, target, duration)
         }
     }
-
-@OptIn(ExperimentalCoroutinesApi::class)
-internal fun ActionCardModelEnv<ElicitationActionModel>.activateReady(
-    request: ElicitationActionRequest,
-) {
-    model.activate(request)
-    runCurrent()
-}
-
-@OptIn(ExperimentalCoroutinesApi::class)
-internal class ActionCardModelEnv<M>(
-    val scope: TestScope,
-    val api: RecordingChatComposerService,
-    val model: M,
-    val history: MutableStateFlow<ConversationUiState>,
-    val accepted: List<String>,
-    val sessionFailures: List<ApiFailure>,
-) {
-    fun runCurrent() = scope.runCurrent()
-
-    inline fun runStep(action: () -> Unit) = scope.runStep(action)
-}
-
-internal fun runElicitationModel(
-    key: String = "elicitation",
-    onSessionFailure: ((ApiFailure) -> Unit)? = { throw it },
-    block: suspend ActionCardModelEnv<ElicitationActionModel>.() -> Unit,
-) =
-    runComposerActionCardModel(
-        key = key,
-        onSessionFailure = onSessionFailure,
-        buildStores = { api, history, onAccepted, fail, scope ->
-            val elicitationActions = ElicitationActionModel(api, history, onAccepted, fail, scope)
-            ConversationActionCardStores(elicitationActions = elicitationActions)
-        },
-        selectModel = { it.elicitationActions },
-        block = block,
-    )
-
-@OptIn(ExperimentalCoroutinesApi::class)
-internal fun <M> runComposerActionCardModel(
-    key: String,
-    onSessionFailure: ((ApiFailure) -> Unit)? = { throw it },
-    buildStores:
-        (
-            RecordingChatComposerService,
-            MutableStateFlow<ConversationUiState>,
-            (String) -> Unit,
-            (ApiFailure) -> Unit,
-            CoroutineScope,
-        ) -> ConversationActionCardStores,
-    selectModel: (ConversationActionCards) -> M?,
-    block: suspend ActionCardModelEnv<M>.() -> Unit,
-) {
-    val api = RecordingChatComposerService()
-    val history = MutableStateFlow(ConversationUiState())
-    val accepted = mutableListOf<String>()
-    val sessionFailures = mutableListOf<ApiFailure>()
-    val failureHandler: (ApiFailure) -> Unit = { error ->
-        sessionFailures += error
-        onSessionFailure?.invoke(error)
-    }
-    runActionCardModelTest(
-        key = key,
-        build = { scope -> buildStores(api, history, { accepted += it }, failureHandler, scope) },
-    ) { cards ->
-        val model = checkNotNull(selectModel(cards))
-        block(ActionCardModelEnv(this, api, model, history, accepted, sessionFailures))
-    }
-}
 
 internal fun ComposeTestRule.emitUnitChange(
     changes: MutableSharedFlow<Unit>,

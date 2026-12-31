@@ -440,6 +440,11 @@ export const USAGE_PRICING: readonly (typeof usagePricing.$inferInsert)[] = [
     ["output_image.1k", usd(0.04), 1],
     ["output_image.2k", usd(0.075), 1],
   ]),
+  ...usageGroup("image", "alibaba/qwen-image-3.5", [
+    ["input_image", usd(0.008), 1],
+    ["output_image.1k", usd(0.012), 1],
+    ["output_image.2k", usd(0.024), 1],
+  ]),
   // Ideogram 4 bills output megapixels by rendering speed. The fractional
   // Turbo price is stored as 75 credits per 10 MP to preserve $0.0075/MP.
   ...usageGroup("image", "ideogram/v4", [

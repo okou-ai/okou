@@ -13,7 +13,16 @@
     <string name="composer_slash_workflow">ワークフロー</string>
     <string name="composer_personal_skill">個人スキル</string>
     <string name="composer_workspace_skill">ワークスペースのスキル</string>
+    <string name="composer_project_skill">プロジェクトスキル</string>
     <string name="composer_skills_loading">スキルを読み込み中</string>
     <string name="composer_skills_failed">スキルを読み込めませんでした</string>
     <string name="composer_slash_no_match">一致するワークフローやスキルはありません</string>
+    <string name="composer_okou_skill">Okou スキル</string>
+    <string name="composer_skill_all">すべてのスキル</string>
+    <string name="composer_skill_empty">利用できるスキルはありません</string>
+    <string name="composer_skill_loading">スキルを読み込み中</string>
+    <string name="composer_skill_no_match">一致するスキルはありません</string>
+    <string name="composer_skill_read_failed">現在スキルを読み込めません</string>
+    <string name="composer_skill_search">スキルを検索</string>
+    <string name="composer_skill_title">スキル</string>
 </resources>

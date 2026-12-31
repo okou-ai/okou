@@ -1,4 +1,9 @@
+import { now } from "../../lib/time";
+import { env } from "../../lib/env";
+import { createChatAction$, loadChatAction$ } from "../services/chat-actions";
+import { conflict } from "../../lib/error";
 import {
+  type WalletSpend,
   walletCallbackContract,
   walletContract,
   walletUserContract,
@@ -176,7 +181,24 @@ const connect$ = walletRoute(
     if (!input.ok) {
       return input.response;
     }
-    return await set(startWalletOAuth$, owner, signal);
+    const issue = await set(
+      createChatAction$,
+      {
+        schemaVersion: 1,
+        request: { actionType: "wallet.connect", arguments: {} },
+      },
+      signal,
+      true,
+    );
+    signal.throwIfAborted();
+    if (!issue) {
+      return conflict("Wallet approval unavailable");
+    }
+    const current = await set(loadChatAction$, owner, issue.actionId, signal);
+    if (!current) {
+      return conflict("Wallet approval unavailable");
+    }
+    return { url: issue.url, expiresAt: current.view.expiresAt };
   }),
 );
 const disconnect$ = walletRoute(
@@ -219,6 +241,58 @@ const userConnect$ = walletRoute(
   }),
 );
 const userDisconnect$ = walletRoute({ owner$: userOwner$ }, disconnectWallet$);
+// Keep Link destinations inside the authenticated handoff. Reads never issue
+// approvals, including when looking at a purchase created before cutover.
+const presentSpend$ = command(
+  async (
+    { set },
+    owner: WalletOwner & { chatThreadId?: string | null },
+    spend: WalletSpend,
+    create: boolean,
+    signal: AbortSignal,
+  ) => {
+    if (!spend.approvalUrl && !spend.action?.url && !spend.autoContinue) {
+      return spend;
+    }
+    if (create && new Date(spend.expiresAt).getTime() > now()) {
+      await set(
+        createChatAction$,
+        {
+          schemaVersion: 1,
+          request: {
+            actionType: "wallet.approval",
+            arguments: { requestId: spend.id },
+          },
+        },
+        signal,
+        true,
+        spend,
+      );
+      signal.throwIfAborted();
+    }
+    const current = await set(loadChatAction$, owner, spend.id, signal);
+    signal.throwIfAborted();
+    const valid =
+      current?.view.request.actionType === "wallet.approval" &&
+      current.row.chatThreadId === owner.chatThreadId &&
+      current.view.status === "pending";
+    const url = valid
+      ? new URL("/actions/" + spend.id, env("APP_URL")).href
+      : null;
+    if (create && !url && (spend.approvalUrl || spend.action?.url)) {
+      return conflict(
+        "Wallet approval unavailable. Check the existing spend before continuing.",
+      );
+    }
+    return {
+      ...spend,
+      approvalUrl: spend.approvalUrl ? url : null,
+      action: spend.action
+        ? { ...spend.action, url: spend.action.url ? url : null }
+        : null,
+    };
+  },
+);
 const createSpend$ = walletRoute(
   { owner$: walletRunOwner$ },
   command(
@@ -235,6 +309,8 @@ const createSpend$ = walletRoute(
         return input.response;
       }
       const spend = await set(createWalletSpend$, owner, input.data, signal);
+      signal.throwIfAborted();
+      const display = await set(presentSpend$, owner, spend, true, signal);
       signal.throwIfAborted();
       if (
         spend.autoContinue &&
@@ -258,7 +334,7 @@ const createSpend$ = walletRoute(
           ),
         );
       }
-      return spend;
+      return display;
     },
   ),
 );
@@ -272,13 +348,15 @@ const getSpend$ = walletRoute(
         : never,
       signal: AbortSignal,
     ) => {
-      return await set(
+      const spend = await set(
         getWalletSpend$,
         owner,
         get(getParams$).id,
         false,
         signal,
       );
+      signal.throwIfAborted();
+      return set(presentSpend$, owner, spend, false, signal);
     },
   ),
 );
@@ -292,13 +370,15 @@ const cancelSpend$ = walletRoute(
         : never,
       signal: AbortSignal,
     ) => {
-      return await set(
+      const spend = await set(
         getWalletSpend$,
         owner,
         get(cancelParams$).id,
         true,
         signal,
       );
+      signal.throwIfAborted();
+      return set(presentSpend$, owner, spend, false, signal);
     },
   ),
 );

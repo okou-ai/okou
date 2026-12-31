@@ -75,7 +75,10 @@ class ConversationConnectorAuthorization(
         mutableOwner.update { null }
         customCanDismiss = null
         connector.setOpen(false)
-        connector.dismissAction()
+        // A retired inline approval has no panel to resume. Its in-flight start or receipt
+        // must not reach the next card that selects Gmail on this model.
+        if (requester == ConversationAuthorizationOwner.Gmail) connector.clearInlineAuthorization()
+        else connector.dismissAction()
         connector.select(null)
         overlays.closeAuthorization(requester, returnFocus = returnFocus)
     }

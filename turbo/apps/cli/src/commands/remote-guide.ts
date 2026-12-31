@@ -16,8 +16,6 @@ Connect
    For one permission, run
    okou remote request-access "$CONN_ID" --reason "<purpose>" --callback-prompt "<next step>", return the exact
    approval URL verbatim without rewriting, shortening, reconstructing, or omitting any query parameters, and end the turn. Recheck access before operating.
-   Outside Chat, omit --callback-prompt and use --json. Give the user the exact
-   authorizationUrl and check okou remote access-status <actionId> for the decision.
    A denial ends the request. Check the current grant before connecting.
 2. Start an isolated session for this task:
    okou remote exec --connection-id "$CONN_ID" --reason "Start isolated GUI session" 'agent-desktop session start --name okou-run --no-trace'
