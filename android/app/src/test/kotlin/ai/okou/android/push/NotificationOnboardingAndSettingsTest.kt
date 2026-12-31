@@ -6,7 +6,9 @@ import android.Manifest
 import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.*
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
@@ -150,6 +152,43 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
 
     private fun ActivityScenario<MainActivity>.assertNoPermissionRequested() {
         onActivity { activity -> assertNull(shadowOf(activity).lastRequestedPermission) }
+    }
+
+    @Test
+    fun scrollingReusesNotificationStatusUntilResumeOrANewSettingsVisit() {
+        val enabled = AtomicBoolean(false)
+        var uiReads = 0
+        installPushRegistrar(
+            notificationsEnabled = {
+                // The registrar also checks permission on its background sync worker.
+                if (Looper.getMainLooper().isCurrentThread) uiReads++
+                enabled.get()
+            },
+        )
+        withMainActivity { scenario ->
+            waitNode(hasContentDescription("Settings"))
+            compose.openChatListSettings()
+            text("Credit balance").assertIsDisplayed()
+            assertEquals(0, uiReads)
+            compose.settingsRow("Notifications").assert(hasText("Off"))
+            assertEquals(1, uiReads)
+
+            node(hasScrollToIndexAction()).performScrollToIndex(0)
+            text("Notifications").assertDoesNotExist()
+            compose.settingsRow("Notifications").assert(hasText("Off"))
+            assertEquals(1, uiReads)
+
+            scenario.moveToState(Lifecycle.State.STARTED)
+            enabled.set(true)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            text("Notifications").assert(hasText("On"))
+
+            clickBack()
+            waitNode(hasContentDescription("Settings"))
+            enabled.set(false)
+            compose.openChatListSettings()
+            compose.settingsRow("Notifications").assert(hasText("Off"))
+        }
     }
 
     @Test
