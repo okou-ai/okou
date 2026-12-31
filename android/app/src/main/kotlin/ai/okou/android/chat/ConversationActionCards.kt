@@ -10,7 +10,6 @@ import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.settings.CodexResetModel
 import ai.okou.android.settings.CodexResetRequest
-import ai.okou.android.settings.ModelAccountSubscription
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -59,7 +58,7 @@ internal sealed interface ConversationCardOverlay : ConversationOverlay {
 
     class Reset(
         val request: CodexResetRequest,
-        val account: ModelAccountSubscription,
+        val review: CodexResetModel.Review,
     ) : Review()
 
     class RecoveryReset(
@@ -220,7 +219,8 @@ private constructor(
                     is ConversationCardOverlay.Permissions -> connectors != null
                     is ConversationCardOverlay.RemoteBatch ->
                         remoteDeviceActions != null && target.request.batch != null
-                    is ConversationCardOverlay.Reset -> codexResets != null
+                    is ConversationCardOverlay.Reset ->
+                        codexResets?.currentEntry(target.request)?.canConfirm(target.review) == true
                     is ConversationCardOverlay.RecoveryReset ->
                         if (target.target == null) true
                         else {
@@ -264,9 +264,7 @@ private constructor(
                     }
                     is ConversationCardOverlay.Reset -> {
                         val model = codexResets ?: return false
-                        model.observe(target.request).first {
-                            it.phase == CodexResetModel.Phase.Unavailable
-                        }
+                        model.observe(target.request).first { it.review !== target.review }
                         true
                     }
                     is ConversationCardOverlay.RecoveryReset -> {
