@@ -36,6 +36,7 @@ import { isOrgAdmin$ } from "../../../../signals/org.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { PageScrollArea } from "../../../components/page-scroll-area.tsx";
+import { useGrokAccountsCard } from "../preferences/personal-providers-tab.tsx";
 import {
   settingsOnPage,
   type SettingsFacts,
@@ -85,6 +86,7 @@ function useSettingsFacts(): SettingsFacts {
       return locale !== "en-US";
     }),
     imagePreview: useGet(imagePreviewMode$) !== null,
+    grok: useGrokAccountsCard() !== null,
     families: useLastResolved(dataRouterCatalog$) ?? [],
     hasShortcut: (action) => {
       return Boolean(platform || shortcuts[action].binding);

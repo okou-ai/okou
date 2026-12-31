@@ -22,6 +22,7 @@ export interface SettingsFacts {
   readonly isAdmin: boolean;
   readonly languages: boolean;
   readonly imagePreview: boolean;
+  readonly grok: boolean;
   readonly families: readonly DataRouterFamily[];
   readonly hasShortcut: (action: ShortcutAction) => boolean;
   readonly mac: DesktopComputer | null | undefined;
@@ -471,7 +472,7 @@ const general: PageSettings = (t: TFunction<"common">) => {
   ];
 };
 
-const model: PageSettings = (t: TFunction<"common">) => {
+const model: PageSettings = (t: TFunction<"common">, _locale, facts) => {
   return [
     {
       id: "model-accounts",
@@ -488,6 +489,13 @@ const model: PageSettings = (t: TFunction<"common">) => {
         t(($) => {
           return $.settings.models.personal.codexTitle;
         }),
+        ...(facts.grok
+          ? [
+              t(($) => {
+                return $.settings.models.personal.grokTitle;
+              }),
+            ]
+          : []),
       ],
     },
   ];

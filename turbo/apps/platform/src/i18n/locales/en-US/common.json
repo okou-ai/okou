@@ -6257,6 +6257,7 @@
         "disconnectTitle": "Disconnect {{account}}?",
         "estimatedUsage": "Estimated until Codex reports usage.",
         "globalReset": "Global reset",
+        "grokGroup": "Your Grok plan",
         "grokTitle": "Grok",
         "loadError": "Couldn’t load your accounts.",
         "loadingAccounts": "Loading accounts…",

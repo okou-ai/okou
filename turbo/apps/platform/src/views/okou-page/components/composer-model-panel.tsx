@@ -36,10 +36,12 @@ import {
   userModels$,
 } from "../../../signals/external/user-models.ts";
 import { isRunModelFastModeAvailable } from "../../../signals/okou-page/model-default-selection.ts";
+import { grokAccounts$ } from "../../../signals/okou-page/settings/grok-device-auth.ts";
 import {
   chooseModelSubscription$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
   subscriptionLinkingEnabled$,
+  type SubscriptionLinkingProvider,
 } from "../../../signals/okou-page/subscription-linking.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils.ts";
@@ -314,7 +316,12 @@ function groupModelsByProvider(
 function usePlanGroupTitle() {
   const { t } = useTranslation();
   const providerClis = useLastResolved(userModels$)?.providerClis;
-  return (type: PersonalSubscriptionProviderType) => {
+  return (type: SubscriptionLinkingProvider) => {
+    if (type === "grok") {
+      return t(($) => {
+        return $.settings.models.personal.grokGroup;
+      });
+    }
     const cli = providerClis?.[subscriptionTypeToV2ModelProvider(type)];
     if (cli) {
       return `${cli.name} ${cli.version}`;
@@ -342,7 +349,7 @@ function usePlanGroupTitle() {
 function ComposerModelPlanCaption({
   providerType,
 }: {
-  providerType: PersonalSubscriptionProviderType;
+  providerType: SubscriptionLinkingProvider;
 }) {
   const groupTitle = usePlanGroupTitle();
   return (
@@ -378,7 +385,8 @@ function ComposerModelPlanActions({
   model: ComposerSignals["model"];
 }) {
   const { t } = useTranslation();
-  const { providers, title, plans } = useConnectProvider(
+  const grokAccounts = useLastResolved(grokAccounts$);
+  const { providers, title, detail } = useConnectProvider(
     "composer_model_panel",
   );
   const choose = useSet(chooseModelSubscription$);
@@ -387,6 +395,9 @@ function ComposerModelPlanActions({
     <div className="flex flex-col gap-0.5 pb-1 empty:hidden">
       {providers
         .filter((providerType) => {
+          if (providerType === "grok") {
+            return grokAccounts?.length === 0;
+          }
           return !models.some((runModel) => {
             return (
               v2ModelProviderToSubscriptionType(runModel.provider) ===
@@ -417,7 +428,7 @@ function ComposerModelPlanActions({
                 <ProviderIcon type={providerType} size={16} />
                 <SubscriptionPlanRowText
                   title={title(providerType)}
-                  detail={plans(providerType)}
+                  detail={detail(providerType)}
                   detailId={detailId}
                 />
                 <span className="shrink-0 text-xs text-muted-foreground">

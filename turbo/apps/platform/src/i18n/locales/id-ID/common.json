@@ -6233,6 +6233,7 @@
         "disconnectTitle": "Putuskan koneksi ke {{account}}?",
         "estimatedUsage": "Perkiraan hingga Codex melaporkan penggunaan.",
         "globalReset": "Reset global",
+        "grokGroup": "Paket Grok Anda",
         "grokTitle": "Grok",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",

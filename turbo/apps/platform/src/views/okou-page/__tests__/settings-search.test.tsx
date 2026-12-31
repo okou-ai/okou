@@ -1,4 +1,5 @@
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,16 +12,21 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { defaultBillingStatus } from "../../../mocks/handlers/api-billing.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { grokAccount } from "./personal-account-settings-fixtures.ts";
 
 const context = testContext();
 
-async function openSettings(section: string) {
+async function openSettings(
+  section: string,
+  switches?: Partial<Record<FeatureSwitchKey, boolean>>,
+) {
   await setupPage({
     context,
     path: `/?settings=${section}`,
     featureSwitches: {
       [FeatureSwitchKey.OkouDebug]: true,
       [FeatureSwitchKey.CustomShortcuts]: true,
+      ...switches,
     },
   });
   const settings = await screen.findByRole("dialog");
@@ -66,6 +72,40 @@ test("Escape clears the search before it closes Settings", async () => {
   await waitFor(() => {
     return expect(settings).not.toBeInTheDocument();
   });
+});
+
+async function searchForGrok(additions: boolean) {
+  const { settings, search } = await openSettings("preference", {
+    [FeatureSwitchKey.SubscriptionLinkingEntry]: false,
+    [FeatureSwitchKey.GrokSubscription]: additions,
+  });
+  await fill(search, "grok");
+  return within(settings);
+}
+
+test("search finds Grok when additions are enabled even without shortcuts", async () => {
+  const results = await searchForGrok(true);
+  click(await results.findByRole("option", { name: /^Use more models/u }));
+  const card = await results.findByRole("region", { name: "Grok" });
+  expect(within(card).getByText("Connect account")).toBeInTheDocument();
+});
+
+test("search still finds an existing Grok account when additions are off", async () => {
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, { subscriptions: [], grokAccounts: [grokAccount] });
+  });
+  const results = await searchForGrok(false);
+  click(await results.findByRole("option", { name: /^Use more models/u }));
+  const card = within(await results.findByRole("region", { name: "Grok" }));
+  expect(card.getByText(grokAccount.label)).toBeInTheDocument();
+  expect(card.queryByText("Connect account")).toBeNull();
+});
+
+test("search omits Grok when there is no account and additions are off", async () => {
+  const results = await searchForGrok(false);
+  await expect(
+    results.findByText("No results found"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("A member never finds a setting that only administrators have", async () => {

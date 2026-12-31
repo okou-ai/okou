@@ -15,7 +15,10 @@ import userEvent from "@testing-library/user-event";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
+import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-device-auth";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import {
+  grokAccount,
   personalAccount,
   serveClaudeLogin,
   serveCodexLogin,
@@ -29,11 +32,15 @@ const context = testContext();
 const subscriptionScopeNotice =
   "Your subscription is used only to run your tasks on your Okou cloud computer.";
 
-async function home(enabled = true) {
+async function home(switches?: Partial<Record<FeatureSwitchKey, boolean>>) {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.SubscriptionLinkingEntry]: enabled },
+    featureSwitches: {
+      [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
+      [FeatureSwitchKey.GrokSubscription]: false,
+      ...switches,
+    },
   });
   return findComposer();
 }
@@ -84,6 +91,7 @@ test("subscription-linking-001 the composer offers Auto credits and all eligible
     menu.getByLabelText("Google AI", { selector: '[role="menuitem"]' }),
   ).toHaveAccessibleDescription("Pro or Ultra");
   expect(menu.getByText("Run on your own plan")).toBeVisible();
+  expect(menu.queryByLabelText("Grok")).toBeNull();
 });
 test("subscription-linking-010 Google AI opens the Antigravity sign-in for a new member", async () => {
   const browserUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=test";
@@ -251,7 +259,10 @@ test("subscription-linking-007 expired Codex retains its picker and subscription
   ).resolves.toBeVisible();
 });
 test("subscription-linking-008 disabling linking preserves capability exploration", async () => {
-  await home(false);
+  await home({
+    [FeatureSwitchKey.SubscriptionLinkingEntry]: false,
+    [FeatureSwitchKey.GrokSubscription]: true,
+  });
   await expect(
     screen.findByLabelText("Explore Okou capabilities"),
   ).resolves.toBeInTheDocument();
@@ -260,4 +271,179 @@ test("subscription-linking-008 disabling linking preserves capability exploratio
   expect(
     screen.queryByLabelText("Use more models", { selector: "button" }),
   ).toBeNull();
+});
+
+const grokSession = Object.freeze({
+  sessionToken: "grok-session",
+  browserUrl: "https://accounts.x.ai/device",
+  verificationCode: "GROK-8261",
+  expiresIn: 300,
+  interval: 5,
+});
+
+test("connecting only Grok from the composer keeps the draft and removes unlinked shortcuts without adding a model", async () => {
+  const approval = context.mocks.deferred<void>();
+  let connected = false;
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      subscriptions: [],
+      grokAccounts: connected ? [grokAccount] : [],
+    });
+  });
+  context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
+    return respond(200, grokSession);
+  });
+  context.mocks.api(grokDeviceAuthContract.complete, async ({ respond }) => {
+    await approval.promise;
+    connected = true;
+    return respond(200, { status: "complete" });
+  });
+  const composer = await home({
+    [FeatureSwitchKey.GrokSubscription]: true,
+    [FeatureSwitchKey.GeminiAntigravity]: false,
+  });
+  await fill(composer, "Keep this draft");
+  const menu = within(await plans());
+  expect(menu.queryByLabelText("Google AI")).toBeNull();
+  const row = menu.getByLabelText("Grok", { selector: '[role="menuitem"]' });
+  expect(row).toHaveAccessibleDescription("Device code");
+  expect(within(row).getByAltText("")).toHaveAttribute(
+    "src",
+    expect.stringContaining("/settings/icons/grok-"),
+  );
+  click(row);
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await within(dialog).findByText(grokSession.verificationCode);
+  expect(getAction("link", "Open approval page", dialog)).toHaveAttribute(
+    "href",
+    grokSession.browserUrl,
+  );
+  approval.resolve();
+  await screen.findByText("Grok connected");
+  await waitFor(() => {
+    expect(
+      screen.queryByLabelText("Use more models", { selector: "button" }),
+    ).toBeNull();
+  });
+  expect(composer).toHaveTextContent("Keep this draft");
+  expect(within(await accountMenu()).queryByText("Use more models")).toBeNull();
+});
+
+test("Grok in the model panel retries its own sign-in and leaves the current model selected", async () => {
+  const codex = linked();
+  context.mocks.data.userModelPreference({
+    selectedModel: "gpt-6-luna",
+    serviceTier: null,
+    modelSettings: {},
+    selectedImageModel: null,
+    updatedAt: null,
+  });
+  let connected = false;
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      subscriptions: [codex],
+      grokAccounts: connected ? [grokAccount] : [],
+    });
+  });
+  let unavailable = true;
+  context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
+    if (unavailable) {
+      return respond(503, {
+        error: { code: "PROVIDER_UNAVAILABLE", message: "Unavailable" },
+      });
+    }
+    return respond(200, grokSession);
+  });
+  context.mocks.api(grokDeviceAuthContract.complete, ({ respond }) => {
+    connected = true;
+    return respond(200, { status: "complete" });
+  });
+  await home({ [FeatureSwitchKey.GrokSubscription]: true });
+  click(await composerModelTrigger("GPT 6 Luna"));
+  const panel = await screen.findByRole("dialog", { name: "Chat models" });
+  await within(panel).findByText("Your Grok plan");
+  click(getAction("button", "Grok", panel));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  await within(dialog).findByText("Unavailable");
+  expect(panel).not.toBeInTheDocument();
+  unavailable = false;
+  click(getAction("button", "Sign in with Grok", dialog));
+  await screen.findByText("Grok connected");
+  click(await composerModelTrigger("GPT 6 Luna"));
+  const reopened = within(
+    await screen.findByRole("dialog", { name: "Chat models" }),
+  );
+  expect(reopened.getByText("Your ChatGPT plan")).toBeInTheDocument();
+  expect(
+    reopened.getByLabelText("Claude", { selector: "button" }),
+  ).toBeEnabled();
+  expect(reopened.queryByLabelText("Grok")).toBeNull();
+});
+
+test.each(["account menu", "Me"])(
+  "%s opens Grok alongside the other providers and allows cancellation",
+  async (source) => {
+    context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
+      return respond(200, grokSession);
+    });
+    context.mocks.api(grokDeviceAuthContract.complete, ({ respond }) => {
+      return respond(200, { status: "pending", interval: 5 });
+    });
+    context.mocks.api(grokDeviceAuthContract.cancel, ({ respond }) => {
+      return respond(200, { status: "cancelled" });
+    });
+    await setupPage({
+      context,
+      path: source === "Me" ? "/me" : "/",
+      featureSwitches: {
+        [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
+        [FeatureSwitchKey.GrokSubscription]: true,
+        [FeatureSwitchKey.GeminiAntigravity]: true,
+        [FeatureSwitchKey.WorkspaceMode]: true,
+      },
+    });
+    async function openMenu() {
+      if (source === "Me") {
+        click(await findAction("button", "Use more models"));
+      } else {
+        click(await within(await accountMenu()).findByText("Use more models"));
+      }
+      return screen.findByText("Grok");
+    }
+    const row = await openMenu();
+    for (const title of ["Google AI", "ChatGPT (Codex)", "Claude"]) {
+      expect(screen.getByText(title)).toBeInTheDocument();
+    }
+    click(row);
+    const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+    await within(dialog).findByText(grokSession.verificationCode);
+    click(getAction("button", "Close", dialog));
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+    await expect(openMenu()).resolves.toBeInTheDocument();
+  },
+);
+
+test("a Grok-only member stays linked in Me when additions are off", async () => {
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, { subscriptions: [], grokAccounts: [grokAccount] });
+  });
+  await setupPage({
+    context,
+    path: "/me?settings=model",
+    featureSwitches: {
+      [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
+      [FeatureSwitchKey.GrokSubscription]: false,
+      [FeatureSwitchKey.WorkspaceMode]: true,
+    },
+  });
+  const card = await screen.findByRole("region", { name: "Grok" });
+  expect(within(card).getByText(grokAccount.label)).toBeInTheDocument();
+  await userEvent.setup().keyboard("{Escape}");
+  await waitFor(() => {
+    expect(card).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole("heading", { name: "Me" })).toBeInTheDocument();
+  expect(screen.queryByText("Use more models")).toBeNull();
 });

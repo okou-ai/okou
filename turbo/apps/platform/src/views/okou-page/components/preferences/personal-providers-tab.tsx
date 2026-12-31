@@ -26,12 +26,16 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@okouai/ui";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { CircleDashed, EllipsisVertical, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { i18n } from "../../../../i18n/index.ts";
 import {
   fallbackSubscriptionUsage,
   formatSubscriptionPlan,
@@ -73,6 +77,7 @@ import { detach, Reason } from "../../../../signals/utils.ts";
 import { SettingsGroupHeading } from "../settings/settings-list.tsx";
 import { ConnectorEntryStatus } from "../settings/connector-entry-card.tsx";
 import { ProviderIcon } from "../settings/provider-icons.tsx";
+import { personalProviderTitle } from "../settings/provider-ui-config.ts";
 import { formatSubscriptionCredits } from "../../subscription-credits-format.ts";
 import {
   SubscriptionResetCreditExpiry,
@@ -299,23 +304,26 @@ function ConnectPersonalAccountAction({
   );
 }
 
+export function useGrokAccountsCard() {
+  const accounts = useLastResolved(grokAccounts$);
+  const canAdd = useLastResolved(grokSignInEnabled$) === true;
+  return accounts && (canAdd || accounts.length > 0)
+    ? { accounts, canAdd }
+    : null;
+}
+
 function GrokAccounts() {
-  const result = useLastLoadable(grokAccounts$);
-  const enabled = useLastLoadable(grokSignInEnabled$);
+  const card = useGrokAccountsCard();
   const open = useSet(openGrokSignIn$);
   const setDisconnect = useSet(setPersonalAccountDisconnectDialog$);
   const [activation, activate] = useLoadableSet(
     activatePersonalOAuthCredentialAccount$,
   );
   const pageSignal = useGet(pageSignal$);
-  if (result.state !== "hasData") {
+  if (!card) {
     return null;
   }
-  const accounts = result.data;
-  const canAdd = enabled.state === "hasData" && enabled.data;
-  if (!canAdd && accounts.length === 0) {
-    return null;
-  }
+  const { accounts, canAdd } = card;
   const pending = activation.state === "loading";
   return (
     <PersonalProviderCard
@@ -530,38 +538,6 @@ const STALE_USAGE_MS = 24 * 60 * 60 * 1000;
 function nonBlank(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed || null;
-}
-
-function personalProviderTitle(
-  type: ModelProviderResponse["type"] | "grok",
-): string {
-  switch (type) {
-    case "codex-oauth-token": {
-      return i18n.t(($) => {
-        return $.settings.models.personal.codexTitle;
-      });
-    }
-    case "claude-code-oauth-token": {
-      return i18n.t(($) => {
-        return $.settings.models.personal.claudeTitle;
-      });
-    }
-    case "grok": {
-      return i18n.t(($) => {
-        return $.settings.models.personal.grokTitle;
-      });
-    }
-    case "antigravity": {
-      return i18n.t(($) => {
-        return $.settings.models.antigravity.title;
-      });
-    }
-    default: {
-      return i18n.t(($) => {
-        return $.settings.models.personal.disconnectAccount;
-      });
-    }
-  }
 }
 
 function useAccountCreditBalance(account: SettingsAccount) {

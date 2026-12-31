@@ -6257,6 +6257,7 @@
         "disconnectTitle": "{{account}} को डिस्कनेक्ट करें?",
         "estimatedUsage": "Codex से इस्तेमाल की जानकारी मिलने तक यह एक अनुमान है।",
         "globalReset": "ग्लोबल रीसेट",
+        "grokGroup": "आपका Grok प्लान",
         "grokTitle": "Grok",
         "loadError": "आपके खाते लोड नहीं हो सके।",
         "loadingAccounts": "खाते लोड हो रहे हैं…",

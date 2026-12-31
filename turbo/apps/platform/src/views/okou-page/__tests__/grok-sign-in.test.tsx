@@ -12,14 +12,12 @@ import {
   findAction,
   getAction,
 } from "./connector-integrations-test-helpers.ts";
-import { providerGroup } from "./personal-account-settings-fixtures.ts";
+import {
+  grokAccount as account,
+  providerGroup,
+} from "./personal-account-settings-fixtures.ts";
 
 const context = testContext();
-const account = Object.freeze({
-  id: "da000062-0000-4000-8000-000000000071",
-  label: "tester@example.com",
-  isActive: true,
-});
 const browserUrl = "https://accounts.x.ai/device";
 function openModels(enabled: boolean) {
   return setupPage({

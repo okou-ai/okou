@@ -6305,6 +6305,7 @@
         "disconnectTitle": "Disconnettere {{account}}?",
         "estimatedUsage": "Stima in attesa dei dati di utilizzo di Codex.",
         "globalReset": "Ripristino globale",
+        "grokGroup": "Il tuo piano Grok",
         "grokTitle": "Grok",
         "loadError": "Impossibile caricare i tuoi account.",
         "loadingAccounts": "Caricamento degli account…",

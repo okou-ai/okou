@@ -5,6 +5,12 @@ import { codexDeviceAuthContract as codex } from "@okouai/api-contracts/contract
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 
+export const grokAccount = Object.freeze({
+  id: "da000062-0000-4000-8000-000000000071",
+  label: "tester@example.com",
+  isActive: true,
+});
+
 export function personalAccount(
   provider: "Claude" | "ChatGPT",
   index = 1,

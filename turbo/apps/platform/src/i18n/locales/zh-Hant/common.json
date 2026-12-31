@@ -6233,6 +6233,7 @@
         "disconnectTitle": "要中斷與 {{account}} 的連線嗎？",
         "estimatedUsage": "Codex 尚未回報最新用量，目前顯示的是估算值。",
         "globalReset": "全域重設",
+        "grokGroup": "你的 Grok 方案",
         "grokTitle": "Grok",
         "loadError": "無法載入你的帳號。",
         "loadingAccounts": "正在載入帳號…",

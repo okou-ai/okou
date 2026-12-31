@@ -10,6 +10,11 @@ import {
 } from "./settings/antigravity-device-auth.ts";
 import { openClaudeCodeDeviceAuthDialogPersonal$ } from "./settings/claude-code-device-auth.ts";
 import { openCodexDeviceAuthDialogPersonal$ } from "./settings/codex-device-auth.ts";
+import {
+  grokAccounts$,
+  grokSignInEnabled$,
+  openGrokSignIn$,
+} from "./settings/grok-device-auth.ts";
 
 export type SubscriptionLinkingSource =
   "composer_model_slot" | "composer_model_panel" | "account_menu" | "me_page";
@@ -20,11 +25,24 @@ export const SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[]
 export const PERSONAL_SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[] =
   [...SUBSCRIPTION_PROVIDERS, "antigravity"];
 
-export const linkableSubscriptions$ = computed(async (get) => {
-  return (await get(antigravitySignInEnabled$))
-    ? PERSONAL_SUBSCRIPTION_PROVIDERS
-    : SUBSCRIPTION_PROVIDERS;
+const signIn = Object.freeze({
+  "codex-oauth-token": openCodexDeviceAuthDialogPersonal$,
+  "claude-code-oauth-token": openClaudeCodeDeviceAuthDialogPersonal$,
+  antigravity: openAntigravitySignIn$,
+  grok: openGrokSignIn$,
 });
+
+// The Grok preview supports sign-in without a runnable model provider.
+export type SubscriptionLinkingProvider = keyof typeof signIn;
+
+export const linkableSubscriptions$ = computed(
+  async (get): Promise<readonly SubscriptionLinkingProvider[]> => {
+    const providers = (await get(antigravitySignInEnabled$))
+      ? PERSONAL_SUBSCRIPTION_PROVIDERS
+      : SUBSCRIPTION_PROVIDERS;
+    return (await get(grokSignInEnabled$)) ? [...providers, "grok"] : providers;
+  },
+);
 
 export const subscriptionLinkingEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[
@@ -36,8 +54,8 @@ export const subscriptionLinkingUnlinked$ = computed(async (get) => {
   if (!(await get(subscriptionLinkingEnabled$))) {
     return null;
   }
-  const { subscriptions } = await get(thirdPartySubscriptions$);
-  return subscriptions.length === 0;
+  const { subscriptions, grokAccounts } = await get(thirdPartySubscriptions$);
+  return subscriptions.length === 0 && !grokAccounts?.length;
 });
 
 export const trackSubscriptionLinkingOpened$ = command(
@@ -51,27 +69,19 @@ export const connectSubscriptionLinkingProvider$ = command(
   async (
     { get, set },
     source: SubscriptionLinkingSource,
-    provider: PersonalSubscriptionProviderType,
+    provider: SubscriptionLinkingProvider,
     signal: AbortSignal,
   ) => {
     if (
       !(await get(subscriptionLinkingEnabled$)) ||
-      !(await get(linkableSubscriptions$)).includes(provider)
+      !(await get(linkableSubscriptions$)).includes(provider) ||
+      (provider === "grok" && (await get(grokAccounts$)).length > 0)
     ) {
       return;
     }
     signal.throwIfAborted();
     captureSubscriptionLinkingEvent("provider_selected", source, provider);
-    const args = { mode: "connect" as const };
-    if (provider === "codex-oauth-token") {
-      await set(openCodexDeviceAuthDialogPersonal$, args, signal);
-      return;
-    }
-    if (provider === "antigravity") {
-      await set(openAntigravitySignIn$, args, signal);
-      return;
-    }
-    await set(openClaudeCodeDeviceAuthDialogPersonal$, args, signal);
+    await set(signIn[provider], { mode: "connect" }, signal);
   },
 );
 
@@ -80,7 +90,7 @@ export const chooseModelSubscription$ = command(
   async (
     { set },
     setPickerOpen$: Command<void, [boolean]>,
-    provider: PersonalSubscriptionProviderType,
+    provider: SubscriptionLinkingProvider,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
