@@ -23,6 +23,7 @@ import {
   resolveModelSelectionPin$,
   isReplacedModelSelection,
   replacementSubscriptionRequired,
+  unsupportedCodexServiceTier,
   type ModelSelectionBootstrap,
   type ModelFirstPin,
 } from "./model-selection.service";
@@ -221,7 +222,7 @@ export const resolveChatInputModelSelection$ = command(
         modelProviderType,
       );
     if (codexServiceTier === "ultrafast" && !tierSupported) {
-      return badRequestMessage("Ultrafast is unavailable for this model route");
+      return unsupportedCodexServiceTier(codexServiceTier);
     }
     return chatInputModelSelectionSchema.parse({
       selectedModel,

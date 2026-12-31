@@ -1,4 +1,7 @@
-import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
+import type {
+  ChatThreadServiceTier,
+  CodexServiceTier,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { MODEL_FIRST_SELECTION_PROVIDER_ID } from "@okouai/api-contracts/validators/chat-threads";
 import type { ModelProviderCredentialScope } from "@okouai/api-contracts/contracts/model-providers";
 import {
@@ -342,10 +345,18 @@ export function replacementSubscriptionRequired(
     ),
   };
 }
+export function unsupportedCodexServiceTier(tier: CodexServiceTier) {
+  return badRequestMessage(
+    tier === "fast"
+      ? "Fast mode is unavailable for this model route"
+      : "Ultrafast is unavailable for this model route",
+  );
+}
+
 export function validateCodexServiceTier(params: {
   readonly catalog: ModelCatalog;
   readonly pin: ModelFirstPin;
-  readonly codexServiceTier: "fast" | "ultrafast" | null;
+  readonly codexServiceTier: CodexServiceTier | null;
 }): ReturnType<typeof badRequestMessage> | undefined {
   if (params.codexServiceTier === null) {
     return undefined;
@@ -357,11 +368,7 @@ export function validateCodexServiceTier(params: {
     params.pin.modelProviderType,
   )
     ? undefined
-    : badRequestMessage(
-        params.codexServiceTier === "fast"
-          ? "Fast mode is unavailable for this model route"
-          : "Ultrafast is unavailable for this model route",
-      );
+    : unsupportedCodexServiceTier(params.codexServiceTier);
 }
 export function resolveQueuedModelSelectionPinFromSnapshot(params: {
   readonly catalog: ModelCatalog;

@@ -137,6 +137,7 @@ import {
   resolveRunSelectionModel,
   type ModelSelectionBootstrap,
   resolveDefaultModelFirstPin$,
+  unsupportedCodexServiceTier,
 } from "./model-selection.service";
 import {
   queuedChatThreadPublicationPlan,
@@ -1016,31 +1017,27 @@ function requestedThreadRunSettings(
   if ("status" in effort) {
     return effort;
   }
-  const requestedTier = body.runOptions?.codexServiceTier;
+  // An effort update inherits the tier even when it also selects a model.
+  // Validate that tier before writing the selection to the thread.
+  const selectedTier =
+    body.runOptions?.codexServiceTier ??
+    (body.runOptions?.reasoningEffort === undefined
+      ? null
+      : current.codexServiceTier);
   if (
-    requestedTier !== undefined &&
-    !isCatalogCodexServiceTierSupported(catalog, selectedModel, requestedTier)
+    selectedTier !== null &&
+    !isCatalogCodexServiceTierSupported(catalog, selectedModel, selectedTier)
   ) {
-    return badRequestMessage(
-      requestedTier === "fast"
-        ? "Codex fast mode is only available for GPT 5.6 runs"
-        : "Ultrafast is unavailable for this model route",
-    );
+    return unsupportedCodexServiceTier(selectedTier);
   }
-  // A model or run-option selection carries its tier; an effort-only change
-  // or a send without selections keeps the thread's stored tier.
-  const keepsStoredTier =
-    requestedTier === undefined &&
-    (body.runOptions?.reasoningEffort !== undefined ||
-      (body.model === undefined && body.runOptions === undefined));
-  const codexServiceTier = keepsStoredTier
-    ? current.codexServiceTier
-    : (requestedTier ?? null);
   return {
     selectedModel,
     modelSettings: effort.modelSettings,
     modelSettingsPatch: effort.modelSettingsPatch,
-    codexServiceTier,
+    codexServiceTier:
+      body.model === undefined && body.runOptions === undefined
+        ? current.codexServiceTier
+        : selectedTier,
   };
 }
 /**

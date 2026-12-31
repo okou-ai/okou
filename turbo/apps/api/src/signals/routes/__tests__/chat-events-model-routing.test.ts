@@ -144,6 +144,58 @@ describe("CHAT-02: model-first routing", () => {
     expect(model).toBe("claude-fable-5-1");
   });
 
+  it.each(["priority", "ultrafast"] as const)(
+    "keeps %s for an Astra effort change and rejects it when switching to Sonnet",
+    async (serviceTier) => {
+      const fixture = createChatEventsFixture(context);
+      const { actor } = await setupEntitledClaudeActor(fixture);
+      await fixture.connectCodexSubscription(actor);
+      const { body: thread } = await accept(
+        threads(actor).create({
+          headers,
+          body: { model: "gpt-6-astra", serviceTier },
+        }),
+        [201],
+      );
+      const before = await fixture.chat.readThreadMetadata(actor, thread.id);
+      expect(before.serviceTier).toBe(serviceTier);
+
+      const rejected = await fixture.chat.requestSendEvent(
+        actor,
+        {
+          threadId: thread.id,
+          prompt: "Use Sonnet with high effort",
+          model: "claude-sonnet-5-5",
+          runOptions: { reasoningEffort: "high" },
+        },
+        [400],
+      );
+      expect(rejected.body).toMatchObject({
+        error: {
+          message: expect.stringContaining("unavailable for this model route"),
+        },
+      });
+      await expect(
+        fixture.chat.readThreadMetadata(actor, thread.id),
+      ).resolves.toStrictEqual(before);
+      const history = await fixture.chat.listThreadEvents(actor, thread.id);
+      expect(history.events).toHaveLength(0);
+
+      const { runId } = await fixture.sendChatRun(actor, {
+        threadId: thread.id,
+        prompt: "Keep Astra with high effort",
+        runOptions: { reasoningEffort: "high" },
+      });
+      const { execution, sandboxHeaders } = await fixture.runExecution(runId);
+      expect(execution.platformEnvironment).toMatchObject({
+        OKOU_CODEX_SERVICE_TIER:
+          serviceTier === "priority" ? "fast" : "ultrafast",
+        OKOU_REASONING_EFFORT: "high",
+      });
+      await fixture.completeChatRunOk(runId, sandboxHeaders);
+    },
+  );
+
   it(
     "chat-events-model-routing-002 queues an existing-thread input with its model until the active run releases the thread",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
