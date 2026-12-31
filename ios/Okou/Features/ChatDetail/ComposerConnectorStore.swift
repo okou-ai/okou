@@ -127,6 +127,17 @@ final class ComposerConnectorStore {
     return !connector.access.accounts.isEmpty
   }
 
+  /// Settings can stay open across a member update even when no conversation is selected.
+  func refreshSettingsDirectory() async {
+    guard !closed, !Task.isCancelled else { return }
+    async let editor: Void? = permissions?.refresh()
+    await refresh()
+    for page in accountPages where page.hasRequestedAccounts {
+      await page.refresh()
+    }
+    await editor
+  }
+
   /// One owned confirmation cycle can serve several refresh callers.
   func refresh() async {
     guard !closed, !Task.isCancelled, let resources else { return }

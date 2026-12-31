@@ -34,6 +34,7 @@ final class ChatModelStore {
   let service: ChatModelService
   let connectorAccess: ChatComposerAccess
   let connectorAuthorization: ChatConnectorService
+  private(set) weak var settingsConnectors: ComposerConnectorStore?
   let subscriptions: PersonalSubscriptionStore
   /// Views resolve it; `configuration` and the accessors below serve actions and tests.
   let snapshotValue: Computed<Snapshot>
@@ -189,6 +190,15 @@ final class ChatModelStore {
     await load()
   }
 
+  func openSettingsConnectors() -> ComposerConnectorStore {
+    let settings = ComposerConnectorStore(
+      service: connectorAccess, authorizationService: connectorAuthorization,
+      graph: stateStore, includesRemote: false,
+      didFail: { [weak self] in self?.report($0) })
+    settingsConnectors = settings
+    return settings
+  }
+
   func report(_ failure: Error) {
     guard !closed else { return }
     didFail(failure)
@@ -200,6 +210,7 @@ final class ChatModelStore {
   }
   func close() {
     closed = true
+    settingsConnectors?.close()
     publication?.cancel()
     publication = nil
     confirm(nil)

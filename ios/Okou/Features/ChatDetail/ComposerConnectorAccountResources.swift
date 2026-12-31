@@ -60,6 +60,7 @@ final class ComposerConnectorAccountResources {
   private var catalogTask: Task<ChatCatalogConnector, Error>?
   private var impactTask: Task<ChatConnectorDeletionImpact?, Error>?
   private var firstTask: Task<ChatConnectorAccounts, Error>?
+  var hasRequestedAccounts: Bool { firstTask != nil }
   private var detailsTask: Task<[ChatConnectorAccountPolicy], Error>?
   private var moreTask: Task<Void, Error>?
 

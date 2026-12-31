@@ -32,6 +32,79 @@ final class AccountAccessTests: XCTestCase {
     try XCTUnwrap(root.openAccounts(try XCTUnwrap(root.connectors.first)))
   }
 
+  func testOpenSettingsReflectsRemoteRevocationWithoutASelectedChat() async throws {
+    let api = ChatHTTPFixture.api { request in
+      let path = "/api/connector-sync"
+      let target = #"{"kind":"builtin","connectorSlug":"slack"}"#
+      if matchesChatRequest(request, method: "GET", path: path)
+        || matchesChatRequest(
+          request, method: "GET", path: path,
+          query: ["accountsSince": "1", "permissionsSince": "1"])
+      {
+        let first = request.url?.query == nil
+        let seq = first ? 1 : 2
+        return ChatHTTPResponse(
+          body: """
+            {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+            "accounts":{"throughSeq":\(seq),"reset":\(first),"deletes":[],"upserts":[
+              {"id":"work","connectorSlug":"slack","isDefault":true,"chatAccessAllowed":\(first),
+              "displayName":"\(first ? "Work" : "Renamed")","createdAt":"2026-01-01"}]},
+            "permissions":{"throughSeq":\(seq),"reset":\(first),"deletes":[],"upserts":[
+              {"id":"grant","connectorSlug":"slack","permission":"read","action":"\(first ? "allow" : "deny")"}]}}
+            """)
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/connector-account-access",
+        query: ["directorySlugs": "slack"])
+      {
+        return ChatHTTPResponse(
+          body: #"[{"target":\#(target),"label":"Slack","hasPermissions":true,"accounts":[]}]"#)
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/connector-catalog/slack/permissions")
+      {
+        return ChatHTTPResponse(
+          body: """
+            {"permissions":{"connectorSlug":"slack","label":"Slack","permissions":[{"name":"read"},{"name":"write"}],
+            "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}
+            """)
+      }
+      let inspect = "/api/connector-accounts/inspect"
+      if matchesChatRequest(request, method: "POST", path: inspect)
+        || matchesChatRequest(
+          request, method: "POST", path: inspect, query: ["includeSetup": "true"])
+      {
+        return ChatHTTPResponse(
+          body: """
+            {"results":[{"kind":"available","connectionId":"work","target":\(target),
+            "connectionStatus":"connected","authMethod":"api-token","setup":{"scopeMismatch":false}}]}
+            """)
+      }
+      throw URLError(.unsupportedURL)
+    }
+    let workspace = api.workspace()
+    addTeardownBlock { @MainActor in await workspace.close().value }
+    let root = workspace.modelStore.openSettingsConnectors()
+    await root.refresh()
+    let connector = try XCTUnwrap(root.connectors.first)
+    let accounts = try XCTUnwrap(root.openAccounts(connector, managesAccounts: true))
+    let original = try await accounts.store.get(accounts.page).value
+    XCTAssertEqual(original.policies.first?.enabled, true)
+    let sheet = try editor(root)
+    await sheet.apply(.deny("write"))
+    let before = try await sheet.store.get(sheet.page).value
+    XCTAssertEqual(before.policy(for: "read"), .allow)
+
+    await workspace.refresh([.connectorAccounts])
+
+    let after = try await sheet.store.get(sheet.page).value
+    XCTAssertEqual(after.policy(for: "read"), .deny)
+    XCTAssertEqual(after.draft.edits["write"]?.action, "deny")
+    let updated = try await accounts.store.get(accounts.page).value
+    XCTAssertEqual(updated.policies.first?.enabled, false)
+    XCTAssertEqual(updated.accounts.first?.displayName, "Renamed")
+  }
+
   func testFilteredGrantChangesOnlyVisibleToolsForTheChosenDuration() async throws {
     let server = fixture()
     let root = await settings(server)
