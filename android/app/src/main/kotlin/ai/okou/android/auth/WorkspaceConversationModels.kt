@@ -112,7 +112,7 @@ internal fun ViewModelStore.workspaceConversation(
                 mentionSource =
                     composerMentions(
                         chats.uiState,
-                        owner.remoteDeviceDirectory,
+                        entries.computers,
                         owner.artifacts,
                         changes,
                         authorized = authorized,

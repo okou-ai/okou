@@ -101,7 +101,9 @@ struct ComputersView: View {
       request = nil
       await resources.reload()
     }
-    .onAppear { resources.refresh() }
+    .onAppear {
+      if refresh != .loading { resources.refresh() }
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active, resources.viewer.current == nil { resources.refresh() }
     }

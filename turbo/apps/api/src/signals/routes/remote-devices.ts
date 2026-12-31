@@ -180,6 +180,37 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const directoryItems$ = command(
+  async ({ get, set }, liveOnly: boolean, signal: AbortSignal) => {
+    const owner = get(organizationAuthContext$);
+    const devices = await set(
+      readRemoteDeviceDirectory$,
+      owner,
+      undefined,
+      signal,
+      liveOnly,
+    );
+    signal.throwIfAborted();
+    const policy = devices.some((device) => {
+      return device.services;
+    })
+      ? await get(computerAccessPolicy$)
+      : undefined;
+    const durations =
+      policy && (policy.enabled || policy.hours !== null)
+        ? policy.durations
+        : undefined;
+    signal.throwIfAborted();
+    return devices.map((device) => {
+      return directoryItem(
+        device.services && durations
+          ? { ...device, accessDurations: durations }
+          : device,
+      );
+    });
+  },
+);
+
 const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const owner = get(organizationAuthContext$);
@@ -188,31 +219,40 @@ const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!isFeatureEnabled(FeatureSwitchKey.RemoteDeviceLocalSync, flags)) {
     return missing;
   }
-  const { since } = get(queryOf(remoteDeviceSyncContract.read));
+  const { since, live } = get(queryOf(remoteDeviceSyncContract.read));
   const body = await set(syncRemoteDevices$, owner, since, signal);
   signal.throwIfAborted();
-  return { status: 200 as const, body };
+  if (!live || body.more) {
+    return { status: 200 as const, body };
+  }
+  const devices = await set(directoryItems$, true, signal);
+  signal.throwIfAborted();
+  const shared = devices.filter((device) => {
+    return device.sharedWithMe;
+  });
+  const owned = devices.flatMap(
+    ({ sharedWithMe, displayName: _name, connections, ...device }) => {
+      if (sharedWithMe) {
+        return [];
+      }
+      return [
+        {
+          ...device,
+          connections: connections.map(
+            ({ displayName: _title, ...connection }) => {
+              return connection;
+            },
+          ),
+        },
+      ];
+    },
+  );
+  return { status: 200 as const, body: { ...body, live: { owned, shared } } };
 });
 
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
-  const owner = get(organizationAuthContext$);
-  const devices = await set(
-    readRemoteDeviceDirectory$,
-    owner,
-    undefined,
-    signal,
-  );
-  signal.throwIfAborted();
-  const policy = devices.some((device) => {
-    return device.services;
-  })
-    ? await get(computerAccessPolicy$)
-    : undefined;
-  const durations =
-    policy && (policy.enabled || policy.hours !== null)
-      ? policy.durations
-      : undefined;
+  const devices = await set(directoryItems$, false, signal);
   signal.throwIfAborted();
   // Installed iOS only displays Off, Always or a single deadline. A partial
   // grant must not look like Always or offer a device-wide approval.
@@ -224,18 +264,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
           return !batchAccess || unifiedAccess;
         })
       : devices;
-  return {
-    status: 200 as const,
-    body: {
-      devices: visible.map((device) => {
-        return directoryItem(
-          device.services && durations
-            ? { ...device, accessDurations: durations }
-            : device,
-        );
-      }),
-    },
-  };
+  return { status: 200 as const, body: { devices: visible } };
 });
 
 const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {

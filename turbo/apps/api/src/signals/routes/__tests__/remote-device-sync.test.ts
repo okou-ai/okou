@@ -21,14 +21,14 @@ function headers(actor: ApiTestUser) {
   );
   return { authorization: "Bearer clerk-session" };
 }
-async function read(actor: ApiTestUser, since?: number) {
+async function read(actor: ApiTestUser, since?: number, live?: string) {
   const client = setupApp({ context, routes: remoteDevicesRoutes })(
     remoteDeviceSyncContract,
   );
   const response = await accept(
     client.read({
       headers: headers(actor),
-      query: since === undefined ? {} : { since },
+      query: { since, live },
     }),
     [200],
   );
@@ -72,6 +72,24 @@ describe("Personal remote device directory", () => {
         ],
       },
     ]);
+    // A live read at the same cursor still resolves current connection policy.
+    const unchanged = await read(owner, initial.throughSeq, "1");
+    expect(unchanged).toMatchObject({
+      upserts: [],
+      deletes: [],
+      reset: false,
+      live: {
+        owned: [
+          {
+            id: hostId,
+            connections: [{ id: hostId, kind: "desktop" }],
+            accessAllowed: false,
+          },
+        ],
+        shared: [],
+      },
+    });
+    expect(JSON.stringify(unchanged.live)).not.toContain("BDD Desktop");
     const params = { deviceId: hostId };
     await accept(
       devices.rename({
@@ -91,7 +109,8 @@ describe("Personal remote device directory", () => {
       deletes: [],
     });
     await accept(devices.delete({ headers: headers(owner), params }), [204]);
-    await expect(read(owner, initial.throughSeq)).resolves.toMatchObject({
+    await expect(read(owner, initial.throughSeq, "1")).resolves.toMatchObject({
+      live: { owned: [], shared: [] },
       reset: false,
       upserts: [],
       deletes: [hostId],
