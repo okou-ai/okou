@@ -217,10 +217,10 @@ private fun InlineElicitationActions(
     labels: ChatQuestionAnswerLabels,
     enabled: Boolean,
 ) {
-    val sending = state?.entry == FollowupState.Sending
-    val submitPending = sending && state?.pendingAction == ElicitationPendingAction.Submit
-    val declinePending = sending && state?.pendingAction == ElicitationPendingAction.Decline
-    val cancelPending = sending && state?.pendingAction == ElicitationPendingAction.Cancel
+    val pending = state?.pendingAction
+    val submitPending = pending == ElicitationPendingAction.Submit
+    val declinePending = pending == ElicitationPendingAction.Decline
+    val cancelPending = pending == ElicitationPendingAction.Cancel
     val submittingLabel = stringResource(UiR.string.okou_action_submitting)
     val primaryLabel =
         stringResource(

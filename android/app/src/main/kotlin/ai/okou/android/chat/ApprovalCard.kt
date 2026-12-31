@@ -211,11 +211,15 @@ private fun ApprovalCardContent(
     fun decide(allow: Boolean) {
         scope.launch { if (model.decide(state, allow)) open = false }
     }
+    val decisionLabel =
+        if (pending?.request?.actionType == "subscription.reset")
+            stringResource(R.string.chat_approval_reset)
+        else allowLabel(state.duration)
     val allow: @Composable () -> Unit = {
         ApprovalAllow(
             state.durations,
             state.duration,
-            pending?.request?.actionType == "subscription.reset",
+            decisionLabel,
             busy,
             model::selectDuration,
             { decide(true) },
@@ -237,9 +241,7 @@ private fun ApprovalCardContent(
                     title,
                     description,
                     details,
-                    if (pending?.request?.actionType == "subscription.reset")
-                        stringResource(R.string.chat_approval_reset)
-                    else allowLabel(state.duration),
+                    decisionLabel,
                     state.durations.size > 1,
                 )
         ConversationRequestCard(
@@ -459,15 +461,14 @@ private fun allowLabel(value: String?): String =
 private fun ApprovalAllow(
     options: List<String>,
     duration: String?,
-    reset: Boolean,
+    decisionLabel: String,
     busy: Boolean,
     select: (String) -> Unit,
     submit: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         OkouActionButton(
-            label =
-                if (reset) stringResource(R.string.chat_approval_reset) else allowLabel(duration),
+            label = decisionLabel,
             onClick = submit,
             enabled = !busy,
             pending = busy,
