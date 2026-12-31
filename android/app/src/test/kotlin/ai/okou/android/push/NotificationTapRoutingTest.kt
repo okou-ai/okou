@@ -185,7 +185,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         withMainController { activity, sendNewIntent ->
             waitMainNode(hasContentDescription("Settings"))
             compose.openChatListSettings()
-            text("Appearance").scrollAndAssertDisplayed()
+            compose.settingsRow("Appearance")
             // Deliver warm onNewIntent targeting org-b and newly created THREAD_B.
             sendNewIntent(
                 notificationTapIntent(workspaceId = "org-b", threadId = THREAD_B, runId = RUN_B),

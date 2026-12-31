@@ -125,6 +125,7 @@ describe("GET /api/slack/oauth/install", () => {
         "channels:history",
         "im:history",
         "im:read",
+        "mpim:history",
         "commands",
         "users:read",
         "files:read",

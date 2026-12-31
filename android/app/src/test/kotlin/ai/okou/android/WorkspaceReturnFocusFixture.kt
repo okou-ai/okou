@@ -166,7 +166,7 @@ internal abstract class WorkspaceReturnFocusFixture : ActivityComposeFixture() {
                             models = models,
                             host =
                                 OkouAppHost(
-                                    settingsContent = { destination, _, _, _, _, openChat ->
+                                    settingsContent = { destination, _, _, _, openChat ->
                                         val openChatScope = rememberCoroutineScope()
                                         Column {
                                             Text(

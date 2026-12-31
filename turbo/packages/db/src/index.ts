@@ -17,6 +17,7 @@ import * as dailyCheckInSchema from "./schema/daily-check-in";
 import * as getStartedTaskSchema from "./schema/get-started-task";
 import * as getStartedClaimSchema from "./schema/get-started-claim";
 import * as friendReferralSchema from "./schema/friend-referral";
+import * as mcpAttributionSchema from "./schema/mcp-attribution";
 import * as userNotificationSchema from "./schema/user-notification";
 import * as mailNotificationSchema from "./schema/mail-notification";
 import * as activeAgentRunSchema from "./schema/active-agent-run";
@@ -183,6 +184,7 @@ export const schema = {
   ...getStartedClaimSchema,
   ...getStartedTaskSchema,
   ...friendReferralSchema,
+  ...mcpAttributionSchema,
   ...userNotificationSchema,
   ...activeAgentRunSchema,
   ...agentSuggestionSchema,

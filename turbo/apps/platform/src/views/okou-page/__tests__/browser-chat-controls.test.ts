@@ -420,7 +420,6 @@ test("a direct Browser stays connected when the main page changes and history on
     workspaceMode: true,
   });
   const input = await remoteBrowserInput();
-  click(await findFastControl("button", "Pin panel"));
   const query = location.search;
   const feedPath = await openWorkspaceFeed();
   expect(location.pathname + location.search).toBe(feedPath + query);

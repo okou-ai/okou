@@ -80,8 +80,8 @@
       "sidebarTitle": "Abrir pela barra lateral",
       "title": "Abrir no painel direito"
     },
+    "panelTabClosed": "«{{title}}» foi fechado",
     "panelTabs": "Abas do painel",
-    "pinPanel": "Fixar painel",
     "pwaNavigation": {
       "back": "Voltar",
       "backToChats": "Voltar aos chats",
@@ -119,7 +119,6 @@
         "switchToNextPanel": "Próximo painel",
         "switchToPreviousPanel": "Painel anterior",
         "togglePanel": "Mostrar ou ocultar o painel direito",
-        "togglePanelPin": "Fixar / desafixar painel",
         "togglePin": "Fixar / desafixar conversa",
         "toggleSidebar": "Alternar barra lateral"
       },
@@ -177,8 +176,7 @@
         "organizationFallback": "Organização",
         "switch": "Trocar de espaço de trabalho"
       }
-    },
-    "unpinPanel": "Desafixar painel"
+    }
   },
   "artifacts": {
     "access": {

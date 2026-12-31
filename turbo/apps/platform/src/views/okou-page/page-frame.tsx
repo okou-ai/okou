@@ -1,3 +1,4 @@
+import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
 import { PanelTabs } from "./panel-tabs.tsx";
 import type {
   CSSProperties,
@@ -377,6 +378,32 @@ function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
   };
 }
 
+function PanelContent({
+  panel,
+  showTabs,
+}: {
+  readonly panel: WorkspacePanel;
+  readonly showTabs: boolean;
+}) {
+  const unified = useGet(desktopWorkspaceMode$);
+  if (!unified) {
+    return panel.content;
+  }
+  return (
+    <div className="group/panel-frame relative flex min-h-0 min-w-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {panel.content}
+      </div>
+      {showTabs && <PanelTabs />}
+      {showTabs && !panel.fullscreen && (
+        <div className="absolute top-0 right-2 z-30 flex h-(--panel-header-height) items-center gap-0.5 border-b border-transparent mac-control:[app-region:no-drag]">
+          <WorkspacePanelToggle pressed />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SplitPane({
   children,
   header,
@@ -441,8 +468,7 @@ function SplitPane({
           {session && !panel.overlay && (
             <ViewLifetime value={session.signal}>
               {open && <span ref={ready} hidden />}
-              {showTabs && <PanelTabs />}
-              {panel.content}
+              <PanelContent panel={panel} showTabs={showTabs} />
             </ViewLifetime>
           )}
         </div>

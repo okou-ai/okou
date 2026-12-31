@@ -159,9 +159,10 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     private fun openOverview() {
         waitDesc("Settings")
         compose.openChatListSettings()
-        waitExists(hasText(title))
+        compose.settingsRow("Default model")
         // Wait for Default model above Proactive services so its async catalog load settles first.
         waitExists(hasText("Default model") and hasClickAction())
+        compose.settingsRow(title)
     }
 
     private fun openProactive() {

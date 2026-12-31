@@ -38,7 +38,6 @@ const FEATURE_SWITCH_BY_AUTH_METHOD = Object.freeze<
   "test-oauth\0oauth": FeatureSwitchKey.TestOauthConnector,
   "test-oauth-device\0api": FeatureSwitchKey.TestOauthConnector,
   "test-oauth-device\0oauth": FeatureSwitchKey.TestOauthConnector,
-  "zoom\0oauth": FeatureSwitchKey.ZoomConnector,
 });
 
 export function connectorAuthMethodFeatureSwitch(
