@@ -199,6 +199,41 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         checkMeasuredReturn(first)
     }
 
+    @Test
+    fun farJumpRemeasuresMathWhenTheDrawingEntersOrLeavesTheCacheOffscreen() {
+        var drawing: MathRenderOutput? = null
+        val renderer =
+            object : ConversationMathRenderer {
+                override fun cached(request: MathRenderRequest) = drawing
+
+                override suspend fun render(request: MathRenderRequest): MathRenderOutput =
+                    awaitCancellation()
+            }
+        service.event =
+            HistoryEvent.decode(replyEventWire(eventId(32), 32, "\\[x^2\\]", run = null))
+        open(32, mathRenderer = renderer)
+        unmergedTag("conversation_math_fallback").assertIsDisplayed()
+        val original = row(32).bounds().height
+        scrollTo(20)
+        row(32).assertDoesNotExist()
+        onIdle {
+            drawing = MathRenderOutput.Ready(MathDisplayMetrics(1.2f, 4f, 1f)) { _ -> { _ -> } }
+        }
+
+        val cached = jumpStart()
+        unmergedTag("conversation_math_block").assertIsDisplayed()
+        assertTrue(row(32).bounds().height > original)
+        checkMeasuredReturn(cached)
+
+        scrollTo(20)
+        row(32).assertDoesNotExist()
+        onIdle { drawing = null }
+        val evicted = jumpStart()
+        unmergedTag("conversation_math_fallback").assertIsDisplayed()
+        assertEquals(original, row(32).bounds().height)
+        checkMeasuredReturn(evicted)
+    }
+
     private fun checkMeasuredReturn(first: Float) {
         // With the new height already measured, the same jump should start in the same place.
         scrollTo(20)
@@ -297,6 +332,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         initialRows: Int,
         running: Boolean = false,
         connectorNames: WorkflowRecapConnectorNames? = null,
+        mathRenderer: ConversationMathRenderer? = null,
         recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
     ) {
         service.count = initialRows
@@ -324,7 +360,10 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 )
             SideEffect { latestControls = controls }
             OkouTheme {
-                CompositionLocalProvider(LocalWorkflowRecapConnectorNames provides connectorNames) {
+                CompositionLocalProvider(
+                    LocalWorkflowRecapConnectorNames provides connectorNames,
+                    LocalConversationMathRenderer provides mathRenderer,
+                ) {
                     ConversationRoute(
                         model,
                         CHAT_PERSONAL,

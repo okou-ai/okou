@@ -154,7 +154,6 @@ fun ConversationMessageRow(
     actionContext: ConversationActionContext? = null,
     avatarPlayback: ReplyAvatarPlayback? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
-    beforeDiagramResize: () -> Unit = {},
     motion: ConversationMotion = ConversationMotion.Immediate,
     onQuoteSelection: ((ConversationSelectionQuote) -> Boolean)? = null,
     onForkSelection: ((HistoryMessage, ConversationSelectionQuote) -> Boolean)? = null,
@@ -164,10 +163,6 @@ fun ConversationMessageRow(
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
-    val codeActions =
-        remember(code, beforeDiagramResize) {
-            code?.copy(beforeDiagramResize = beforeDiagramResize)
-        }
     when {
         message.role == HistoryRole.User ->
             Box(
@@ -255,7 +250,7 @@ fun ConversationMessageRow(
                                                     },
                                                 links = links,
                                                 beforeParsedLayout = beforeEarlierRepliesResize,
-                                                code = codeActions,
+                                                code = code,
                                                 actionContext = actionContext,
                                                 optionsText = optionsText,
                                                 externalActions = externalActions,
@@ -288,7 +283,7 @@ fun ConversationMessageRow(
                                 beforeParsedLayout =
                                     if (result.streaming) LocalBeforeRichContentResize.current
                                     else null,
-                                code = codeActions,
+                                code = code,
                                 actionContext = actionContext,
                                 optionsText = optionsText,
                                 externalActions = externalActions,

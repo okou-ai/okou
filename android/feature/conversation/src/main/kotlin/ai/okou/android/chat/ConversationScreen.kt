@@ -1632,7 +1632,7 @@ fun ConversationRoute(
                                             val beforeEarlierRepliesResize =
                                                 remember(position, entryKey, reuse) {
                                                     {
-                                                        reuse?.allowed = false
+                                                        reuse?.invalidate()
                                                         if (
                                                             !awaitingFind &&
                                                                 !position.isScrollInProgress
@@ -1642,9 +1642,8 @@ fun ConversationRoute(
                                                     }
                                                 }
                                             val beforeRichContentResize =
-                                                remember(position, entryKey, reuse) {
+                                                remember(position, entryKey) {
                                                     {
-                                                        reuse?.allowed = false
                                                         if (
                                                             !awaitingFind &&
                                                                 position.canScrollBackward &&
@@ -1832,8 +1831,6 @@ fun ConversationRoute(
                                                                 },
                                                             beforeEarlierRepliesResize =
                                                                 beforeEarlierRepliesResize,
-                                                            beforeDiagramResize =
-                                                                beforeRichContentResize,
                                                             onQuoteSelection =
                                                                 onTranscriptQuoteSelection,
                                                             onForkSelection = onForkSelection,
@@ -2279,21 +2276,6 @@ private data class RecentRowLayout(
     val layoutKey: Any,
     val usage: List<RunUsageResult?>,
 )
-
-// A row can leave composition in the middle of a resize or with a provisional layout.
-// Keep the height for estimates and button visibility, but remeasure it for jumps.
-private class RowHeightReuse {
-    var allowed = true
-}
-
-private val LocalRowHeightReuse = compositionLocalOf<RowHeightReuse?> { null }
-
-/** The displayed content can change height without a new timeline row. */
-@Composable
-internal fun RemeasureRowOnJump() {
-    val reuse = LocalRowHeightReuse.current ?: return
-    SideEffect { reuse.allowed = false }
-}
 
 private class RecentRowSize(
     val height: Int,

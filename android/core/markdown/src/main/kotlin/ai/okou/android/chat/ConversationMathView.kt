@@ -48,6 +48,13 @@ private const val GlyphBleedPx = 1f
 
 val LocalBeforeRichContentResize = compositionLocalOf<(() -> Unit)?> { null }
 
+// A renderer may return with a different cache hit or miss without resizing in place.
+@Composable
+internal fun beforeRichContentResize(): (() -> Unit)? {
+    RemeasureRowOnJump()
+    return LocalBeforeRichContentResize.current
+}
+
 fun AnnotatedString.Builder.appendMath(formula: MathFormula, render: Boolean = true) {
     val start = length
     append(formula.raw)
@@ -71,7 +78,7 @@ fun rememberMathRenderings(
 ): Map<MathRenderRequest, MathRenderOutput.Ready> {
     if (requests.isEmpty()) return emptyMap()
     val renderer = LocalConversationMathRenderer.current ?: return emptyMap()
-    val beforeResize by rememberUpdatedState(LocalBeforeRichContentResize.current)
+    val beforeResize by rememberUpdatedState(beforeRichContentResize())
     val cached = remember(renderer, requests) { requests.associateWith(renderer::cached) }
     var ready by
         remember(renderer, requests) {

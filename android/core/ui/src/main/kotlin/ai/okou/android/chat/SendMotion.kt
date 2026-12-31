@@ -14,7 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -660,6 +662,26 @@ suspend fun LazyListState.moveWithSend(
         if (motion.flight === flight) motion.release()
         flight.ready.complete(true)
     }
+}
+
+// A row can leave composition in the middle of a resize or with a provisional layout.
+// Keep the height for estimates and button visibility, but remeasure it for jumps.
+class RowHeightReuse {
+    var allowed = true
+        private set
+
+    fun invalidate() {
+        allowed = false
+    }
+}
+
+val LocalRowHeightReuse = compositionLocalOf<RowHeightReuse?> { null }
+
+/** The displayed content can change height without a new timeline row. */
+@Composable
+fun RemeasureRowOnJump() {
+    val reuse = LocalRowHeightReuse.current ?: return
+    SideEffect { reuse.invalidate() }
 }
 
 /**
