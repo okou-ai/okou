@@ -3568,7 +3568,6 @@
       "apply": "Apply",
       "cancel": "Cancel",
       "close": "Close",
-      "closeWindow": "Close window",
       "connect": "Connect",
       "connecting": "Connecting...",
       "create": "Create",
@@ -3589,6 +3588,7 @@
     "authorizationWindow": {
       "blocked": "Couldn’t open the authorization window. Allow pop-ups for this site and try again.",
       "description": "{{connector}} opens in a new window. Sign in and approve access to finish.",
+      "oauth": "OAuth",
       "open": "Open {{connector}}",
       "source": {
         "agent": "Requested by an agent",
@@ -3600,13 +3600,12 @@
     },
     "callback": {
       "connected": "{{connector}} connected",
-      "connectedAs": "Connected as {{username}}. Close this window and return to the original page to continue.",
-      "connectedDescription": "Your account has been connected. Close this window and return to the original page to continue.",
+      "connectedAs": "Connected as {{username}}.",
+      "connectedDescription": "Your account is connected.",
       "connecting": "Connecting {{connector}}…",
       "connectingDescription": "Please wait while we finish connecting your account.",
       "customConnectorLabel": "Custom connector",
       "documentTitle": "Connect {{connector}}",
-      "errorDescription": "{{error}} Close this window and try again.",
       "errorFallback": "An error occurred during connection.",
       "failed": "Connection failed",
       "failedTitle": "Couldn’t connect {{connector}}",
@@ -3624,8 +3623,7 @@
       "nativeErrorDescription": "{{error}} Return to Okou to try again.",
       "oauthConfirm": "Only continue if you requested this connection for {{workspace}} as {{user}}.",
       "oauthRecovery": "This link may have expired. Check that you’re using the account and workspace where you started.",
-      "oauthReturn": "Open the app where you started to finish connecting.",
-      "success": "Connected"
+      "oauthReturn": "Open the app where you started to finish connecting."
     },
     "card": {
       "connectAria": "Connect {{connector}}",
@@ -3929,8 +3927,10 @@
     "directed": {
       "connectDocumentTitle": "Connect {{connector}}",
       "connected": "{{connector}} connected",
-      "needsConnector": "{{assistantName}} needs {{connector}} to proceed",
-      "reconnecting": "Reconnecting..."
+      "reconnecting": "Reconnecting...",
+      "requestCancelled": "Connection request cancelled",
+      "requestCompleted": "Connection request completed",
+      "requestExpired": "Connection request expired"
     },
     "expiration": {
       "inDays_one": "Expires in {{count}} day",
@@ -4292,12 +4292,9 @@
       }
     },
     "redirect": {
-      "back": "Back to {{brandName}}",
       "errorDescription": "Return to {{brandName}} and try connecting again.",
-      "errorStatus": "Unable to start the connection",
       "errorTitle": "Couldn’t open {{connector}}",
       "mobileWarning": "The {{connector}} app may not support this OAuth link. Please complete this connection in the {{brandName}} web app on a computer.",
-      "preparing": "Preparing a secure connection",
       "redirectDescription": "You’ll continue on {{connector}} to authorize {{brandName}}.",
       "redirectTitle": "Redirecting to {{connector}}…"
     },

@@ -1307,7 +1307,7 @@ test("An exact custom reconnect landing page reconnects a managed feishu connect
   completions.set(attemptId, MANAGED_CONNECTION_ID);
   authWindow.close();
 
-  await expect(screen.findByText("Connected")).resolves.toBeInTheDocument();
+  await screen.findByRole("heading", { name: "Managed workspace connected" });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

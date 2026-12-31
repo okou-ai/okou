@@ -140,36 +140,19 @@ private final class ComputerCheckQueue {
 @MainActor
 final class SavedComputerDirectory {
   private let sync: ChatSync
-  private let features: WorkspaceFeatureSwitches
-  private let switches: Computed<Task<SidebarFeatureSwitches, Error>>
   private let graph: CCState.Store
   private let rows = CCState.State([SavedComputer]())
   let value: Computed<[SavedComputer]>
 
-  init(
-    sync: ChatSync, features: WorkspaceFeatureSwitches,
-    switches: Computed<Task<SidebarFeatureSwitches, Error>>, graph: CCState.Store
-  ) {
+  init(sync: ChatSync, graph: CCState.Store) {
     self.sync = sync
-    self.features = features
-    self.switches = switches
     self.graph = graph
     let rows = rows
-    value = Computed { get in
-      guard try get(features.confirmedValue).switches?.isEnabled("remoteDeviceLocalSync") == true
-      else { return [] }
-      return try get(rows)
-    }
+    value = Computed { try $0(rows) }
   }
 
   func list() async throws -> [ChatRemoteDevice]? {
     do {
-      let enabled = try await features.available(whileRefreshing: graph.get(switches))
-      try Task.checkCancellation()
-      guard enabled.isEnabled("remoteDeviceLocalSync") else {
-        try graph.set(rows, [])
-        return nil
-      }
       return try await sync.refreshComputers { [graph, rows] saved in
         try Task.checkCancellation()
         try graph.set(rows, saved)

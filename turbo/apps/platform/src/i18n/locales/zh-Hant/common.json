@@ -3508,7 +3508,7 @@
   "connectors": {
     "accounts": {
       "accountName": "帳號名稱",
-      "accountsUnavailable": "這個連接器不支援帳號管理。",
+      "accountsUnavailable": "請在「管理帳號」中檢查已連線的帳號或選擇預設帳號。",
       "actions": "帳號操作",
       "addAccount": "新增帳號",
       "connected": "已連線",
@@ -3551,7 +3551,6 @@
       "apply": "應用",
       "cancel": "取消",
       "close": "關閉",
-      "closeWindow": "關閉視窗",
       "connect": "連線",
       "connecting": "正在連線…",
       "create": "建立",
@@ -3572,31 +3571,31 @@
     "authorizationWindow": {
       "blocked": "無法開啟授權視窗。請允許此網站開啟彈出式視窗，然後再試一次。",
       "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
+      "oauth": "OAuth",
       "open": "開啟 {{connector}}",
       "source": {
         "agent": "由智慧體發起",
         "cli": "由 CLI 發起",
         "ios": "由 iOS 應用程式發起"
       },
-      "titleConnect": "繼續連接 {{connector}}",
-      "titleReconnect": "繼續重新連接 {{connector}}"
+      "titleConnect": "確認連線至 {{connector}}",
+      "titleReconnect": "重新連線至 {{connector}}"
     },
     "callback": {
-      "connected": "{{connector}}已連線",
-      "connectedAs": "已以 {{username}} 身份連線。關閉此視窗並返回原頁面繼續。",
-      "connectedDescription": "你的帳號已連線。關閉此視窗並返回原頁面繼續。",
-      "connecting": "正在連線{{connector}}…",
+      "connected": "已連線至 {{connector}}",
+      "connectedAs": "已連線至帳號 {{username}}",
+      "connectedDescription": "帳號已連線。",
+      "connecting": "正在連線至 {{connector}}…",
       "connectingDescription": "正在完成帳號連線，請稍候。",
       "customConnectorLabel": "自定義連接器",
       "documentTitle": "連線{{connector}}",
-      "errorDescription": "{{error}} 關閉此視窗後重試。",
       "errorFallback": "連線過程中出現錯誤。",
       "failed": "連線失敗",
-      "failedTitle": "無法連線{{connector}}",
+      "failedTitle": "無法連線至 {{connector}}",
       "finishing": "正在完成安全連線",
       "genericLabel": "連接器",
       "githubLabel": "GitHub",
-      "invalidUrl": "連接器回呼 URL 無效。",
+      "invalidUrl": "此授權連結無效，請從 Okou 重新發起連線。",
       "linkLabel": "Link",
       "mercuryAttribution": "由 Mercury 提供支援",
       "mercuryDisclosure": "Mercury 是一家金融科技公司，不是受 FDIC 承保的銀行。銀行服務由 Choice Financial Group 和 Column N.A. 提供，兩者均為 FDIC 成員。",
@@ -3605,10 +3604,9 @@
       "nativeConnectedAs": "已連接為 {{username}}。正在返回 Okou…",
       "nativeConnectedDescription": "帳號已連接。正在返回 Okou…",
       "nativeErrorDescription": "{{error}} 返回 Okou 後重試。",
-      "oauthConfirm": "僅當你以 {{user}} 的身分為工作區「{{workspace}}」發起此連線時，才繼續。",
+      "oauthConfirm": "僅在你使用 {{user}} 為工作區「{{workspace}}」發起連線時，才繼續。",
       "oauthRecovery": "連結可能已過期。請確認使用的是發起連線時的帳號和工作區。",
-      "oauthReturn": "請回到發起連線的 App 完成授權。",
-      "success": "已連線"
+      "oauthReturn": "請回到發起連線的 App 完成授權。"
     },
     "card": {
       "connectAria": "連線{{connector}}",
@@ -3910,10 +3908,12 @@
       }
     },
     "directed": {
-      "connectDocumentTitle": "連線{{connector}}",
-      "connected": "{{connector}}已連線",
-      "needsConnector": "{{assistantName}}需要{{connector}}才能繼續",
-      "reconnecting": "正在重新連線…"
+      "connectDocumentTitle": "連線 {{connector}}",
+      "connected": "已連線 {{connector}}",
+      "reconnecting": "正在重新連線…",
+      "requestCancelled": "連線請求已取消",
+      "requestCompleted": "連線請求已完成",
+      "requestExpired": "連線請求已過期"
     },
     "expiration": {
       "inDays_one": "{{count}} 天后過期",
@@ -4275,14 +4275,11 @@
       }
     },
     "redirect": {
-      "back": "返回 {{brandName}}",
       "errorDescription": "請返回 {{brandName}} 後重新連線。",
-      "errorStatus": "無法發起連線",
-      "errorTitle": "無法開啟{{connector}}",
+      "errorTitle": "無法開啟 {{connector}}",
       "mobileWarning": "{{connector}}應用可能不支援這個 OAuth 連結。請在電腦上用 {{brandName}} 網頁版完成連線。",
-      "preparing": "正在準備安全連線",
-      "redirectDescription": "接下來你將在{{connector}}上授權 {{brandName}}。",
-      "redirectTitle": "正在跳轉到{{connector}}…"
+      "redirectDescription": "請在 {{connector}} 中完成對 {{brandName}} 的授權。",
+      "redirectTitle": "正在前往 {{connector}}…"
     },
     "setupGuide": {
       "backToFields": "返回填寫",

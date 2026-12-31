@@ -1,7 +1,6 @@
 import { resetSignal } from "./utils.ts";
 import { onExpiry } from "./wait-until-expiry.ts";
 import { now } from "../lib/time.ts";
-import { remoteDeviceLocalSyncEnabled$ } from "./external/feature-switch.ts";
 import { syncComputers$, syncedComputers$ } from "./owned-computers.ts";
 import { command, computed, state } from "ccstate";
 import type {
@@ -70,13 +69,11 @@ const inventory$ = computed(async (get): Promise<DirectorySnapshot> => {
   if (!session) {
     return { session, revision, devices: [] };
   }
-  if (get(remoteDeviceLocalSyncEnabled$)) {
-    const directory = await get(syncedComputers$);
-    if (directory) {
-      return { session, revision, devices: directory };
-    }
-    // APIs predating the optional live projection only return the change page.
+  const directory = await get(syncedComputers$);
+  if (directory) {
+    return { session, revision, devices: directory };
   }
+  // API 3.142.0 can gate sync (404). Pre-live pages also need current grants.
   const { body } = await accept(
     get(apiClient$)(remoteDevicesContract).list(),
     [200],

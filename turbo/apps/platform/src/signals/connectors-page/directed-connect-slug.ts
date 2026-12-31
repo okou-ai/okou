@@ -90,7 +90,11 @@ export const initializeDirectedConnectAccounts$ = command(
   },
 );
 
-type DirectedAction = { connectorSlug: string; connectionId?: string };
+type DirectedAction = {
+  connectorSlug: string;
+  connectionId?: string;
+  threadId: string | null;
+};
 const action$ = state<DirectedAction | null>(null);
 export const bindDirectedAction$ = command(
   ({ set }, action: DirectedAction, signal: AbortSignal) => {
@@ -108,23 +112,17 @@ export const directedParams$ = computed((get) => {
   return get(action$);
 });
 function parseDirectedSlug<T>(
-  params: Partial<Record<string, string | string[]>> | null | undefined,
+  params: DirectedAction | null,
   schema: {
     safeParse: (
       value: unknown,
     ) => { success: true; data: T } | { success: false };
   },
 ): T | null {
-  const connectorSlug = params?.connectorSlug;
-  const parsed = schema.safeParse(
-    typeof connectorSlug === "string" ? connectorSlug.toLowerCase() : null,
-  );
+  const parsed = schema.safeParse(params?.connectorSlug.toLowerCase());
   return parsed.success ? parsed.data : null;
 }
 
-/**
- * Connector slug extracted from `/connectors/:connectorSlug/connect` route params.
- */
 export const directedConnectSlug$ = computed((get): ConnectorSlug | null => {
   return parseDirectedSlug(get(directedParams$), connectorSlugSchema);
 });

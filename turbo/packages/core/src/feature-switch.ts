@@ -164,12 +164,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Read built-in connector accounts and permissions from a local directory.",
     enabled: true,
   },
-  [FeatureSwitchKey.RemoteDeviceLocalSync]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show saved personal computers while the live directory is unavailable.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {
     maintainer: "bingjie@okou.ai",
     description:

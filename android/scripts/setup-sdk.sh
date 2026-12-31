@@ -30,7 +30,7 @@ if [[ ! -x "$manager" ]]; then
   mkdir -p "$sdk_root/cmdline-tools"
   staging=$(mktemp -d "$sdk_root/cmdline-tools/.setup.XXXXXX")
   trap 'rm -rf "$staging"' EXIT
-  curl --fail --location --silent --show-error \
+  curl --fail --location --silent --show-error --retry 2 --retry-all-errors \
     "https://dl.google.com/android/repository/commandlinetools-${platform}-${tools_version}_latest.zip" \
     --output "$staging/tools.zip"
   python3 - "$staging/tools.zip" "$checksum" <<'PY'

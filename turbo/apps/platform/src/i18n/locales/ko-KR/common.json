@@ -3551,7 +3551,6 @@
       "apply": "적용",
       "cancel": "취소",
       "close": "닫기",
-      "closeWindow": "창 닫기",
       "connect": "연결",
       "connecting": "연결 중...",
       "create": "생성",
@@ -3572,6 +3571,7 @@
     "authorizationWindow": {
       "blocked": "인증 창을 열 수 없습니다. 이 사이트의 팝업을 허용한 후 다시 시도하세요.",
       "description": "{{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
+      "oauth": "OAuth",
       "open": "{{connector}} 열기",
       "source": {
         "agent": "에이전트가 요청함",
@@ -3583,13 +3583,12 @@
     },
     "callback": {
       "connected": "{{connector}} 연결됨",
-      "connectedAs": "{{username}} 계정으로 연결되었습니다. 이 창을 닫고 원래 페이지로 돌아가 계속 진행해 주세요.",
-      "connectedDescription": "계정이 연결되었습니다. 이 창을 닫고 원래 페이지로 돌아가 계속 진행해 주세요.",
+      "connectedAs": "{{username}} 계정으로 연결되었습니다.",
+      "connectedDescription": "계정이 연결되었습니다.",
       "connecting": "{{connector}} 연결 중…",
       "connectingDescription": "계정 연결을 완료하는 중입니다. 잠시만 기다려 주세요.",
       "customConnectorLabel": "사용자 지정 커넥터",
       "documentTitle": "{{connector}} 연결",
-      "errorDescription": "{{error}} 이 창을 닫고 다시 시도하세요.",
       "errorFallback": "연결 중 오류가 발생했습니다.",
       "failed": "연결 실패",
       "failedTitle": "{{connector}} 연결할 수 없습니다",
@@ -3607,8 +3606,7 @@
       "nativeErrorDescription": "{{error}} Okou로 돌아가 다시 시도하세요.",
       "oauthConfirm": "{{user}} 계정으로 {{workspace}}에 이 연결을 요청한 경우에만 계속하세요.",
       "oauthRecovery": "링크가 만료되었을 수 있습니다. 시작할 때 사용한 계정과 워크스페이스를 확인하세요.",
-      "oauthReturn": "연결을 시작한 앱을 열어 완료하세요.",
-      "success": "연결됨"
+      "oauthReturn": "연결을 시작한 앱을 열어 완료하세요."
     },
     "card": {
       "connectAria": "{{connector}} 연결",
@@ -3912,8 +3910,10 @@
     "directed": {
       "connectDocumentTitle": "{{connector}} 연결",
       "connected": "{{connector}} 연결됨",
-      "needsConnector": "{{assistantName}}가 진행하려면 {{connector}}가 필요합니다",
-      "reconnecting": "다시 연결 중..."
+      "reconnecting": "다시 연결 중...",
+      "requestCancelled": "연결 요청이 취소되었습니다",
+      "requestCompleted": "연결 요청이 완료되었습니다",
+      "requestExpired": "연결 요청이 만료되었습니다"
     },
     "expiration": {
       "inDays_one": "{{count}}일 후 만료",
@@ -4275,12 +4275,9 @@
       }
     },
     "redirect": {
-      "back": "{{brandName}}로 돌아가기",
       "errorDescription": "{{brandName}}로 돌아가 다시 연결해 보세요.",
-      "errorStatus": "연결을 시작할 수 없습니다",
       "errorTitle": "{{connector}}를 열 수 없습니다",
       "mobileWarning": "{{connector}} 앱이 이 OAuth 링크를 지원하지 않을 수 있습니다. 컴퓨터에서 {{brandName}} 웹 앱으로 연결을 완료하세요.",
-      "preparing": "안전한 연결을 준비 중입니다",
       "redirectDescription": "{{connector}}에서 {{brandName}} 권한을 승인합니다.",
       "redirectTitle": "{{connector}}로 리디렉션 중…"
     },
