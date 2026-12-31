@@ -17,6 +17,9 @@ use super::identity::{IrohIdentity, IrohTransportRegistration, RelayStatus};
 use super::server::{IrohServerHandle, spawn_server};
 use crate::node::context::{NodeContext, NodeKind};
 
+#[cfg(test)]
+mod tests;
+
 pub(crate) enum HostEvent {
     AddressChanged,
     RefreshCredentials,
@@ -212,6 +215,11 @@ impl IrohHost {
     }
 
     pub(crate) async fn shutdown(self) {
+        // Only Run exit has the sandbox's outer one-second shutdown budget.
+        // A host failure must still close the endpoint immediately.
+        if self.node.kind == NodeKind::Sandbox && self.shutdown.is_cancelled() {
+            return self.shutdown_and_wait().await;
+        }
         self.shutdown.cancel();
         let endpoint = self.server.endpoint();
         self.server.shutdown().await;

@@ -1606,7 +1606,10 @@ and output. Local machine access is not a credential isolation boundary.
 
 For interactive Runs, the Guest starts `okou-node sandbox <run-id>` before the Agent CLI and keeps
 its stdin and process handle. CLI exit or cancellation closes the pipe. The
-Guest waits for the child and kills it if it fails to exit. A fresh instance
+Sandbox node stops accepting connections and drains existing work for up
+to one second. Already accepted QUIC handshakes can finish during this
+window so the node can send `(403, shutdown)` before serving any requests.
+The Guest kills the child if it has not exited after two seconds. A fresh instance
 and socket are created for every eligible Run, including reuse of a warm Guest.
 Proactive Runs and scheduled or event-driven automations receive no node
 capabilities and start no Sandbox node. For an agent-initiated prompt, the API
@@ -1644,11 +1647,12 @@ rejection, Web waits for the next demand event. It skips the last rejected
 publication while the view stays open. Web never retries a generic
 `policy_denied` based on its message.
 
-While Web waits for `welcome` and until it takes ownership of the session,
+From opening the control stream until Web takes ownership of the session,
 the QUIC application closes `(403, shutdown)` and `(0, publication_withdrawn)`
 retire the diagnostics publication. Web releases the session and waits for
 new demand. It then requires a fresh grant for the same Thread and Run with
-a changed endpoint or epoch.
+a changed endpoint or epoch. A peer abort without an explicit application
+close remains reportable, including when the handshake never finishes.
 
 Shutdown during `reauth` also ends the session and its pending control read.
 Code 403 with `access_revoked` indicates revocation. A protocol `error` reply
