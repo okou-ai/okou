@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   connectorAccountsContract,
   type ConnectorAccountProxyBody,
@@ -270,6 +271,28 @@ const authorize$ = command(
   },
 );
 
+type Access = Extract<
+  Awaited<ReturnType<typeof authorize$.write>>,
+  { account: Account }
+>;
+
+// The input URL and method stay fixed. A new grant may authorize them through
+// another API template, or the account may have been reconnected in the meantime.
+function dispatchBinding({ account, target }: Access) {
+  return {
+    base: target.api.base,
+    relativePath: target.relativePath,
+    auth: target.api.auth,
+    revision:
+      account.kind === "builtin"
+        ? account.connection.stateRevision
+        : {
+            definition: account.definitionUpdatedAt,
+            account: account.accountUpdatedAt,
+          },
+  };
+}
+
 const validateDestination$ = command(
   async ({ set }, input: ConnectorAccountProxyBody, signal: AbortSignal) => {
     const access = await set(authorize$, input, signal);
@@ -300,7 +323,7 @@ const validateDestination$ = command(
   },
 );
 
-const prepare$ = command(
+const authorizeCredentials$ = command(
   async (
     { get, set },
     input: ConnectorAccountProxyBody,
@@ -310,10 +333,8 @@ const prepare$ = command(
     if ("status" in access) {
       return access;
     }
-    const { account, connectionId, features } = access;
-    let { target } = access;
-    let { nextRefreshAt } = account;
-    let material =
+    const { account, connectionId, features, target } = access;
+    const material =
       account.kind === "custom"
         ? await set(
             customProxyCredentials$,
@@ -336,53 +357,47 @@ const prepare$ = command(
             signal,
           );
     signal.throwIfAborted();
-    // An OAuth round trip may outlive a temporary grant. Reauthorize both
-    // credential sources before dispatch, without repeating the refresh.
-    if (material && material.kind !== "ready") {
-      const current = await set(validateDestination$, input, signal);
-      if ("status" in current) {
-        return current;
-      }
-      const changed = notFound("Connector account changed");
-      target = current.target;
-      nextRefreshAt = current.account.nextRefreshAt;
-      if (material.kind === "reload") {
-        if (
-          current.account.kind !== "builtin" ||
-          current.account.connection.externalId !== material.externalId
-        ) {
-          return changed;
-        }
-        material = await set(
-          builtinProxyCredentials$,
-          current.account,
-          target.api,
-          { featureSwitchContext: features, canRefresh: false },
-          signal,
-        );
-        signal.throwIfAborted();
-      } else if (
-        account.kind !== "custom" ||
-        current.account.kind !== "custom" ||
-        current.account.definitionUpdatedAt.getTime() !==
-          account.definitionUpdatedAt.getTime()
-      ) {
-        return changed;
-      }
-    }
-    if (!material || material.kind === "reload") {
+    if (!material) {
       return notFound("Connector account unavailable");
     }
-    const { api } = target;
-    const auth = resolveTemplates({
-      authHeaders: api.auth.headers ?? {},
-      authBase: api.auth.base,
-      authQuery: api.auth.query,
-      authAwsSigv4: api.auth.awsSigv4,
-      secrets: material.secrets,
-      vars: material.vars,
-    });
-    return { target, auth, credentials: material.credentials, nextRefreshAt };
+    if (material.kind === "ready") {
+      return { access, material };
+    }
+
+    // An OAuth round trip may outlive a grant. Use the entire new decision
+    // without repeating the refresh, even if another request saved the token.
+    const current = await set(validateDestination$, input, signal);
+    if ("status" in current) {
+      return current;
+    }
+    if (material.kind === "reload") {
+      if (
+        current.account.kind !== "builtin" ||
+        current.account.connection.externalId !== material.externalId
+      ) {
+        return notFound("Connector account changed");
+      }
+      const reloaded = await set(
+        builtinProxyCredentials$,
+        current.account,
+        current.target.api,
+        { featureSwitchContext: current.features, canRefresh: false },
+        signal,
+      );
+      signal.throwIfAborted();
+      return reloaded?.kind === "ready"
+        ? { access: current, material: reloaded }
+        : notFound("Connector account unavailable");
+    }
+    if (
+      account.kind !== "custom" ||
+      current.account.kind !== "custom" ||
+      current.account.definitionUpdatedAt.getTime() !==
+        account.definitionUpdatedAt.getTime()
+    ) {
+      return notFound("Connector account changed");
+    }
+    return { access: current, material };
   },
 );
 
@@ -406,16 +421,26 @@ const proxy$ = command(
       return parsed.response;
     }
     const input = parsed.data;
-    const prepared = await set(prepare$, input, signal);
+    const prepared = await set(authorizeCredentials$, input, signal);
     if ("status" in prepared) {
       return prepared;
     }
+    const { access, material } = prepared;
+    const { api } = access.target;
+    const auth = resolveTemplates({
+      authHeaders: api.auth.headers ?? {},
+      authBase: api.auth.base,
+      authQuery: api.auth.query,
+      authAwsSigv4: api.auth.awsSigv4,
+      secrets: material.secrets,
+      vars: material.vars,
+    });
     const outbound = await settle(
       prepareConnectorApiRequest(
-        prepared.target,
+        access.target,
         input,
-        prepared.auth,
-        prepared.credentials,
+        auth,
+        material.credentials,
         signal,
       ),
       signal,
@@ -428,11 +453,16 @@ const proxy$ = command(
     if (!outbound.ok) {
       return failure;
     }
-    // Credential reads, private base resolution and signing are asynchronous.
-    if (policyDue(prepared.nextRefreshAt)) {
+    // After signing, a fresh grant can only confirm the already prepared request.
+    if (policyDue(access.account.nextRefreshAt)) {
       const current = await set(authorize$, input, signal);
       if ("status" in current) {
         return current;
+      }
+      if (
+        !isDeepStrictEqual(dispatchBinding(access), dispatchBinding(current))
+      ) {
+        return notFound("Connector account changed");
       }
     }
     const result = await settle(

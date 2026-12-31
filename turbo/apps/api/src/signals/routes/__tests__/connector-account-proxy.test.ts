@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import {
   connectorAccountsContract,
+  type ConnectorAccountMutationIntent,
   type ConnectorAccountProxyBody,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { CustomConnectorHeaderInjection } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -553,17 +554,43 @@ test("connector-account-proxy-008 stops a credential echoed across response chun
   expect('{"reflected":"Bearer '.startsWith(received)).toBeTruthy();
 });
 
-test("connector-account-proxy-009 applies the registered private header and API prefix for a manual account", async () => {
+const gitlabUserUrl = "https://gitlab.com/api/v4/user";
+
+async function connectGitlab(key: string) {
   const owner = actor();
-  const { id } = await connectors.connectManualGrant(
-    owner,
-    "gitlab",
-    "api-token",
-    { accessToken: "selected-gitlab-token" },
-  );
+  const target = { kind: "builtin", connectorSlug: "gitlab" } as const;
+  function save(accessToken: string, account?: ConnectorAccountMutationIntent) {
+    return connectors.connectManualGrant(
+      owner,
+      target.connectorSlug,
+      "api-token",
+      { accessToken },
+      account,
+    );
+  }
+  const { id } = await save(key);
   await enable(owner);
+  function reconnect(value: string) {
+    return save(value, { intent: "reconnect", connectionId: id });
+  }
+  function read() {
+    return accounts.proxy({
+      headers: bdd.authenticate(owner),
+      params: { connectionId: id },
+      body: {
+        connectorSlug: target.connectorSlug,
+        method: "GET",
+        url: gitlabUserUrl,
+      },
+    });
+  }
+  return { owner, target, read, reconnect };
+}
+
+test("connector-account-proxy-009 applies the registered private header and API prefix for a manual account", async () => {
+  const { read } = await connectGitlab("selected-gitlab-token");
   server.use(
-    http.get("https://gitlab.com/api/v4/user", ({ request }) => {
+    http.get(gitlabUserUrl, ({ request }) => {
       expect(request.headers.get("private-token")).toBe(
         "selected-gitlab-token",
       );
@@ -571,18 +598,7 @@ test("connector-account-proxy-009 applies the registered private header and API 
       return HttpResponse.json({ username: "gitlab-user" });
     }),
   );
-  const result = await accept(
-    accounts.proxy({
-      headers: bdd.authenticate(owner),
-      params: { connectionId: id },
-      body: {
-        connectorSlug: "gitlab",
-        method: "GET",
-        url: "https://gitlab.com/api/v4/user",
-      },
-    }),
-    [200],
-  );
+  const result = await accept(read(), [200]);
   expect(result.body).toStrictEqual({ username: "gitlab-user" });
 });
 
@@ -718,6 +734,7 @@ test("connector-account-proxy-012 denies before refresh and uses the refreshed t
 });
 
 const searchBase = "https://search.example.test/search";
+const searchUrl = searchBase + "/find";
 
 async function connectSearch(key: string, prefix = searchBase + "/") {
   const owner = actor();
@@ -735,46 +752,48 @@ async function connectSearch(key: string, prefix = searchBase + "/") {
     queryInjections: [{ name: "api_key", valueTemplate: "{{secrets.secret}}" }],
     prefixTemplates: [prefix],
   });
-  await connectors.setCustomConnectorValues(owner, custom.id, [
-    { key: "secret", kind: "secret", value: key },
-  ]);
-  const [account] = await connectors.listCustomConnectorAccounts(
-    owner,
-    custom.id,
-  );
-  if (!account) {
-    throw new Error("Expected a custom connection");
+  const target = { kind: "custom", customConnectorId: custom.id } as const;
+  function save(value: string, account?: ConnectorAccountMutationIntent) {
+    return connectors.setCustomConnectorValues(
+      owner,
+      custom.id,
+      [{ key: "secret", kind: "secret", value }],
+      account,
+    );
   }
+  const { connectionId } = await save(key);
   await enable(owner);
-  const selected = account.id;
+  function reconnect(value: string) {
+    return save(value, { intent: "reconnect", connectionId });
+  }
   function request(url: string) {
     return { customConnectorId: custom.id, method: "GET", url } as const;
   }
-  function read(url: string, connectionId = selected) {
+  function read(url = searchUrl, id = connectionId) {
     return accounts.proxy({
       headers: bdd.authenticate(owner),
-      params: { connectionId },
+      params: { connectionId: id },
       body: request(url),
     });
   }
   function stream(url: string) {
-    return proxyStream(owner, selected, request(url));
+    return proxyStream(owner, connectionId, request(url));
   }
-  return { read, stream, owner, custom };
+  return { owner, target, read, stream, reconnect };
 }
 
 test("connector-account-proxy-013 restricts custom query injection to the owning account and declared prefix", async () => {
-  const { read, owner, custom } = await connectSearch("custom-provider-key");
+  const { read, owner, target } = await connectSearch("custom-provider-key");
   const calls: string[] = [];
   server.use(
-    http.get(searchBase + "/find", ({ request }) => {
+    http.get(searchUrl, ({ request }) => {
       const params = new URL(request.url).searchParams;
       expect(params.getAll("api_key")).toStrictEqual(["custom-provider-key"]);
       calls.push(params.get("q") ?? "");
       return HttpResponse.json({ matches: [] });
     }),
   );
-  const url = searchBase + "/find?q=test";
+  const url = searchUrl + "?q=test";
   await accept(read(url, randomUUID()), [404]);
   await accept(read("https://search.example.test/find?q=test"), [400]);
   await accept(read(searchBase + "/find?api_key=override"), [400]);
@@ -782,7 +801,7 @@ test("connector-account-proxy-013 restricts custom query injection to the owning
   await accept(read(url), [403]);
   await accept(read(url), [200]);
   await access.applyPermissions(owner, {
-    target: { kind: "custom", customConnectorId: custom.id },
+    target,
     mode: "replace",
     grants: [{ permission: "__unknown__", action: "deny" }],
   });
@@ -1466,15 +1485,13 @@ test("connector-account-proxy-027 completes OAuth refresh when the requesting cl
 });
 
 test.each([
-  { revoked: true, status: 403, writes: ["Bearer rotated-token"] },
-  {
-    revoked: false,
-    status: 200,
-    writes: ["Bearer rotated-token", "Bearer rotated-token"],
-  },
+  { lateRefresh: "invalid_grant", revoked: true },
+  { lateRefresh: "invalid_grant", revoked: false },
+  { lateRefresh: "success", revoked: true },
+  { lateRefresh: "success", revoked: false },
 ])(
-  "connector-account-proxy-028 checks the grant after another request rotates the token (revoked=$revoked)",
-  async ({ revoked, status, writes }) => {
+  "connector-account-proxy-028 checks the grant after another request rotates the token (late=$lateRefresh, revoked=$revoked)",
+  async ({ lateRefresh, revoked }) => {
     const start = now();
     mockNow(start);
     const refreshing = createDeferredPromise<void>(context.signal);
@@ -1484,11 +1501,16 @@ test.each([
         if (attempt === 1) {
           refreshing.resolve();
           await resume.promise;
-          return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+          if (lateRefresh === "invalid_grant") {
+            return HttpResponse.json(
+              { error: "invalid_grant" },
+              { status: 400 },
+            );
+          }
         }
         return HttpResponse.json({
-          access_token: "rotated-token",
-          refresh_token: "rotated-refresh",
+          access_token: attempt === 1 ? "late-token" : "rotated-token",
+          refresh_token: attempt === 1 ? "late-refresh" : "rotated-refresh",
           token_type: "Bearer",
           expires_in: 3600,
         });
@@ -1504,8 +1526,12 @@ test.each([
     }
     resume.resolve();
     const result = await pending;
-    expect(result.status).toBe(status);
-    expect(calls).toStrictEqual(writes);
+    expect(result.status).toBe(revoked ? 403 : 200);
+    expect(calls).toStrictEqual(
+      revoked
+        ? ["Bearer rotated-token"]
+        : ["Bearer rotated-token", "Bearer rotated-token"],
+    );
   },
 );
 
@@ -1677,5 +1703,60 @@ test.each([
     expect(
       new Uint8Array(await new Response(response.body).arrayBuffer()),
     ).toStrictEqual(new Uint8Array(bytes));
+  },
+);
+
+test.each(["builtin", "custom"] as const)(
+  "connector-account-proxy-033 stops a prepared %s request if the account key changed at grant expiry",
+  async (kind) => {
+    mockSecretKmsHttp();
+    const start = now();
+    mockNow(start);
+    const { owner, target, read, reconnect } =
+      kind === "custom"
+        ? await connectSearch("old-key")
+        : await connectGitlab("old-key");
+    await access.applyPermissions(owner, {
+      target,
+      mode: "replace",
+      grants: [{ permission: "__unknown__", action: "allow", expiresIn: "1h" }],
+    });
+    const decrypting = createDeferredPromise<void>(context.signal);
+    const resume = createDeferredPromise<void>(context.signal);
+    const calls: (string | null)[] = [];
+    server.use(
+      http.post(
+        "https://kms.us-west-2.amazonaws.com/",
+        async ({ request }) => {
+          if (request.headers.get("x-amz-target") === "TrentService.Decrypt") {
+            decrypting.resolve();
+            await resume.promise;
+          }
+          return undefined;
+        },
+        { once: true },
+      ),
+      http.get(searchUrl, ({ request }) => {
+        calls.push(new URL(request.url).searchParams.get("api_key"));
+        return HttpResponse.json({ matches: [] });
+      }),
+      http.get(gitlabUserUrl, ({ request }) => {
+        calls.push(request.headers.get("private-token"));
+        return HttpResponse.json({ username: "gitlab-user" });
+      }),
+    );
+    mockNow(start + 3_599_999);
+    const pending = read();
+    await decrypting.promise;
+    mockNow(start + 3_600_000);
+    await reconnect("new-key");
+    resume.resolve();
+    const result = await pending;
+    expect({ status: result.status, calls }).toStrictEqual({
+      status: 404,
+      calls: [],
+    });
+    await accept(read(), [200]);
+    expect(calls).toStrictEqual(["new-key"]);
   },
 );
