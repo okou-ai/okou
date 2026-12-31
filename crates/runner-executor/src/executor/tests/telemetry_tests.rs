@@ -24,11 +24,10 @@ use super::super::{
     RunnerPreSpawnTiming, SandboxReuseDisposition, SandboxReuseRejection, execute_job,
     execute_job_reuse_with_hooks, execute_job_with_prepared_notifier,
 };
-use super::sandbox_run_tests::codex_oauth_context;
 use super::support::{
-    assert_proxy_registry_empty, context_with_env, default_params, make_reusable_idle_sandbox,
-    minimal_context, seed_home_image_cache, test_budget_lease, test_executor_config,
-    test_executor_config_with_startup_api,
+    assert_proxy_registry_empty, codex_oauth_context, context_with_env, default_params,
+    make_reusable_idle_sandbox, minimal_context, seed_home_image_cache, test_budget_lease,
+    test_executor_config, test_executor_config_with_startup_api,
 };
 use crate::home_image_cache::HomeImageCache;
 use crate::home_mount::ensure_home_drive_mounted;
