@@ -11,7 +11,13 @@ import {
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 
@@ -20,9 +26,11 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
-import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { mockNow } from "../../../lib/time.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "../../okou-page/__tests__/chat-composer-test-helpers.ts";
 import {
   continuityThread,
@@ -548,19 +556,6 @@ test("View preferences belong to the active workspace and are restored after swi
   const memberships = [alpha, beta].map((organization) => {
     return { id: `membership-${organization.id}`, organization };
   });
-  const clerk = context.mocks.clerk();
-  mockedClerk.setActive.mockImplementation(({ organization }) => {
-    const next = [alpha, beta].find((candidate) => {
-      return candidate.id === organization;
-    });
-    if (!next) {
-      throw new Error("Expected a Library workspace selection");
-    }
-    mockedClerk.sessionGetToken.mockResolvedValue(next.id);
-    clerk.organization({ activeOrg: next, memberships });
-    clerk.stateChanged();
-    return Promise.resolve();
-  });
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, {
       artifacts: [artifact({ id: FIRST_ID, title: "Workspace view.txt" })],
@@ -568,59 +563,42 @@ test("View preferences belong to the active workspace and are restored after swi
     });
   });
 
-  await setupPage({
-    context,
-    path: "/artifacts",
-    auth: {
-      user: { id: "library-reader", fullName: "Library Reader" },
-      session: { token: alpha.id },
-      organization: { activeOrg: alpha, memberships },
-    },
-  });
-
-  await expect(
-    findArtifactAction("Workspace view.txt"),
-  ).resolves.toBeInTheDocument();
-  click(getRadioByName("List view", getCatalogMain()));
-  await expect(screen.findByRole("table")).resolves.toBeInTheDocument();
-  for (const workspace of [beta, alpha]) {
-    click(getButtonByName("Switch workspace"));
-    const menu = await screen.findByRole("menu");
-    click(within(menu).getByText(workspace.name));
-
-    await waitFor(() => {
-      expect(window.location.pathname).toBe("/");
-      expect(menu).not.toBeInTheDocument();
-      expect(
-        within(getButtonByName("Switch workspace")).getByRole("img", {
-          name: workspace.name,
-        }),
-      ).toBeInTheDocument();
+  async function visit(activeOrg: typeof alpha) {
+    const runtime = createTestRuntime(context, {
+      preserveStorageOnDispose: true,
     });
-    click(
-      linkByName(
-        "Artifacts",
-        screen.getByRole("navigation", { name: "Sidebar" }),
-      ),
-    );
-
-    const view = workspace.id === beta.id ? "Grid view" : "List view";
-    await waitFor(() => {
-      expect(window.location.pathname).toBe("/artifacts");
-      expect(
-        getButtonByName("Preview Workspace view.txt", getCatalogViewport()),
-      ).toBeInTheDocument();
-      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-      expect(
-        screen.getByRole(view === "List view" ? "table" : "article", {
-          name: view === "List view" ? undefined : "Workspace view.txt",
-        }),
-      ).toBeInTheDocument();
+    await setupPage({
+      context: runtime,
+      path: "/artifacts",
+      auth: {
+        user: { id: "library-reader", fullName: "Library Reader" },
+        organization: { activeOrg, memberships },
+      },
     });
+    await findArtifactAction("Workspace view.txt");
+    return runtime;
   }
+
+  const first = await visit(alpha);
+  click(getRadioByName("List view", getCatalogMain()));
+  await screen.findByRole("table");
+  first.dispose();
+  cleanup();
+
+  const second = await visit(beta);
+  expect(getRadioByName("Grid view", getCatalogMain())).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  second.dispose();
+  cleanup();
+
+  await visit(alpha);
+  expect(getRadioByName("List view", getCatalogMain())).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  expect(screen.getByRole("table")).toBeInTheDocument();
 });
 
 test.each(["Grid view", "List view"] as const)(

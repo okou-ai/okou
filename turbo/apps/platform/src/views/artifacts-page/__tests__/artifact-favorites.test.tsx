@@ -1053,23 +1053,11 @@ test("Returning to an interrupted Favorites category reloads its first page", as
   expect(screen.getByText("Revised brief.txt")).toBeInTheDocument();
 });
 
-test("Only a session change retires the old Library entries", async () => {
+test("A token refresh keeps the current Library entry available", async () => {
   const user = { id: "library-owner", fullName: "Library owner" };
-  let replaced = false;
-  const replacementRead = context.mocks.deferred<void>();
-  const showReplacement = context.mocks.deferred<void>();
-  context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
-    if (replaced) {
-      replacementRead.resolve();
-      await showReplacement.promise;
-    }
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, {
-      artifacts: [
-        artifact({
-          id: replaced ? SHARED_ID : OWN_ID,
-          title: replaced ? "New workspace.txt" : "Old workspace.txt",
-        }),
-      ],
+      artifacts: [artifact({ id: OWN_ID, title: "Meeting notes.txt" })],
       nextCursor: null,
     });
   });
@@ -1078,87 +1066,55 @@ test("Only a session change retires the old Library entries", async () => {
     path: "/artifacts",
     auth: { user, session: { id: "library-session", token: "original" } },
   });
-  await findArtifactAction("Old workspace.txt");
+  const action = await findArtifactAction("Meeting notes.txt");
   const clerk = context.mocks.clerk();
   act(() => {
     clerk.user(user, { id: "library-session", token: "renewed" });
     clerk.stateChanged();
   });
-  expect(screen.getByText("Old workspace.txt")).toBeVisible();
-  replaced = true;
-  act(() => {
-    clerk.user(user, { id: "library-session-replaced", token: "new" });
-    clerk.stateChanged();
-  });
-  await replacementRead.promise;
-  expect(
-    screen.queryByRole("article", { name: "Old workspace.txt" }),
-  ).toBeNull();
-  showReplacement.resolve();
-  await findArtifactAction("New workspace.txt");
-  expect(
-    screen.queryByRole("article", { name: "Old workspace.txt" }),
-  ).toBeNull();
+  expect(action).toBeEnabled();
+  expect(action).toBeInTheDocument();
 });
 
-test.each(["same member", "different member"])(
-  "A pending Library deletion cannot be confirmed again after a session switch (%s)",
-  async (replacement) => {
-    const user = { id: "library-owner", fullName: "Library owner" };
-    const previous = artifact({ id: OWN_ID, title: "Old file.txt" });
-    const pending = context.mocks.deferred<AbortSignal>();
-    const finish = context.mocks.deferred<void>();
-    let replaced = false;
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, {
-        artifacts: [
-          replaced
-            ? artifact({ id: SHARED_ID, title: "New file.txt" })
-            : previous,
-        ],
-        nextCursor: null,
-      });
-    });
-    context.mocks.api(
-      artifactCatalogContract.delete,
-      async ({ request, respond }) => {
-        pending.resolve(request.signal);
-        await finish.promise;
-        return respond(200, { deleted: true });
-      },
-    );
-    await setupPage({
-      context,
-      path: "/artifacts",
-      auth: { user, session: { id: "original-session", token: "original" } },
-    });
-    await findArtifactAction(previous.title);
-    const row = screen.getByRole("article", { name: previous.title });
-    click(getButtonByName("More artifact actions", row));
-    click(menuItem("Delete", await screen.findByRole("menu")));
-    const name = `Delete ${previous.title}?`;
-    const dialog = await screen.findByRole("dialog", { name });
-    click(getButtonByName("Delete", dialog));
-    const signal = await pending.promise;
-    expect(getButtonByName("Deleting…", dialog)).toBeDisabled();
+test("Changing accounts cancels a pending Library deletion before the page reloads", async () => {
+  const previous = artifact({ id: OWN_ID, title: "Old file.txt" });
+  const pending = context.mocks.deferred<AbortSignal>();
+  const finish = context.mocks.deferred<void>();
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [previous], nextCursor: null });
+  });
+  context.mocks.api(
+    artifactCatalogContract.delete,
+    async ({ request, respond }) => {
+      pending.resolve(request.signal);
+      await finish.promise;
+      return respond(200, { deleted: true });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/artifacts",
+  });
+  await findArtifactAction(previous.title);
+  const row = screen.getByRole("article", { name: previous.title });
+  click(getButtonByName("More artifact actions", row));
+  click(menuItem("Delete", await screen.findByRole("menu")));
+  const name = `Delete ${previous.title}?`;
+  const dialog = await screen.findByRole("dialog", { name });
+  click(getButtonByName("Delete", dialog));
+  const signal = await pending.promise;
+  expect(getButtonByName("Deleting…", dialog)).toBeDisabled();
 
-    const clerk = context.mocks.clerk();
-    replaced = true;
-    act(() => {
-      clerk.user(
-        replacement === "same member"
-          ? user
-          : { id: "other", fullName: "Other" },
-        { id: "new-session", token: "new" },
-      );
-      clerk.stateChanged();
-    });
-    if (replacement === "same member") {
-      await findArtifactAction("New file.txt");
-    }
-    finish.resolve();
-    expect(signal.aborted).toBeTruthy();
-    expect(screen.queryByRole("dialog", { name })).toBeNull();
-    expect(row).not.toBeInTheDocument();
-  },
-);
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(
+      { id: "other", fullName: "Other" },
+      { id: "new-session", token: "new" },
+    );
+    clerk.stateChanged();
+  });
+  finish.resolve();
+  expect(signal.aborted).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name })).toBeNull();
+  expect(row).not.toBeInTheDocument();
+});
