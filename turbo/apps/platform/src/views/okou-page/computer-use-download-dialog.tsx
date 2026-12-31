@@ -23,21 +23,23 @@ import { computerUseInstallIllustrationImg } from "./platform-assets.ts";
 
 export function DesktopDownload({
   downloadUrl,
+  size = "sm",
 }: {
   readonly downloadUrl: string;
+  readonly size?: "sm" | "default";
 }) {
   const { t } = useTranslation();
   const support = useLoadable(desktopDownloadSupportStatus$);
   return (
     <div className="ml-auto min-w-0">
       {support.state !== "hasData" ? (
-        <Button disabled>
+        <Button disabled size={size}>
           {t(($) => {
             return $.chat.computerUse.checkingCompatibility;
           })}
         </Button>
       ) : support.data === "unsupported-intel-mac" ? (
-        <Button disabled>
+        <Button disabled size={size}>
           <AlertTriangle size={16} />
           {t(($) => {
             return $.chat.computerUse.unsupportedIntelMac;
@@ -50,7 +52,7 @@ export function DesktopDownload({
           rel="noreferrer"
           className={buttonVariants({
             variant: "neutral",
-            size: "sm",
+            size,
           })}
         >
           <Download size={16} />

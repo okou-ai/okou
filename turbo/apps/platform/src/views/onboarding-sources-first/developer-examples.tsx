@@ -144,7 +144,7 @@ export function TaskExamples({
         <TabsContent
           value={active}
           className={surfaceVariants({
-            className: "mt-4 min-w-0 p-5 sm:mt-6 sm:p-7",
+            className: "mt-4 min-w-0 p-5 sm:mt-5 sm:p-6",
           })}
         >
           <CopyExample
@@ -178,7 +178,7 @@ function ExampleResult({
   return (
     <div
       className={surfaceVariants({
-        className: "grid min-w-0 grid-cols-1 gap-5 p-5 sm:gap-6 sm:p-7",
+        className: "grid min-w-0 grid-cols-1 gap-4 p-5 sm:gap-5 sm:p-6",
       })}
     >
       <p className="ml-auto max-w-[94%] rounded-xl bg-nested-fill p-4 text-sm leading-6 wrap-anywhere sm:text-base">

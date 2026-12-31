@@ -112,7 +112,7 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
     <ClientTabs
       client={client}
       className={surfaceVariants({
-        className: "px-5 pt-5 pb-2 sm:px-7 sm:pt-7 sm:pb-3",
+        className: "p-5 sm:p-6",
       })}
     >
       <CopyExample
@@ -127,7 +127,7 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
         })}
         text={clientCommands[client]}
       />
-      <div className="mt-5 sm:mt-6">
+      <div className="mt-4 sm:mt-5">
         <GuideDisclosure
           title={t(($) => {
             return $.onboarding.developer.subscriptionQuestion;
@@ -138,6 +138,7 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
           })}
         </GuideDisclosure>
         <GuideDisclosure
+          last
           title={t(($) => {
             return $.onboarding.developer.check;
           })}

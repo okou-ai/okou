@@ -192,7 +192,7 @@ function Refresh({
       aria-label={t(($) => {
         return $.onboarding.developer.refresh;
       })}
-      className="shrink-0 text-muted-foreground hover:text-foreground"
+      className="-my-1.5 -mr-2.5 shrink-0 text-muted-foreground hover:text-foreground"
       onClick={refresh}
       aria-busy={busy}
       disabled={busy}
@@ -215,7 +215,7 @@ function TargetHeader({
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <h2 className="text-lg font-medium">{title}</h2>
+      <h2 className="text-lg leading-6 font-medium">{title}</h2>
       {children}
     </div>
   );
@@ -417,13 +417,13 @@ function ClientPrompt({
   );
 }
 
-function DeveloperInstall() {
+function DeveloperInstall({ last = false }: { readonly last?: boolean }) {
   const { t } = useTranslation();
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-5">
+    <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-5">
       <Tabs
         defaultValue="mac"
-        className="min-w-0 [&_a]:h-auto [&_a]:min-h-8 [&_a]:max-w-full [&_a]:py-1 [&_a]:whitespace-normal [&_button]:max-w-full [&_button]:whitespace-normal"
+        className="min-w-0 [&_a]:h-auto [&_a]:min-h-9 [&_a]:max-w-full [&_a]:py-1.5 [&_a]:whitespace-normal [&_button]:max-w-full [&_button]:whitespace-normal"
       >
         <TabsList className="w-full">
           <TabsTrigger value="mac" className="grow">
@@ -437,26 +437,44 @@ function DeveloperInstall() {
             })}
           </TabsTrigger>
         </TabsList>
-        <TabsContent value="mac" className="mt-6 min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Laptop size={20} aria-hidden />
-            <span className="text-base font-medium">
-              {t(($) => {
-                return $.works.apps.desktop.macos;
-              })}
-            </span>
-            <DesktopDownload downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL} />
+        <TabsContent value="mac" className="mt-4 min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl bg-nested-fill p-4">
+            <div className="flex min-w-[180px] flex-1 items-center gap-3">
+              <span
+                aria-hidden
+                className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card"
+              >
+                <Laptop size={18} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-foreground">
+                  {t(($) => {
+                    return $.works.apps.desktop.macos;
+                  })}
+                </p>
+                <p className="mt-0.5 text-xs leading-4 text-muted-foreground">
+                  {t(($) => {
+                    return $.works.apps.desktop.description;
+                  })}
+                </p>
+              </div>
+            </div>
+            <DesktopDownload
+              downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
+              size="default"
+            />
           </div>
           <PairingDemo platform="mac" />
         </TabsContent>
-        <TabsContent value="linux" className="mt-6 min-w-0">
-          <div className="[&_button]:h-auto [&_button]:min-h-8 [&_button]:py-1">
+        <TabsContent value="linux" className="mt-4 min-w-0">
+          <div className="rounded-xl bg-nested-fill p-4 [&_button]:h-auto [&_button]:min-h-8 [&_button]:py-1 [&_code]:border [&_code]:border-border [&_code]:bg-card">
             <LinuxInstall />
           </div>
           <PairingDemo platform="linux" />
         </TabsContent>
       </Tabs>
       <GuideDisclosure
+        last={last}
         title={t(($) => {
           return $.onboarding.developer.accessQuestion;
         })}
@@ -496,10 +514,10 @@ export function DeveloperComputerStep() {
     );
   }
   const phoneLink = !phone && (
-    <div className="grid min-w-0 border-t border-divider">
+    <div className="grid min-w-0 border-t border-divider pt-4">
       <Button
         variant="quiet"
-        className="h-auto min-h-12 max-w-full justify-self-start gap-2 px-0 py-3 text-left whitespace-normal underline-offset-4 hover:bg-transparent hover:underline"
+        className="h-auto min-h-0 max-w-full justify-self-start gap-2 p-0 text-left whitespace-normal underline-offset-4 hover:bg-transparent hover:underline"
         onClick={() => {
           go("phone");
         }}
@@ -527,8 +545,7 @@ export function DeveloperComputerStep() {
     >
       <div
         className={surfaceVariants({
-          className:
-            "grid min-w-0 grid-cols-1 px-5 pt-5 pb-2 sm:px-7 sm:pt-7 sm:pb-3",
+          className: "grid min-w-0 grid-cols-1 p-5 sm:p-6",
         })}
       >
         <TargetHeader
@@ -546,15 +563,18 @@ export function DeveloperComputerStep() {
               })}
             </div>
             <GuideDisclosure
+              last={phone}
               title={t(($) => {
                 return $.onboarding.developer.addComputer;
               })}
             >
-              <DeveloperInstall />
+              <div className="pt-1">
+                <DeveloperInstall last />
+              </div>
             </GuideDisclosure>
           </>
         ) : (
-          <div className="mt-4 min-w-0">
+          <div className="mt-4 min-w-0 sm:mt-5">
             {computers.state === "hasError" && (
               <p role="alert" className="mb-4 text-sm text-muted-foreground">
                 {t(($) => {
@@ -562,7 +582,7 @@ export function DeveloperComputerStep() {
                 })}
               </p>
             )}
-            <DeveloperInstall />
+            <DeveloperInstall last={phone} />
           </div>
         )}
         {phoneLink}
@@ -632,7 +652,7 @@ export function DeveloperAppStep() {
       {selected && slug ? (
         <div
           className={surfaceVariants({
-            className: "grid min-w-0 grid-cols-1 gap-5 p-5 sm:p-7",
+            className: "grid min-w-0 grid-cols-1 gap-4 p-5 sm:gap-5 sm:p-6",
           })}
         >
           <div>

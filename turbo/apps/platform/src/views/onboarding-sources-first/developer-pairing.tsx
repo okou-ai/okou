@@ -43,7 +43,7 @@ export function PairingDemo({
     <Dialog>
       <DialogTrigger
         render={
-          <Button size="lg" className="mt-5 h-auto min-h-10 w-full py-2" />
+          <Button size="lg" className="mt-4 h-auto min-h-10 w-full py-2" />
         }
       >
         <Play aria-hidden />
@@ -148,7 +148,7 @@ export function PhoneDemo({ name }: { readonly name: string }) {
       <div
         className={surfaceVariants({
           className:
-            "mx-auto grid w-full max-w-[540px] grid-cols-1 gap-5 p-5 sm:p-7",
+            "mx-auto grid w-full max-w-[540px] grid-cols-1 gap-4 p-5 sm:gap-5 sm:p-6",
         })}
       >
         <div className="flex flex-wrap items-center gap-3">

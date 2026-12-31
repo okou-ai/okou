@@ -33,7 +33,7 @@ export function GuideRow({
           ? "rounded-lg px-2 py-3 enabled:hover:bg-state-hover"
           : surfaceVariants({
               interactive: Boolean(onClick),
-              className: "w-full p-4 sm:p-6 xl:p-7",
+              className: "w-full p-4 sm:p-6",
             }),
       )}
     >
@@ -122,18 +122,34 @@ export function CopyExample({
 
 export function GuideDisclosure({
   title,
+  last = false,
   children,
 }: {
   readonly title: string;
+  readonly last?: boolean;
   readonly children: ReactNode;
 }) {
   return (
-    <details className="border-t border-divider [&[open]>summary>svg]:rotate-180">
-      <summary className="flex min-h-12 cursor-default items-center justify-between gap-3 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
+    <details className="group border-t border-divider">
+      <summary
+        className={cn(
+          "flex cursor-default list-none items-center justify-between gap-3 pt-4 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden",
+          last ? "pb-0 group-open:pb-3" : "pb-4",
+        )}
+      >
         {title}
-        <ChevronDown size={16} aria-hidden className="shrink-0" />
+        <ChevronDown
+          size={16}
+          aria-hidden
+          className="shrink-0 group-open:rotate-180"
+        />
       </summary>
-      <div className="pb-4 text-sm leading-6 text-muted-foreground">
+      <div
+        className={cn(
+          "text-sm leading-6 text-muted-foreground",
+          last ? "pb-0" : "pb-4",
+        )}
+      >
         {children}
       </div>
     </details>

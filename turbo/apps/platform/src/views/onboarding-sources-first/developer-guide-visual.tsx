@@ -110,9 +110,32 @@ export function GuideScene({ src }: { readonly src: string }) {
   );
 }
 
-function LinkLine() {
+function RouteArcs() {
   return (
-    <span className="w-full border-t border-dashed border-control-border" />
+    <svg
+      viewBox="0 0 384 40"
+      fill="none"
+      aria-hidden="true"
+      preserveAspectRatio="none"
+      className="pointer-events-none absolute inset-x-0 top-1/2 h-10 w-full -translate-y-1/2 text-muted-foreground/45"
+    >
+      <path
+        d="M 104 23 Q 128 10, 152 18"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeDasharray="0.5 7.5"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
+      <path
+        d="M 232 18 Q 256 28, 280 20"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeDasharray="0.5 7.5"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
   );
 }
 
@@ -129,49 +152,52 @@ export function GuidePath({ scene }: { readonly scene: string }) {
   });
   const tile = surfaceVariants({
     className:
-      "grid size-[min(3rem,22cqw)] place-items-center sm:size-[min(4rem,22cqw)]",
+      "relative z-10 grid size-[min(3rem,22cqw)] place-items-center sm:size-[min(4rem,22cqw)]",
   });
   return (
     <div className="@container">
       <GuideScene src={scene} />
       <div
         aria-hidden
-        className="mx-auto mt-6 grid max-w-sm grid-cols-[minmax(0,1fr)_11%_minmax(0,1fr)_11%_minmax(0,1fr)] items-center justify-items-center gap-y-2 text-center text-xs font-medium wrap-anywhere sm:text-sm lg:mt-9"
+        className="mx-auto mt-6 grid max-w-sm gap-y-2.5 text-center text-xs font-medium wrap-anywhere sm:text-sm lg:mt-9"
       >
-        <span aria-hidden className={tile}>
-          {phone ? (
-            <Smartphone className="size-6 sm:size-8" />
-          ) : (
-            <ClientMark client={client} className="size-6 sm:size-8" />
-          )}
-        </span>
-        <LinkLine />
-        <span aria-hidden className={tile}>
-          <OkouLogomark className="size-6 text-primary-300 sm:size-8" />
-        </span>
-        <LinkLine />
-        <span aria-hidden className={tile}>
-          {apps ? (
-            <Blocks className="size-6 sm:size-8" />
-          ) : (
-            <Laptop className="size-6 sm:size-8" />
-          )}
-        </span>
-        <span>{origin}</span>
-        <span className="col-start-3">
-          {t(($) => {
-            return phone
-              ? $.onboarding.developer.okou
-              : $.onboarding.developer.mcp;
-          })}
-        </span>
-        <span className="col-start-5">
-          {t(($) => {
-            return apps
-              ? $.onboarding.developer.appsLabel
-              : $.remoteDevices.usage.computer;
-          })}
-        </span>
+        <div className="relative grid grid-cols-3 items-center justify-items-center">
+          <RouteArcs />
+          <span aria-hidden className={tile}>
+            {phone ? (
+              <Smartphone className="size-6 sm:size-8" />
+            ) : (
+              <ClientMark client={client} className="size-6 sm:size-8" />
+            )}
+          </span>
+          <span aria-hidden className={cn(tile, "-translate-y-0.5")}>
+            <OkouLogomark className="size-6 text-primary-300 sm:size-8" />
+          </span>
+          <span aria-hidden className={tile}>
+            {apps ? (
+              <Blocks className="size-6 sm:size-8" />
+            ) : (
+              <Laptop className="size-6 sm:size-8" />
+            )}
+          </span>
+        </div>
+        <div className="grid grid-cols-3 items-start justify-items-center gap-2">
+          <span>{origin}</span>
+          <span>
+            {t(($) => {
+              return phone
+                ? $.onboarding.developer.okou
+                : $.onboarding.developer.mcp;
+            })}
+          </span>
+          <span>
+            {t(($) => {
+              return apps
+                ? $.onboarding.developer.appsLabel
+                : $.remoteDevices.usage.computer;
+            })}
+          </span>
+        </div>
       </div>
     </div>
   );
