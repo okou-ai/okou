@@ -211,28 +211,29 @@ fun conversationTurns(
     liveRunIds: Set<String>,
     previews: Map<String, ConversationLocalMessage> = emptyMap(),
 ): ConversationTurns {
-    val turns = mutableListOf<MutableList<HistoryMessage>>()
-    for (message in messages) {
-        val last = turns.lastOrNull()
-        if (last != null && message.continuesDisplayTurn(last.first().runId)) {
-            last.add(message)
-        } else {
-            turns.add(mutableListOf(message))
-        }
-    }
-
     var nextInput: HistoryMessage? = null
     var latestTurn = true
     val respondingRuns = mutableSetOf<String>()
     var completion: ConversationCompletion? = null
     val reversedMessages = buildList {
-        for (turn in turns.asReversed()) {
-            val runId = turn.first().runId
-            val input = turn.first().takeIf { it.startsDisplayTurn() }
-            val terminal = turn.lastOrNull { it.isTerminalStatus() }
+        // Consume each turn in place, newest first. Replies within a turn stay in event order.
+        var turnEnd = messages.size
+        for (start in messages.indices.reversed()) {
+            val first = messages[start]
+            if (start > 0 && first.continuesDisplayTurn(messages[start - 1].runId)) continue
+            val turn = messages.subList(start, turnEnd)
+            turnEnd = start
+            val runId = first.runId
+            val input = first.takeIf { it.startsDisplayTurn() }
+            val replies = ArrayList<HistoryMessage>(1)
+            var terminal: HistoryMessage? = null
+            for (index in turn.indices) {
+                val message = turn[index]
+                if (message.hasReplyBody()) replies.add(message)
+                if (message.isTerminalStatus()) terminal = message
+            }
             val failure = terminal?.takeIf { it.status == "run.failed" }
             val failureEvents = failure?.let { turn.filter { it.isFailureFeedback() } }.orEmpty()
-            val replies = turn.filter { it.hasReplyBody() }
             val latestReply = replies.lastOrNull()
             // The final output and any saved cards form one answer, in event order.
             val (results, work) =
@@ -269,7 +270,8 @@ fun conversationTurns(
             val displayOrder =
                 if (terminal == null || failure != null) turn.withFailuresAfterReply(latestReply)
                 else turn
-            for (message in displayOrder.asReversed()) {
+            for (index in displayOrder.indices.reversed()) {
+                val message = displayOrder[index]
                 if (!message.visibleInConversation()) continue
                 if (message === latestReply) {
                     add(

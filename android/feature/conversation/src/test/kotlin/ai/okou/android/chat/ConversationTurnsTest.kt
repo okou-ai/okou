@@ -59,13 +59,15 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun aReplyWithoutARunHasNoWorkSummary() {
+    fun adjacentRepliesWithoutARunStaySeparateAndHaveNoWorkSummary() {
         val input = prompt(1)
         val reply = row(2)
         val delivery = row(4, run = null)
-        val turns = content(input, reply, done(3), delivery)
-        assertEquals(listOf(input.id, reply.id, delivery.id), turns.ids())
+        val next = row(5, run = null)
+        val turns = content(input, reply, done(3), delivery, next)
+        assertEquals(listOf(input.id, reply.id, delivery.id, next.id), turns.ids())
         assertEquals(Completed, turns.messages[1].summary?.phase)
+        assertNull(turns.messages[2].summary)
         assertNull(turns.messages.last().summary)
         assertNull(turns.completion)
     }
