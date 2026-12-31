@@ -607,12 +607,20 @@ export function RemoteDesktop({
       <PanelBody scrollable={false} className="ph-no-capture relative">
         <div
           ref={mount}
-          className={cn("absolute inset-0", !connected && "invisible")}
+          className={cn(
+            "absolute inset-0",
+            preview &&
+              "[&_canvas]:aspect-auto! [&_canvas]:size-full! [&_canvas]:object-cover",
+            !connected && "invisible",
+          )}
         />
         {connected && catalog && !catalog.ready && (
           <div
             role="status"
-            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-muted-foreground"
+            className={cn(
+              "absolute inset-0 grid place-items-center p-6 text-center text-sm",
+              preview ? "text-on-filled/80" : "text-muted-foreground",
+            )}
           >
             {t(($) => {
               if (catalog.selected) {
