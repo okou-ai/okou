@@ -516,28 +516,26 @@ final class NodeProcessManagerTests: XCTestCase {
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? files.removeItem(at: directory) }
 
-    for name in ["kantutani", "herdr-core"] {
-      let helper = directory.appendingPathComponent(name)
-      XCTAssertTrue(files.createFile(atPath: helper.path, contents: nil, attributes: [.posixPermissions: 0o755]))
-      let recorder = NodeLaunchRecorder()
-      let manager = NodeProcessManager(
-        helpersDirectory: directory,
-        launcher: { onOutputLine, onExit in
-          recorder.launch(onOutputLine: onOutputLine, onExit: onExit)
-        })
-      let pending = await manager.supportedCapabilities()
-      XCTAssertFalse(pending.contains("node.agent.v1"))
-      _ = await manager.start()
-      let ready = await manager.supportedCapabilities()
-      XCTAssertFalse(ready.contains("node.agent.v1"))
-      XCTAssertFalse(ready.contains("node.agent.catalog.v1"))
-      let node = try XCTUnwrap(recorder.processes.first)
-      node.output(#"{"type":"agentPresence","hasLocalAgentSession":true}"#)
-      await waitUntil { await manager.hasLocalAgentSession }
-      node.output(#"{"type":"agentPresence","hasLocalAgentSession":false}"#)
-      await waitUntil { await !manager.hasLocalAgentSession }
-      await manager.stop()
-    }
+    let helper = directory.appendingPathComponent("herdr-core")
+    XCTAssertTrue(files.createFile(atPath: helper.path, contents: nil, attributes: [.posixPermissions: 0o755]))
+    let recorder = NodeLaunchRecorder()
+    let manager = NodeProcessManager(
+      helpersDirectory: directory,
+      launcher: { onOutputLine, onExit in
+        recorder.launch(onOutputLine: onOutputLine, onExit: onExit)
+      })
+    let pending = await manager.supportedCapabilities()
+    XCTAssertFalse(pending.contains("node.agent.v1"))
+    _ = await manager.start()
+    let ready = await manager.supportedCapabilities()
+    XCTAssertFalse(ready.contains("node.agent.v1"))
+    XCTAssertFalse(ready.contains("node.agent.catalog.v1"))
+    let node = try XCTUnwrap(recorder.processes.first)
+    node.output(#"{"type":"agentPresence","hasLocalAgentSession":true}"#)
+    await waitUntil { await manager.hasLocalAgentSession }
+    node.output(#"{"type":"agentPresence","hasLocalAgentSession":false}"#)
+    await waitUntil { await !manager.hasLocalAgentSession }
+    await manager.stop()
   }
 
   func testUnavailableNodeAdvertisesNothing() async {
