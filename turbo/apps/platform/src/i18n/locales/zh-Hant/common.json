@@ -120,7 +120,9 @@
         "setIcon": "設定圖示（Ctrl+Shift+1-9）",
         "showShortcuts": "顯示快捷鍵",
         "switchToNextPanel": "下一個面板",
+        "switchToNextTab": "下一個分頁",
         "switchToPreviousPanel": "上一個面板",
+        "switchToPreviousTab": "上一個分頁",
         "togglePanel": "展開或收合右側面板",
         "togglePin": "置頂 / 取消置頂聊天",
         "toggleSidebar": "顯示 / 隱藏側邊欄"

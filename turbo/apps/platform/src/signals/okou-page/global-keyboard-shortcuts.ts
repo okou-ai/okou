@@ -31,6 +31,7 @@ import {
   canToggleWorkspacePanel$,
   toggleWorkspacePanel$,
 } from "../chat-page/workspace-panel-shortcut.ts";
+import { canUseMainTabs$, switchMainTab$ } from "../chat-page/main-tabs.ts";
 import { switchPanelTab$ } from "../chat-page/panel-tabs.ts";
 import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
 import { openThreeColumnSearchDialog$ } from "./sidebar-state.ts";
@@ -112,6 +113,9 @@ export const setupChatListShortcut$ = command(
         shouldHandleShortcutPress(event)
       );
     };
+    const canSwitchFromEditor = (event: KeyboardEvent) => {
+      return canSwitch(event) && !sessionOwnsKeyboard(event);
+    };
     const sidebarMovement = {
       allowInEditableTarget: true,
       allowedDialog: "[data-workspace-sidebar-drawer]",
@@ -136,19 +140,22 @@ export const setupChatListShortcut$ = command(
         sectionBindings.push({
           action: desktop,
           allowInEditableTarget: true,
-          shouldHandle: (event) => {
-            return canSwitch(event) && !sessionOwnsKeyboard(event);
-          },
+          shouldHandle: canSwitchFromEditor,
           run,
         });
       }
     }
-    const canSwitchPanel = (event: KeyboardEvent) => {
-      return (
-        canSwitch(event) &&
-        !sessionOwnsKeyboard(event) &&
-        get(canToggleWorkspacePanel$)
-      );
+    const mainTabMovement = {
+      allowInEditableTarget: true,
+      shouldHandle: (event: KeyboardEvent) => {
+        return canSwitchFromEditor(event) && get(canUseMainTabs$);
+      },
+    };
+    const panelTabMovement = {
+      allowInEditableTarget: true,
+      shouldHandle: (event: KeyboardEvent) => {
+        return canSwitchFromEditor(event) && get(canToggleWorkspacePanel$);
+      },
     };
     setupGlobalShortcut(
       {
@@ -183,16 +190,26 @@ export const setupChatListShortcut$ = command(
             search?.select();
           },
         },
+        switchToPreviousTab: {
+          ...mainTabMovement,
+          run: () => {
+            return set(switchMainTab$, "prev", signal);
+          },
+        },
+        switchToNextTab: {
+          ...mainTabMovement,
+          run: () => {
+            return set(switchMainTab$, "next", signal);
+          },
+        },
         switchToPreviousPanel: {
-          allowInEditableTarget: true,
-          shouldHandle: canSwitchPanel,
+          ...panelTabMovement,
           run: () => {
             return set(switchPanelTab$, "prev", signal);
           },
         },
         switchToNextPanel: {
-          allowInEditableTarget: true,
-          shouldHandle: canSwitchPanel,
+          ...panelTabMovement,
           run: () => {
             return set(switchPanelTab$, "next", signal);
           },

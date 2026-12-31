@@ -121,7 +121,9 @@
         "setIcon": "Imposta icona (Ctrl+Maiusc+1-9)",
         "showShortcuts": "Mostra scorciatoie",
         "switchToNextPanel": "Pannello successivo",
+        "switchToNextTab": "Scheda successiva",
         "switchToPreviousPanel": "Pannello precedente",
+        "switchToPreviousTab": "Scheda precedente",
         "togglePanel": "Mostra o nascondi il pannello destro",
         "togglePin": "Fissa / rimuovi dai fissati la chat",
         "toggleSidebar": "Attiva/disattiva la barra laterale"

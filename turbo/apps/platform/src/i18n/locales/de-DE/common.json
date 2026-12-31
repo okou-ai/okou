@@ -120,7 +120,9 @@
         "setIcon": "Symbol festlegen (Strg+Umschalt+1-9)",
         "showShortcuts": "Tastaturkürzel anzeigen",
         "switchToNextPanel": "Nächstes Panel",
+        "switchToNextTab": "Nächster Tab",
         "switchToPreviousPanel": "Vorheriges Panel",
+        "switchToPreviousTab": "Vorheriger Tab",
         "togglePanel": "Rechten Bereich ein- oder ausblenden",
         "togglePin": "Chat anheften / lösen",
         "toggleSidebar": "Seitenleiste umschalten"

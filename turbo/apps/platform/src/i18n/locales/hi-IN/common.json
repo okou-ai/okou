@@ -120,7 +120,9 @@
         "setIcon": "आइकन सेट करें (Ctrl+Shift+1-9)",
         "showShortcuts": "शॉर्टकट दिखाएँ",
         "switchToNextPanel": "अगला पैनल",
+        "switchToNextTab": "अगला टैब",
         "switchToPreviousPanel": "पिछला पैनल",
+        "switchToPreviousTab": "पिछला टैब",
         "togglePanel": "दायाँ पैनल दिखाएँ या छिपाएँ",
         "togglePin": "चैट पिन / अनपिन करें",
         "toggleSidebar": "साइडबार टॉगल करें"
