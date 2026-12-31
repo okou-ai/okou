@@ -71,25 +71,25 @@ async function printMemberAction(
     return;
   }
 
-  const origin = await getPlatformOrigin();
   console.log();
+  if (facts.memberStatus === "not-connected") {
+    const setup = await connectorSetupLink(connectorSlug);
+    printConnectorSetup(`Connect ${connectorSlug}`, setup);
+    if (setup.url) printLinkInstruction();
+    return;
+  }
+  const url = `${await getPlatformOrigin()}/connectors`;
   if (facts.memberStatus === "reconnect-required") {
-    const url = `${origin}/connectors`;
     console.log(
       `The ${connectorSlug} connector is connected but needs to be reconnected.`,
     );
     console.log(`Reconnect it at: [Reconnect ${connectorSlug}](${url})`);
-    printLinkInstruction();
-  } else if (facts.memberStatus !== "not-connected") {
-    console.log(
-      `Review the ${connectorSlug} accounts: [Manage ${connectorSlug} accounts](${origin}/connectors)`,
-    );
-    printLinkInstruction();
   } else {
-    const setup = await connectorSetupLink(origin, connectorSlug);
-    printConnectorSetup(`Connect ${connectorSlug}`, setup);
-    if (setup.url) printLinkInstruction();
+    console.log(
+      `Review the ${connectorSlug} accounts: [Manage ${connectorSlug} accounts](${url})`,
+    );
   }
+  printLinkInstruction();
 }
 
 function printRunConnectorDetails(connector: RunConnectorAccountEntry): void {

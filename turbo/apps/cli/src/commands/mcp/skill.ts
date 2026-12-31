@@ -16,7 +16,7 @@ const sheetGuidance = {
   get_spreadsheet:
     "Use get_spreadsheet to check sheet IDs and tab names. For multiple ranges use ranges with includeGridData or a fields mask that includes the needed grid data.",
   get_values:
-    "Use get_values for one A1 range. Data-filter requests are unavailable.",
+    "Use get_values for one A1 range. For DataFilter requests and developer metadata lookups use the reviewed action below.",
   update_values:
     "Use update_values with a range and a two-dimensional values array for literal data.",
   update_formulas:
@@ -52,6 +52,26 @@ const calendarGuidance = {
     "Confirm the intended RSVP and any comment before responding.",
 } as const;
 
+function reviewedActionGuidance(slug: string) {
+  if (
+    slug === "google-workspace-docs-mcp" ||
+    slug === "google-workspace-slides-mcp"
+  ) {
+    return [
+      "Use the separate Drive MCP account for file access changes and recovery. Check its reviewed actions in Web chat.",
+    ];
+  }
+  const steps = [
+    "In Web chat only, use okou mcp request-action --help for the listed gaps. Verify the selected MCP connection, exact target and requested changes. Return the URL on its own line and stop. The signed-in user reviews once and the task resumes automatically. Never use this after a denied, failed, expired or uncertain call.",
+  ];
+  if (slug === "google-workspace-sheets-mcp") {
+    steps.unshift(
+      "Use reviewed actions for DataFilter requests and developer metadata queries.",
+    );
+  }
+  return steps;
+}
+
 function workspaceServiceGuidance(
   slug: string,
   tools: Awaited<ReturnType<typeof listConnectorTools>>,
@@ -77,7 +97,7 @@ function workspaceServiceGuidance(
     }
   } else if (slug === "google-workspace-calendar-mcp") {
     lines.push(
-      "Raw free/busy, calendar management and access control changes are unavailable. Keep existing triggers on the original Calendar account.",
+      "For raw free/busy, calendar settings and access rules use the reviewed action below. Keep existing triggers on the original Calendar account.",
       "Event changes can notify guests by default. Never invite, notify or respond without explicit authorization.",
     );
     for (const [name, tip] of Object.entries(calendarGuidance)) {
@@ -85,7 +105,7 @@ function workspaceServiceGuidance(
     }
   } else if (slug === "google-workspace-people-mcp") {
     lines.push(
-      "Read only your own profile or search contacts and the Workspace directory. Contact writes, full enumeration and groups are unavailable.",
+      "Read only your own profile or search contacts and the Workspace directory. For contact changes, listing a page or managing groups use the reviewed action below.",
     );
     if (names.has("search_contacts") || names.has("search_directory_people")) {
       lines.push(
@@ -105,6 +125,9 @@ function workspaceServiceGuidance(
         "Use update_presentation with presentationId, requests and writeControl.requiredRevisionId when available. Use --input-file for large edits. On version conflict, reread and review the edit before retrying.",
       );
   } else if (slug === "google-workspace-drive-mcp") {
+    lines.push(
+      "For access revocation or reduction, ownership transfer and restore use the reviewed action below. Refer permanent deletion requests to Drive.",
+    );
     if (names.has("create_file"))
       lines.push(
         'For a new blank Slides deck, verify the intended Drive and Slides accounts. Use create_file with {"title":"<title>","contentMimeType":"application/vnd.google-apps.presentation"} and no upload. Use the returned id as presentationId. If editing fails, keep the original link and avoid duplicates.',
@@ -114,8 +137,9 @@ function workspaceServiceGuidance(
         "Use download_file_content with fileId and --output-file to a new path. For a Google editor file specify exportMimeType to avoid a default text export.",
       );
   } else return [];
+  lines.push(...reviewedActionGuidance(slug));
   lines.push(
-    "For approvals share the exact link and wait. Resume once with --elicitation-id and any original file options. Omit --input and --input-file. Stop on refusal, missing access or uncertain results. Never fall back to REST or another account.",
+    "For Google MCP approvals share the exact link and wait. Resume once with --elicitation-id and any original file options. Omit --input and --input-file. Stop on refusal, missing access or uncertain results. Never call REST directly or switch accounts.",
     "",
   );
   return lines;

@@ -391,19 +391,16 @@ function useApproval(signals: ChatActionSignals, surface: object) {
   const pending = operation === "loading";
   const view = load.state === "hasData" ? load.data : null;
   const dialog = view?.dialog;
-  const approve = dialog?.actions.find((action) => {
-    return action.id === "approve";
-  });
+  const approve = view?.workspace
+    ? { id: "workspace" as const, oauth: view.workspace }
+    : dialog?.actions.find((action) => {
+        return action.id === "approve";
+      });
   const canDeny = permitsDenial(dialog);
-  const handoff =
-    view?.request.actionType !== "connector.authorize" &&
-    dialog?.actions.some((item) => {
-      return item.id === "open";
-    });
+  const handoff = hasDirectHandoff(view);
+  const durations = approve?.id === "approve" ? approve.durations : [];
   const duration =
-    selected && approve?.durations.includes(selected)
-      ? selected
-      : approve?.durations[0];
+    selected && durations.includes(selected) ? selected : durations[0];
   const error = useApprovalError(
     load.state === "hasError" || (load.state === "hasData" && !view),
     view?.status === "pending",
@@ -425,7 +422,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
     approve &&
     (duration ? (
       <AllowDurationButton
-        options={approve.durations}
+        options={durations}
         value={duration}
         disabled={pending}
         pending={pending}
@@ -442,11 +439,15 @@ function useApproval(signals: ChatActionSignals, surface: object) {
           return decide({ choice: "approve" });
         }}
       >
-        {t(($) => {
-          return view?.request.actionType === "subscription.reset"
-            ? $.chat.approval.resetCredit
-            : $.chat.approval.allow;
-        })}
+        {approve.id === "workspace" && approve.oauth.intent !== "ready"
+          ? t(($) => {
+              return $.chat.approval.connectAndAllow;
+            })
+          : t(($) => {
+              return view?.request.actionType === "subscription.reset"
+                ? $.chat.approval.resetCredit
+                : $.chat.approval.allow;
+            })}
       </Button>
     ));
   return {
@@ -488,6 +489,16 @@ function useApprovalError(
               return $.chat.approval.changed;
             })
           : undefined;
+}
+
+function hasDirectHandoff(view: ChatActionView | null) {
+  // Delegated authorization must show the connector review page first.
+  return (
+    view?.request.actionType !== "connector.authorize" &&
+    view?.dialog.actions.some((item) => {
+      return item.id === "open";
+    })
+  );
 }
 
 function permitsDenial(

@@ -4,3 +4,4 @@
 @source "../../../signals/terminal-stream.ts";
 @source "../remote-terminal.tsx";
 @source "../remote-viewport.tsx";
+@source "../device-dashboard.tsx";

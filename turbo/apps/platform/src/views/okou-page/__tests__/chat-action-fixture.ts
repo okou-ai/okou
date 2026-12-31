@@ -1,7 +1,6 @@
 import { state } from "ccstate";
 import {
   chatActionsContract,
-  type ChatAction,
   type ChatActionView,
 } from "@okouai/api-contracts/contracts/chat-actions";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -10,7 +9,7 @@ export const reviewId = "135b1ef7-ceaa-41a7-b8bc-508a7644f5e1";
 const requests$ = state<ReadonlyMap<string, ChatActionView | null>>(new Map());
 
 export function reviewView(
-  request: ChatAction,
+  request: ChatActionView["request"],
   actionId = reviewId,
   overrides: Partial<
     Omit<ChatActionView, "request" | "actionId" | "schemaVersion">
@@ -37,7 +36,7 @@ export function reviewView(
 
 export function mockReview(
   context: TestContext,
-  request: ChatAction | null,
+  request: ChatActionView["request"] | null,
   actionId = reviewId,
   overrides?: Parameters<typeof reviewView>[2],
 ) {

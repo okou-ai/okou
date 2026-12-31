@@ -1551,6 +1551,11 @@ can expand in place. It already renders `Panel` and preserves the mounted view.
   up with the Mac title bar. `PanelHeader` and the chat header read it. Change
   it on the sheet rather than setting a height on one pane, and derive a
   toolbar's side inset from it when its buttons need equal space on each side.
+- In the desktop workspace, the panel owns its tabs and window controls. With two
+  or more items open, `PanelTabRow` takes the shared header height and each
+  tool's header becomes the shorter row below it. With one item there is no tab
+  row. Give a tool `WorkspacePanelFullscreen` and `WorkspacePanelClose` so its
+  window controls land in the panel's corner instead of its own header.
 - Use `ThreadPanelHeader` for a standard title, count, and controls. Compose
   `PanelHeader` for other views. Put optional `PanelBack` or `PanelBackLink`
   first, then `PanelTitle`. Group a title and `PanelSubtitle` in `PanelHeading`.

@@ -555,6 +555,32 @@ function createReviewRows(
   };
 }
 
+function createPanelRead(
+  summary: ReturnType<typeof createBatchSummarySignals>,
+  memberDrafts$: Computed<readonly MailDraftSignals[]>,
+  checkpoint: ReturnType<typeof gmailBatchSelection>,
+) {
+  // Rows from a previous visit may already be visible when a newer notice
+  // overtakes a read. Only start a stream for the latest selection.
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    while (true) {
+      const source = get(summary.card.storedBatch$);
+      const batch = await source;
+      signal.throwIfAborted();
+      if (source !== get(summary.card.storedBatch$)) {
+        continue;
+      }
+      if (batch && !get(memberDrafts$).length) {
+        await set(checkpoint.update$, { type: "open", batch }, signal);
+        signal.throwIfAborted();
+      }
+      if (source === get(summary.card.storedBatch$)) {
+        return batch;
+      }
+    }
+  });
+}
+
 function createBatchReviewSignals(
   batchId: string,
   registry: MailDraftCardSignalsRegistry,
@@ -651,18 +677,11 @@ function createBatchReviewSignals(
     set(summary.card.reloadBatch$);
   });
 
-  const preparePanel$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const source = get(summary.card.storedBatch$);
-    const batch = await source;
+  const readCurrentBatch$ = createPanelRead(summary, memberDrafts$, checkpoint);
+  const preparePanel$ = command(async ({ set }, signal: AbortSignal) => {
+    const batch = await set(readCurrentBatch$, signal);
     signal.throwIfAborted();
-    if (!batch || source !== get(summary.card.storedBatch$)) {
-      return null;
-    }
-    if (get(memberDrafts$).length === 0) {
-      await set(checkpoint.update$, { type: "open", batch }, signal);
-      signal.throwIfAborted();
-    }
-    if (source !== get(summary.card.storedBatch$)) {
+    if (!batch) {
       return null;
     }
     set(summary.openReview$, batch);
@@ -992,12 +1011,20 @@ export function createMailDraftBatchCardSignalsRegistry(
     async ({ get, set }, notice: unknown, signal: AbortSignal) => {
       const mailDraftId = parseMailDraftChangedId(notice);
       if (mailDraftId) {
-        await Promise.all(
-          get(batches.values$).map((batch) => {
+        const registered = get(batches.values$);
+        const checks = await Promise.allSettled(
+          registered.map((batch) => {
             return set(batch.reloadIfMember$, mailDraftId, signal);
           }),
         );
         signal.throwIfAborted();
+        // A failed summary has unknown membership. Invalidate only that
+        // read so it can recover without interrupting other subscriptions.
+        for (const [index, check] of checks.entries()) {
+          if (check.status === "rejected") {
+            set(registered[index].reloadBatch$);
+          }
+        }
         if (resumePanel$) {
           await set(resumePanel$, signal);
         }

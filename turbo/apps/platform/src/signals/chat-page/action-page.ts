@@ -83,7 +83,8 @@ export const setupActionPage$ = command(
       await set(hideAppSkeleton$, signal);
       return;
     }
-    const request = view.status === "pending" ? view.request : undefined;
+    const request =
+      view.status === "pending" && !view.workspace ? view.request : undefined;
     let content: ReactNode = createElement(ApprovalCard, { signals });
     if (request?.actionType === "connector.authorize") {
       await set(

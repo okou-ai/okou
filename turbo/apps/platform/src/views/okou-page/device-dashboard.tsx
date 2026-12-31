@@ -1,9 +1,18 @@
 import { Meter } from "@base-ui/react/meter";
 import { PanelHeader, Skeleton, cn } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
-import { ArrowDown, ArrowUp, ChevronDown, Expand } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  Expand,
+  Monitor,
+  Plus,
+  SquareTerminal,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { terminalTheme$ } from "../../signals/terminal-themes.ts";
 import { nodePanel } from "../../signals/remote-node.ts";
 import {
   usedPercent,
@@ -11,7 +20,7 @@ import {
 } from "../../signals/node-resources.ts";
 import { ResourceDetails, transferRate } from "./node-resources.tsx";
 
-const previewHeight = "h-32 @md:h-40 @xl:h-44";
+const previewHeight = "h-44";
 export function DashboardSkeleton() {
   const { t } = useTranslation();
   return (
@@ -28,7 +37,7 @@ export function DashboardSkeleton() {
         <Skeleton className="h-3 w-20" />
         <Skeleton className="ms-auto h-4 w-20" />
       </PanelHeader>
-      <div className="grid gap-5 px-4 @lg:px-6">
+      <div className="grid gap-5 px-4">
         <UsageSkeleton />
         <div className={cn("grid grid-cols-2 gap-3", previewHeight)}>
           <Skeleton className="rounded-2xl" />
@@ -41,8 +50,8 @@ export function DashboardSkeleton() {
           </div>
           {[1, 2, 3].map((row) => {
             return (
-              <div key={row} className="flex h-14 items-center gap-3">
-                <Skeleton className="size-5 rounded-full" />
+              <div key={row} className="flex h-14 items-center gap-1.5">
+                <Skeleton className="size-4 rounded-full" />
                 <div className="flex flex-col gap-2">
                   <Skeleton className="h-3 w-24" />
                   <Skeleton className="h-2 w-32" />
@@ -159,12 +168,12 @@ export function SystemUsage({
   }
   const rtt = data.network?.rttMs ?? latency;
   return (
-    <div className="pt-3 text-xs tabular-nums">
+    <div className="flex flex-col pt-3 text-xs tabular-nums">
       <button
         type="button"
         aria-expanded={expanded}
         onClick={toggle}
-        className="group flex h-8 w-full items-center gap-2 rounded-lg hover:bg-muted @max-md:gap-1 @lg:gap-4"
+        className="group -mx-2 flex h-8 items-center gap-2 rounded-lg px-2 hover:bg-state-hover @max-md:gap-1 @lg:gap-4"
       >
         <span className="flex min-w-0 items-center gap-1 font-semibold @md:text-sm">
           <span className="truncate">
@@ -225,31 +234,49 @@ export function SessionSurface({
   kind,
   visible,
   preview,
+  live,
   children,
 }: {
   readonly kind: "terminal" | "desktop";
   readonly visible: boolean;
   readonly preview: boolean;
+  readonly live: boolean;
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
   const select = useSet(nodePanel.select$);
+  const create = useSet(nodePanel.newTerminal$);
   const terminal = useGet(nodePanel.terminal.terminalView$);
+  const theme = useGet(terminalTheme$);
+  const shell = kind === "terminal";
+  const Icon = shell ? SquareTerminal : Monitor;
+  const title = t(($) => {
+    return shell ? $.webTerminal.title : $.remoteDesktop.title;
+  });
+  const session =
+    shell && terminal.id && terminal.titles?.[terminal.id]?.trim();
+  const action = t(($) => {
+    return shell ? $.webTerminal.create : $.remoteDevices.newDesktop;
+  });
   return (
     <div
       hidden={!visible}
       className={cn(
         "relative min-h-0 min-w-0 overflow-hidden",
-        preview ? "rounded-2xl" : "flex-1",
+        preview ? cn(previewHeight, "rounded-2xl bg-muted") : "flex-1",
       )}
+      style={
+        preview && shell
+          ? { backgroundColor: theme.background, color: theme.foreground }
+          : undefined
+      }
     >
       <div
+        hidden={preview && !live}
         inert={preview}
         className={cn(
           "flex size-full flex-col",
-          preview &&
-            kind === "terminal" &&
-            "[&_canvas]:size-full! [&_canvas]:object-contain",
+          preview && (shell ? "px-3 pt-10 pb-2" : "pt-8"),
         )}
       >
         {children}
@@ -257,21 +284,35 @@ export function SessionSurface({
       {preview && (
         <button
           type="button"
-          aria-label={t(($) => {
-            return kind === "desktop"
-              ? $.remoteDesktop.title
-              : $.webTerminal.title;
-          })}
-          className="absolute inset-0 grid place-items-center rounded-2xl bg-overlay/30 text-on-filled opacity-0 hover:opacity-100 focus-visible:opacity-100"
+          aria-label={live ? title : action}
+          className="absolute inset-0 flex flex-col rounded-2xl hover:bg-current/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           onClick={() => {
-            return select(kind, kind === "terminal" ? terminal.id : undefined);
+            if (shell && !live) {
+              return create();
+            }
+            return select(kind, shell ? terminal.id : undefined);
           }}
         >
-          <Expand aria-hidden size={20} />
+          <span className="flex h-8 w-full items-center gap-2 px-3 text-xs font-medium">
+            <Icon aria-hidden className="size-4 shrink-0" />
+            <span className="truncate">{title}</span>
+            {session && (
+              <span dir="auto" className="truncate font-normal opacity-75">
+                {session}
+              </span>
+            )}
+            {live && (
+              <Expand aria-hidden className="ms-auto size-3.5 shrink-0" />
+            )}
+          </span>
+          {!live && (
+            <span className="flex flex-1 items-center gap-1.5 self-center pb-8 text-sm font-medium">
+              <Plus aria-hidden className="size-4" />
+              {action}
+            </span>
+          )}
         </button>
       )}
     </div>
   );
 }
-
-export { previewHeight };

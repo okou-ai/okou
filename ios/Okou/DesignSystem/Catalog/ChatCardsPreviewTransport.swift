@@ -50,7 +50,7 @@
       let parts = url.path.split(separator: "/").map(String.init)
       guard parts.first == "api" else { return "{}" }
       let segments = Array(parts.dropFirst())
-      if let action = accountConfirmationJSON(segments) { return action }
+      if let action = chatActionJSON(segments) { return action }
       if segments == ["chat", "search"] { return searchResponse(url) }
       if segments == ["workflows"] { return "[]" }
       if segments == ["artifacts", "catalog"] { return #"{"artifacts":[]}"# }
@@ -375,9 +375,18 @@
   }
 
   extension ChatCardsPreviewTransport {
-    private func accountConfirmationJSON(_ segments: [String]) -> String? {
+    private func chatActionJSON(_ segments: [String]) -> String? {
       if segments.count == 3, segments.prefix(2) == ["chat", "actions"] {
         let id = segments[2]
+        if Self.gmailDraftIDs.contains(id) {
+          return """
+            {"actionId":"\(id)","schemaVersion":1,"threadId":"\(Self.threadID)",
+             "request":{"actionType":"email.review","arguments":{"draftId":"\(id)"}},
+             "dialog":{"title":"Review email","description":"Review draft","details":[],
+                       "actions":[],"reviewRequired":true},
+             "status":"pending","continued":false,"expiresAt":"2031-02-01T12:00:00.000Z"}
+            """
+        }
         let attempt = id.replacingOccurrences(of: "75000000-", with: "76000000-")
         let status = id.hasSuffix("4") ? "expired" : id.hasSuffix("5") ? "completed" : "pending"
         let target =

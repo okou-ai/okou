@@ -1,5 +1,5 @@
+import { mockGatedConnectorSync } from "./connector-directory-fixture.ts";
 import { inspectAccounts } from "../../../mocks/handlers/connector-sync-fixtures.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockNow } from "../../../lib/time.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
@@ -94,9 +94,10 @@ test("connectors-accounts-021 a new account query replaces the empty result with
   ).not.toBeInTheDocument();
 });
 
-test.each([true, false])(
-  "searching after loading another account page resets the list and its cursor with local sync %s",
-  async (local) => {
+test.each(["sync", "gated API"])(
+  "searching after loading another account page resets the list and its cursor with %s",
+  async (mode) => {
+    const local = mode === "sync";
     const primary = connectorAccountFixture(target, { displayName: "Work" });
     const second = connectorAccountFixture(target, {
       displayName: "Archive",
@@ -132,11 +133,10 @@ test.each([true, false])(
         });
       },
     );
-    await setupPage({
-      context,
-      path: "/connectors",
-      featureSwitches: { [FeatureSwitchKey.ConnectorLocalSync]: local },
-    });
+    if (!local) {
+      mockGatedConnectorSync(context);
+    }
+    await setupPage({ context, path: "/connectors" });
     click(await findButton(manage));
     const dialog = await screen.findByRole("dialog", { name: manage });
     const accounts = within(dialog);

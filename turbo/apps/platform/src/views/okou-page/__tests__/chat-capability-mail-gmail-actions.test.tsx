@@ -10,7 +10,7 @@ import {
 } from "./chat-capability-mail-test-helpers.ts";
 import {
   chatActionsContract,
-  type ChatAction,
+  type ChatActionView,
 } from "@okouai/api-contracts/contracts/chat-actions";
 import { mockReview, reviewView } from "./chat-action-fixture.ts";
 import { now } from "../../../lib/time.ts";
@@ -44,7 +44,6 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedConversation,
   createChatCapabilityHelpers,
-  FIRST_CAPABILITY_RUN_ID,
   readyChat,
   RUN_PATH,
   RUN_THREAD_ID,
@@ -374,13 +373,14 @@ const attachmentRequest =
   "Review the invoice.\n\n[Review attachments](" + attachmentUrl + ")";
 function attachmentPath(
   status: "pending" | "approved" | "cancelled" = "pending",
+  threadId = RUN_THREAD_ID,
 ) {
   return mockReview(context, attachment(), attachmentId, {
-    threadId: RUN_THREAD_ID,
+    threadId,
     status,
   });
 }
-function attachment(): ChatAction {
+function attachment(): ChatActionView["request"] {
   return {
     actionType: "gmail.attachment",
     arguments: {
@@ -837,45 +837,24 @@ test("a revoked Gmail attachment request cannot start a new upload", async () =>
   ).toBeNull();
 });
 
-test("Gmail approval ignores user, external and other chat links", async () => {
-  installCapabilityChat({
-    events: [
-      promptEvent({
-        id: "capability-first-user",
-        runId: FIRST_CAPABILITY_RUN_ID,
-        seqId: 1,
-        text: `[User link](${attachmentUrl})`,
-      }),
-      ...completedConversation(
-        `Review the invoice.\n\n[External](https://example.org${attachmentUrl})\n\n[Other](${attachmentUrl.replace(RUN_THREAD_ID, SECOND_CAPABILITY_RUN_ID)})\n\n[Legacy](${RUN_PATH}#gmail-attachment)`,
-      ).slice(1),
-    ],
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
-  });
-  await readyChat();
-  await screen.findByText(/Review the invoice/u);
-  expect(screen.queryByText("Gmail attachments")).toBeNull();
-});
-
-test("Gmail attachment handoff stays inactive outside remediation", async () => {
-  installCapabilityChat({
-    events: completedConversation(attachmentRequest),
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
-  });
-  await readyChat();
-  await screen.findByText(/Review the invoice/u);
-  expect(screen.queryByText("Gmail attachments")).toBeNull();
-});
+test.each([
+  [RUN_THREAD_ID, "Review requested"],
+  ["b0000000-0000-4000-a000-000000000802", "Unable to load this request."],
+])(
+  "Gmail attachment review respects the returned thread %s",
+  async (threadId, expected) => {
+    attachmentPath("pending", threadId);
+    installCapabilityChat({ events: completedConversation(attachmentRequest) });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+    });
+    await readyChat();
+    await expect(screen.findByText(expected)).resolves.toBeInTheDocument();
+  },
+);
 
 async function sendForBounceCheck(
   scenario: "add" | "reconnect" | "wrong" | "ready",

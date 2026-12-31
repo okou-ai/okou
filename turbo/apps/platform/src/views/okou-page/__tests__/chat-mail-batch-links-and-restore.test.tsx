@@ -460,17 +460,9 @@ test("Untrusted or malformed batch links remain ordinary links without partially
     ["Untrusted batch", `https://mail.example.org${path}`],
     ["Lookalike host", `https://app.okou.ai.example.org${path}`],
     ["Credential URL", `https://viewer@app.okou.ai${path}`],
-    [
-      "Malformed batch",
-      "https://app.okou.ai/mail/drafts/batch?batch=not-a-uuid",
-    ],
-    ["Repeated batch", `${url}&batch=${ids[1]}`],
-    ["Extra query", `${url}&title=External`],
-    ["Fragment", `${url}#mailBatchIds=1,${ids[0]}`],
-    [
-      "Member list link",
-      `https://app.okou.ai/mail/drafts/batch?ids=${ids.join(",")}&title=Legacy`,
-    ],
+    ["Batch query", `${url}?batch=${ids[1]}`],
+    ["Extra query", `${url}?title=External`],
+    ["Fragment", `${url}#review`],
   ] as const;
   installCapabilityChat({
     events: completedConversation(
@@ -746,6 +738,39 @@ test("an inline bare mail batch URL followed by CJK punctuation stays clickable 
   const panel = await openBatch();
   expect(panel).toHaveAttribute("aria-label", "CJK inline batch");
   await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
+});
+
+test("a draft notice refreshes a batch card after an unsuccessful summary read", async () => {
+  const id = batchMailId(1);
+  const url = batchMailUrl(context, [id], "Partner outreach");
+  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+  let available = false;
+  context.mocks.api(mailContract.getBatch, ({ respond }) => {
+    if (!available) {
+      return respond(503, {
+        error: { code: "INTERNAL_SERVER_ERROR", message: "Batch unavailable" },
+      });
+    }
+    return respond(200, {
+      title: "Restored review",
+      drafts: [{ mailDraftId: id, provider: "gmail", status: "draft" }],
+    });
+  });
+  installCapabilityChat({ events: completedConversation(url) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  await screen.findByText("Batch unavailable");
+  available = true;
+  notifyDraftChanged(context, id);
+  await expect(
+    screen.findByText("Restored review"),
+  ).resolves.toBeInTheDocument();
+  expect(mailbox.sends).toStrictEqual([]);
 });
 
 test("Ably mailDraftChanged reloads a batch card only when the changed draft belongs to that batch", async () => {

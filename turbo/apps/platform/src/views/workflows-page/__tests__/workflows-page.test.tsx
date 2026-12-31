@@ -1030,11 +1030,11 @@ function findMenuItem(role: "menuitem" | "menuitemradio", name: string) {
   });
 }
 
-function editableFiles() {
+function editableFiles(secondPath = "examples/prompt.md") {
   const { sales, base } = directory();
   const documents = [
     { path: "config/settings.json", content: '{"region":"West"}' },
-    { path: "examples/prompt.md", content: "Draft the field report" },
+    { path: secondPath, content: "Draft the field report" },
   ];
   function persist(files: typeof documents) {
     sales.fileContents = files;
@@ -1175,6 +1175,51 @@ test("workflows-page-058 the file picker commits Enter and Space selections and 
   expect(picker).toHaveFocus();
   expect(picker).toHaveTextContent(documents[1].path);
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("a stale workflow file save keeps the user's draft for recovery", async () => {
+  const { path, sales, documents } = editableFiles();
+  const version = "a".repeat(64);
+  sales.filesVersion = version;
+  context.mocks.api(workflowsDetailContract.update, ({ body, respond }) => {
+    if (body.ifFilesVersion === version && body.files) {
+      return respond(409, {
+        error: { code: "CONFLICT", message: "Workflow files changed" },
+      });
+    }
+    return respond(200, sales);
+  });
+  await setupPage({ context, path: path + "?file=config/settings.json" });
+  const editor = await screen.findByDisplayValue(documents[0].content);
+  const draft = '{"region":"East"}';
+  fireEvent.change(editor, { target: { value: draft } });
+  click(await findAction("button", "Save"));
+  await screen.findByText("Workflow files changed");
+  expect(screen.getByLabelText("Workflow file content")).toHaveValue(draft);
+  await expect(findAction("button", "Save")).resolves.toBeEnabled();
+});
+
+test("switching between workflow files preserves independent unsaved edits", async () => {
+  const { path, documents } = editableFiles("examples/prompt.txt");
+  await setupPage({ context, path: path + "?file=config/settings.json" });
+  const picker = await screen.findByLabelText("Workflow files");
+  const first = await screen.findByDisplayValue(documents[0].content);
+  fireEvent.change(first, { target: { value: "draft one" } });
+  const user = userEvent.setup({ delay: null });
+  await user.click(picker);
+  await user.click(await findMenuItem("menuitemradio", documents[1].path));
+  const second = await screen.findByDisplayValue(documents[1].content);
+  fireEvent.change(second, { target: { value: "draft two" } });
+  await user.click(picker);
+  await user.click(await findMenuItem("menuitemradio", "config/settings.json"));
+  await expect(
+    screen.findByDisplayValue("draft one"),
+  ).resolves.toBeInTheDocument();
+  await user.click(picker);
+  await user.click(await findMenuItem("menuitemradio", documents[1].path));
+  await expect(
+    screen.findByDisplayValue("draft two"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("workflows-page-060 keyboard file actions delete the chosen JSON and retain its sibling", async () => {

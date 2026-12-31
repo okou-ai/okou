@@ -523,7 +523,7 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
   const member = { authorization: "Bearer clerk-session" };
   const grant = { slug, toolName: "create_file" };
   const tool = { ...grant, connectionId };
-  const upload = { byteLength: 300_000, sha256: "a".repeat(64) };
+  const upload = { byteLength: 8 * 1024 * 1024, sha256: "a".repeat(64) };
   const other = { ...upload, sha256: "b".repeat(64) };
   const args = {
     title: "report.bin",

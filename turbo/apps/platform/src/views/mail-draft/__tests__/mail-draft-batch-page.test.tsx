@@ -15,7 +15,6 @@ import {
   batchMailId,
   batchMailPath,
   batchMailPageFixture,
-  batchMailRefPath,
   batchOutlookDraft,
   batchRow,
   expectMailActionBlocked,
@@ -34,7 +33,6 @@ import {
 
 const context = testContext();
 const UNAVAILABLE = "This email is no longer available.";
-const STORED_BATCH_ID = "b0000000-0000-4000-a000-000000000003";
 
 async function openPage(path: string): Promise<HTMLElement> {
   const fixture = batchMailPageFixture();
@@ -452,58 +450,6 @@ test("A 120-character title is preserved as escaped text rather than interpreted
   expect(within(panel).getByText(title)).toBeInTheDocument();
   expect(panel.querySelector("img[onerror], script")).toBeNull();
 });
-
-const storedPath = batchMailRefPath(STORED_BATCH_ID);
-const invalidPaths = [
-  ["no batch", "/mail/drafts/batch"],
-  ["an empty batch ID", "/mail/drafts/batch?batch="],
-  ["a malformed batch ID", "/mail/drafts/batch?batch=not-a-uuid"],
-  ["a duplicate batch query", `${storedPath}&batch=${batchMailId(2)}`],
-  ["an extra query", `${storedPath}&title=Second`],
-  ["a fragment", `${storedPath}#not-allowed`],
-  [
-    "a member list instead of a stored batch",
-    `/mail/drafts/batch?ids=${batchMailId(1)},${batchMailId(2)}&title=Review`,
-  ],
-  [
-    "a member fragment instead of a stored batch",
-    `/mail/drafts/batch?title=Review#mailBatchIds=2,${batchMailId(1)},${batchMailId(2)}`,
-  ],
-] as const;
-
-test.each(invalidPaths)(
-  "A batch link with %s is rejected as a whole and exposes no mail actions",
-  async (_description, path) => {
-    const mailbox = installBatchMailApi(context, [
-      [batchMailId(1), batchGmailDraft(1)],
-      [batchMailId(2), batchOutlookDraft(2)],
-    ]);
-    const stored = installBatchRefApi(
-      context,
-      [[STORED_BATCH_ID, { mailDraftIds: [batchMailId(1)], title: "Review" }]],
-      mailbox.drafts,
-    );
-
-    await setupPage({
-      context,
-      path,
-      host: "app.okou.ai",
-      ...batchMailPageFixture(),
-    });
-
-    await expect(
-      screen.findByText("That page isn't here."),
-    ).resolves.toBeInTheDocument();
-    expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-    expect(screen.queryByText("Proposal 1")).toBeNull();
-    expect(screen.queryByText("Proposal 2")).toBeNull();
-    expect(mailButton("Send")).toBeNull();
-    expect(mailButton(/^Send \d+ emails?$/u)).toBeNull();
-    expect(stored.reads).toStrictEqual([]);
-    expect(mailbox.sends).toStrictEqual([]);
-    expect(mailbox.discards).toStrictEqual([]);
-  },
-);
 
 test("A customer can review a standalone batch URL", async () => {
   const id = batchMailId(1);

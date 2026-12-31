@@ -536,12 +536,6 @@ internal sealed interface CustomConnectorOAuthStartResult {
     ) : CustomConnectorOAuthStartResult
 }
 
-data class CustomConnectorBranding(
-    val id: String,
-    val displayName: String,
-    val iconDataUrl: String?,
-)
-
 data class ConnectorPermission(val name: String, val description: String?)
 
 data class ConnectorAccountTarget(val target: ConnectorTarget, val connectionId: String?) {
@@ -640,14 +634,7 @@ class ConnectorService(
                 ?.map { it.slug }
                 ?.sorted()
                 ?.joinToString(",")
-        val overview =
-            try {
-                transport.read(service) { memberConnectorOverview(it, slugs) }
-            } catch (error: ApiFailure.Http) {
-                // The installed API only accepts an empty query.
-                if (slugs == null || error.status != 400) throw error
-                transport.read(service) { memberConnectorOverview(it) }
-            }
+        val overview = transport.read(service) { memberConnectorOverview(it, slugs) }
         return overview
             .mapNotNull { entry ->
                 val (key, directoryEntry) =

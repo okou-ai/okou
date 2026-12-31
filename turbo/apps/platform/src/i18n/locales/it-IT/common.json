@@ -72,6 +72,7 @@
   },
   "appShell": {
     "closeMainTab": "Chiudi scheda",
+    "closeOtherTabs": "Chiudi le altre schede",
     "homeTab": "Home",
     "mainTabs": "Schede principali",
     "panelStart": {
@@ -166,7 +167,7 @@
         "newProject": "Nuovo progetto",
         "open": "Mostra barra laterale",
         "openInNewTab": "Apri in una nuova scheda",
-        "searchAgents": "Cerca agenti",
+        "searchAgents": "Cerca sessioni",
         "searchChats": "Cerca nelle chat",
         "searchConnectors": "Cerca connettori",
         "skills": "Competenze",
@@ -1402,6 +1403,7 @@
       "changed": "Opzioni modificate. Controlla di nuovo.",
       "checkStatus": "Verifica stato",
       "completed": "Completata",
+      "connectAndAllow": "Connetti e autorizza",
       "deferred": "Nessun file richiesto. Puoi riaprire questo link.",
       "denied": "Negata",
       "deny": "Nega",
@@ -4920,11 +4922,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Installa questo agente per riprendere.",
     "alreadyInstalled": "Già installato?",
     "blocked": "In attesa",
+    "change": "Cambia",
     "check": "Controlla di nuovo",
     "choose": "Scegli un agente per {{computer}}.",
     "confirm": "Terminare {{name}} su questo computer? Le attività in corso verranno interrotte.",
+    "connectHint": "Collega un computer per eseguire un agente di programmazione.",
     "create": "Nuova sessione",
     "cwd": "Cartella di lavoro",
     "done": "Pronto",
@@ -4933,6 +4938,7 @@
     "error": "Errore",
     "format": "Inizia con una lettera minuscola. Usa a-z, numeri, - o _. Nomi come t1 sono riservati.",
     "history": "Sessioni terminate",
+    "historyHint": "Scegli un computer per vederne le sessioni precedenti.",
     "home": {
       "all": "Mostra tutto",
       "explore": "Esplora funzioni",
@@ -4952,17 +4958,26 @@
     "idle": "Inattivo",
     "install": "Installa Codex, Claude Code o Antigravity su questo computer.",
     "installAgent": "Installa {{agent}}",
+    "installAnother": "Installa un altro agente",
     "installButton": "Installa",
     "installed": "Installato",
     "installFailed": "Installazione non riuscita",
     "installing": "Installazione…",
+    "launchFailed": "Impossibile aprire la sessione. Controlla il computer, il nome della sessione e la cartella.",
     "name": "Nome sessione",
+    "noHistory": "Nessuna sessione precedente su questo computer.",
+    "notResumable": "Nessuna sessione salvata da ripristinare.",
+    "pickComputer": "Scegli dove eseguire l’agente.",
     "resume": "Riprendi {{name}}",
+    "resumeAction": "Riprendi",
+    "sessionHistory": "Cronologia sessioni",
     "setup": "Configura un agente di programmazione",
     "start": "Avvia sessione",
     "title": "Agente",
     "unavailable": "Impossibile aprire la sessione. Controlla il menu Agente prima di riprovare.",
-    "working": "In corso"
+    "working": "In corso",
+    "workOnFiles": "Lavora sui file locali",
+    "workOnFilesHint": "Usa Codex o Claude Code per controllare e modificare i file sul computer."
   },
   "markdown": {
     "tableExport": {

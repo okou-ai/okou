@@ -264,7 +264,7 @@ private fun RecordingSample() {
     val recording = VoiceTray.Recording(waveform, canSend = true, live = false)
     VoiceTraySample(recording)
     CatalogSampleLabel("Sending recording")
-    VoiceTraySample(VoiceTray.Sending)
+    VoiceTraySample(VoiceTray.Sending(waveform, "sample"))
     CatalogSampleLabel("Save draft")
     VoiceTraySample(recording.copy(canSend = false))
 }

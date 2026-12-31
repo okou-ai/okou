@@ -13,7 +13,8 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
 } from "@okouai/ui";
-import { AgentIcon, Status } from "./remote-agent.tsx";
+import { AgentIcon } from "./remote-agent.tsx";
+import { AgentStatus } from "./agent-status.tsx";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -111,7 +112,7 @@ function AgentSessionGroup({
           >
             <AgentIcon agent={session.agent} />
             <span className="flex-1 truncate">{session.name}</span>
-            <Status session={session} />
+            <AgentStatus session={session} />
           </DropdownMenuItem>
         );
       })}

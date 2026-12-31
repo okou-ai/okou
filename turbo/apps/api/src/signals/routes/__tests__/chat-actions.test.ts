@@ -348,7 +348,7 @@ test("an agent cannot supply decisions or bypass review through the presentation
     reviewRequired: false,
     actions: [{ id: "approve" }],
   };
-  const result = await accept(
+  await expect(
     client.create({
       headers: { authorization: "Bearer " + run.token },
       body: {
@@ -357,9 +357,7 @@ test("an agent cannot supply decisions or bypass review through the presentation
         presentation,
       },
     }),
-    [400],
-  );
-  expect(result.status).toBe(400);
+  ).resolves.toMatchObject({ status: 400 });
 });
 
 test("queues one input from the authenticated run without a client callback", async () => {

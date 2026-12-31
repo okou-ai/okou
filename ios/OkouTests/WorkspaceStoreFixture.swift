@@ -66,6 +66,22 @@ func historyEvent(
   """
 }
 
+func emptyConnectorSync(_ request: URLRequest) throws -> ChatHTTPResponse {
+  let path = "/api/connector-sync"
+  let reset = matchesChatRequest(request, method: "GET", path: path)
+  guard
+    reset
+      || matchesChatRequest(
+        request, method: "GET", path: path, query: ["accountsSince": "0", "permissionsSince": "0"])
+  else { throw URLError(.unsupportedURL) }
+  let page = #"{"throughSeq":0,"reset":\#(reset),"upserts":[],"deletes":[]}"#
+  return ChatHTTPResponse(
+    body: """
+      {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+      "accounts":\(page),"permissions":\(page)}
+      """)
+}
+
 func historyPage(rows: [String], lastSequence: Int) -> ChatHTTPResponse {
   ChatHTTPResponse(
     body: """

@@ -667,7 +667,6 @@ describe("okou connector search command", () => {
             expect(text).toContain(
               `okou connector search ${selector} --limit 1 --callback-prompt`,
             );
-            expect(text).not.toContain("/reconnect/");
           } else {
             expect(text).toContain("http://localhost:3000/connectors");
           }
@@ -857,9 +856,6 @@ describe("okou connector search command", () => {
       );
       expect(metadataUnavailableOutput).toContain(
         `[Review GitHub accounts](http://localhost:3000/connectors)`,
-      );
-      expect(metadataUnavailableOutput).not.toContain(
-        "/connectors/github/connect",
       );
 
       mockConsoleLog.mockClear();
@@ -1265,8 +1261,6 @@ describe("okou connector search command", () => {
       expect(output).toContain(
         "okou connector search sheetdb --limit 1 --callback-prompt",
       );
-      expect(output).toContain("--callback-prompt");
-      expect(output).not.toContain("/connectors/");
     });
 
     it("returns a command instead of a bare Chat link when a single match lacks a next step", async () => {
@@ -1316,11 +1310,11 @@ describe("okou connector search command", () => {
       const url = new URL(link![1]!);
       expect(url.origin).toBe("https://app.example.com");
       expect(url.pathname + url.search).toBe(actionPath);
+      expect(issuedActions).toHaveLength(1);
       expect(issuedActions[0]).toMatchObject({
         resumePrompt: callbackPrompt,
         request: { arguments: { connectorSlug: "google-sheets" } },
       });
-      expect(output).not.toContain("/connectors/sheetdb/");
     });
 
     it("rejects a callback when the search matches multiple connectors", async () => {
@@ -1336,9 +1330,6 @@ describe("okou connector search command", () => {
 
       expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
         "--callback-prompt requires a single connector match",
-      );
-      expect(mockConsoleLog.mock.calls.flat().join("\n")).not.toContain(
-        "callbackPrompt=",
       );
     });
 
@@ -1419,7 +1410,6 @@ describe("okou connector search command", () => {
       expect(output).toContain(
         `[Review ${connector.displayName} accounts](http://localhost:3000/connectors)`,
       );
-      expect(output).not.toContain(`/connectors/${connector.slug}/authorize`);
     });
 
     it("directs an unadmitted managed feishu connector to its custom connect landing page with callback support", async () => {

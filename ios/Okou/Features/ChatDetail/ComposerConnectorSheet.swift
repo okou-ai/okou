@@ -135,7 +135,7 @@ private struct ComposerConnectorSheetContent: View {
       .toolbar { OkouCloseToolbarItem { dismiss() } }
 
     }
-    .connectorAuthorizationPresentation(store: store)
+    .connectorAuthorization(store: store.authorization, failureTitle: "Could not open connector")
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { Task { await store.refresh() } }
     }

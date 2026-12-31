@@ -368,6 +368,27 @@ export const nodePanel = Object.freeze({
           (owner.agent && get(agent.view$).phase === "connecting")))
     );
   }),
+  popOutAgent$: command(({ get }) => {
+    const owner = get(owner$);
+    const params = get(panelSearchParams$);
+    const name = params.get("pnl_agentSession");
+    const mac = get(thisMac$);
+    const computer = window.okouDesktop?.computer;
+    if (
+      get(tool$) !== "agent" ||
+      !owner?.agent ||
+      owner.signal.aborted ||
+      params.has("pnl_agentRef") ||
+      !name ||
+      !mac?.computersAvailable ||
+      !mac.supportsAgentViewer ||
+      !computer
+    ) {
+      return false;
+    }
+    computer.open("agent", owner.id, name);
+    return true;
+  }),
   switchDevice$,
   mount$,
   sync$,

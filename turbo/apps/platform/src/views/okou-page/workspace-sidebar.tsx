@@ -1,3 +1,4 @@
+import { AgentShortcuts } from "./agent-launcher.tsx";
 import {
   Button,
   cn,
@@ -757,7 +758,11 @@ function SectionActions({ section }: { readonly section: SidebarSection }) {
               }
             />
           )}
-          {section !== "agents" && <DirectoryFilters section={section} />}
+          {section === "agents" ? (
+            <AgentShortcuts />
+          ) : (
+            <DirectoryFilters section={section} />
+          )}
         </>
       )}
     </div>

@@ -12,7 +12,7 @@ import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 
 import { gmailReviewPolicy$ } from "../services/gmail-reviewed-send.service";
-import { stageGmailRunAttachments$ } from "../services/gmail-run-attachment.service";
+import { stagePrivateRunFiles$ } from "../services/gmail-run-attachment.service";
 import {
   gmailAttachmentAccount$,
   readApprovedGmailAttachments$,
@@ -154,7 +154,7 @@ export const submitAttachments$ = command(
       );
     }
     const runAttachments = await set(
-      stageGmailRunAttachments$,
+      stagePrivateRunFiles$,
       {
         orgId,
         userId,

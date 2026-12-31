@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "Tutup tab",
+    "closeOtherTabs": "Tutup tab lainnya",
     "homeTab": "Beranda",
     "mainTabs": "Tab utama",
     "panelStart": {
@@ -165,7 +166,7 @@
         "newProject": "Proyek baru",
         "open": "Tampilkan bilah sisi",
         "openInNewTab": "Buka di tab baru",
-        "searchAgents": "Cari agen",
+        "searchAgents": "Cari sesi",
         "searchChats": "Cari obrolan",
         "searchConnectors": "Cari konektor",
         "skills": "Keahlian",
@@ -1396,6 +1397,7 @@
       "changed": "Opsi berubah. Tinjau kembali.",
       "checkStatus": "Periksa status",
       "completed": "Selesai",
+      "connectAndAllow": "Hubungkan dan izinkan",
       "deferred": "Tidak ada file yang diminta. Anda dapat membuka tautan ini lagi.",
       "denied": "Ditolak",
       "deny": "Tolak",
@@ -4863,11 +4865,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Instal agen ini untuk melanjutkan.",
     "alreadyInstalled": "Sudah terinstal?",
     "blocked": "Perlu masukan",
+    "change": "Ubah",
     "check": "Periksa lagi",
     "choose": "Pilih agen untuk {{computer}}.",
     "confirm": "Akhiri {{name}} di komputer ini? Tugas yang sedang berjalan akan terhenti.",
+    "connectHint": "Hubungkan komputer untuk menjalankan agen pemrograman.",
     "create": "Sesi baru",
     "cwd": "Folder kerja",
     "done": "Siap",
@@ -4876,6 +4881,7 @@
     "error": "Kesalahan",
     "format": "Awali dengan huruf kecil. Gunakan a-z, angka, - atau _. Nama seperti t1 sudah dicadangkan.",
     "history": "Sesi yang berakhir",
+    "historyHint": "Pilih komputer untuk melihat sesi sebelumnya.",
     "home": {
       "all": "Lihat semua",
       "explore": "Jelajahi fitur",
@@ -4895,17 +4901,26 @@
     "idle": "Diam",
     "install": "Instal Codex, Claude Code, atau Antigravity di komputer ini.",
     "installAgent": "Instal {{agent}}",
+    "installAnother": "Instal agen lain",
     "installButton": "Instal",
     "installed": "Terinstal",
     "installFailed": "Instalasi gagal",
     "installing": "Menginstal…",
+    "launchFailed": "Sesi tidak dapat dibuka. Periksa komputer, nama sesi, dan folder.",
     "name": "Nama sesi",
+    "noHistory": "Belum ada sesi sebelumnya di komputer ini.",
+    "notResumable": "Tidak ada sesi tersimpan yang bisa dipulihkan.",
+    "pickComputer": "Pilih komputer untuk menjalankan agen Anda.",
     "resume": "Lanjutkan {{name}}",
+    "resumeAction": "Lanjutkan",
+    "sessionHistory": "Riwayat sesi",
     "setup": "Siapkan agen pemrograman",
     "start": "Mulai sesi",
     "title": "Agen",
     "unavailable": "Sesi tidak dapat dibuka. Periksa menu Agen sebelum mencoba lagi.",
-    "working": "Bekerja"
+    "working": "Bekerja",
+    "workOnFiles": "Kerjakan file lokal",
+    "workOnFilesHint": "Gunakan Codex atau Claude Code untuk meninjau dan mengedit file di komputer Anda."
   },
   "markdown": {
     "tableExport": {

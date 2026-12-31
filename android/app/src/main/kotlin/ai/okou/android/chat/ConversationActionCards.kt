@@ -70,23 +70,10 @@ internal val ConversationOverlayState.activeMailReview: ConversationCardOverlay.
 /** Shared with authorization because its preparation can finish after another card opens. */
 internal class ConversationCardOverlaySlot(
     internal val delegate: ConversationOverlaySlot = ConversationOverlaySlot(),
-) : ConnectorCardOverlays {
+) {
     val state: StateFlow<ConversationOverlayState> = delegate.state
     val active: ConversationOverlay?
         get() = delegate.active
-
-    private val ConversationAuthorizationOwner.overlay: ConversationCardOverlay
-        get() =
-            when (this) {
-                ConversationAuthorizationOwner.MailDraft ->
-                    ConversationCardOverlay.MailAuthorization
-            }
-
-    override fun showAuthorization(owner: ConversationAuthorizationOwner) = show(owner.overlay)
-
-    override fun closeAuthorization(owner: ConversationAuthorizationOwner, returnFocus: Boolean) {
-        close(owner.overlay, returnFocus)
-    }
 
     fun isMailReviewActive(target: ConversationCardOverlay.MailReview): Boolean =
         delegate.isActiveOrSuspended(target)
@@ -347,9 +334,6 @@ private constructor(
             composer: ChatComposerModel? = null,
         ): ConversationActionCards {
             val overlays = ConversationCardOverlaySlot()
-            val overlayAuthorization = connectorAuthorization?.let {
-                ConversationConnectorAuthorization(it, overlays)
-            }
             return ConversationActionCards(changes, overlays) { scope ->
                 val mailConnectors = owner.connectors
                 val continuation = ChatActionContinuation(owner.composer, history)
@@ -386,7 +370,9 @@ private constructor(
                                 onSessionFailure = onSessionFailure,
                                 scope = scope,
                                 reconnectHost =
-                                    overlayAuthorization?.let(::ConversationMailReconnectHost),
+                                    connectorAuthorization?.let {
+                                        ConversationMailReconnectHost(it, overlays)
+                                    },
                                 providerMark = {
                                     mailConnectors
                                         ?.detail(it.connectorSlug)

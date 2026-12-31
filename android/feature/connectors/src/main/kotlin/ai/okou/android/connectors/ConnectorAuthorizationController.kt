@@ -740,8 +740,6 @@ internal class ConnectorAuthorizationController(
         if (action?.startsAuthorization == true) resumeAccountReads()
     }
 
-    fun clear() = runner.clearAll()
-
     private fun startBusyAction(action: ConnectorAction) {
         mutableState.update { it.copy(action = action.copy(busy = true, problem = null)) }
     }

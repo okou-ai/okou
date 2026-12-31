@@ -1,3 +1,5 @@
+import { reviewAccess } from "../services/workspace-review";
+import { approveWorkspace$ } from "../services/workspace-decision";
 import { submitAttachments$ } from "./gmail-run-attachments";
 import { openConnectorAction$ } from "./chat-action-connector";
 import { openChannelAction$ } from "../services/chat-action-channels";
@@ -56,6 +58,7 @@ import type { RouteEntry } from "../route-entry";
 import {
   createChatAction$,
   loadChatAction$,
+  type ActionReview,
   type LoadedChatAction,
 } from "../services/chat-actions";
 import { commitConnectorGrant$ } from "../services/chat-action-grants";
@@ -85,6 +88,51 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     ? { status: 201 as const, body: result }
     : conflict("Cannot create this approval in the current context.");
 });
+// A Workspace action is a member confirmation. Expose its reviewed scope
+// in the existing client format. Only the Web review can authorize the
+// operation, and the decision handler always uses the stored request.
+function publicView(view: ActionReview): ChatActionView {
+  const request: ChatActionView["request"] =
+    view.request.actionType === "google.workspace"
+      ? {
+          actionType: "mcp.elicitation",
+          arguments: {
+            elicitationId: view.actionId,
+            payload: { v: 1, confirmation: "member" },
+          },
+        }
+      : view.request;
+  const actions = view.dialog.actions.filter((action) => {
+    return action.id !== "workspace";
+  });
+  return { ...view, request, dialog: { ...view.dialog, actions } };
+}
+
+const readWorkspaceAccess$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const { actionId } = get(pathParamsOf(chatActionsContract.workspaceAccess));
+    const current = await set(
+      loadChatAction$,
+      get(organizationAuthContext$),
+      actionId,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (
+      current?.view.request.actionType !== "google.workspace" ||
+      current.view.status !== "pending"
+    ) {
+      return missing;
+    }
+    const access = reviewAccess(current.view.dialog);
+    return access &&
+      access.accountBinding === reviewAccess(current.row.dialog)?.accountBinding
+      ? { status: 200 as const, body: access }
+      : missing;
+  },
+);
+
 const read$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const { actionId } = get(pathParamsOf(chatActionsContract.get));
@@ -95,7 +143,9 @@ const read$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
     get(queryOf(chatActionsContract.get)).details === "grouped",
   );
-  return result ? { status: 200 as const, body: result.view } : missing;
+  return result
+    ? { status: 200 as const, body: publicView(result.view) }
+    : missing;
 });
 
 const readToolConfirmation$ = command(
@@ -124,7 +174,7 @@ const readToolConfirmation$ = command(
   },
 );
 
-function validChoice(view: ChatActionView, decision: ChatActionDecision) {
+function validChoice(view: ActionReview, decision: ChatActionDecision) {
   const option = view.dialog.actions.find((item) => {
     return item.id === decision.choice;
   });
@@ -146,7 +196,7 @@ const commit$ = command(
   async (
     { set },
     row: ActionRow,
-    view: ChatActionView,
+    view: ActionReview,
     decision: ChatActionDecision,
     signal: AbortSignal,
   ) => {
@@ -272,7 +322,7 @@ const checkApproval$ = command(
   async (
     { set },
     row: ActionRow,
-    view: ChatActionView,
+    view: ActionReview,
     decision: ChatActionDecision,
     signal: AbortSignal,
   ) => {
@@ -383,7 +433,7 @@ const respondAction$ = command(
   async (
     { get, set },
     row: ActionRow,
-    view: ChatActionView,
+    view: ActionReview,
     decision: Extract<ChatActionDecision, { choice: "respond" }>,
     signal: AbortSignal,
   ) => {
@@ -490,7 +540,7 @@ const continueAttachmentAction$ = command(
     // The attachment service already committed and dispatched the file input.
     const saved = await set(loadChatAction$, row, row.id, signal);
     return saved?.view.status === "approved"
-      ? { status: 200 as const, body: saved.view }
+      ? { status: 200 as const, body: publicView(saved.view) }
       : changed;
   },
 );
@@ -512,7 +562,7 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { row, view } = current;
   const decision = body.data;
   if (row.outcome) {
-    return { status: 200 as const, body: view };
+    return { status: 200 as const, body: publicView(view) };
   }
   if (!validChoice(view, decision)) {
     return changed;
@@ -539,9 +589,18 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
   const won =
-    decision.choice === "respond"
-      ? await set(respondAction$, row, view, decision, signal)
-      : await set(commit$, row, view, decision, signal);
+    decision.choice === "workspace" &&
+    view.request.actionType === "google.workspace"
+      ? await set(
+          approveWorkspace$,
+          row,
+          { request: view.request, dialog: view.dialog },
+          decision,
+          signal,
+        )
+      : decision.choice === "respond"
+        ? await set(respondAction$, row, view, decision, signal)
+        : await set(commit$, row, view, decision, signal);
   if (typeof won !== "boolean") {
     return won;
   }
@@ -551,13 +610,13 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!final?.row.outcome) {
     return changed;
   }
-  if (won && row.chatThreadId && final.view.continued) {
-    await set(dispatchChatAction$, owner.orgId, row.chatThreadId, signal);
-  }
   if (won && row.chatThreadId) {
+    if (final.view.continued) {
+      await set(dispatchChatAction$, owner.orgId, row.chatThreadId, signal);
+    }
     await set(publishChatThreadDetailChangedSafely$, owner, row.chatThreadId);
   }
-  return { status: 200 as const, body: final.view };
+  return { status: 200 as const, body: publicView(final.view) };
 });
 
 export const chatActionsRoutes: readonly RouteEntry[] = [
@@ -572,6 +631,10 @@ export const chatActionsRoutes: readonly RouteEntry[] = [
       },
       create$,
     ),
+  },
+  {
+    route: chatActionsContract.workspaceAccess,
+    handler: authRoute(ownerAuth, readWorkspaceAccess$),
   },
   {
     route: chatActionsContract.toolConfirmation,

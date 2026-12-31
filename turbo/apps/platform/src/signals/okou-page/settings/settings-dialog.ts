@@ -196,9 +196,20 @@ export const syncChannelDetail$ = command(
 );
 
 const resetSection$ = resetSignal();
+const activeSectionSignal$ = state<AbortSignal | null>(null);
+export { activeSectionSignal$ as settingsSectionSignal$ };
+
 const enterSection$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const sectionSignal = set(resetSection$, signal);
+  set(activeSectionSignal$, sectionSignal);
+  sectionSignal.addEventListener(
+    "abort",
+    () => {
+      set(activeSectionSignal$, null);
+    },
+    { once: true },
+  );
   set(clearChannelDetail$);
   const section = get(internalActiveSection$);
   if (section === "shortcuts") {

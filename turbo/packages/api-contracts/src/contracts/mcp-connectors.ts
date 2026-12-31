@@ -106,9 +106,10 @@ export const gmailForwardArgumentsSchema = strictObject({
   return Boolean(to?.length || cc?.length || bcc?.length);
 }, "Specify at least one recipient");
 
+// Agent file transfers. Keep in sync with the Runner's mcp_firewall.py.
+export const MCP_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
 // Stored in place of provider bytes. The Runner independently computes this
 // reference from the actual wire content before consuming a provider answer.
-export const MCP_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
 export const mcpUploadReferenceSchema = strictObject({
   sha256: string().regex(/^[a-f0-9]{64}$/u),
   byteLength: int().min(1).max(MCP_UPLOAD_MAX_BYTES),

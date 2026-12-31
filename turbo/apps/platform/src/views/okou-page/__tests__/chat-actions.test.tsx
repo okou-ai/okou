@@ -1,7 +1,20 @@
-import { builtinConnectorsMainContract } from "@okouai/api-contracts/contracts/connectors";
+import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import {
+  builtinConnectorOauthStartContract,
+  builtinConnectorsMainContract,
+} from "@okouai/api-contracts/contracts/connectors";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
-import { customConnector } from "./connector-page-test-helpers.ts";
-import { connectedConnectorResponse } from "./chat-capability-connector-test-helpers.ts";
+import {
+  customConnector,
+  mockOAuthCompletions,
+} from "./connector-page-test-helpers.ts";
+import {
+  browserAuthMethod,
+  catalogConnector,
+  connectedConnectorResponse,
+} from "./chat-capability-connector-test-helpers.ts";
 import { eventBodyPlan } from "../../../signals/chat-page/parse-body-blocks.ts";
 import {
   chatActionsContract,
@@ -199,7 +212,6 @@ test("historical, modified and foreign URLs stay ordinary links without action r
     JSON.stringify({ v: 1, confirmation: "member" }),
   ).replaceAll("=", "");
   const links = [
-    "https://app.okou.ai/mail/drafts/" + id,
     "https://app.okou.ai/mail/drafts/batch?ids=" + id,
     "https://app.okou.ai/elicitation/" +
       id +
@@ -208,21 +220,14 @@ test("historical, modified and foreign URLs stay ordinary links without action r
       "&threadId=" +
       RUN_THREAD_ID,
     "https://app.okou.ai/browser/authorize/" + id,
-    "https://app.okou.ai/computer-use/shell/authorize/" + id,
     "https://app.okou.ai/connectors/gmail/connect",
-    "https://app.okou.ai/connectors/accounts/" + id + "/member-approval",
-    "https://app.okou.ai/connectors/gmail/authorize",
-    "https://app.okou.ai/connectors/gmail/reconnect/" + id,
-    "https://app.okou.ai/connectors/permissions/batch?items=old",
     "https://app.okou.ai/settings/slack?threadId=" +
       RUN_THREAD_ID +
       "&callbackPrompt=old",
-    "https://app.okou.ai/subscriptions/" + id + "/reset",
     "https://app.okou.ai/banking/access",
     "https://app.okou.ai/chats/" + RUN_THREAD_ID + "#gmail-trigger?trigger=old",
     "https://checkout.stripe.com/c/pay/" + id,
     "https://link.com/pay/" + id,
-    "https://app.okou.ai/connectors/permissions?permission=search",
     "https://app.okou.ai/chats/" +
       RUN_THREAD_ID +
       "?remoteConnectionApproval=" +
@@ -432,4 +437,156 @@ test("streaming action links require an unambiguous closing boundary", () => {
   }
   expect(plan("[请使用第二个 Google 账号](" + path + ")")).toHaveLength(1);
   expect(plan(path + " next")).toHaveLength(1);
+});
+
+async function workspaceReview(scenario: "ready" | "add", standalone = false) {
+  const user = userEvent.setup();
+  const restId = "30000000-1234-4234-a000-000000000456";
+  const view: ChatActionView = {
+    ...request(),
+    request: {
+      actionType: "mcp.elicitation",
+      arguments: {
+        elicitationId: id,
+        payload: { v: 1, confirmation: "member" },
+      },
+    },
+    dialog: {
+      title: "Restore a file from Drive trash",
+      description: "test@example.com",
+      details: ['File ID · "example-file"'],
+      reviewRequired: true,
+      connectorTarget: { kind: "builtin", connectorSlug: "google-drive" },
+      actions: [{ id: "deny" }],
+    },
+  };
+  context.mocks.api(chatActionsContract.workspaceAccess, ({ respond }) => {
+    return respond(200, {
+      connectorSlug: "google-drive",
+      accountBinding: "30000000-1234-4234-a000-000000000458",
+      ...(scenario === "ready"
+        ? { intent: "ready", connectionId: restId }
+        : { intent: "add" }),
+    });
+  });
+  const attempt = crypto.randomUUID();
+  const popup = Object.assign(context.mocks.browser.authWindow(), {
+    location: { href: "about:blank" },
+  });
+  const opened = context.mocks.browser.open(popup);
+  const completions = mockOAuthCompletions(context);
+  const authorizationUrl = "https://accounts.example.org/drive-oauth";
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(200, {
+      connector: catalogConnector({
+        slug: "google-drive",
+        label: "Google Drive",
+        method: browserAuthMethod(),
+      }),
+    });
+  });
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ params, body, respond }) => {
+      expect(params.connectorSlug).toBe("google-drive");
+      expect(body.account).toStrictEqual({ intent: "add" });
+      return respond(200, { authorizationUrl, oauthAttemptId: attempt });
+    },
+  );
+  context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+    return respond(
+      200,
+      connectorAccountFixture(
+        { kind: "builtin", connectorSlug: "google-drive" },
+        { id: restId },
+      ),
+    );
+  });
+  const decisions: ChatActionDecision[] = [];
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
+    decisions.push(body);
+    return respond(200, {
+      ...view,
+      status: "approved",
+      continued: true,
+      dialog: { ...view.dialog, actions: [] },
+    });
+  });
+  if (standalone) {
+    await setupPage({ context, path, host: "app.okou.ai" });
+  } else {
+    await chat(url);
+  }
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await user.click(await card.findByText("Review"));
+  const modal = within(await screen.findByRole("dialog"));
+  expect(modal.getByText('File ID · "example-file"')).toBeInTheDocument();
+  expect(decisions).toStrictEqual([]);
+  return {
+    user,
+    modal,
+    opened,
+    decisions,
+    restId,
+    popup,
+    authorizationUrl,
+    completions,
+    attempt,
+  };
+}
+
+test.each([true, false])(
+  "Workspace review submits the linked OAuth account after confirmation (standalone %s)",
+  async (standalone) => {
+    const { user, modal, opened, decisions, restId } = await workspaceReview(
+      "ready",
+      standalone,
+    );
+    await user.click(modal.getByText("Allow"));
+    expect(opened.calls).toHaveLength(0);
+    await waitFor(() => {
+      expect(decisions).toStrictEqual([
+        { choice: "workspace", authorizedConnectionId: restId },
+      ]);
+    });
+  },
+);
+
+async function startWorkspaceOAuth() {
+  const review = await workspaceReview("add");
+  const { modal, user, popup, authorizationUrl, opened, decisions } = review;
+  const connect = modal.getByText("Connect and allow");
+  await user.click(connect);
+  await waitFor(() => {
+    expect(popup.location.href).toBe(authorizationUrl);
+  });
+  expect(opened.calls).toHaveLength(1);
+  expect(decisions).toStrictEqual([]);
+  return { ...review, connect };
+}
+
+test("Workspace review waits for a successful Google connection", async () => {
+  const { completions, attempt, restId, decisions } =
+    await startWorkspaceOAuth();
+  completions.set(attempt, restId);
+  context.mocks.ably.trigger("connector:changed", {
+    connectorSlug: "google-drive",
+  });
+  await waitFor(() => {
+    expect(decisions).toStrictEqual([
+      { choice: "workspace", authorizedConnectionId: restId },
+    ]);
+  });
+});
+
+test("cancelling Google sign-in leaves the reviewed operation pending", async () => {
+  const { popup, connect, decisions } = await startWorkspaceOAuth();
+  popup.close();
+  await waitFor(() => {
+    expect(connect).toBeEnabled();
+  });
+  expect(decisions).toStrictEqual([]);
 });
