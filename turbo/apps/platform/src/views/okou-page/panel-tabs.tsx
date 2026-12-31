@@ -176,7 +176,7 @@ function TabMenu({ tabs }: { readonly tabs: readonly PanelTab[] }) {
                   )}
                   onClick={(event) => {
                     close(
-                      tab.id,
+                      tab,
                       tabs[index + 1] ?? tabs[index - 1],
                       event.currentTarget,
                     );
@@ -258,7 +258,7 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
                           onKeyDown={(event) => {
                             if (event.key === "Delete") {
                               event.preventDefault();
-                              close(tab.id, neighbor, event.currentTarget);
+                              close(tab, neighbor, event.currentTarget);
                             }
                           }}
                         >
@@ -280,7 +280,7 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
                         { title: tab.title },
                       )}
                       onClick={(event) => {
-                        close(tab.id, neighbor, event.currentTarget);
+                        close(tab, neighbor, event.currentTarget);
                       }}
                     >
                       <X />

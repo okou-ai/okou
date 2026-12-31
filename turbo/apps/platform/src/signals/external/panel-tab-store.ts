@@ -14,6 +14,7 @@ export interface PanelTab {
   readonly query: string;
   readonly icon: PanelType;
   readonly title: string;
+  readonly opened?: number;
   readonly lastActive?: number;
 }
 
@@ -98,7 +99,7 @@ export async function writePanelTab(
           ...tab,
           userId,
           orgId,
-          opened: previous?.opened ?? time,
+          opened: previous?.opened ?? tab.opened ?? time,
           lastActive: time,
         }),
       );

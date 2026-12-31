@@ -2432,6 +2432,34 @@ test("The picker restores either tab after folding and switching resources", asy
   expect(query().has("pnl_collapsed")).toBeFalsy();
 });
 
+test("Undo restores the closed tab in its original position", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await button("Close Spare Mac"));
+  await waitFor(() => {
+    expect(within(panel()).queryByRole("tablist")).toBeNull();
+  });
+  click(await button("Undo"));
+  const rail = await within(panel()).findByRole("tablist", {
+    name: "Panel tabs",
+  });
+  expect(
+    queryAllByRoleFast("tab", rail).map((tab) => {
+      return tab.getAttribute("aria-label");
+    }),
+  ).toStrictEqual(["Spare Mac", "Release.txt"]);
+  expect(query().get("pnl_artifactId")).toBe(documentId);
+  click(await button("Close Release.txt"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Undo"));
+  await within(panel()).findByText("Ship the build");
+  expect(query().get("pnl_artifactId")).toBe(documentId);
+});
+
 test("Closing the current tab reveals its neighbor without bringing the closed file back", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Spare Mac"));

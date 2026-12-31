@@ -2,7 +2,12 @@ import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { i18n } from "../../i18n/index.ts";
 import { command, computed, state } from "ccstate";
-import { currentWorkspaceIdentity$ } from "../auth.ts";
+import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
+import { onDomEventFn } from "../utils.ts";
+import {
+  authenticatedSessionKey$,
+  currentWorkspaceIdentity$,
+} from "../auth.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import {
   readPanelTabs,
@@ -29,7 +34,11 @@ import {
   imageLocation$,
   selectGalleryEntry,
 } from "./image-panel.ts";
-import { panelCollapsed$, panelSession$ } from "./panel-location.ts";
+import {
+  panelCollapsed$,
+  panelGuideAvailable$,
+  panelSession$,
+} from "./panel-location.ts";
 import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 
 // Fullscreen tools render their own controls outside the split frame.
@@ -223,7 +232,7 @@ export const panelTabs$ = computed(async (get) => {
     (name.status === "fulfilled" && name.value) ||
     tabs[index]?.title ||
     panelLabel(current.icon);
-  const active = { ...current, title };
+  const active = { ...current, title, opened: tabs[index]?.opened };
   // The current URL always wins over the stored snapshot, at the same position.
   tabs[index === -1 ? tabs.length : index] = active;
   return { tabs, active };
@@ -339,10 +348,14 @@ export const switchPanelTab$ = command(
 export const closePanelTab$ = command(
   (
     { get, set },
-    id: string,
+    tab: PanelTab,
     neighbor: PanelTab | undefined,
     trigger: HTMLElement,
   ) => {
+    const { id } = tab;
+    const session = get(authenticatedSessionKey$);
+    const selected = get(activePanelTab$)?.id === id;
+    const folded = get(panelCollapsed$);
     // When the last pair becomes a single view the entire strip disappears.
     // Move keyboard focus before React removes its owner.
     const list = trigger.closest('[role="tablist"]');
@@ -359,14 +372,60 @@ export const closePanelTab$ = command(
           : list.closest<HTMLElement>('[data-sidebar-layout-owner="panel"]');
       target?.focus({ preventScroll: true });
     }
-    if (get(activePanelTab$)?.id === id) {
+    if (selected) {
       const next = new URLSearchParams(neighbor?.query);
-      if (neighbor && get(panelCollapsed$)) {
+      if (neighbor && folded) {
         next.set("pnl_collapsed", "1");
       }
       set(panelRouter.navigate$, next, "close");
     } else {
       set(persist$, id, null);
     }
+    toast.success(
+      i18n.t(
+        ($) => {
+          return $.appShell.panelTabClosed;
+        },
+        { title: tab.title },
+      ),
+      {
+        ...TEXT_TOAST_ACTION,
+        id: "panel-tab-closed",
+        action: {
+          label: i18n.t(($) => {
+            return $.chat.toasts.undo;
+          }),
+          onClick: onDomEventFn(async () => {
+            // Never replace a newer selection or bring a tab into another workspace.
+            const saved = get(savedPanelTabs$);
+            const rows = await saved;
+            if (
+              session !== get(authenticatedSessionKey$) ||
+              saved !== get(savedPanelTabs$) ||
+              rows.some((row) => {
+                return row.id === id;
+              })
+            ) {
+              return;
+            }
+            set(persist$, id, { ...tab, title: Promise.resolve(tab.title) });
+            const inChat =
+              tab.icon === "chat" &&
+              new URLSearchParams(tab.query).get("pnl_threadId") ===
+                get(currentChatThreadId$);
+            if (
+              selected &&
+              !folded &&
+              !inChat &&
+              get(panelGuideAvailable$) &&
+              get(activePanelTab$)?.id === neighbor?.id &&
+              !get(panelCollapsed$)
+            ) {
+              set(activatePanelTab$, tab);
+            }
+          }),
+        },
+      },
+    );
   },
 );
