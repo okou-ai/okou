@@ -442,3 +442,28 @@ test("grok-device-auth-009 isolates an existing grant by member and workspace", 
   await expect(fixture.list()).resolves.toStrictEqual(original);
   expect(fixture.requests).toHaveLength(1);
 });
+
+test("grok-device-auth-010 distinguishes malformed scope from missing CLI access", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  for (const [scope, status] of [
+    ["openid\tgrok-cli:access", 503],
+    ["openid email", 400],
+  ] as const) {
+    server.use(
+      http.post(
+        issuer + "/token",
+        () => {
+          return HttpResponse.json({ ...tokens, scope });
+        },
+        { once: true },
+      ),
+    );
+    const { sessionToken, interval } = await fixture.start();
+    mockNow(now() + interval * 1000);
+    await accept(fixture.api.complete({ headers, body: { sessionToken } }), [
+      status,
+    ]);
+  }
+  await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+});

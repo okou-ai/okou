@@ -32,11 +32,15 @@ const opaqueValue = string()
   .refine((value) => {
     return value === value.trim();
   });
+// RFC 6749 §3.3. Only a valid scope list can establish that CLI access was lost.
+const scope = string().regex(
+  /^[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*$/u,
+);
 const token = object({
   access_token: opaqueValue,
   refresh_token: opaqueValue.optional(),
   expires_in: seconds,
-  scope: string().optional(),
+  scope: scope.optional(),
 });
 const deviceGrant = token.required({ refresh_token: true });
 const profile = object({
