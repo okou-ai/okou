@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.artifacts.ArtifactMentionContext
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.remotedevices.ChromeProfileGrant
@@ -440,6 +441,7 @@ internal fun composerMentions(
     chats: StateFlow<ChatListUiState>,
     computers: RemoteDeviceDirectoryService?,
     artifacts: ArtifactService?,
+    switches: WorkspaceFeatureSwitches,
     invalidations: Flow<ChatChanges>,
     authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
@@ -457,15 +459,14 @@ internal fun composerMentions(
                     }
                 }
             },
+        rankArtifacts =
+            switches.snapshot.map { it["artifactMentionRanking"] == true }.distinctUntilChanged(),
         loadArtifacts =
             artifacts?.let { service ->
-                { keyword ->
+                { keyword, destination, ranked ->
                     service
                         .mentionCandidates(keyword, localOnly) {
-                            chats.value.confirmedThreads
-                                .asSequence()
-                                .filter { it.hidden != true }
-                                .associate { it.id to it.title }
+                            chats.value.confirmedThreads.artifactMentionContext(destination, ranked)
                         }
                         .mapNotNull {
                             val target = ComposerMentionTarget.Artifact(it.id, it.title)
@@ -480,6 +481,27 @@ internal fun composerMentions(
         sessionFailure = sessionFailure,
         chromeProfiles = chromeProfiles,
     )
+
+private fun List<ConfirmedChat>.artifactMentionContext(
+    destination: MentionDestination,
+    ranked: Boolean,
+): ArtifactMentionContext {
+    val visible = asSequence().filter { it.hidden != true }.associate { it.id to it.title }
+    if (!ranked) return ArtifactMentionContext(visible)
+    val threadId = destination.threadId
+    val project =
+        if (threadId == null) destination.destination.projectId
+        else firstOrNull { it.id == threadId && it.hidden != true }?.projectId
+    val related =
+        if (project == null) emptySet()
+        else asSequence().filter { it.projectId == project }.map { it.id }.toSet()
+    return ArtifactMentionContext(
+        visible,
+        ranked = true,
+        threadId = threadId,
+        projectThreads = related,
+    )
+}
 
 internal fun composerWorkspaceFiles(
     projectDetail: suspend (String) -> ConfirmedProject,

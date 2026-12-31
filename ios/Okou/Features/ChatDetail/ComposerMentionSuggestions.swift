@@ -2,8 +2,7 @@ import ChatData
 import ChatDomain
 import Foundation
 
-/// Only connected folder searches need the active project.
-struct ComposerMentionSource: Equatable {
+struct ComposerMentionSource: Equatable, Sendable {
   struct Request: Equatable, Sendable {
     let project: ChatProject
     let query: String
@@ -13,6 +12,7 @@ struct ComposerMentionSource: Equatable {
   var projects: [ChatProject] = []
   var projectID: String?
   var threadID: String?
+  var rankArtifacts = false
 
   private var activeProject: ChatProject? {
     let activeID: String?

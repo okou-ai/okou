@@ -71,6 +71,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RemoteDeviceLocalSync,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
+    FeatureSwitchKey.ArtifactMentionRanking,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.DesktopWebChat,
     FeatureSwitchKey.DesktopComputers,
