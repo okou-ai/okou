@@ -220,7 +220,10 @@ class MarkdownLayoutTest {
         tail.assertIsDisplayed()
         compose.onNodeWithText("Line 1").assertDoesNotExist()
         val step = compose.runOnIdle { position.layoutInfo.viewportSize.height.toFloat() }
-        compose.runOnIdle { position.dispatchRawDelta(step) }
+        val initialMeasures = compose.runOnIdle { measures }
+        compose.runOnIdle { position.dispatchRawDelta(step / 2) }
+        compose.runOnIdle { assertEquals(initialMeasures, measures) }
+        compose.runOnIdle { position.dispatchRawDelta(step / 2) }
         tail.assertIsNotDisplayed()
         val before = compose.runOnIdle { measures }
         compose.runOnIdle { position.dispatchRawDelta(-step) }

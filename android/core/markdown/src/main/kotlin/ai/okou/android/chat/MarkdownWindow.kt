@@ -39,10 +39,9 @@ sealed interface MarkdownDemand {
 
     data object Full : MarkdownDemand
 
-    // Fill in half-screen steps, leaving at least half a screen above the reader.
+    // Fill one screen beyond what is visible. Refill when less than half remains.
     data class Viewport(val height: Int, val offset: Int = 0) : MarkdownDemand {
-        private val step = (height / 2).coerceAtLeast(1)
-        val through = height * 2 + offset / step * step
+        val through = offset + height * 2
     }
 }
 
@@ -151,7 +150,9 @@ internal class MeasuredBlocks : RemeasurementModifier {
                 MarkdownDemand.Full -> first > 0 || skipped > 0
                 is MarkdownDemand.Viewport -> {
                     val below = belowViewport(request)
-                    first > 0 && height < request.through + maxOf(0, advance) ||
+                    first > 0 &&
+                        height <
+                            request.offset + request.height + maxOf(request.height / 2, advance) ||
                         skipped > 0 && below + minOf(0, advance) < bottom + request.height / 2 ||
                         beforeFirst > request.through + request.height ||
                         below > afterLast + request.height * 3 / 2
