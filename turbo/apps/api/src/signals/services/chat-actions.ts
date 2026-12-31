@@ -978,7 +978,7 @@ export const loadChatAction$ = command(
     if (!applyCurrentPolicy(status, row, request, issued, dialog)) {
       return;
     }
-    if (grouped && status === "pending" && row.presentation) {
+    if (grouped && status === "pending" && row.presentation !== null) {
       addApprovalContext(dialog, row.presentation);
     }
     return {

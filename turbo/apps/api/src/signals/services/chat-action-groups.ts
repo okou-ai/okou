@@ -159,10 +159,7 @@ export function permissionGroups(
 // The scope, cost, recipients and decisions always come from the live dialog.
 // Context can explain an operation, never replace any part of the grant.
 export function addApprovalContext(dialog: ChatActionDialog, input: unknown) {
-  const copy = approvalPresentationSchema.safeParse(input).data;
-  if (!copy) {
-    return;
-  }
+  const copy = approvalPresentationSchema.parse(input);
   // Keep the verified summary first, including on narrow cards.
   const shown = new Set([dialog.title, dialog.description, ...dialog.details]);
   if (!shown.has(copy.title)) {

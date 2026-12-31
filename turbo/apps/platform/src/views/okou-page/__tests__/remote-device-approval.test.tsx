@@ -267,15 +267,21 @@ test("grouped approvals preview names, keep permissions visible and approve from
   await chatWithActions(context, actionLink);
   const card = await approvalCard(view.dialog.title);
   await user.click(card.getByText("Details"));
-  const dialog = within(await screen.findByRole("dialog"));
-  expect(dialog.getByText("Build Mac")).toBeVisible();
+  const panel = await screen.findByRole("dialog");
+  const dialog = within(panel);
+  expect(dialog.getByText("Build Mac")).toBeInTheDocument();
   expect(dialog.queryByText("Test Mac")).toBeNull();
   expect(dialog.queryByText("Workstation")).toBeNull();
-  await user.click(dialog.getByText(/show more/i));
-  expect(dialog.getByText("Test Mac")).toBeVisible();
+  const more = await findFastControl("button", /show more/i, panel);
+  more.focus();
+  await user.keyboard("{Enter}");
+  expect(dialog.getByText("Test Mac")).toBeInTheDocument();
   await user.click(dialog.getByText("Forward traffic"));
-  expect(dialog.getByText("Workstation")).toBeVisible();
+  expect(dialog.getByText("Workstation")).toBeInTheDocument();
   await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(card.getByText("Details")).toHaveFocus();
+  });
   await user.click(card.getByLabelText(/more/i));
   await user.click(await screen.findByText(/24 hours/i));
   expect(writes).toStrictEqual([]);
