@@ -41,10 +41,6 @@ enum FixtureBodyFields {
       return suggestion(fields["snapshot"] as? Fields)
     case ("POST", "/api/browser/user-actions/:requestToken/apply"):
       return browserValues(fields["values"] as? [Fields] ?? [])
-    case ("POST", "/api/voice-io/polish/segments"):
-      let segments = (fields["segments"] as? [String] ?? []).map(fixtureTrimmedString)
-      return segments.allSatisfy { !$0.isEmpty }
-        && segments.reduce(max(0, segments.count - 1)) { $0 + $1.utf16.count } <= 262_144
     default: return true
     }
   }

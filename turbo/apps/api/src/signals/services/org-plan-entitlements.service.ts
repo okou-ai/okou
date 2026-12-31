@@ -99,9 +99,6 @@ export function orgPlanEntitlementValues(
     autoRechargeAllowed: limits.autoRechargeAllowed,
     restrictedBuiltInModels: limits.restrictedBuiltInModels,
     workflowWebhookTriggerAllowed: limits.workflowWebhookAutomationAllowed,
-    audioLifetimeLimit: limits.audioLifetimeLimit,
-    audioDailyRateLimit: limits.audioDailyRateLimit,
-    audioDailyDurationSeconds: limits.audioDailyDurationSeconds,
     stripeSubscriptionId: stripeSubscriptionSnapshot.stripeSubscriptionId,
     stripePriceId: args.stripePriceId ?? null,
     currentPeriodStart: args.currentPeriodStart ?? null,
@@ -192,7 +189,6 @@ const DEFAULT_ENTITLEMENT_VALUE_COLUMNS = sql`
   can_buy_concurrency, can_buy_credits, show_usage_pack, auto_recharge_allowed,
   restricted_built_in_models, workflow_webhook_trigger_allowed, computer_limit, reverification_allowed,
   computer_access_limit_allowed, cn2_relay_allowed,
-  audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
   stripe_subscription_id, stripe_price_id, current_period_start,
   current_period_end, cancel_at, expires_at, source_metadata, updated_at
 `;
@@ -212,8 +208,7 @@ function defaultOrgPlanEntitlementValueRows(orgId: string): SQL[] {
       ${values.computerLimit}::integer, ${values.reverificationAllowed}::boolean,
       ${values.computerAccessLimitAllowed}::boolean,
       ${values.cn2RelayAllowed}::boolean,
-      ${values.audioLifetimeLimit}::integer, ${values.audioDailyRateLimit}::integer,
-      ${values.audioDailyDurationSeconds}::integer, ${values.stripeSubscriptionId},
+      ${values.stripeSubscriptionId},
       ${values.stripePriceId},
       ${sql.param(values.currentPeriodStart, orgPlanEntitlements.currentPeriodStart)}::timestamp,
       ${sql.param(values.currentPeriodEnd, orgPlanEntitlements.currentPeriodEnd)}::timestamp,

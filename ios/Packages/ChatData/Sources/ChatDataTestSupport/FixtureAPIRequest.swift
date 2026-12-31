@@ -6,7 +6,6 @@ private struct FixtureOperation: Decodable, Sendable {
   let pathParams: Int?
   let query: Int?
   let body: Int?
-  let binary: Bool?
 
   func validateURL(_ url: URL, parts: [Substring], rules: [FixtureRequestRule]) throws {
     if let pathParams {
@@ -29,13 +28,6 @@ private struct FixtureOperation: Decodable, Sendable {
   }
 
   func validateBody(of request: URLRequest, rules: [FixtureRequestRule]) throws -> URLRequest {
-    if binary == true {
-      guard path == "/api/voice-io/transcribe/segment" else { throw URLError(.unsupportedURL) }
-      var buffered = request
-      buffered.httpBody = chatRequestBody(request)
-      _ = try FixtureVoiceSegment(buffered)
-      return buffered
-    }
     let hasBody = request.httpBody != nil || request.httpBodyStream != nil
     let data = hasBody ? chatRequestBody(request) : Data()
     if let body {

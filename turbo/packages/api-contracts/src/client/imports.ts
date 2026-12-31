@@ -1883,38 +1883,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "voice-io-polish",
-    contracts: ["voiceIoPolishSegmentsContract"],
-    bindings: [
-      {
-        name: "VOICE_IO_POLISH_MAX_SEGMENTS",
-        source: "validators/voice-io-polish",
-        imported: "VOICE_IO_POLISH_MAX_SEGMENTS",
-      },
-    ],
-  },
-  {
-    module: "voice-io-quota",
-    contracts: ["voiceIoQuotaContract"],
-    bindings: [],
-  },
-  {
-    module: "voice-io-transcribe",
-    contracts: ["voiceIoTranscribeContract"],
-    bindings: [
-      {
-        name: "VOICE_IO_TRANSCRIBE_MAX_EDITOR_CONTEXT_CHARS",
-        source: "validators/voice-io-transcribe",
-        imported: "VOICE_IO_TRANSCRIBE_MAX_EDITOR_CONTEXT_CHARS",
-      },
-      {
-        name: "VOICE_IO_TRANSCRIBE_MAX_PREVIOUS_CHARS",
-        source: "validators/voice-io-transcribe",
-        imported: "VOICE_IO_TRANSCRIBE_MAX_PREVIOUS_CHARS",
-      },
-    ],
-  },
-  {
     module: "wallet",
     contracts: [
       "walletCallbackContract",

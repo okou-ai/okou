@@ -26,7 +26,6 @@ import {
   type UsageRecordRange,
 } from "@okouai/api-contracts/contracts/usage-record";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import { voiceIoQuotaContract } from "@okouai/api-contracts/contracts/voice-io-quota";
 import type StripeSDK from "stripe";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
@@ -51,7 +50,6 @@ import { imageIoGenerateRoutes } from "../../image-io-generate";
 import { usageMembersRoutes } from "../../usage-members";
 import { usageRecordRoutes } from "../../usage-record";
 import { userModelPreferenceRoutes } from "../../user-model-preference";
-import { voiceIoQuotaRoutes } from "../../voice-io-quota";
 import type { ApiTestUser } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 
@@ -427,13 +425,6 @@ export function createBillingMediaApi(context: TestContext) {
         }),
         [200],
       );
-    },
-
-    async readVoiceQuota(actor: ApiTestUser) {
-      const client = setupApp({ context, routes: voiceIoQuotaRoutes })(
-        voiceIoQuotaContract,
-      );
-      return await accept(client.get({ headers: authenticate(actor) }), [200]);
     },
 
     /**

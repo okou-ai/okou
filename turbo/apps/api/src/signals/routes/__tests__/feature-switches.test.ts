@@ -134,7 +134,6 @@ describe("/api/feature-switches", () => {
       "smoothMailDraftExpansion",
       "terminalColorThemes",
       "composerImageCategories",
-      "composerVoiceOnly",
       "presentationColorThemes",
       "markdownHtmlPreview",
     ]);
@@ -176,7 +175,6 @@ describe("/api/feature-switches", () => {
       "artifactLocalSync",
       "remoteDeviceLocalSync",
       "composerImageCategories",
-      "composerVoiceOnly",
       "presentationColorThemes",
       "markdownHtmlPreview",
       "mailBatchSend",
@@ -194,7 +192,6 @@ describe("/api/feature-switches", () => {
       markdownHtmlPreview: true,
       computers: true,
       composerImageCategories: true,
-      composerVoiceOnly: true,
       presentationColorThemes: true,
       remoteBatchApproval: true,
     });
