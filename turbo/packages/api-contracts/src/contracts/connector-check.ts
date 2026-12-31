@@ -439,5 +439,3 @@ export const connectorCheckContract = c.router({
     summary: "Resolve connector runtime diagnostics",
   },
 });
-
-export type ConnectorCheckContract = typeof connectorCheckContract;

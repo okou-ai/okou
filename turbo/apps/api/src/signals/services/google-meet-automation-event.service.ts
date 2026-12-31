@@ -304,10 +304,9 @@ const loadGoogleMeetEventAutomations$ = command(
     );
 
     const matchingRows = automationRows.filter((row) => {
-      const config = googleMeetTranscriptGeneratedEventConfigSchema.safeParse(
+      return googleMeetTranscriptGeneratedEventConfigSchema.safeParse(
         row.automation.eventConfig,
-      );
-      return config.success && config.data.scope.type === "organizer_user";
+      ).success;
     });
     const chatThreadIds = await set(
       resolveEventAutomationThreads$,

@@ -1,5 +1,5 @@
 import pLimit from "p-limit";
-import { syncVisibleGitFolders$ } from "./project-git.ts";
+import { syncProjectFolders$ } from "./project-git.ts";
 import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { metadataEventCursor } from "../external/idb-metadata-event-store.ts";
 import { rememberProjectHome$ } from "./project-path.ts";
@@ -7,6 +7,7 @@ import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import {
   expandProject$,
+  forgetProjectExpansion$,
   restoreProjectExpansion$,
 } from "./project-expansion.ts";
 import {
@@ -149,7 +150,7 @@ function createProjectState() {
     }
     if (!sameMetadataEvents(current, result)) {
       set(events$, result);
-      set(syncVisibleGitFolders$);
+      set(syncProjectFolders$);
     }
     if (result.events.length > 0) {
       set(edits.creates.reconcile$);
@@ -177,7 +178,7 @@ function createProjectState() {
       signal.throwIfAborted();
       if (get(events$) === null) {
         set(events$, cached);
-        set(syncVisibleGitFolders$);
+        set(syncProjectFolders$);
       }
     }
     await set(sync$, signal);
@@ -378,7 +379,7 @@ export const revealCurrentThreadProject$ = command(({ get, set }) => {
 function operation() {
   return createProjectOperationId(now(), crypto.randomUUID());
 }
-export const waitForProjectCreation$ = command(
+const waitForProjectCreation$ = command(
   async ({ get }, id: string, signal: AbortSignal) => {
     const creation = get(get(projectState$).creates.edits$).find((event) => {
       return event.project.id === id;
@@ -410,9 +411,7 @@ export const createProject$ = command(
           eventId,
           name,
           fromThreadId,
-          ...(folder
-            ? { connectionId: folder.connectionId, path: folder.path }
-            : {}),
+          ...(folder ? { deviceId: folder.deviceId, path: folder.path } : {}),
         },
         fetchOptions: { signal },
       }),
@@ -425,7 +424,7 @@ export const createProject$ = command(
         id: eventId,
         name: name.trim(),
         sortOrder,
-        connectionId: folder?.connectionId ?? null,
+        deviceId: folder?.deviceId ?? null,
         path: folder?.path ?? null,
         createdAt,
         updatedAt: createdAt,
@@ -457,12 +456,7 @@ export const createProject$ = command(
     signal.throwIfAborted();
     set(owner.creates.confirm$, { ...creation, confirmed: true });
     if (folder?.homePath) {
-      await set(
-        rememberProjectHome$,
-        folder.connectionId,
-        folder.homePath,
-        signal,
-      );
+      await set(rememberProjectHome$, folder.deviceId, folder.homePath, signal);
     }
   },
 );
@@ -487,7 +481,7 @@ export const reorderProject$ = command(
     const owner = get(projectState$);
     const eventId = operation();
     set(owner.moves.append$, { id: eventId, updates });
-    set(syncVisibleGitFolders$);
+    set(syncProjectFolders$);
     // Only matching persistent events settle these page-local moves.
     await owner.orderWrites(async () => {
       signal.throwIfAborted();
@@ -552,7 +546,7 @@ export const setProjectArchived$ = command(
       lastArchivedAt: archived ? createdAt : project?.lastArchivedAt,
       createdAt,
     });
-    set(syncVisibleGitFolders$);
+    set(syncProjectFolders$);
     await set(waitForProjectCreation$, id, signal);
     await accept(
       get(apiClient$)(projectsContract).update({
@@ -570,7 +564,7 @@ export const markProjectDeletedOptimistically$ = command(
   ({ get, set }, projectId: string, eventId: string) => {
     const owner = get(projectState$);
     set(owner.deletes.append$, { id: eventId, projectId });
-    set(syncVisibleGitFolders$);
+    set(syncProjectFolders$);
   },
 );
 export const deleteProjectWithEventId$ = command(
@@ -585,6 +579,8 @@ export const deleteProjectWithEventId$ = command(
       [204],
       signal,
     );
+    signal.throwIfAborted();
+    set(forgetProjectExpansion$, id);
   },
 );
 export const deleteProject$ = command(

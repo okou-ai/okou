@@ -108,7 +108,6 @@ function mockComputers(names: Readonly<Record<string, "online" | "offline">>) {
 }
 
 interface AgentSession {
-  readonly instanceId: string;
   readonly name: string;
   readonly agent: string;
   readonly cwd: string;
@@ -130,6 +129,10 @@ function mockAgentHost(initial: {
   const catalog = () => {
     return { type: "agents", agents, sessions, canInstall: true };
   };
+  const clientId = "test-user-123";
+  const channelName = `computer-use-host:${clientId}:org:${row.id}:first`;
+  const presence = { channelName, clientId };
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
   context.mocks.browser.visibilityState("visible");
   context.mocks.api(remoteDevicesContract.agentHosts, ({ query, respond }) => {
     const reset = query.since === undefined;
@@ -137,7 +140,9 @@ function mockAgentHost(initial: {
       reset,
       throughSeq: 1,
       more: false,
-      upserts: reset ? [{ id: row.id, displayName: row.displayName }] : [],
+      upserts: reset
+        ? [{ id: row.id, displayName: row.displayName, presence }]
+        : [],
       deletes: [],
     });
   });
@@ -147,7 +152,7 @@ function mockAgentHost(initial: {
       ticket: "ticket",
       ticketExp,
       target: {
-        nodeId: body.connectionId,
+        nodeId: body.deviceId,
         endpointId,
         relayUrls: ["https://wnam.relay.okou.site"],
         directAddrs: [],
@@ -189,7 +194,6 @@ function mockAgentHost(initial: {
         sessions = [
           ...sessions,
           {
-            instanceId: crypto.randomUUID(),
             name,
             agent,
             cwd,
@@ -197,9 +201,6 @@ function mockAgentHost(initial: {
             resumable: true,
           },
         ];
-        for (const send of publishers) {
-          await send(catalog());
-        }
         await publish({
           type: "snapshot",
           id: crypto.randomUUID(),
@@ -207,6 +208,9 @@ function mockAgentHost(initial: {
           cols: 80,
           rows: 24,
         });
+        for (const send of publishers) {
+          await send(catalog());
+        }
       }
     }
   }
@@ -236,7 +240,6 @@ function mockAgentHost(initial: {
 
 function session(name: string, state: string): AgentSession {
   return {
-    instanceId: crypto.randomUUID(),
     name,
     agent: "claude",
     cwd: `~/Projects/${name}`,
@@ -352,7 +355,7 @@ test("opening a computer finishes setup with that computer beside the chat", asy
   });
   const params = new URLSearchParams(location.search);
   expect(params.get("pnl_type")).toBe("node");
-  expect(params.get("pnl_connectionId")).toBe(id);
+  expect(params.get("pnl_deviceId")).toBe(id);
 });
 
 test("a coding agent checks a running session without its name reaching the URL", async () => {
@@ -421,9 +424,9 @@ test("a first session starts from a folder and is ready to open", async () => {
     expect(location.pathname).toBe("/");
   });
   const params = new URLSearchParams(location.search);
-  expect(params.get("pnl_connectionId")).toBe(row.id);
+  expect(params.get("pnl_deviceId")).toBe(row.id);
   expect(params.get("pnl_tool")).toBe("agent");
-  expect(params.get("pnl_agentRef")).not.toBeNull();
+  expect(params.get("pnl_agentSession")).toBe("website");
 });
 
 test("a connected app goes straight to a prompt", async () => {

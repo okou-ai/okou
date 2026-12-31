@@ -348,7 +348,7 @@ export function SkillImportStatus({ count }: { readonly count: number }) {
 }
 
 /** Whether the full prompt is shown under the copy step. */
-export interface SkillImportPromptToggle {
+interface SkillImportPromptToggle {
   readonly shown: boolean;
   readonly setShown: (shown: boolean) => void;
 }
@@ -482,8 +482,9 @@ export function SkillImportPanel({
   const results = useLoadable(signals.imported$);
   const prompt = session?.prompt ?? null;
   const { t } = useTranslation();
+  const expired = useGet(signals.expired$);
   const pending =
-    useLoadableState(signals.issuance$) === "hasError" ? (
+    useLoadableState(signals.issuance$) === "hasError" || expired ? (
       <SkillImportPromptFailed embedded={compact} />
     ) : (
       <SkillImportPromptPending embedded={compact} />

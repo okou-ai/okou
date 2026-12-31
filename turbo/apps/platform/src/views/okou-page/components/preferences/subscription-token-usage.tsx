@@ -1,6 +1,6 @@
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Skeleton } from "@okouai/ui";
+import { Skeleton, surfaceVariants } from "@okouai/ui";
 import type { UsageRecordRange } from "@okouai/api-contracts/contracts/usage-record";
 import type {
   UsageSubscriptionTokenBucket,
@@ -169,10 +169,10 @@ function SubscriptionTokenChartTooltip({
     });
 
   return (
-    <div className="min-w-52 rounded-lg border border-surface-border bg-popover p-3 text-xs text-foreground shadow-md">
+    <div className="min-w-52 rounded-surface-compact border border-surface-border bg-popover p-3 text-xs text-foreground shadow-md">
       <div className="mb-2 flex items-baseline justify-between gap-4 border-b border-border/50 pb-1.5">
         <span className="font-medium text-foreground">{bucket.label}</span>
-        <span className="flex items-baseline gap-1.5 font-mono tabular-nums">
+        <span className="flex items-baseline gap-1.5 tabular-nums">
           <span className="font-medium text-foreground">
             {t(
               ($) => {
@@ -231,7 +231,7 @@ function SubscriptionTokenChartTooltip({
                     {item.model.label}
                   </span>
                 </span>
-                <span className="flex shrink-0 items-baseline gap-1.5 font-mono text-muted-foreground tabular-nums">
+                <span className="flex shrink-0 items-baseline gap-1.5 text-muted-foreground tabular-nums">
                   <span>
                     {formatTokenCount(
                       entry.totalTokens,
@@ -267,7 +267,7 @@ function SubscriptionTokenChartTooltip({
 function SubscriptionTokenUsageSkeleton() {
   return (
     <div
-      className="flex flex-col gap-4 rounded-xl border border-surface-border bg-card p-5"
+      className={surfaceVariants({ className: "flex flex-col gap-4 p-5" })}
       data-testid="subscription-token-usage-skeleton"
     >
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
@@ -283,7 +283,7 @@ function SubscriptionTokenUsageSkeleton() {
         </div>
       </div>
       <Skeleton className="h-52 w-full" />
-      <div className="flex flex-wrap gap-3 border-t border-border/50 pt-3">
+      <div className="flex flex-wrap gap-3 border-t border-t-divider pt-4">
         <Skeleton className="h-4 w-28 rounded" />
         <Skeleton className="h-4 w-32 rounded" />
         <Skeleton className="h-4 w-24 rounded" />
@@ -592,7 +592,7 @@ function SubscriptionTokenModelList({
   const { t } = useTranslation();
   return (
     <ul
-      className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-border/50 pt-3 sm:grid-cols-2"
+      className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-t-divider pt-4 sm:grid-cols-2"
       data-testid="subscription-token-model-list"
     >
       {series.map(({ model, color }) => {
@@ -612,7 +612,7 @@ function SubscriptionTokenModelList({
                 {model.label}
               </span>
             </span>
-            <span className="flex shrink-0 items-baseline gap-1.5 font-mono text-muted-foreground tabular-nums">
+            <span className="flex shrink-0 items-baseline gap-1.5 text-muted-foreground tabular-nums">
               <span>
                 {t(
                   ($) => {
@@ -670,14 +670,14 @@ function SubscriptionTokenUsageHeader({
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="flex flex-col gap-1">
-        <p className="text-xs font-medium text-muted-foreground">
+        <p className="text-sm font-medium text-foreground">
           {t(($) => {
             return $.usage.subscriptionTokens.title;
           })}
         </p>
         <p className="flex items-baseline gap-1.5">
           <span
-            className="font-mono text-2xl font-semibold tracking-tight text-foreground tabular-nums"
+            className="text-xl font-semibold tracking-tight text-foreground tabular-nums"
             data-testid="subscription-token-total"
           >
             {formatTokenCount(
@@ -692,7 +692,7 @@ function SubscriptionTokenUsageHeader({
             })}
           </span>
         </p>
-        <p className="font-mono text-xs text-muted-foreground tabular-nums">
+        <p className="text-[13px] text-muted-foreground tabular-nums">
           {t(
             ($) => {
               return $.usage.subscriptionTokens.breakdownShort;
@@ -715,18 +715,18 @@ function SubscriptionTokenUsageHeader({
       </div>
 
       <div className="flex flex-col gap-1 sm:items-end sm:text-right">
-        <p className="text-xs font-medium text-muted-foreground">
+        <p className="text-sm font-medium text-foreground">
           {t(($) => {
             return $.usage.subscriptionTokens.cacheHitRateTitle;
           })}
         </p>
         <p
-          className="font-mono text-2xl font-semibold tracking-tight text-foreground tabular-nums"
+          className="text-xl font-semibold tracking-tight text-foreground tabular-nums"
           data-testid="subscription-token-cache-hit-rate"
         >
           {formatCacheHitRate(cacheHitRate, percentFormat)}
         </p>
-        <p className="font-mono text-xs text-muted-foreground tabular-nums">
+        <p className="text-[13px] text-muted-foreground tabular-nums">
           {t(
             ($) => {
               return $.usage.subscriptionTokens.cacheHitRateSummary;
@@ -779,7 +779,7 @@ function SubscriptionTokenUsageCard({
 
   return (
     <section
-      className="flex flex-col gap-4 rounded-xl border border-surface-border bg-card p-5"
+      className={surfaceVariants({ className: "flex flex-col gap-4 p-5" })}
       data-testid="subscription-token-usage-card"
     >
       <SubscriptionTokenUsageHeader
@@ -790,7 +790,7 @@ function SubscriptionTokenUsageCard({
       />
       {series.length === 0 ? (
         <div
-          className="flex h-36 items-center justify-center rounded-lg border border-dashed border-border/70 px-4 text-center text-sm text-muted-foreground"
+          className="flex h-36 items-center justify-center px-4 text-center text-sm text-muted-foreground"
           data-testid="subscription-token-usage-empty"
         >
           {emptyMessage}
@@ -831,7 +831,7 @@ export function SubscriptionTokenUsage({
   if (loadable.state === "hasError") {
     return (
       <section
-        className="rounded-xl border border-surface-border bg-card px-5 py-4"
+        className={surfaceVariants({ className: "px-5 py-5" })}
         data-testid="subscription-token-usage-error"
       >
         <p className="text-sm text-muted-foreground" role="alert">

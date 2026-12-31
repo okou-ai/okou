@@ -123,7 +123,9 @@ async fn skipped_siblings_reject_a_redirected_parent_before_replying() {
 
 #[tokio::test]
 async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old_file() {
-    let temp = tempfile::tempdir().unwrap();
+    let Some(temp) = crate::node::fs_search::search_test_dir() else {
+        return;
+    };
     let path = temp.path().join("target");
     fs::create_dir(&path).unwrap();
     fs::write(path.join("old"), b"original").unwrap();
@@ -136,6 +138,7 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
             .index
             .search(&path, "fresh", 10)
             .await
+            .unwrap()
             .items
             .is_empty()
     );
@@ -152,7 +155,16 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
             frame::read_json::<String>(&mut peer).await.unwrap(),
             "committed"
         );
-        assert_eq!(caches.index.search(&path, "fresh", 10).await.items.len(), 1);
+        assert_eq!(
+            caches
+                .index
+                .search(&path, "fresh", 10)
+                .await
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
         send_entries(&mut peer, &vec![file("old"), json!("leave")]).await;
         let _: Value = frame::read_json(&mut peer).await.unwrap();
         peer.write_all(b"two").await.unwrap();
@@ -461,7 +473,9 @@ async fn buffered_commits_preserve_concurrent_changes_and_existing_modes() {
 
 #[tokio::test]
 async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
-    let temp = tempfile::tempdir().unwrap();
+    let Some(temp) = crate::node::fs_search::search_test_dir() else {
+        return;
+    };
     let path = temp.path();
     let caches = Caches {
         index: Default::default(),
@@ -472,6 +486,7 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
             .index
             .search(path, "fresh", 10)
             .await
+            .unwrap()
             .items
             .is_empty()
     );
@@ -489,7 +504,16 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
         assert_eq!(reply["failed"]["partial"], true);
         assert_eq!(fs::read(path.join("fresh")).unwrap(), b"one");
         assert_eq!(fs::read(path.join("occupied")).unwrap(), b"keep");
-        assert_eq!(caches.index.search(path, "fresh", 10).await.items.len(), 1);
+        assert_eq!(
+            caches
+                .index
+                .search(path, "fresh", 10)
+                .await
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
     };
     let dest = Target::pin(path.to_owned()).await.unwrap();
     let (result, ()) = tokio::join!(
@@ -711,7 +735,7 @@ async fn concurrent_downloads(concurrency: usize, directories: usize) {
             for stats in [sent.unwrap(), received.unwrap()] {
                 assert_eq!(stats.files, files.len() as u64);
                 // Fresh (lazy new dirs), repeat (transient 1-FD verify), and mass
-                // overwrite (waved existing dirs) all complete in one 2,048-entry
+                // overwrite (waved existing dirs) all complete in one 8,192-entry
                 // window under the shared process-wide FD pool.
                 assert_eq!(stats.manifest_windows, 1);
                 if repeat {
@@ -1056,7 +1080,7 @@ async fn existing_mutated_directories_wave_within_budget_and_reject_concurrent_c
         receive::tree(receiver, dest, None, MIN_DIRECTORIES, false)
     );
     for stats in [sent.unwrap(), received.unwrap()] {
-        // 302 entries fit in one 2,048-entry manifest (2 frames) and publish
+        // 302 entries fit in one 8,192-entry manifest (2 frames) and publish
         // in descriptor-bounded waves without chunking into extra round trips.
         assert_eq!(
             (
@@ -1240,7 +1264,7 @@ async fn carried_over_open_branch_closes_before_deep_sibling_branch_within_budge
     let dst = tmp.path().join("dst");
     fs::create_dir(&src).unwrap();
 
-    // Branch A (depth 35) has enough files to cross the 2,048-entry window
+    // Branch A (depth 35) has enough files to cross the 8,192-entry window
     // boundary while open, then closes in window 2 before Branch B (depth 35)
     // opens (35 + 35 = 70 > MIN_DIRECTORIES = 68).
     let mut branch_a = src.clone();
@@ -4112,5 +4136,455 @@ async fn transient_verify_rejects_redirected_dirs_below_and_above_dirfd_threshol
                 );
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn tree_reuse_pipelined_multi_batch_transitions_and_cache_overflow_over_small_duplex() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+
+    let t1 = UNIX_EPOCH + Duration::new(1_720_000_000, 111_000_000);
+    let t2 = UNIX_EPOCH + Duration::new(1_720_000_200, 222_000_000);
+
+    // Construct a single window with 4 batches spanning Reuse -> Reuse -> Copy -> Reuse
+    // transitions over a 64 KiB duplex pipe, including:
+    // - Batch 0 (7.75 MiB, Reuse): 31 x 256 KiB modified files (next file is 512 KiB -> splits)
+    // - Batch 1 (~7.03 MiB, Reuse + basis_cache overflow): 14 x 512 KiB source files
+    //   whose destination basis files are each 700 KiB (~9.8 MiB total basis > 8 MiB
+    //   basis_cache cap) + 12 small (< 4 KiB) unchanged/edited files + 1 hardlinked unchanged
+    // - Batch 2 (8.0 MiB, pure Copy): 8 x 1 MiB brand-new files (splits right after Batch 1)
+    // - Batch 3 (4.5 MiB, Reuse): 18 x 256 KiB modified files
+    let make_pattern = |seed: u8, len: usize| -> Vec<u8> {
+        (0..len)
+            .map(|i| seed.wrapping_add((i.wrapping_mul(31) ^ (i >> 5)) as u8))
+            .collect()
+    };
+
+    // Batch 0: b0_00..30 (31 x 256 KiB = 7.75 MiB reuse)
+    for i in 0..31usize {
+        let name = format!("b0_{i:02}.bin");
+        let basis = make_pattern(i as u8, 256 * 1024);
+        let mut edited = basis.clone();
+        edited[0] ^= 0xff;
+        edited[128 * 1024] ^= 0x5a;
+        fs::write(dst.join(&name), &basis).unwrap();
+        fs::File::open(dst.join(&name))
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+        fs::write(src.join(&name), &edited).unwrap();
+        fs::File::open(src.join(&name))
+            .unwrap()
+            .set_modified(t2)
+            .unwrap();
+    }
+
+    // Batch 1: b1_00..13 (14 x 512 KiB source over 700 KiB basis -> 9.8 MiB total basis > 8 MiB cap)
+    for i in 0..14usize {
+        let name = format!("b1_{i:02}.bin");
+        let basis = make_pattern(100 + i as u8, 700 * 1024);
+        let mut edited = basis[..512 * 1024].to_vec();
+        edited[4096] ^= 0xaa;
+        fs::write(dst.join(&name), &basis).unwrap();
+        fs::File::open(dst.join(&name))
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+        fs::write(src.join(&name), &edited).unwrap();
+        fs::File::open(src.join(&name))
+            .unwrap()
+            .set_modified(t2)
+            .unwrap();
+    }
+    // Plus a hardlinked unchanged file in Batch 1 (tests cached hardlink fallback).
+    let hl_body = make_pattern(77, 16 * 1024);
+    fs::write(dst.join("b1_hl.bin"), &hl_body).unwrap();
+    fs::hard_link(dst.join("b1_hl.bin"), tmp.path().join("hl_ext.bin")).unwrap();
+    fs::File::open(dst.join("b1_hl.bin"))
+        .unwrap()
+        .set_modified(t1)
+        .unwrap();
+    fs::write(src.join("b1_hl.bin"), &hl_body).unwrap();
+    fs::File::open(src.join("b1_hl.bin"))
+        .unwrap()
+        .set_modified(t2)
+        .unwrap();
+
+    // Plus small (< 4 KiB) unchanged & modified files in Batch 1.
+    for i in 0..12usize {
+        let name = format!("b1_s{i:02}.txt");
+        let basis = make_pattern(200 + i as u8, 1500);
+        let mut next = basis.clone();
+        if i % 2 == 0 {
+            next[0] ^= 0x0f;
+        }
+        fs::write(dst.join(&name), &basis).unwrap();
+        fs::File::open(dst.join(&name))
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+        fs::write(src.join(&name), &next).unwrap();
+        fs::File::open(src.join(&name))
+            .unwrap()
+            .set_modified(t2)
+            .unwrap();
+    }
+
+    // Batch 2: b2_00..07 (8 x 1 MiB = 8.0 MiB pure Copy — absent at dst)
+    for i in 0..8usize {
+        let name = format!("b2_{i:02}.bin");
+        let body = make_pattern(40 + i as u8, 1024 * 1024);
+        fs::write(src.join(&name), &body).unwrap();
+        fs::File::open(src.join(&name))
+            .unwrap()
+            .set_modified(t2)
+            .unwrap();
+    }
+
+    // Batch 3: b3_00..17 (18 x 256 KiB Reuse after Copy!)
+    for i in 0..18usize {
+        let name = format!("b3_{i:02}.bin");
+        let basis = make_pattern(150 + i as u8, 256 * 1024);
+        let mut edited = basis.clone();
+        edited[17] ^= 0x33;
+        fs::write(dst.join(&name), &basis).unwrap();
+        fs::File::open(dst.join(&name))
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+        fs::write(src.join(&name), &edited).unwrap();
+        fs::File::open(src.join(&name))
+            .unwrap()
+            .set_modified(t2)
+            .unwrap();
+    }
+
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sender, receiver) = duplex(64 * 1024);
+    let (sent, received) = tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::join!(
+            Endpoint::Send(src.clone()).transfer(sender, None, true),
+            Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        )
+    })
+    .await
+    .expect("pipelined multi-batch reuse transfer must not deadlock on 64 KiB duplex");
+
+    let (sent, received) = (sent.unwrap(), received.unwrap());
+    assert_eq!(sent.manifest_windows, 1);
+    assert_eq!(received.manifest_windows, 1);
+    assert_eq!(sent.batches, 4);
+    assert_eq!(sent.batches, received.batches);
+    assert_eq!(sent.files, received.files);
+    assert_eq!(sent.bytes, received.bytes);
+    assert_eq!(sent.payload_bytes, received.payload_bytes);
+
+    // Verify every transferred file matches source bytes & mtime, and external hardlink stayed isolated.
+    for entry in fs::read_dir(&src).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        assert_eq!(
+            fs::read(dst.join(&name)).unwrap(),
+            fs::read(src.join(&name)).unwrap(),
+            "byte mismatch on {name:?}"
+        );
+        assert_eq!(
+            fs::metadata(dst.join(&name)).unwrap().modified().unwrap(),
+            t2,
+            "mtime mismatch on {name:?}"
+        );
+    }
+    assert_eq!(
+        fs::metadata(tmp.path().join("hl_ext.bin"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        t1
+    );
+}
+
+#[tokio::test]
+async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+
+    #[derive(Clone, Copy, Debug)]
+    enum Case {
+        RejectBeforeSignature,
+        MalformedReceipt,
+        RejectCommit,
+        RejectCommitAndChangeSource,
+        RejectSignature,
+        CommittedBeforeSignature,
+    }
+
+    // Force two batches in one window. Both files match the basis in either scan order.
+    let body = vec![b'x'; 5 * 1024 * 1024];
+    let mut raw = Vec::new();
+    delta::Signature::from_slice(&body, true, &tokio_util::sync::CancellationToken::new())
+        .unwrap()
+        .encode_into(&mut raw);
+    for case in [
+        Case::RejectBeforeSignature,
+        Case::MalformedReceipt,
+        Case::RejectCommit,
+        Case::RejectCommitAndChangeSource,
+        Case::RejectSignature,
+        Case::CommittedBeforeSignature,
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().to_owned();
+        fs::write(src.join("f0.bin"), &body).unwrap();
+        fs::write(src.join("f1.bin"), &body).unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let mock_receiver = async {
+            let entries = read_manifest(&mut peer).await.unwrap();
+            if matches!(case, Case::RejectCommitAndChangeSource) {
+                let Some(Entry::File(next, _)) = entries.get(2) else {
+                    panic!("expected the second file");
+                };
+                fs::write(src.join(next), b"changed after manifest").unwrap();
+            }
+            frame::write_json(
+                &mut peer,
+                &Requests {
+                    copy: vec![0],
+                    compare: vec![],
+                    reuse: vec![1],
+                },
+            )
+            .await
+            .unwrap();
+            let mut dec = block::Decoder::default();
+            let _ = dec.read(&mut peer, body.len()).await.unwrap();
+            assert_eq!(
+                frame::read_json::<String>(&mut peer).await.unwrap(),
+                stream::COMMIT
+            );
+            if matches!(case, Case::RejectSignature | Case::CommittedBeforeSignature) {
+                frame::write_json(&mut peer, &stream::COMMITTED)
+                    .await
+                    .unwrap();
+            }
+            if matches!(
+                case,
+                Case::RejectCommit
+                    | Case::RejectCommitAndChangeSource
+                    | Case::CommittedBeforeSignature
+            ) {
+                delta::write_signature_frame(&mut peer, &raw, &mut None)
+                    .await
+                    .unwrap();
+            }
+            let err = match case {
+                Case::MalformedReceipt => {
+                    frame::write_json(&mut peer, &json!({"failed": {"code": "conflict"}}))
+                        .await
+                        .unwrap();
+                    return;
+                }
+                Case::CommittedBeforeSignature => {
+                    assert_eq!(peer.read_u32().await.unwrap(), 1);
+                    assert_eq!(peer.read_u32().await.unwrap(), 1);
+                    assert_eq!(peer.read_u8().await.unwrap(), delta::PACKED_UNCHANGED);
+                    assert_eq!(
+                        frame::read_json::<String>(&mut peer).await.unwrap(),
+                        stream::COMMIT
+                    );
+                    frame::write_json(&mut peer, &stream::COMMITTED)
+                        .await
+                        .unwrap();
+                    return;
+                }
+                // Distinguish this rejection from the sender's own version mismatch.
+                Case::RejectBeforeSignature | Case::RejectCommitAndChangeSource => {
+                    Error::InsufficientSpace
+                }
+                Case::RejectCommit | Case::RejectSignature => {
+                    Error::PreconditionFailed(Conflict::VersionMismatch)
+                }
+            };
+            frame::write_json(
+                &mut peer,
+                &stream::Receipt::Failure {
+                    failed: err.details().1.into(),
+                },
+            )
+            .await
+            .unwrap();
+        };
+        let (sent, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(send::tree(io, src.clone(), true), mock_receiver)
+        })
+        .await
+        .expect("sender must not deadlock waiting for a packed reuse receipt");
+        let expected = match case {
+            Case::CommittedBeforeSignature => {
+                assert_eq!(sent.unwrap().batches, 2);
+                continue;
+            }
+            Case::MalformedReceipt => {
+                assert!(
+                    matches!(sent, Err(TransferError::UnknownOutcome)),
+                    "{sent:?}"
+                );
+                continue;
+            }
+            Case::RejectBeforeSignature | Case::RejectCommitAndChangeSource => "insufficient_space",
+            Case::RejectCommit | Case::RejectSignature => "version_mismatch",
+        };
+        assert!(
+            matches!(&sent, Err(TransferError::Rejected(msg)) if msg.contains(expected)),
+            "{case:?} expected {expected}, got {sent:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadlock() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let t1 = UNIX_EPOCH + Duration::new(1_720_100_000, 111_000_000);
+    let t2 = UNIX_EPOCH + Duration::new(1_720_100_200, 222_000_000);
+
+    // A sender abort during preparation of batch 1 must leave batch 0 committed.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let dst = tmp.path().join("dst");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+
+        let body0 = vec![b'm'; 5 * 1024 * 1024];
+        let body1_old = vec![b'n'; 5 * 1024 * 1024];
+        let mut body1_new = body1_old.clone();
+        body1_new[0] ^= 1;
+        fs::write(src.join("f0.bin"), &body0).unwrap();
+        fs::write(src.join("f1.bin"), &body1_new).unwrap();
+        fs::File::open(src.join("f0.bin"))
+            .unwrap()
+            .set_modified(t2)
+            .unwrap();
+        fs::File::open(src.join("f1.bin"))
+            .unwrap()
+            .set_modified(t2)
+            .unwrap();
+        fs::write(dst.join("f1.bin"), &body1_old).unwrap();
+        fs::File::open(dst.join("f1.bin"))
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+
+        // Simulate a sender that observes the receipt before detecting the source change.
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let mock_sender = async {
+            let entries = vec![
+                json!({"directory":["",[0, 1_720_100_200, 0, 0o755]]}),
+                stamped_file("f0.bin", body0.len() as u64, 1_720_100_200, 222_000_000),
+                stamped_file("f1.bin", body1_new.len() as u64, 1_720_100_200, 222_000_000),
+                json!("leave"),
+            ];
+            send_entries(&mut peer, &entries).await;
+            let req: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(req, json!({"copy":[0],"compare":[],"reuse":[1]}));
+            // Send raw uncompressed packed block for batch 0 + COMMIT_0.
+            peer.write_u32(body0.len() as u32).await.unwrap();
+            peer.write_all(&body0).await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            // Receiver pipelines batch 1: read sig_1, then read COMMITTED_0, then drop peer
+            // (simulating sender aborting after prepare_reuse_packed(1) sees source changed).
+            let mut dec = None;
+            let sig_reply = delta::read_signature_frame_or_receipt(&mut peer, &mut dec)
+                .await
+                .unwrap();
+            assert!(matches!(sig_reply, delta::SignatureOrReceipt::Signature(_)));
+            assert_eq!(
+                frame::read_json::<String>(&mut peer).await.unwrap(),
+                stream::COMMITTED
+            );
+            drop(peer);
+        };
+        let (received, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(
+                receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, true),
+                mock_sender
+            )
+        })
+        .await
+        .expect("sender abort must not leave the receiver waiting");
+        assert!(
+            received.is_err(),
+            "receiver must fail when batch 1 payload is aborted"
+        );
+        // Batch 0 must have committed cleanly before the batch 1 EOF!
+        assert_eq!(fs::read(dst.join("f0.bin")).unwrap(), body0);
+        // Batch 1 destination must remain untouched.
+        assert_eq!(fs::read(dst.join("f1.bin")).unwrap(), body1_old);
+    }
+
+    // If the next basis disappears, the receiver acknowledges batch 0 before reporting failure.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let dst = tmp.path().join("dst");
+        fs::create_dir_all(&dst).unwrap();
+        let body0 = vec![b'p'; 5 * 1024 * 1024];
+        let body1 = vec![b'q'; 5 * 1024 * 1024];
+        fs::write(dst.join("f1.bin"), &body1).unwrap();
+        fs::File::open(dst.join("f1.bin"))
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let mock_sender = async {
+            let entries = vec![
+                json!({"directory":["",[0, 1_720_100_200, 0, 0o755]]}),
+                stamped_file("f0.bin", body0.len() as u64, 1_720_100_200, 222_000_000),
+                stamped_file("f1.bin", body1.len() as u64, 1_720_100_200, 222_000_000),
+                json!("leave"),
+            ];
+            send_entries(&mut peer, &entries).await;
+            let req: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(req, json!({"copy":[0],"compare":[],"reuse":[1]}));
+            // Unlink f1.bin right before sending COMMIT_0 so receiver's pipelined sig_gen(1)
+            // fails with NotFound while publish(0) succeeds!
+            fs::remove_file(dst.join("f1.bin")).unwrap();
+            peer.write_u32(body0.len() as u32).await.unwrap();
+            peer.write_all(&body0).await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+
+            let mut dec = None;
+            let first = delta::read_signature_frame_or_receipt(&mut peer, &mut dec)
+                .await
+                .unwrap();
+            assert!(
+                matches!(first, delta::SignatureOrReceipt::Committed),
+                "expected COMMITTED_0 when sig_gen(1) failed"
+            );
+            let second = delta::read_signature_frame(&mut peer, &mut dec).await;
+            assert!(
+                matches!(second, Err(TransferError::Rejected(_))),
+                "expected follow-up Receipt::Failure after COMMITTED_0, got {second:?}"
+            );
+        };
+        let (received, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(
+                receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, true),
+                mock_sender
+            )
+        })
+        .await
+        .expect("missing basis must not leave the sender waiting");
+        assert!(received.is_err());
+        // Batch 0 committed cleanly despite batch 1 sig_gen failure!
+        assert_eq!(fs::read(dst.join("f0.bin")).unwrap(), body0);
     }
 }

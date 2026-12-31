@@ -1,6 +1,7 @@
 import {
   localConnectorAccounts$,
   localAccountPolicies,
+  catchUpConnectorDirectory$,
 } from "../../connector-directory.ts";
 import { i18n } from "../../../i18n/index.ts";
 import { reverify$ } from "../../reverification.ts";
@@ -188,9 +189,7 @@ export async function readConnectorOAuthCompletion(
   return result.body.connectionId;
 }
 
-export const settingsConnectorAccounts = createConnectorAccountListSignals({
-  includeBuiltinScopeMismatch: true,
-});
+export const settingsConnectorAccounts = createConnectorAccountListSignals();
 
 export function createConnectorAccountAccessSettingsSignals(
   target: ConnectorAccountTarget,
@@ -300,6 +299,10 @@ export const renameConnectorAccount$ = command(
     );
     signal.throwIfAborted();
     set(invalidateConnectorAccountProjection$, args.target);
+    if (args.target.kind === "builtin") {
+      await set(catchUpConnectorDirectory$);
+      signal.throwIfAborted();
+    }
     set(settingsConnectorAccounts.reload$, signal);
   },
 );

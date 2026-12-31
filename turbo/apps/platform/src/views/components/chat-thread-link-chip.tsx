@@ -1,8 +1,10 @@
 import { MessageCircle } from "lucide-react";
+import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { inlineReferenceVariants } from "@okouai/ui";
 
 import type { ChatThreadLink } from "../../lib/chat-thread-link.ts";
+import { prepareChatLink$ } from "../../signals/chat-page/chat-list-navigation.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
 
@@ -44,11 +46,15 @@ export function ChatThreadLinkChip({
   readonly insideMarkdown?: boolean;
 }) {
   const { t } = useTranslation();
+  const prepareChatLink = useSet(prepareChatLink$);
   return (
     <span className={STRUCTURED_INLINE_REFERENCE_CONTAINER_CLASS}>
       <Link
         pathname={ROUTES.chat}
         options={{ pathParams: { threadId }, searchParams, hash }}
+        beforeNavigate={() => {
+          prepareChatLink(threadId);
+        }}
         aria-label={t(
           ($) => {
             return $.chat.thread.openNamedChat;

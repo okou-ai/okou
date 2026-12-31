@@ -1,4 +1,4 @@
-export const INTEGRATION_DM_SESSION_PREFIX = "direct-message:";
+const INTEGRATION_DM_SESSION_PREFIX = "direct-message:";
 
 /**
  * Route key for the main direct-message conversation. Each integration

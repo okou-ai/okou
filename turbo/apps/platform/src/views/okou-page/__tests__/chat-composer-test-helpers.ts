@@ -3,10 +3,6 @@ import {
   billingStatusContract,
   type BillingStatusResponse,
 } from "@okouai/api-contracts/contracts/billing";
-import {
-  chatThreadEventsContract,
-  chatThreadsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
 
 import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import { waitFor } from "@testing-library/react";
@@ -14,22 +10,11 @@ import { expect } from "vitest";
 import { queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { billingPlanCapabilities } from "../../../mocks/handlers/api-billing.ts";
 
-import {
-  chatEventRowsResponse,
-  mockChatThreadSnapshotResponse,
-  type TestContext,
-} from "../../../signals/__tests__/test-helpers.ts";
-import {
-  mockChatEventRows,
-  normalizeMockChatEvents,
-  type MockChatEventInput,
-} from "./chat-event-test-helpers.ts";
-import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 
 export const THREAD_ID = "b1000000-0000-4000-a000-000000000101";
 
-export const CLAUDE_SUBSCRIPTION_PROVIDER_ID =
-  "00000000-0000-4000-a000-000000000002";
+const CLAUDE_SUBSCRIPTION_PROVIDER_ID = "00000000-0000-4000-a000-000000000002";
 
 function billingStatus(
   tier: string,
@@ -196,83 +181,8 @@ export function createChatComposerHelpers(context: TestContext) {
     });
   }
 
-  function mockThread(options?: {
-    selectedModel?: string | null;
-    activeRunIds?: string[];
-    messages?: MockChatEventInput[];
-  }): void {
-    context.mocks.api(chatThreadsContract.snapshot, ({ respond }) => {
-      return respond(
-        200,
-        mockChatThreadSnapshotResponse(context, {
-          chatThreads: [
-            {
-              id: THREAD_ID,
-
-              title: "My thread",
-              sortAt: "2026-03-10T00:00:00Z",
-              createdAt: "2026-03-10T00:00:00Z",
-              updatedAt: "2026-03-10T00:00:00Z",
-              pinnedAt: null,
-              archived: false,
-              renamedAt: null,
-              selectedModel: options?.selectedModel ?? null,
-              serviceTier: null,
-              computerUseHostId: null,
-            },
-          ],
-          latestEventId: null,
-          latestSeqId: null,
-        }),
-      );
-    });
-    context.mocks.api(chatThreadsContract.events, ({ respond }) => {
-      return respond(200, { events: [], hasMore: false });
-    });
-    context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
-      return respond(200, {
-        threads:
-          options?.activeRunIds && options.activeRunIds.length > 0
-            ? { [THREAD_ID]: "active" }
-            : {},
-        unreadAt: {},
-      });
-    });
-    context.mocks.api(chatThreadEventsContract.rows, ({ query, respond }) => {
-      return respond(
-        200,
-        chatEventRowsResponse(
-          mockChatEventRows(
-            normalizeMockChatEvents(options?.messages ?? [], THREAD_ID),
-          ).filter((row) => {
-            return row.seqId > query.sinceSeqId;
-          }),
-          query,
-        ),
-      );
-    });
-  }
-
-  function mockActiveTemplateThread(): void {
-    mockChatLifecycle(context, {
-      threadId: THREAD_ID,
-      chatEvents: [
-        {
-          id: "msg-template-active-user",
-          role: "user",
-          content: "Start an active deck run",
-          runId: "run-template-active",
-          createdAt: "2026-06-09T10:00:00Z",
-        },
-      ],
-      activeRunIds: ["run-template-active"],
-    });
-  }
-
   return {
     mockPersonalModelRoutes,
     mockBillingCapabilities,
-    mockThread,
-    mockActiveTemplateThread,
   };
 }

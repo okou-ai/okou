@@ -5,7 +5,6 @@
     <string name="chat_followup_revoked">Messaggio di seguito ritirato</string>
     <string name="conversation_action_unavailable_title">Azione non disponibile</string>
     <string name="conversation_action_unavailable_description">Questa azione non appartiene a questa chat o non è più valida.</string>
-    <string name="chat_remote_authorization_unavailable">Questo link di accesso remoto non è più valido. Chiedi a Okou di richiedere l’accesso al dispositivo remoto.</string>
     <string name="conversation_action_checking">Verifica della richiesta…</string>
     <string name="conversation_action_cancelled">Richiesta annullata</string>
     <string name="conversation_action_check_failed">Impossibile verificare questa richiesta.</string>

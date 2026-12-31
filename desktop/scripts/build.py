@@ -29,8 +29,8 @@ AGENT_DESKTOP_SHA256 = {
     "x86_64": "4ebddfbb7f0bb46d6ae08a46f30a02a14943cef0a6bbdefcc5aa9508018c59f6",
 }
 AGENT_DESKTOP_BINARIES = ("agent-desktop", "agent-desktop-macos-helper")
-AGENT_TOOL_BINARIES = ("herdr-core", "kantutani")
-AGENT_TOOL_NOTICES = ("LICENSE", "THIRD-PARTY-NOTICES", "kantutani-LICENSE")
+AGENT_TOOL_BINARIES = ("herdr-core",)
+AGENT_TOOL_NOTICES = ("LICENSE", "THIRD-PARTY-NOTICES")
 RIPGREP_VERSION = "14.1.1"
 RIPGREP_ARCHIVE = f"ripgrep-{RIPGREP_VERSION}-aarch64-apple-darwin.tar.gz"
 RIPGREP_URL = (

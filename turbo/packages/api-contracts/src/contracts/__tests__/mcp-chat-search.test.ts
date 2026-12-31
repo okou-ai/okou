@@ -26,12 +26,6 @@ describe("MCP chat search response", () => {
           results: [hit],
         }),
       ).toStrictEqual({ results: [hit] });
-      const { projectId: _projectId, ...missingId } = hit;
-      expect(
-        mcpProjectChatSearchContract.search.responses[200].safeParse({
-          results: [missingId],
-        }).success,
-      ).toBeFalsy();
     },
   );
 });

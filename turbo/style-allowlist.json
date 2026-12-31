@@ -603,6 +603,26 @@
   ],
   "classDependencies": [
     {
+      "file": "apps/platform/src/views/okou-page/agent-launcher.tsx",
+      "token": "ph-no-capture",
+      "count": 1,
+      "kind": "third-party-dom-adapter",
+      "owner": "frontend-platform",
+      "rationale": "PostHog checks this marker to exclude computer names, working folders and session history in the portaled Agent dialog from autocapture.",
+      "upstream": "posthog-js autocapture opt-out",
+      "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
+    },
+    {
+      "file": "apps/platform/src/views/onboarding-sources-first/developer-sessions.tsx",
+      "token": "ph-no-capture",
+      "count": 2,
+      "kind": "third-party-dom-adapter",
+      "owner": "frontend-platform",
+      "rationale": "PostHog checks this marker to exclude computer names, working folders and session history in the onboarding session list and dialog from autocapture.",
+      "upstream": "posthog-js autocapture opt-out",
+      "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
+    },
+    {
       "file": "apps/platform/src/views/okou-page/agent-session-menu.tsx",
       "token": "ph-no-capture",
       "count": 1,
@@ -643,7 +663,7 @@
       "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
     },
     {
-      "file": "apps/platform/src/views/okou-page/local-agent-reference.tsx",
+      "file": "apps/platform/src/views/okou-page/device-reference.tsx",
       "token": "ph-no-capture",
       "count": 1,
       "kind": "third-party-dom-adapter",
@@ -669,16 +689,6 @@
       "kind": "third-party-dom-adapter",
       "owner": "frontend-platform",
       "rationale": "PostHog checks this marker to exclude local Agent search text from autocapture.",
-      "upstream": "posthog-js autocapture opt-out",
-      "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
-    },
-    {
-      "file": "apps/platform/src/views/okou-page/terminal-link.tsx",
-      "token": "ph-no-capture",
-      "count": 1,
-      "kind": "third-party-dom-adapter",
-      "owner": "frontend-platform",
-      "rationale": "PostHog checks this marker to exclude terminal link destinations, including sign-in URLs, from autocapture.",
       "upstream": "posthog-js autocapture opt-out",
       "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
     },

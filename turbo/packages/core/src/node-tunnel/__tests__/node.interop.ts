@@ -21,6 +21,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
 
+import { nodeTunnelFetch } from "../http";
 import { openNodeExec } from "../exec";
 
 const repoRoot = fileURLToPath(new URL("../../../../../../", import.meta.url));
@@ -236,7 +237,7 @@ it("admits concurrent first dials through the relay before the Guest has publish
     .toEqual([relayUrl]);
 });
 
-it("reuses a Guest QUIC network session for a later Sandbox publication", async () => {
+async function sandboxPair() {
   const source = randomUUID();
   const runId = randomUUID();
   await startGuest(source);
@@ -258,19 +259,91 @@ it("reuses a Guest QUIC network session for a later Sandbox publication", async 
   expect(host.state?.relayStatus).toStrictEqual({ connectedIndex: null });
   const target = host.state;
   if (!target) throw new Error("Guest did not publish transport hints");
-  const grant = () => {
+  const grant = (claims: Record<string, unknown>) => {
     return ticket(
       {
         aud: host.threadId,
         runId,
         sub: "org:user",
         eid: target.endpointId,
-        scope: ["svc:network"],
-        operations: ["tcp"],
         exp: Math.floor(Date.now() / 1000) + 55,
+        ...claims,
       },
       host.privateKey,
     );
+  };
+  const dial = async (signed: string, kind: "cli" | "web" = "cli") => {
+    const session = await dialGuestIrohV3(source)({
+      target: {
+        endpointId: target.endpointId,
+        directAddrs: target.directAddrs,
+        relayUrls: [],
+      },
+      ticket: signed,
+      expectedNodeId: host.threadId,
+      client: { ...client, kind },
+      signal: AbortSignal.timeout(10000),
+    });
+    onTestFinished(() => {
+      session.close();
+    });
+    return session;
+  };
+  return { grant, dial, runId, host };
+}
+
+it("keeps direct Sandbox file and command streams scoped to a single operation", async () => {
+  const { grant, dial } = await sandboxPair();
+  const grantFor = (...operations: string[]) => {
+    return grant({ scope: ["svc:control"], operations });
+  };
+  await expect(dial(grantFor("fs", "exec"))).rejects.toThrow();
+  await expect(dial(grantFor("meta"))).rejects.toThrow();
+  await expect(dial(grantFor("fs"), "web")).rejects.toThrow();
+  const files = await dial(grantFor("fs"));
+  expect(files.welcome.fsFeatures).toContain("tree");
+  await expect(files.openStream("svc:exec")).rejects.toMatchObject({
+    code: "policy_denied",
+  });
+  await expect(files.reauth(grantFor("exec"))).rejects.toThrow();
+  const dir = mkdtempSync(join(tmpdir(), "peer-files-"));
+  onTestFinished(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const path = encodeURIComponent(join(dir, "input.txt"));
+  const put = await nodeTunnelFetch(files, "svc:fs", {
+    method: "PUT",
+    path: "/v1/fs/write?path=" + path,
+    body: new TextEncoder().encode("hello"),
+  });
+  expect(put.status).toBe(204);
+  const exec = await dial(grantFor("exec"));
+  await expect(exec.openStream("svc:fs")).rejects.toMatchObject({
+    code: "policy_denied",
+  });
+  const command = await openNodeExec(exec, {
+    script: "cat input.txt && printf ' from sandbox' >> input.txt",
+    cwd: dir,
+  });
+  await command.closeStdin();
+  expect(await readAll(command.stdout)).toBe("hello");
+  expect((await command.exit).code).toBe(0);
+  await files.reauth(grantFor("fs"));
+  const read = await nodeTunnelFetch(files, "svc:fs", {
+    method: "GET",
+    path: "/v1/fs/read?path=" + path,
+  });
+  expect(await read.text()).toBe("hello from sandbox");
+});
+
+it("reuses a Guest QUIC network session for a later Sandbox publication", async () => {
+  const { runId, host, dial, grant: issue } = await sandboxPair();
+  const grant = (directLoopback = false) => {
+    return issue({
+      scope: ["svc:network"],
+      operations: ["tcp"],
+      directLoopback,
+    });
   };
   const listener = async (message: string) => {
     const server = createServer((socket) => {
@@ -301,20 +374,7 @@ it("reuses a Guest QUIC network session for a later Sandbox publication", async 
   const first = await listener("first");
   const second = await listener("second");
   await publish(first);
-  const session = await dialGuestIrohV3(source)({
-    target: {
-      endpointId: target.endpointId,
-      directAddrs: target.directAddrs,
-      relayUrls: [],
-    },
-    ticket: grant(),
-    expectedNodeId: host.threadId,
-    client,
-    signal: AbortSignal.timeout(10000),
-  });
-  onTestFinished(() => {
-    session.close();
-  });
+  const session = await dial(grant());
   const read = async (port: number) => {
     const stream = await session.openStream("tcp://127.0.0.1:" + port);
     await stream.writable.close();
@@ -322,6 +382,14 @@ it("reuses a Guest QUIC network session for a later Sandbox publication", async 
   };
   expect(await read(first)).toBe("first");
   await expect(read(second)).rejects.toThrow();
+  const direct = await dial(grant(true));
+  const stream = await direct.openStream("tcp://127.0.0.1:" + second);
+  await stream.writable.close();
+  expect(await readAll(stream.readable)).toBe("second");
+  await expect(
+    direct.openStream("tcp://localhost:" + second),
+  ).rejects.toMatchObject({ code: "policy_denied" });
+  await expect(session.reauth(grant(true))).rejects.toThrow();
   await publish(second);
   expect(await read(second)).toBe("second");
   await session.reauth(grant());

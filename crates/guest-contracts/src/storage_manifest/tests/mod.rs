@@ -204,15 +204,8 @@ fn manifest_rejects_fields_for_wrong_mount_category() {
 }
 
 #[test]
-fn manifest_rejects_legacy_representations() {
-    for value in [
-        json!({ "storages": [], "artifacts": [] }),
-        json!({ "storages": [] }),
-        json!({ "artifacts": [] }),
-        json!({}),
-    ] {
-        assert!(serde_json::from_value::<Manifest>(value).is_err());
-    }
+fn manifest_requires_storage_mounts() {
+    assert!(serde_json::from_value::<Manifest>(json!({})).is_err());
 }
 
 #[test]

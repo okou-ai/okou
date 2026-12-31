@@ -125,7 +125,7 @@ export async function expectIntegrationInputPreview(
   );
 }
 
-export async function listIntegrationInputFileParts(
+async function listIntegrationInputFileParts(
   context: TestContext,
   actor: ApiTestUser,
 ) {

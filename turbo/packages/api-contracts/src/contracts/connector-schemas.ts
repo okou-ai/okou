@@ -23,10 +23,6 @@ export const connectorResponseConnectionStatusSchema = zEnum([
   "reconnect-required",
 ]);
 
-export type ConnectorResponseConnectionStatus = zInfer<
-  typeof connectorResponseConnectionStatusSchema
->;
-
 export const connectorCredentialReconnectReasonSchema = zEnum([
   "provider_session_expired",
   "authorization_expired_or_revoked",
@@ -43,10 +39,6 @@ export const connectorReconnectReasonSchema = zEnum([
   "configuration_invalid",
   "account_unavailable",
 ]);
-
-export type ConnectorReconnectReason = zInfer<
-  typeof connectorReconnectReasonSchema
->;
 
 export const builtinConnectorResponseSchema = object({
   id: uuid(),
@@ -140,10 +132,6 @@ export const builtinConnectorOauthDeviceAuthSessionPollRequestSchema = object({
   sessionToken: string(),
 });
 
-export type BuiltinConnectorOauthDeviceAuthSessionPollRequest = zInfer<
-  typeof builtinConnectorOauthDeviceAuthSessionPollRequestSchema
->;
-
 export const builtinConnectorOauthDeviceAuthSessionPollResponseSchema =
   discriminatedUnion("status", [
     object({
@@ -192,10 +180,6 @@ export const builtinConnectorExternalCodeSessionCompleteRequestSchema = object({
   sessionToken: string(),
   code: string().trim().min(1).max(4096),
 });
-
-export type BuiltinConnectorExternalCodeSessionCompleteRequest = zInfer<
-  typeof builtinConnectorExternalCodeSessionCompleteRequestSchema
->;
 
 export const builtinConnectorExternalCodeSessionCompleteResponseSchema = object(
   {

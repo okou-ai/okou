@@ -1,7 +1,7 @@
+import { mockAccountDirectory } from "../../../mocks/handlers/connector-sync-fixtures.ts";
 import {
   catalogFixture,
   connectorFixtureAccount,
-  type FixtureAccountOverrides,
   type HttpFixtureOverrides,
   type McpFixtureOverrides,
   httpConnectorFixture,
@@ -149,7 +149,7 @@ export function queryConnectorAction(
   );
 }
 
-export function queryConnectorCard(label: string): HTMLElement | null {
+function queryConnectorCard(label: string): HTMLElement | null {
   const labelElement = screen
     .queryAllByTestId("connector-card-label")
     .find((element) => {
@@ -207,7 +207,9 @@ export function mockSavedConnectorAccounts(
   readAccounts: () =>
     | readonly ConnectorAccountConnection[]
     | Promise<readonly ConnectorAccountConnection[]>,
+  readPolicies?: Parameters<typeof mockAccountDirectory>[2],
 ): void {
+  mockAccountDirectory(context, readAccounts, readPolicies);
   context.mocks.api(connectedConnectorsContract.list, async ({ respond }) => {
     const targets = new Map(
       (await readAccounts()).map((account) => {
@@ -274,22 +276,14 @@ export function publicStatusItem(args: {
   readonly label: string;
   readonly description?: string;
   readonly category?: string;
-  readonly icon?: PublicConnectorCatalogStatusItem["icon"];
   readonly authMethods?: PublicConnectorCatalogStatusItem["authMethods"];
   readonly singleAuthCodeAuthMethodId?: string | null;
-  readonly connectNotice?: PublicConnectorCatalogStatusItem["connectNotice"];
-  readonly account?: FixtureAccountOverrides;
-  readonly permissionSummary?: PublicConnectorCatalogStatusItem["permissionSummary"];
-  readonly popularityRank?: number;
 }): PublicConnectorCatalogStatusItem {
   return catalogFixture({
     slug: args.connectorSlug,
     label: args.label,
-    ...(args.popularityRank === undefined
-      ? {}
-      : { popularityRank: args.popularityRank }),
     description: args.description ?? `${args.label} public description`,
-    icon: args.icon ?? {
+    icon: {
       url: `https://icons.example.test/${args.connectorSlug}.svg`,
       invertInDarkMode: false,
     },
@@ -297,15 +291,14 @@ export function publicStatusItem(args: {
     generation: [],
     tags: [],
     authMethods: args.authMethods ?? [],
-    permissionSummary: args.permissionSummary ?? {
+    permissionSummary: {
       hasPermissions: false,
       permissionCount: 0,
       hasCategories: false,
       hasDefaultPolicyOverrides: false,
     },
     singleAuthCodeAuthMethodId: args.singleAuthCodeAuthMethodId ?? null,
-    connectNotice: args.connectNotice ?? null,
-    account: args.account,
+    connectNotice: null,
   });
 }
 

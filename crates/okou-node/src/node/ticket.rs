@@ -79,6 +79,7 @@ pub struct TicketClaims {
     /// Device control scope, independent of the sandbox endpoint's Run binding.
     pub chrome_run: Option<uuid::Uuid>,
     pub run_id: Option<uuid::Uuid>,
+    pub direct_loopback: bool,
     pub epoch: Option<uuid::Uuid>,
     pub service: Option<Service>,
     pub owner: bool,
@@ -144,6 +145,8 @@ impl TicketError {
 #[derive(Debug, Deserialize)]
 struct Payload {
     chrome_run: Option<uuid::Uuid>,
+    #[serde(default, rename = "directLoopback")]
+    direct_loopback: bool,
     #[serde(rename = "runId")]
     run_id: Option<uuid::Uuid>,
     epoch: Option<uuid::Uuid>,
@@ -280,12 +283,13 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         return Err(TicketError::Invalid);
     }
     // Agent and Context grants bind the publication epoch.
-    // Network grants bind the Run instead and resolve a publisher per stream.
+    // Control and Network bind the Run independently of local publishers.
     if payload.epoch.is_some() != (payload.run_id.is_some() && payload.operations.is_none()) {
         return Err(TicketError::Invalid);
     }
     if payload.run_id.is_some()
         && (payload.owner
+            || payload.chrome_run.is_some()
             || payload.bridge.is_some()
             || payload.access_version.is_some()
             || payload.access_exp.is_some()
@@ -298,10 +302,16 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     let (service, scope) = match (payload.scope.as_slice(), payload.operations) {
         ([name], Some(operations)) if !operations.is_empty() => {
             let group = match name.as_str() {
-                "svc:control" if payload.run_id.is_none() => Service::Control,
+                "svc:control" => Service::Control,
                 "svc:network" if !payload.owner => Service::Network,
                 _ => return Err(TicketError::Invalid),
             };
+            if payload.run_id.is_some()
+                && group == Service::Control
+                && !matches!(operations.as_slice(), [op] if op == "fs" || op == "exec")
+            {
+                return Err(TicketError::Invalid);
+            }
             let mut scopes = Vec::new();
             for operation in operations {
                 let target = group.operation(&operation).ok_or(TicketError::Invalid)?;
@@ -331,7 +341,11 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         }
         _ => return Err(TicketError::Invalid),
     };
+    if payload.direct_loopback && (payload.run_id.is_none() || service != Some(Service::Network)) {
+        return Err(TicketError::Invalid);
+    }
     Ok(TicketClaims {
+        direct_loopback: payload.direct_loopback,
         chrome_run: payload.chrome_run,
         run_id: payload.run_id,
         epoch: payload.epoch,

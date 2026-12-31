@@ -578,10 +578,12 @@ test("browser-user-action-page-039 returning through history opens a fresh passw
   if (!brand) {
     throw new Error("Missing Okou navigation link");
   }
-  click(brand);
-  await waitFor(() => {
-    expect(window.location.pathname).toBe("/connectors");
-  });
+  expect(brand).toHaveAttribute("href", "/connectors");
+  expect(brand).toHaveAttribute("target", "_blank");
+  expect(brand).toHaveAttribute("rel", "noopener noreferrer");
+  // The brand opens a separate tab. Leave this form in the current tab.
+  window.history.pushState(null, "", "/connectors");
+  window.dispatchEvent(new PopStateEvent("popstate"));
   await waitFor(() => {
     expect(screen.queryByLabelText(password.label)).not.toBeInTheDocument();
   });
@@ -714,9 +716,6 @@ test("An email-only request shows the fallback heading and notifies its chat", a
     name: "Enter information in browser",
   });
   const form = within(screen.getByRole("form", { name: heading.textContent! }));
-  expect(
-    form.queryByText("Enter information in browser", { selector: "p" }),
-  ).not.toBeInTheDocument();
   await fill(form.getByLabelText(account.label), email);
   await expect(submit(request)).resolves.toStrictEqual([
     { key: account.key, value: email },

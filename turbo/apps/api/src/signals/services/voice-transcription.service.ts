@@ -15,12 +15,11 @@ import {
 } from "../../lib/error";
 import { now, nowDate } from "../../lib/time";
 import { settle } from "../utils";
-import type { VoiceContentPart } from "../external/voice-completion-types";
 import { writeDb$ } from "../external/db";
 import {
-  generateOpenRouterVoice,
+  transcribeOpenRouterClips,
   OpenRouterVoiceError,
-  VOICE_INPUT_MODEL,
+  type VoiceClipAudio,
 } from "../external/openrouter-voice";
 import { voiceTranscriptionUsage } from "./voice-transcription-usage";
 import {
@@ -115,7 +114,7 @@ const completeVoiceTranscription$ = command(
       typeof voiceTranscriptions.$inferInsert,
       "id" | "userId" | "orgId" | "runId" | "requestHash"
     >,
-    recording: { content: readonly VoiceContentPart[]; seconds: number },
+    recording: { clips: readonly VoiceClipAudio[]; seconds: number },
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
@@ -131,19 +130,10 @@ const completeVoiceTranscription$ = command(
     }
     const limits = transcriptionLimits(recording.seconds);
     const generated = await settle(
-      generateOpenRouterVoice(
+      transcribeOpenRouterClips(
         key,
         {
-          // VOICE_TRANSCRIPTION_MODEL remains the public command and pricing key.
-          model: VOICE_INPUT_MODEL,
-          content: recording.content,
-          systemPrompt:
-            "Faithfully transcribe these audio clips in order in their original languages. Return the speech as text. For silence return an empty transcript.",
-          jsonSchema: {
-            name: "ordered_voice_transcript",
-            properties: { transcript: {} },
-            required: ["transcript"],
-          },
+          clips: recording.clips,
           maxOutputTokens: limits.maxOutputTokens,
           timeoutMs: limits.timeoutMs,
         },
@@ -271,16 +261,13 @@ export const transcribeClips$ = command(
       return notConfigured("Voice transcription pricing is incomplete");
     }
 
-    const content: VoiceContentPart[] = [];
+    const clips: VoiceClipAudio[] = [];
     let seconds = 0;
     for (const clip of resolved.clips) {
       const bytes = await set(loadVoiceClipBytes$, clip, signal);
       seconds += await clipBudgetSeconds(bytes, clip.mimeType);
       signal.throwIfAborted();
-      content.push({
-        type: "audio",
-        audio: { data: bytes.toString("base64"), mimeType: clip.mimeType },
-      });
+      clips.push({ data: bytes.toString("base64"), mimeType: clip.mimeType });
     }
     // Acknowledge only after the receipt. An interrupted provider attempt
     // leaves its claim in place for reconciliation, never automatic replay.
@@ -294,7 +281,7 @@ export const transcribeClips$ = command(
         runId: args.runId,
         requestHash: hash,
       },
-      { content, seconds },
+      { clips, seconds },
       AbortSignal.timeout(TRANSCRIPTION_TIMEOUT_MS),
     );
   },

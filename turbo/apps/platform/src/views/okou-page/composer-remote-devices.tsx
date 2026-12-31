@@ -1,3 +1,4 @@
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { NodeActions } from "./remote-node-actions.tsx";
 import { ServicePermissionButton } from "./remote-service-permissions.tsx";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
@@ -9,7 +10,6 @@ import type {
 import { Button } from "@okouai/ui";
 import { useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { ReactNode } from "react";
-import { now } from "../../lib/time.ts";
 
 import {
   canOpenBrowserPanel,
@@ -21,7 +21,6 @@ import {
   OfflineNode,
   useDeviceRow,
   useDeviceHost,
-  RemoteDevicePolicyControl,
 } from "./remote-device-directory.tsx";
 
 export function NodeShortcut({
@@ -61,7 +60,6 @@ export function NodeShortcut({
         onClick={() => {
           open(threadId, {
             deviceId: device.id,
-            connectionId: paired.id,
             type: "dashboard",
           });
         }}
@@ -103,7 +101,7 @@ export function NodeShortcut({
                   showTooltip
                   onClick={() => {
                     open(threadId, {
-                      connectionId: paired.id,
+                      deviceId: paired.id,
                       type: tab,
                     });
                   }}
@@ -115,10 +113,8 @@ export function NodeShortcut({
           </NodeActions>
         )}
       </div>
-      {device.services ? (
+      {device.services && (
         <ServicePermissionButton device={device} summary={row.summary} />
-      ) : (
-        <RemoteDevicePolicyControl device={device} enabled={row.allowed} />
       )}
     </div>
   );
@@ -127,6 +123,6 @@ export function NodeShortcut({
 export function useComposerDevices() {
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
-  const time = now();
+  const time = useDeviceAccessTime();
   return { load, devices, time };
 }

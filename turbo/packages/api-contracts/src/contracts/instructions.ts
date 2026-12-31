@@ -55,4 +55,3 @@ export const instructionsContract = c.router({
 
 export type InstructionsResponse = zInfer<typeof instructionsResponseSchema>;
 export type InstructionsRequest = zInfer<typeof instructionsRequestSchema>;
-export type InstructionsContract = typeof instructionsContract;

@@ -22,6 +22,7 @@ import type {
   ChatThreadDraft,
   ChatThreadDraftRequest,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { withQuotedMediaDocument } from "../../lib/media-quote.ts";
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
 import { isAwaitingThreadCreation$ } from "./optimistic-chat-events.ts";
 import { deferDraftUntilCreated$ } from "./chat-thread-creation.ts";
@@ -310,7 +311,11 @@ function createDraftReader(
           },
           signal,
         );
-      } else if (previous || get(draft.hasLocalInput$)) {
+      } else if (
+        previous ||
+        get(draft.hasLocalInput$) ||
+        get(draft.quotedMedia$).length
+      ) {
         set(draft.clear$);
       }
     },
@@ -544,6 +549,49 @@ interface DraftSubmission {
   readonly writers: Set<(canSave: boolean) => void>;
 }
 
+const readDraftPayload$ = command(
+  async (
+    { get, set },
+    draft: DraftSignals,
+    signal: AbortSignal,
+  ): Promise<ChatThreadDraftRequest> => {
+    const files = get(draft.attachments$);
+    const uploads = files.map((file) => {
+      return get(file.fileInfo$);
+    });
+    const infos = await Promise.allSettled(uploads);
+    signal.throwIfAborted();
+    // A failed lookup must not overwrite the saved draft with a subset.
+    for (const info of infos) {
+      if (info.status === "rejected") {
+        throw info.reason;
+      }
+    }
+    const attachments = collectSuccessfulAttachmentInfos(files, infos).map(
+      ({ attachment, info }) => {
+        return {
+          ...info,
+          filename: attachment.filename,
+        };
+      },
+    );
+    const payload = buildDraftPersistencePayload({
+      input: get(draft.input$),
+      editorDocument: set(draft.readEditorDocument$),
+      restoredUserMessage: set(draft.peekRestoredUserMessage$),
+      attachments,
+      voiceClipIds: get(draft.voiceClipIds$),
+    });
+    return {
+      draftUserMessage: withQuotedMediaDocument(
+        payload.userMessage,
+        get(draft.quotedMedia$),
+      ),
+      draftAttachments: payload.attachments,
+    };
+  },
+);
+
 /** Each workspace or thread draft owns its own debounce and cancellation state. */
 export function createDraftSync(draft: DraftSignals, threadId: string | null) {
   const sending$ = state<DraftSubmission | null>(null);
@@ -591,37 +639,8 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
         body = { draftUserMessage: null, draftAttachments: null };
       } else {
         signal.throwIfAborted();
-        const files = get(draft.attachments$);
-        const uploads = files.map((file) => {
-          return get(file.fileInfo$);
-        });
-        const infos = await Promise.allSettled(uploads);
+        body = await set(readDraftPayload$, draft, signal);
         signal.throwIfAborted();
-        // A failed lookup must not overwrite the saved draft with a subset.
-        for (const info of infos) {
-          if (info.status === "rejected") {
-            throw info.reason;
-          }
-        }
-        const attachments = collectSuccessfulAttachmentInfos(files, infos).map(
-          ({ attachment, info }) => {
-            return {
-              ...info,
-              filename: attachment.filename,
-            };
-          },
-        );
-        const payload = buildDraftPersistencePayload({
-          input: get(draft.input$),
-          editorDocument: set(draft.readEditorDocument$),
-          restoredUserMessage: set(draft.peekRestoredUserMessage$),
-          attachments,
-          voiceClipIds: get(draft.voiceClipIds$),
-        });
-        body = {
-          draftUserMessage: payload.userMessage,
-          draftAttachments: payload.attachments,
-        };
       }
 
       const fetchOptions = { signal };

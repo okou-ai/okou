@@ -4,18 +4,18 @@ import SwiftUI
 
 /// Only mounted after the user chooses a folder. An ordinary create never subscribes to devices.
 struct SelectedProjectComputer: View {
-  let connectionID: UUID
+  let deviceID: UUID
   let revoked: () -> Void
   @LoadableValue private var directory: Loadable<ComputerDirectoryRead>
 
-  init(resources: RemoteDeviceResources, connectionID: UUID, revoked: @escaping () -> Void) {
-    self.connectionID = connectionID
+  init(resources: RemoteDeviceResources, deviceID: UUID, revoked: @escaping () -> Void) {
+    self.deviceID = deviceID
     self.revoked = revoked
     _directory = LoadableValue(task: resources.computers, keepLast: true)
   }
 
   private var computer: ChatComputer? {
-    directory.data?.directory.computers.first { $0.connection?.id == connectionID && !$0.isAndroid }
+    directory.data?.directory.computers.first { $0.connection?.id == deviceID && !$0.isAndroid }
   }
 
   private var unavailable: Bool {
@@ -98,7 +98,7 @@ struct ProjectComputerPicker: View {
               Button {
                 choose(
                   ProjectFolderTarget(
-                    connectionID: connection.id, name: computer.device.displayName, path: nil))
+                    deviceID: connection.id, name: computer.device.displayName, path: nil))
               } label: {
                 ComputerLabel(computer: computer, checking: checking, chevron: true)
               }.disabled(!computer.shared && computer.host?.status == "offline")
@@ -135,13 +135,13 @@ struct ProjectFolderBrowser {
     var attempt: Read?
   }
 
-  private let connectionID: UUID
+  private let deviceID: UUID
   private var browse: Read
   private var editor: PathEdit?
   private(set) var listID: UUID?
 
   init(target: ProjectFolderTarget) {
-    connectionID = target.connectionID
+    deviceID = target.deviceID
     browse = .loading(Request(path: target.path), previous: nil)
   }
 
@@ -170,7 +170,7 @@ struct ProjectFolderBrowser {
 
   var selection: ChatProjectFolder? {
     guard case .loaded(let value) = read else { return nil }
-    return ChatProjectFolder(connectionID: connectionID, path: value.path)
+    return ChatProjectFolder(deviceID: deviceID, path: value.path)
   }
 
   var lostAccess: Bool {
@@ -260,7 +260,7 @@ struct ProjectDirectoryPicker: View {
     switch directory {
     case .hasData(let snapshot):
       !snapshot.directory.computers.contains {
-        !$0.isAndroid && $0.connection?.id == target.connectionID
+        !$0.isAndroid && $0.connection?.id == target.deviceID
       }
     case .hasError(let error): accessLost(error)
     case .loading: false
@@ -415,7 +415,7 @@ struct ProjectDirectoryPicker: View {
   private func read(_ current: ProjectFolderBrowser.Request) async {
     let result: Result<ComputerFolderListing, Error>
     do {
-      let value = try await resources.folders(on: target.connectionID, path: current.path)
+      let value = try await resources.folders(on: target.deviceID, path: current.path)
       result = .success(value)
     } catch {
       result = .failure(error)

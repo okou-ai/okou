@@ -1,3 +1,4 @@
+import { actionPath } from "../../../test/fixtures/chat-actions";
 import { commandHelp } from "../../__tests__/helpers/command-help";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +20,7 @@ import { linkCommand } from "../link";
 
 const THREAD_ID = "550e8400-e29b-41d4-a716-446655440001";
 const MAIL_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440002";
+const REVIEW_URL = `https://app.okou.ai${actionPath}`;
 const RUN_GMAIL_CONNECTION_ID = "550e8400-e29b-41d4-a716-446655440003";
 
 describe("okou mail", () => {
@@ -114,13 +116,30 @@ describe("okou mail", () => {
     expect(link).toContain("okou mail batch-send --help");
   });
 
+  it.each(["0", "1"])(
+    "guides each review to the command's own URL (MCP only: %s)",
+    (mode) => {
+      vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", mode);
+      const help = commandHelp(mailCommand);
+      expect(help).toContain("For each review");
+      const link = commandHelp(mailCommand, "link");
+      expect(link).toContain("same draft ID in the original chat");
+      const batch = commandHelp(mailCommand, "batch-send");
+      expect(batch).toContain("okou mail batch-send with all draft IDs");
+      for (const text of [help, link, batch]) {
+        expect(text).toContain(
+          "the exact /actions/ URL printed by the command on its own line",
+        );
+      }
+    },
+  );
+
   it("routes web mail through review and provider verification", () => {
     vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "");
     const help = commandHelp(mailCommand);
     expect(help).toContain("Check okou mail list if unclear");
     expect(help).toContain("Web email is draft-only");
     expect(help).toContain("okou mail link --help");
-    expect(help).toContain("reuse its review link");
     expect(help).toMatch(/^\s+batch-send\b/mu);
     expect(help).toContain("okou mail batch-send --help");
     const link = commandHelp(mailCommand, "link");
@@ -325,7 +344,7 @@ describe("okou mail", () => {
           return HttpResponse.json(
             {
               mailDraftId: MAIL_DRAFT_ID,
-              mailDraftUrl: `https://app.okou.ai/actions/${MAIL_DRAFT_ID}`,
+              mailDraftUrl: REVIEW_URL,
             },
             { status: 200 },
           );
@@ -337,7 +356,7 @@ describe("okou mail", () => {
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain(
-      `Example reply:\n\nYour email draft is ready to review and send.\n\nhttps://app.okou.ai/actions/${MAIL_DRAFT_ID}`,
+      `Example reply:\n\nYour email draft is ready to review and send.\n\n${REVIEW_URL}`,
     );
     expect(output).toContain(
       "without rewriting, shortening, reconstructing, or omitting any query parameters",
@@ -346,7 +365,6 @@ describe("okou mail", () => {
   });
 
   it("binds a Gmail draft to the specified MCP connection and prints the returned review link", async () => {
-    const mailDraftUrl = `https://app.okou.ai/actions/${MAIL_DRAFT_ID}`;
     server.use(
       http.post(
         "http://localhost:3000/api/mail/drafts/link",
@@ -359,7 +377,7 @@ describe("okou mail", () => {
           });
           return HttpResponse.json({
             mailDraftId: MAIL_DRAFT_ID,
-            mailDraftUrl,
+            mailDraftUrl: REVIEW_URL,
           });
         },
       ),
@@ -373,7 +391,7 @@ describe("okou mail", () => {
       RUN_GMAIL_CONNECTION_ID,
     ]);
     expect(mockConsoleLog).toHaveBeenCalledWith(
-      expect.stringContaining(mailDraftUrl),
+      expect.stringContaining(REVIEW_URL),
     );
   });
 
@@ -389,7 +407,7 @@ describe("okou mail", () => {
           });
           return HttpResponse.json({
             mailDraftId: MAIL_DRAFT_ID,
-            mailDraftUrl: `https://app.okou.ai/actions/${MAIL_DRAFT_ID}`,
+            mailDraftUrl: REVIEW_URL,
           });
         },
       ),
@@ -403,7 +421,7 @@ describe("okou mail", () => {
       "outlook",
     ]);
     expect(mockConsoleLog).toHaveBeenCalledWith(
-      expect.stringContaining(`https://app.okou.ai/actions/${MAIL_DRAFT_ID}`),
+      expect.stringContaining(REVIEW_URL),
     );
   });
 
@@ -418,7 +436,7 @@ describe("okou mail", () => {
           return HttpResponse.json(
             {
               mailDraftId: MAIL_DRAFT_ID,
-              mailDraftUrl: `https://app.okou.ai/actions/${MAIL_DRAFT_ID}`,
+              mailDraftUrl: REVIEW_URL,
             },
             { status: 200 },
           );
@@ -437,9 +455,7 @@ describe("okou mail", () => {
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     const reviewUrl = new URL(output.match(/^https:\/\/\S+$/m)?.[0] ?? "");
-    expect(reviewUrl.pathname + reviewUrl.search).toBe(
-      `/actions/${MAIL_DRAFT_ID}`,
-    );
+    expect(reviewUrl.pathname + reviewUrl.search).toBe(actionPath);
     expect(output).toContain("end the current turn");
     expect(output).toContain("exact callback URL above verbatim");
     expect(output).toContain("omitting any query parameters");

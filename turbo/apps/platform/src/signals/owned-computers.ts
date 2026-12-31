@@ -1,3 +1,7 @@
+import { panelRouter, syncRoutePanel$ } from "./route.ts";
+import { onExpiry } from "./wait-until-expiry.ts";
+import { now } from "../lib/time.ts";
+import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { command, computed, state } from "ccstate";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/client/remote-device-sync";
 import type { RemoteDevicePage } from "@okouai/api-contracts/contracts/remote-device-sync";
@@ -6,7 +10,6 @@ import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-devic
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "./auth.ts";
-import { remoteDeviceLocalSyncEnabled$ } from "./external/feature-switch.ts";
 import {
   computerCache,
   type ComputerSnapshot,
@@ -89,19 +92,15 @@ function joinComputers(
 
 const read$ = state<{
   key: string;
-  result: Promise<RemoteDirectoryDevice[] | undefined>;
+  result: Promise<RemoteDirectoryDevice[]>;
 } | null>(null);
 export const syncedComputers$ = computed((get) => {
-  const read = get(read$);
-  return read?.key === get(authenticatedSessionKey$) ? read.result : [];
+  return get(read$);
 });
 const current$ = state<Owner | null>(null);
 const active$ = computed((get) => {
   const owner = get(current$);
-  return get(remoteDeviceLocalSyncEnabled$) &&
-    owner?.key === get(authenticatedSessionKey$)
-    ? owner
-    : null;
+  return owner?.key === get(authenticatedSessionKey$) ? owner : null;
 });
 export const savedComputers$ = computed((get) => {
   return get(active$)?.snapshot?.rows ?? [];
@@ -119,12 +118,12 @@ export const retireComputers$ = command(({ get, set }) => {
   set(reset$);
 });
 
-const refresh$ = command(async ({ get, set }, parent: AbortSignal) => {
+const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
   let owner = get(active$);
   if (!owner) {
     return [];
   }
-  const signal = set(supersede$, parent);
+  const parent = owner.signal;
   const cache =
     owner.cache ??
     (await computerCache(JSON.stringify([owner.userId, owner.orgId]), parent));
@@ -172,7 +171,7 @@ const refresh$ = command(async ({ get, set }, parent: AbortSignal) => {
       set(current$, { ...owner, snapshot: undefined });
       await cache.retire();
       signal.throwIfAborted();
-      // A switch rollback leaves the installed directory contract available.
+      // A rolled-back API can return 404 for sync while still serving the directory.
       return response.status === 404 ? undefined : [];
     }
     const page = response.body;
@@ -194,22 +193,94 @@ const refresh$ = command(async ({ get, set }, parent: AbortSignal) => {
   }
 });
 
+// A computer's availability and permissions can change without a URL edit.
+const refreshNode$ = command(({ get, set }) => {
+  if (get(panelRouter.type$) === "node" && get(panelRouter.session$)) {
+    set(syncRoutePanel$);
+  }
+});
+
+function accessDeadlines(devices: readonly RemoteDirectoryDevice[]) {
+  const deadlines: number[] = [];
+  for (const device of devices) {
+    if (device.accessExpiresAt) {
+      deadlines.push(Date.parse(device.accessExpiresAt));
+    }
+    for (const service of device.services ?? []) {
+      if (service.expiresAt) {
+        deadlines.push(Date.parse(service.expiresAt));
+      }
+    }
+  }
+  return deadlines.sort((a, b) => {
+    return a - b;
+  });
+}
+
+const replaceDeadline$ = resetSignal();
+const expiredAt$ = state(0);
+export const accessExpiry$ = computed((get) => {
+  return get(expiredAt$);
+});
+
+// Keep the previous deadlines until a fresh directory has actually arrived.
+// Reading the directory and crossing a deadline never schedule a list request.
+const scheduleAccessExpiry$ = command(
+  ({ set }, devices: readonly RemoteDirectoryDevice[], parent: AbortSignal) => {
+    const signal = set(replaceDeadline$, parent);
+    const deadlines = accessDeadlines(devices);
+    function scheduleNext() {
+      const time = now();
+      const next = deadlines.find((at) => {
+        return at > time;
+      });
+      if (next !== undefined) {
+        onExpiry(
+          next,
+          () => {
+            set(expiredAt$, next);
+            set(refreshNode$);
+            scheduleNext();
+          },
+          signal,
+        );
+      }
+    }
+    scheduleNext();
+  },
+);
+
+const readDirectory$ = command(async ({ get, set }, parent: AbortSignal) => {
+  const signal = set(supersede$, parent);
+  let devices = await set(refresh$, signal);
+  signal.throwIfAborted();
+  if (!devices) {
+    // API 3.142.0 can gate sync (404). Pre-live pages also need current grants.
+    const { body } = await accept(
+      get(apiClient$)(remoteDevicesContract).list({ fetchOptions: { signal } }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    devices = body.devices.map(readDirectoryItem);
+  }
+  set(scheduleAccessExpiry$, devices, parent);
+  return devices;
+});
+
 // All consumers share this read from cache restoration to the final live page.
 export const syncComputers$ = command(({ get, set }) => {
   const owner = get(active$);
   if (owner) {
-    const result = set(refresh$, owner.signal);
+    const result = set(readDirectory$, owner.signal);
     set(read$, { key: owner.key, result });
+    set(refreshNode$);
     detach(result, Reason.Daemon, "sync personal computers");
   }
 });
 
 export const startComputers$ = command(
   async ({ get, set }, root: AbortSignal) => {
-    if (!get(remoteDeviceLocalSyncEnabled$)) {
-      set(retireComputers$);
-      return;
-    }
     if (get(active$)) {
       return;
     }

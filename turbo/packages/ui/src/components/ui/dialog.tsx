@@ -122,6 +122,8 @@ interface DialogContentProps extends Omit<
   readonly contentClassName?: string;
   /** Maximum width; the available safe viewport may be narrower. */
   readonly maxWidth?: keyof typeof dialogMaxWidthClasses;
+  /** Resize a mounted window when its content changes width. */
+  readonly animateWidth?: boolean;
   /** Maximum width from the shared sm breakpoint onward. */
   readonly smMaxWidth?: keyof typeof dialogMaxWidthClasses;
   readonly height?: keyof typeof dialogHeightClasses;
@@ -146,6 +148,7 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
       portalContainer,
       keepMounted,
       maxWidth = "lg",
+      animateWidth,
       smMaxWidth,
       height = "content",
       position = "center",
@@ -200,6 +203,10 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
               mode === "windowed"
                 ? [
                     dialogMaxWidthClasses[maxWidth].base,
+                    {
+                      "motion-safe:transition-[max-width] motion-safe:duration-200 motion-safe:ease-out":
+                        animateWidth,
+                    },
                     smMaxWidth !== undefined &&
                       dialogMaxWidthClasses[smMaxWidth].sm,
                     dialogHeightClasses[height],

@@ -143,6 +143,9 @@ and value in `OnSurface` normally, warning orange at `<= 25%` remaining, and
 
 ### Usage resets
 
+These rules cover Subscriptions and failed replies. For a request in an
+assistant message, follow [Subscription reset in chat](conversation-approvals.md#subscription-reset-in-chat).
+
 Offer `Reset usage` from Subscriptions or [failed-turn recovery](conversation.md#failed-replies-and-recovery)
 to eligible active or standby Codex accounts with at least one reset credit.
 Show the account (omitting identity when neither name nor email is available),

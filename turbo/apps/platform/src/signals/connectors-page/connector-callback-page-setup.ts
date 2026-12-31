@@ -1,3 +1,4 @@
+import { connectorDisplayName } from "./connector-display-name.ts";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/client/connector-oauth-completion";
 import { ConnectorHandoffPage } from "../../views/okou-page/connector-authorization-page.tsx";
 import { showConnectorRecovery$ } from "./connector-authorization-page-setup.ts";
@@ -61,41 +62,8 @@ function connectorSlugFromPath(
   return parsed.success ? parsed.data : null;
 }
 
-function connectorLabel(connectorSlug: ConnectorCallbackSlug | null): string {
-  if (!connectorSlug) {
-    return i18n.t(($) => {
-      return $.connectors.callback.genericLabel;
-    });
-  }
-  if (connectorSlug === "custom") {
-    return i18n.t(($) => {
-      return $.connectors.callback.customConnectorLabel;
-    });
-  }
-  if (connectorSlug === "link") {
-    return i18n.t(($) => {
-      return $.connectors.callback.linkLabel;
-    });
-  }
-  if (connectorSlug === "slack") {
-    return i18n.t(($) => {
-      return $.works.slack.title;
-    });
-  }
-  if (connectorSlug === "microsoft-365") {
-    return i18n.t(($) => {
-      return $.works.teams.title;
-    });
-  }
-  return connectorSlug === "github"
-    ? i18n.t(($) => {
-        return $.connectors.callback.githubLabel;
-      })
-    : connectorSlug === "mercury"
-      ? i18n.t(($) => {
-          return $.connectors.callback.mercuryLabel;
-        })
-      : connectorSlug.toUpperCase();
+function builtinSlug(slug: ConnectorCallbackSlug | undefined) {
+  return slug && slug !== "custom" ? slug : null;
 }
 
 function connectorCallbackDocumentTitle(label: string): string {
@@ -232,7 +200,7 @@ const completeIntegrationOAuthCallback$ = command(
         : integration === "teams"
           ? teamsOauthCallbackContract
           : githubAppSetupCallbackContract;
-    const client = get(apiClient$)(contract, { apiBase: "api" });
+    const client = get(apiClient$)(contract);
     const response = await accept<
       Awaited<ReturnType<typeof client.callback>>,
       200
@@ -314,7 +282,7 @@ const completeBrowserReturn$ = setupAuthPageWrapper(
   command(async ({ get, set }, signal: AbortSignal) => {
     const staged = set(readConnectorReturn$);
     if (!staged || staged.platform) {
-      await set(showConnectorRecovery$, signal);
+      await set(showConnectorRecovery$, {}, signal);
       return;
     }
     const { attemptId, ticket, slug } = staged;
@@ -330,12 +298,16 @@ const completeBrowserReturn$ = setupAuthPageWrapper(
     if (response.status !== 200) {
       // The server deliberately does not distinguish a wrong owner from
       // expiry. Keep the tab's original ticket during account selection.
-      await set(showConnectorRecovery$, signal);
+      await set(
+        showConnectorRecovery$,
+        { connectorSlug: builtinSlug(slug) },
+        signal,
+      );
       return;
     }
     set(clearConnectorReturn$);
     const result = response.body;
-    const label = connectorLabel(slug ?? null);
+    const label = connectorDisplayName(slug ?? null);
     if (slug) {
       set(showConnectorCallbackResult$, {
         callbackConnectorSlug: slug,
@@ -364,7 +336,13 @@ export const setupConnectorOAuthReturnPage$ = command(
           : "ai.okou.desktop.dev";
       const href = `${scheme}://connector-authorization/${staged.attemptId}#ticket=${staged.ticket}`;
       set(clearConnectorReturn$);
-      set(updatePage$, createElement(ConnectorHandoffPage, { href }));
+      set(
+        updatePage$,
+        createElement(ConnectorHandoffPage, {
+          href,
+          connectorSlug: builtinSlug(staged.slug),
+        }),
+      );
       await set(hideAppSkeleton$, signal);
       window.location.assign(href);
       return;
@@ -373,7 +351,7 @@ export const setupConnectorOAuthReturnPage$ = command(
       location.hostname,
     );
     if (!staged || (staged.platform && !host.success)) {
-      const label = connectorLabel(null);
+      const label = connectorDisplayName(null);
       set(
         updatePage$,
         callbackPageElement(undefined, null, label, invalidCallback()),
@@ -391,7 +369,13 @@ export const setupConnectorOAuthReturnPage$ = command(
       );
       url.hash = new URLSearchParams({ ticket: staged.ticket }).toString();
       set(clearConnectorReturn$);
-      set(updatePage$, createElement(ConnectorHandoffPage, { href: url.href }));
+      set(
+        updatePage$,
+        createElement(ConnectorHandoffPage, {
+          href: url.href,
+          connectorSlug: builtinSlug(staged.slug),
+        }),
+      );
       await set(hideAppSkeleton$, signal);
       window.location.assign(url.href);
       return;
@@ -412,7 +396,7 @@ export const setupConnectorCallbackPage$ = command(
         ? params.connectorSlug
         : undefined,
     );
-    const label = connectorLabel(callbackConnectorSlug);
+    const label = connectorDisplayName(callbackConnectorSlug);
     const searchParams = set(takeConnectorProviderQuery$) ?? get(searchParams$);
     const connectorIcon = connectorIconFromSearchParams(searchParams);
     const pathResult = resultFromPath(

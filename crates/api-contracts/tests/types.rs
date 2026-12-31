@@ -189,7 +189,7 @@ fn generated_pi_launch_config_round_trips_minimal_shape() {
 }
 
 #[test]
-fn generated_pi_model_config_v2_round_trips_both_dialects() {
+fn generated_pi_model_config_v2_round_trips_public_responses() {
     let public_responses = json!({
         "schemaVersion": 2,
         "dialect": "openai-responses",
@@ -204,32 +204,9 @@ fn generated_pi_model_config_v2_round_trips_both_dialects() {
             "secretName": "OPENROUTER_API_KEY",
         }],
     });
-    // The Codex subscription route was retired by #54688; it no longer decodes.
-    let retired_codex_responses = json!({
-        "schemaVersion": 2,
-        "dialect": "openai-codex-responses",
-        "transport": "sse",
-        "provider": "openai-codex",
-        "baseUrl": "https://chatgpt.com/backend-api",
-        "model": "gpt-6-luna",
-        "thinkingLevel": "low",
-        "credentialBindings": [
-            {
-                "kind": "access-token",
-                "environment": "CHATGPT_ACCESS_TOKEN",
-                "secretName": "CHATGPT_ACCESS_TOKEN",
-            },
-            {
-                "kind": "account-id",
-                "environment": "CHATGPT_ACCOUNT_ID",
-                "secretName": "CHATGPT_ACCOUNT_ID",
-            },
-        ],
-    });
 
     let decoded: PiModelConfigV2 = serde_json::from_value(public_responses.clone()).unwrap();
     assert_eq!(serde_json::to_value(decoded).unwrap(), public_responses);
-    assert!(serde_json::from_value::<PiModelConfigV2>(retired_codex_responses).is_err());
 }
 
 #[test]
@@ -429,7 +406,7 @@ fn generated_commit_response_deserializes_success_shape() {
 }
 
 #[test]
-fn generated_pi_model_config_v3_accepts_only_public_responses() {
+fn generated_pi_model_config_v3_validates_public_service_tiers() {
     let value = serde_json::json!({
         "schemaVersion": 3,
         "dialect": "openai-responses",
@@ -437,37 +414,20 @@ fn generated_pi_model_config_v3_accepts_only_public_responses() {
         "provider": "openrouter",
         "baseUrl": "https://openrouter.ai/api/v1",
         "model": "openai/gpt-6-luna",
-        "serviceTier": "priority",
         "credentialBindings": [
             { "kind": "api-key", "environment": "OPENAI_API_KEY", "secretName": "OPENROUTER_API_KEY" }
         ]
     });
-    let decoded: PiModelConfigV3 = serde_json::from_value(value.clone()).unwrap();
-    assert_eq!(serde_json::to_value(decoded).unwrap(), value);
-    for dialect in ["openai-responses", "openai-codex-responses"] {
-        for tier in [None, Some("priority"), Some("fast"), Some("unknown")] {
-            let mut candidate = value.clone();
-            candidate["dialect"] = serde_json::json!(dialect);
-            if dialect == "openai-codex-responses" {
-                // The retired Codex subscription route no longer decodes.
-                candidate["provider"] = serde_json::json!("openai-codex");
-                candidate["credentialBindings"] = serde_json::json!([
-                    { "kind": "access-token", "environment": "CHATGPT_ACCESS_TOKEN", "secretName": "CHATGPT_ACCESS_TOKEN" },
-                    { "kind": "account-id", "environment": "CHATGPT_ACCOUNT_ID", "secretName": "CHATGPT_ACCOUNT_ID" }
-                ]);
-            }
-            if let Some(tier) = tier {
-                candidate["serviceTier"] = serde_json::json!(tier);
-            } else {
-                candidate.as_object_mut().unwrap().remove("serviceTier");
-            }
-            let supported =
-                dialect == "openai-responses" && (tier.is_none() || tier == Some("priority"));
-            let decoded = serde_json::from_value::<PiModelConfigV3>(candidate.clone());
-            assert_eq!(decoded.is_ok(), supported, "{candidate}");
-            if let Ok(decoded) = decoded {
-                assert_eq!(serde_json::to_value(decoded).unwrap(), candidate);
-            }
+    for tier in [None, Some("priority"), Some("fast"), Some("unknown")] {
+        let mut candidate = value.clone();
+        if let Some(tier) = tier {
+            candidate["serviceTier"] = serde_json::json!(tier);
+        }
+        let supported = tier.is_none() || tier == Some("priority");
+        let decoded = serde_json::from_value::<PiModelConfigV3>(candidate.clone());
+        assert_eq!(decoded.is_ok(), supported, "{candidate}");
+        if let Ok(decoded) = decoded {
+            assert_eq!(serde_json::to_value(decoded).unwrap(), candidate);
         }
     }
 }

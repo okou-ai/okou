@@ -1,3 +1,4 @@
+import { shortcutEventKey } from "@okouai/ui";
 import {
   fixedShortcuts,
   installedShortcutDefaults,
@@ -132,7 +133,11 @@ function defaultShortcut(action: ShortcutAction, installed: boolean) {
     if (action === "newChat") {
       return "mod+shift+o";
     }
-    if (action === "newProject" || action === "copyLink") {
+    if (
+      action === "newProject" ||
+      action === "copyLink" ||
+      action === "closePanelTab"
+    ) {
       return "";
     }
   }
@@ -184,7 +189,7 @@ export function recordShortcut(
   ) {
     return "";
   }
-  let key = event.key.toLowerCase();
+  let key = shortcutEventKey(event);
   if (event.shiftKey && Object.hasOwn(shiftedPunctuation, key)) {
     key = shiftedPunctuation[key];
   } else if (

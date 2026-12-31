@@ -6,7 +6,7 @@ export interface ViewerIntent {
   readonly selection: object;
 }
 
-export type IntentEvent =
+type IntentEvent =
   | { readonly type: "pause"; readonly paused: boolean }
   | {
       readonly type: "select";

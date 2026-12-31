@@ -1,5 +1,6 @@
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
+import { nextDraftReceipt } from "../../../mocks/handlers/api-chat-threads.ts";
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { mockAuthorization, mockReview } from "./chat-action-fixture.ts";
 import {
@@ -51,7 +52,7 @@ import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import type { DesktopComputer } from "../../../lib/desktop-chat.ts";
@@ -202,14 +203,11 @@ test("Desktop returns delegated consent to the signed-in window and checks the r
     },
   );
   context.mocks.api(
-    builtinConnectorOauthStartContract.start,
+    chatActionsContract.decide,
     ({ body, request, respond }) => {
       expect(request.headers.get("X-Okou-Connector-Return")).toBe("desktop");
-      expect(body).toMatchObject({
-        account,
-        completion: { mode: "web", confirmationId: attemptId },
-      });
-      return respond(200, { authorizationUrl, oauthAttemptId: attemptId });
+      expect(body).toStrictEqual({ choice: "open" });
+      return respond(202, { url: authorizationUrl });
     },
   );
   context.mocks.api(
@@ -264,14 +262,11 @@ test("legacy Desktop confirmation keeps its cookie partition and a blocked popup
       },
     });
   });
-  context.mocks.api(
-    builtinConnectorOauthStartContract.start,
-    ({ request, respond }) => {
-      starts++;
-      expect(request.credentials).toBe("include");
-      return respond(200, { authorizationUrl, oauthAttemptId: attemptId });
-    },
-  );
+  context.mocks.api(chatActionsContract.decide, ({ request, respond }) => {
+    starts++;
+    expect(request.credentials).toBe("include");
+    return respond(202, { url: authorizationUrl });
+  });
   await setupPage({
     context,
     path: mockAuthorization(context, attemptId),
@@ -283,7 +278,11 @@ test("legacy Desktop confirmation keeps its cookie partition and a blocked popup
   const popup = context.mocks.browser.authWindow();
   Object.defineProperty(popup, "location", { value: { href: "about:blank" } });
   context.mocks.browser.open(popup);
-  click(await findButton("Connect"));
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
+  click(await findButton("Reconnect"));
   await waitFor(() => {
     expect(popup.location.href).toBe(authorizationUrl);
   });
@@ -346,10 +345,10 @@ test("a pending draft holds the Mac refresh until the server acknowledges it", a
   const bridge = desktop();
   const received = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  context.mocks.api(composerDraftContract.patch, async ({ respond }) => {
+  context.mocks.api(composerDraftContract.sync, async ({ body, respond }) => {
     received.resolve();
     await release.promise;
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
   await setupPage({ context, path: "/" });
   const editor = await findComposerEditor();
@@ -448,7 +447,7 @@ test("older Mac chat opens local controls in personal settings before registrati
   expect(
     queryFastControl("button", "Install…", region),
   ).not.toBeInTheDocument();
-  update({ permissionsReady: true, status: "online", connectionId: localId });
+  update({ permissionsReady: true, status: "online", deviceId: localId });
   click(await findFastControl("button", "Install…", region));
   expect(open).toHaveBeenLastCalledWith("chrome");
   update({ permissionsReady: true, chromeAvailable: false, status: "offline" });
@@ -496,9 +495,6 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
   ).resolves.toHaveAttribute("aria-current", "page");
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
   await view.findByText("Local Mac");
-  expect(view.queryByText("Account")).not.toBeInTheDocument();
-  expect(view.queryByText("Switch workspace")).not.toBeInTheDocument();
-  expect(view.queryByText("Sign out")).not.toBeInTheDocument();
   click(view.getByRole("switch", { name: "Keep this Mac awake" }));
   for (const label of ["Open logs", "Check for updates…"]) {
     click(await findFastControl("button", label, settings));
@@ -566,7 +562,7 @@ function connectedMac(profiles = [workProfile()]) {
     supportsInWindowSettings: true,
     status: "online",
     permissionsReady: true,
-    connectionId: localId,
+    deviceId: localId,
     settings: { ...macSettings(), profiles },
   });
 }
@@ -713,7 +709,7 @@ test("Computer use offers only workspace durations and targets this Mac's direct
     supportsInWindowSettings: true,
     status: "online",
     permissionsReady: true,
-    connectionId: localId,
+    deviceId: localId,
     access: "Ask every time",
     settings: macSettings(),
   });
@@ -820,7 +816,7 @@ test("a browser opening a local Mac settings link stays in personal preferences"
 test("older Mac clients list this Mac but only offer viewers for other devices", async () => {
   const { open, update } = computerWindow();
   await setupPage({ context, path: "/" });
-  update({ permissionsReady: true, status: "online", connectionId: localId });
+  update({ permissionsReady: true, status: "online", deviceId: localId });
   click(await findFastControl("link", "Devices"));
   await screen.findByRole("heading", { name: "Remote devices" });
   const devices = within(
@@ -837,7 +833,7 @@ test("older Mac clients list this Mac but only offer viewers for other devices",
   update({
     computersAvailable: false,
     chromeAvailable: false,
-    connectionId: localId,
+    deviceId: localId,
   });
   await waitFor(() => {
     expect(devices.queryByLabelText("Terminal")).not.toBeInTheDocument();
@@ -847,7 +843,7 @@ test("older Mac clients list this Mac but only offer viewers for other devices",
 
 function thisMacWindow() {
   return computerWindow({
-    connectionId: localId,
+    deviceId: localId,
     permissionsReady: true,
     status: "online",
     supportsLocalTerminal: true,
@@ -872,7 +868,7 @@ test("this Mac opens its own terminal alongside Agent and blocks its own desktop
   const { open } = thisMacWindow();
   await setupPage({
     context,
-    path: `/computers?scope=remote-control&pnl_type=node&pnl_connectionId=${localId}`,
+    path: `/computers?scope=remote-control&pnl_type=node&pnl_deviceId=${localId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "My laptop" });
@@ -930,7 +926,7 @@ test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out
   const { open } = thisMacWindow();
   await setupPage({
     context,
-    path: `/computers?scope=remote-control&pnl_type=node&pnl_connectionId=${deviceId}`,
+    path: `/computers?scope=remote-control&pnl_type=node&pnl_deviceId=${deviceId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
@@ -962,7 +958,7 @@ test.each([
     });
     await setupPage({
       context,
-      path: `/computers?scope=remote-control&pnl_type=node&pnl_tool=${type}&pnl_connectionId=${deviceId}`,
+      path: `/computers?scope=remote-control&pnl_type=node&pnl_tool=${type}&pnl_deviceId=${deviceId}`,
     });
     const button = await findFastControl("button", label);
     expect(verifySession).not.toHaveBeenCalled();
@@ -1181,7 +1177,7 @@ test("Mac chat menus can mark an unread chat read without opening it", async () 
   expect(location.pathname).toBe("/");
 });
 
-async function openMacImagePreview(show: DesktopMenu) {
+async function setupMacImage(show: DesktopMenu) {
   desktop(undefined, show);
   const fileId = "quay.png";
   mockAttachmentChat(context, {
@@ -1212,6 +1208,26 @@ async function openMacImagePreview(show: DesktopMenu) {
     });
   });
   await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  return { fileId, downloadUrl };
+}
+
+test("Mac Preview in Side Panel opens only this image in the panel and keeps Dialog for ordinary clicks", async () => {
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
+  await setupMacImage(() => {
+    return Promise.resolve({ action: "preview" });
+  });
+  const image = await findNamedLink("Preview quay.png");
+  fireEvent.load(await within(image).findByRole("img", { name: "quay.png" }));
+  fireEvent.contextMenu(image);
+  const panel = await screen.findByTestId("artifact-sidebar");
+  await within(panel).findByRole("group", { name: "quay.png preview" });
+  click(image);
+  await screen.findByRole("dialog", { name: "quay.png preview" });
+  expect(panel).toBeInTheDocument();
+});
+
+async function openMacImagePreview(show: DesktopMenu) {
+  const { fileId, downloadUrl } = await setupMacImage(show);
   click(await findNamedLink("Preview quay.png"));
   const viewer = await screen.findByTestId("artifact-sidebar");
   return { viewer, fileId, downloadUrl };

@@ -12,7 +12,7 @@ export const CHAT_EVENT_CURSOR_STORE = "chat_event_cursors";
 export const CHAT_THREAD_SNAPSHOT_STORE = "chat_thread_snapshot";
 export const CHAT_THREAD_SNAPSHOT_ID = "current";
 export const CHAT_THREAD_EVENTS_STORE = "chat_thread_events";
-export const CHAT_THREAD_EVENT_SYNC_STORE = "chat_thread_event_sync";
+const CHAT_THREAD_EVENT_SYNC_STORE = "chat_thread_event_sync";
 export const CHAT_THREAD_EVENTS_ORDER_INDEX = "bySeqId";
 
 export const PROJECT_SNAPSHOT_STORE = "project_snapshot";

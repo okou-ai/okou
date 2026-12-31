@@ -25,7 +25,7 @@ import { daemonSocketPath } from "../paths";
 const cli = testContext();
 const BASE_URL = "http://localhost:3000";
 const CONNECT_V3_URL = `${BASE_URL}/api/node-tunnel/v3/connect`;
-const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
+const DEVICE_ID = "11111111-1111-4111-8111-111111111111";
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const ENDPOINT_ID = "a".repeat(64);
 const SOURCE_RUN_ID = "22222222-2222-4222-8222-222222222222";
@@ -119,7 +119,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
 
     tunnel = await openCliTunnel({
       service: "control",
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       services: ["svc:exec", "svc:fs", "svc:meta", "svc:resources"],
       dialV3,
     });
@@ -192,13 +192,8 @@ describe("CLI Tunnel v3 native QUIC", () => {
           };
         },
       });
-      const command = cli.runCli([
-        "remote",
-        "__daemon",
-        CONNECTION_ID,
-        service,
-      ]);
-      const path = daemonSocketPath(await daemonKey(CONNECTION_ID, service));
+      const command = cli.runCli(["remote", "__daemon", DEVICE_ID, service]);
+      const path = daemonSocketPath(await daemonKey(DEVICE_ID, service));
       await expect
         .poll(() => {
           return pingDaemon(path);
@@ -208,11 +203,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
       expect(result.code, result.stderr).toBe(0);
       expect(await pingDaemon(path)).toBe(false);
       expect(grants).toEqual([
-        [
-          "control",
-          null,
-          { connectionId: CONNECTION_ID, services: [operation] },
-        ],
+        ["control", null, { deviceId: DEVICE_ID, services: [operation] }],
       ]);
     },
   );
@@ -221,8 +212,8 @@ describe("CLI Tunnel v3 native QUIC", () => {
     onTestFinished,
   }) => {
     vi.stubEnv("TMPDIR", await cli.directory());
-    expect(await daemonKey(CONNECTION_ID, "fs")).not.toBe(
-      await daemonKey(CONNECTION_ID, "control"),
+    expect(await daemonKey(DEVICE_ID, "fs")).not.toBe(
+      await daemonKey(DEVICE_ID, "control"),
     );
     const features: string[] = [];
     const session = makeFakeSession(["svc:control"]);
@@ -230,14 +221,14 @@ describe("CLI Tunnel v3 native QUIC", () => {
     const grants = transferTickets(expiry);
     tunnel = await openCliTunnel({
       service: "control",
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       services: ["svc:fs"],
       dialV3: vi.fn<IrohV3Dial>().mockResolvedValue({
         ...session,
         welcome: { ...session.welcome, fsFeatures: features },
       }),
     });
-    const daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "fs");
+    const daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "fs");
     onTestFinished(daemon.close);
     async function connect(protocol: string) {
       const client = createConnection(daemon.socketPath);
@@ -325,12 +316,12 @@ describe("CLI Tunnel v3 native QUIC", () => {
     );
     tunnel = await openCliTunnel({
       service: "control",
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       services: ["svc:exec"],
       dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
     });
 
-    const daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    const daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
     onTestFinished(daemon.close);
     expect(await pingDaemon(daemon.socketPath)).toBe(true);
     await session.closed;
@@ -369,7 +360,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
       vi.mocked(session.reauth).mockRejectedValue(new Error("access denied"));
       tunnel = await openCliTunnel({
         service: "control",
-        connectionId: CONNECTION_ID,
+        deviceId: DEVICE_ID,
         services: [service],
         dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
         log,
@@ -428,12 +419,12 @@ describe("CLI Tunnel v3 native QUIC", () => {
     const start = async (session: NodeTunnelSession) => {
       const device = await openCliTunnel({
         service: "control",
-        connectionId: CONNECTION_ID,
+        deviceId: DEVICE_ID,
         services: ["svc:resources"],
         dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
         log,
       });
-      const handle = await serveRemoteDaemon(CONNECTION_ID, device, "control");
+      const handle = await serveRemoteDaemon(DEVICE_ID, device, "control");
       onTestFinished(handle.close);
       return handle.socketPath;
     };
@@ -469,7 +460,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
       reset: vi.fn(),
     });
     const snapshot = requestDaemon(
-      CONNECTION_ID,
+      DEVICE_ID,
       { type: "resources", reason: "Inspect CPU" },
       undefined,
     );
@@ -511,7 +502,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
 
       await expect(
         openCliTunnel({
-          connectionId: CONNECTION_ID,
+          deviceId: DEVICE_ID,
           service: "control",
           services: ["svc:exec"],
           dialV3: vi.fn(),
@@ -543,7 +534,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
 
     await expect(
       openCliTunnel({
-        connectionId: CONNECTION_ID,
+        deviceId: DEVICE_ID,
         service: "control",
         services: ["svc:exec"],
         dialV3,

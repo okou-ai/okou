@@ -28,7 +28,6 @@ import { openThreadCatalogArtifact$ } from "../../signals/chat-page/panel-coordi
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactPreviewKind } from "../../signals/artifacts-page/artifact-location.ts";
 import type { ChatResourceArtifact } from "../../signals/chat-page/chat-resources.ts";
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
 import { emptyArtifactImg } from "./platform-assets.ts";
@@ -362,7 +361,7 @@ function ChatResourcesBody({ thread }: { readonly thread: ChatPanelSignals }) {
   const expanded = useGet(thread.resources.expandedSections$);
   const openArtifact = useSet(openThreadCatalogArtifact$);
   const onOpen = (artifact: ArtifactSummary) => {
-    openArtifact(thread.threadId, artifact.id, artifactPreviewKind(artifact));
+    openArtifact(thread.threadId, artifact.id);
   };
   return (
     <div

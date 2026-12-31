@@ -33,7 +33,8 @@ fills the available width and opens the workspace’s new-chat draft outside
 Projects. The trailing `search` button opens [Workspace search](workspace-search.md).
 
 - **Android** labels search `Search`. For a known [app update](../platform/android/app-updates.md#entry-and-presentation)
-  badge the avatar and announce `New version`. Long-pressing `New Message`
+  badge the avatar and announce `New version`, except during the 24 hours
+  after installing an update. Long-pressing `New Message`
   gives haptic feedback and opens [New project](projects.md#project-form).
   Expose that action to accessibility and leave the form open on release.
   A disabled capsule accepts neither gesture.

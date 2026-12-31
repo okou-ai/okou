@@ -80,11 +80,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "artifact-mention-candidates",
-    contracts: ["artifactMentionCandidatesContract"],
-    bindings: [],
-  },
-  {
     module: "artifact-og",
     contracts: ["artifactOgContract"],
     bindings: [],
@@ -286,11 +281,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "chat-remote-access",
-    contracts: ["chatRemoteAccessContract"],
-    bindings: [],
-  },
-  {
     module: "chat-response-feedback",
     contracts: ["chatResponseFeedbackContract"],
     bindings: [],
@@ -337,10 +327,7 @@ export const clientContractImportManifest = [
     contracts: [
       "chatSearchContract",
       "chatThreadArchiveContract",
-      "chatThreadArtifactsContract",
       "chatThreadByIdContract",
-      "chatThreadComputerUseHostContract",
-      "chatThreadConnectorSelectionContract",
       "chatThreadDraftContract",
       "chatThreadEstimatesContract",
       "chatThreadEventsContract",
@@ -368,11 +355,6 @@ export const clientContractImportManifest = [
         name: "MODEL_FIRST_SELECTION_PROVIDER_ID",
         source: "validators/chat-threads",
         imported: "MODEL_FIRST_SELECTION_PROVIDER_ID",
-      },
-      {
-        name: "chatFollowupsContentDocumentSchema",
-        source: "validators/chat-threads",
-        imported: "chatFollowupsContentDocumentSchema",
       },
       {
         name: "chatRunOptionsRequestSchema",
@@ -445,11 +427,6 @@ export const clientContractImportManifest = [
         imported: "indicatorsSchema",
       },
       {
-        name: "parseChatFollowupsContent",
-        source: "validators/chat-threads",
-        imported: "parseChatFollowupsContent",
-      },
-      {
         name: "persistedAttachmentSchema",
         source: "validators/chat-threads",
         imported: "persistedAttachmentSchema",
@@ -458,16 +435,6 @@ export const clientContractImportManifest = [
         name: "presentationGenerationTemplateRequestSchema",
         source: "validators/chat-threads",
         imported: "presentationGenerationTemplateRequestSchema",
-      },
-      {
-        name: "resolveChatEventRecommendedFollowups",
-        source: "validators/chat-threads",
-        imported: "resolveChatEventRecommendedFollowups",
-      },
-      {
-        name: "serializeChatFollowupsContent",
-        source: "validators/chat-threads",
-        imported: "serializeChatFollowupsContent",
       },
       {
         name: "userMessageDocumentSchema",
@@ -992,6 +959,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "grok-device-auth",
+    contracts: ["grokDeviceAuthContract"],
+    bindings: [],
+  },
+  {
     module: "health",
     contracts: ["healthContract"],
     bindings: [],
@@ -1152,11 +1124,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "ios-live-activities",
-    contracts: ["iosLiveActivitiesContract"],
-    bindings: [],
-  },
-  {
     module: "ios-notifications",
     contracts: ["iosNotificationsContract"],
     bindings: [],
@@ -1235,18 +1202,7 @@ export const clientContractImportManifest = [
   {
     module: "model-catalog",
     contracts: ["modelCatalogContract"],
-    bindings: [
-      {
-        name: "PI_ROUTE_CLASSES",
-        source: "validators/model-catalog",
-        imported: "PI_ROUTE_CLASSES",
-      },
-      {
-        name: "isPiRouteClass",
-        source: "validators/model-catalog",
-        imported: "isPiRouteClass",
-      },
-    ],
+    bindings: [],
   },
   {
     module: "models",
@@ -1534,11 +1490,6 @@ export const clientContractImportManifest = [
         imported: "userPreferenceChangedPayloadSchema",
       },
       {
-        name: "userPreferenceKinds",
-        source: "validators/realtime",
-        imported: "userPreferenceKinds",
-      },
-      {
         name: "walletChangedPayloadSchema",
         source: "validators/realtime",
         imported: "walletChangedPayloadSchema",
@@ -1668,19 +1619,9 @@ export const clientContractImportManifest = [
         imported: "RUNNER_HOSTNAME_MAX_LENGTH",
       },
       {
-        name: "RUNNER_VERSION_MAX_LENGTH",
-        source: "contracts/runner-primitives",
-        imported: "RUNNER_VERSION_MAX_LENGTH",
-      },
-      {
         name: "elapsedSinceApiStartMs",
         source: "contracts/api-start-time",
         imported: "elapsedSinceApiStartMs",
-      },
-      {
-        name: "homeReuseResultSchema",
-        source: "contracts/runner-primitives",
-        imported: "homeReuseResultSchema",
       },
       {
         name: "runnerGroupSchema",
@@ -1696,16 +1637,6 @@ export const clientContractImportManifest = [
         name: "runnerHostnameSchema",
         source: "contracts/runner-primitives",
         imported: "runnerHostnameSchema",
-      },
-      {
-        name: "runnerVersionSchema",
-        source: "contracts/runner-primitives",
-        imported: "runnerVersionSchema",
-      },
-      {
-        name: "sandboxReuseResultSchema",
-        source: "contracts/runner-primitives",
-        imported: "sandboxReuseResultSchema",
       },
       {
         name: "sandboxStartupPathSchema",
@@ -1876,43 +1807,6 @@ export const clientContractImportManifest = [
     module: "user-templates",
     contracts: ["userTemplatesContract"],
     bindings: [],
-  },
-  {
-    module: "vnc-connections",
-    contracts: ["vncConnectionsContract"],
-    bindings: [],
-  },
-  {
-    module: "voice-io-polish",
-    contracts: ["voiceIoPolishSegmentsContract"],
-    bindings: [
-      {
-        name: "VOICE_IO_POLISH_MAX_SEGMENTS",
-        source: "validators/voice-io-polish",
-        imported: "VOICE_IO_POLISH_MAX_SEGMENTS",
-      },
-    ],
-  },
-  {
-    module: "voice-io-quota",
-    contracts: ["voiceIoQuotaContract"],
-    bindings: [],
-  },
-  {
-    module: "voice-io-transcribe",
-    contracts: ["voiceIoTranscribeContract"],
-    bindings: [
-      {
-        name: "VOICE_IO_TRANSCRIBE_MAX_EDITOR_CONTEXT_CHARS",
-        source: "validators/voice-io-transcribe",
-        imported: "VOICE_IO_TRANSCRIBE_MAX_EDITOR_CONTEXT_CHARS",
-      },
-      {
-        name: "VOICE_IO_TRANSCRIBE_MAX_PREVIOUS_CHARS",
-        source: "validators/voice-io-transcribe",
-        imported: "VOICE_IO_TRANSCRIBE_MAX_PREVIOUS_CHARS",
-      },
-    ],
   },
   {
     module: "wallet",

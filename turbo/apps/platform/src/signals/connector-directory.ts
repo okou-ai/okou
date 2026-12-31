@@ -10,8 +10,7 @@ import { now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "./auth.ts";
 import { connectorCache } from "./external/connector-idb.ts";
-import { connectorLocalSyncEnabled$ } from "./external/feature-switch.ts";
-import { setAblyInvalidationLoop$ } from "./realtime.ts";
+import { waitAblyInvalidationLoopUntil$ } from "./realtime.ts";
 import {
   createDeferredPromise,
   onDomEventFn,
@@ -22,6 +21,7 @@ import {
 interface Owner {
   key: string;
   wake: () => void;
+  catchUp: () => Promise<SavedDirectory | undefined>;
   first: Promise<SavedDirectory | undefined>;
 }
 const active$ = state<Owner | null>(null);
@@ -34,10 +34,7 @@ const reset$ = resetSignal();
 
 const localOwner$ = computed((get) => {
   const owner = get(active$);
-  return owner?.key === get(authenticatedSessionKey$) &&
-    get(connectorLocalSyncEnabled$)
-    ? owner
-    : null;
+  return owner?.key === get(authenticatedSessionKey$) ? owner : null;
 });
 export const usingConnectorDirectory$ = computed((get) => {
   return Boolean(get(localOwner$));
@@ -61,41 +58,74 @@ export const localConnectorAccounts$ = computed((get) => {
 export const refreshConnectorDirectory$ = command(({ get }) => {
   get(active$)?.wake();
 });
+export const catchUpConnectorDirectory$ = command(({ get }) => {
+  return get(localOwner$)?.catchUp();
+});
 export const retireConnectorDirectory$ = command(({ set }) => {
   set(active$, null);
   set(reset$);
   set(saved$, undefined);
 });
 
-const subscribeConnectorDirectory$ = command(({ set }, signal: AbortSignal) => {
-  for (const topic of [
-    "connector:changed",
-    "connectorPermissionUpdated",
-    "connectorAccountAccessChanged",
-  ]) {
-    set(
-      setAblyInvalidationLoop$,
-      {
-        scope: "member",
-        topic,
-        invalidations: [refreshConnectorDirectory$],
-        reconcile: true,
-      },
-      signal,
+// The authenticated session owns all three subscriptions. A failed realtime
+// startup is reported once, while online and visibility can still wake a read.
+export const runConnectorDirectory$ = command(
+  async ({ set }, member: Promise<boolean>, signal: AbortSignal) => {
+    const authenticated = await member;
+    signal.throwIfAborted();
+    if (!authenticated) {
+      return;
+    }
+    await set(startConnectorDirectory$, signal);
+    signal.throwIfAborted();
+    const topics = [
+      "connector:changed",
+      "connectorPermissionUpdated",
+      "connectorAccountAccessChanged",
+    ];
+    await Promise.all(
+      topics.map((topic) => {
+        return set(
+          waitAblyInvalidationLoopUntil$,
+          {
+            scope: "member",
+            topic,
+            invalidations: [refreshConnectorDirectory$],
+            reconcile: true,
+          },
+          signal,
+        );
+      }),
     );
-  }
-});
+  },
+);
 
-export const startConnectorDirectory$ = command(
+function mergeDirectory(
+  base: SavedDirectory | undefined,
+  next: ConnectorSyncPage,
+): SavedDirectory {
+  if (
+    next.accounts.throughSeq === base?.accounts.throughSeq &&
+    next.permissions.throughSeq === base.permissions.throughSeq
+  ) {
+    return base;
+  }
+  return {
+    ...next,
+    accounts:
+      base?.accounts.throughSeq === next.accounts.throughSeq
+        ? base.accounts
+        : next.accounts,
+    grantsBySlug: indexGrants(next, base?.grantsBySlug),
+  };
+}
+
+const startConnectorDirectory$ = command(
   async ({ get, set }, parent: AbortSignal) => {
-    const enabled = get(connectorLocalSyncEnabled$);
-    if (enabled === Boolean(get(active$))) {
+    if (get(localOwner$)) {
       return;
     }
     set(retireConnectorDirectory$);
-    if (!enabled) {
-      return;
-    }
     const signal = set(reset$, parent);
     const key = get(authenticatedSessionKey$);
     if (!key) {
@@ -111,7 +141,18 @@ export const startConnectorDirectory$ = command(
         pending.resolve();
       }
     }
-    const owner = { key, wake, first: first.promise };
+    // A completed write must wait for a read dispatched after that write.
+    // Share the next scheduled read with any other hints in this turn.
+    let confirmation: typeof first | undefined;
+    function catchUp() {
+      confirmation ??= createDeferredPromise<SavedDirectory | undefined>(
+        { rejection: "owner" },
+        signal,
+      );
+      wake();
+      return confirmation.promise;
+    }
+    const owner = { key, wake, catchUp, first: first.promise };
     set(active$, owner);
     const clerk = await get(clerk$);
     signal.throwIfAborted();
@@ -155,7 +196,7 @@ export const startConnectorDirectory$ = command(
         }
         // The cold request covers hints received while opening storage.
         // Hints after dispatch still need a separate cursor read.
-        if (pending.settled()) {
+        if (pending.settled() && !confirmation) {
           pending = createDeferredPromise<void>(signal);
         }
       }
@@ -183,20 +224,7 @@ export const startConnectorDirectory$ = command(
       }
       const next = await cache.save(base, result.body);
       signal.throwIfAborted();
-      if (
-        next.accounts.throughSeq === base?.accounts.throughSeq &&
-        next.permissions.throughSeq === base.permissions.throughSeq
-      ) {
-        return base;
-      }
-      return {
-        ...next,
-        accounts:
-          base?.accounts.throughSeq === next.accounts.throughSeq
-            ? base.accounts
-            : next.accounts,
-        grantsBySlug: indexGrants(next, base?.grantsBySlug),
-      };
+      return mergeDirectory(base, next);
     }
     // One serial consumer. Any number of hints during a request wake the next read.
     setLoop(
@@ -204,7 +232,10 @@ export const startConnectorDirectory$ = command(
         await pending.promise;
         signal.throwIfAborted();
         pending = createDeferredPromise<void>(signal);
+        const waiting = confirmation;
+        confirmation = undefined;
         const reading = readDirectory();
+        waiting?.resolve(reading);
         if (!first.settled()) {
           first.resolve(reading);
         }
@@ -216,7 +247,6 @@ export const startConnectorDirectory$ = command(
       0,
       signal,
     );
-    set(subscribeConnectorDirectory$, signal);
     wake();
   },
 );

@@ -49,7 +49,6 @@ interface RoleState {
   extraModels: readonly ExtraModelEntry[];
   selectedModel: string | null | undefined;
   realAgentInPreview: boolean | undefined;
-  includeDefaultModel?: boolean;
   invalidAuto?: boolean;
 }
 
@@ -157,10 +156,7 @@ function modelsForRole(state: RoleState) {
     }
   }
   models.push(...state.extraModels);
-  return {
-    ...(state.includeDefaultModel ? { defaultModel: "auto" } : {}),
-    models,
-  };
+  return { models };
 }
 
 async function readJsonBody(request: IncomingMessage): Promise<unknown> {
@@ -481,11 +477,6 @@ for (const [label, statesOverride, expectedError] of [
     "noncanonical Auto entry",
     { "runner-real-codex": { invalidAuto: true } },
     /runner-real-codex: GET \/api\/run-models did not return a canonical Auto entry/,
-  ],
-  [
-    "legacy defaultModel field",
-    { "runner-real-codex-built-in": { includeDefaultModel: true } },
-    /runner-real-codex-built-in: GET \/api\/run-models did not return a canonical Auto entry/,
   ],
   [
     "unexpected extra model on fresh mock account",

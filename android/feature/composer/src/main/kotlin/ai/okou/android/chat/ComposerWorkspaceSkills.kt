@@ -28,7 +28,7 @@ sealed interface ComposerSkills {
         ComposerSkills
 }
 
-data class SkillProject(val id: String, val connectionId: String?, val path: String?)
+data class SkillProject(val id: String, val deviceId: String?, val path: String?)
 
 interface ComposerSkillWorkspaces {
     fun observe(destination: MentionDestination): Flow<SkillProject?>

@@ -85,7 +85,7 @@ export interface RejectedCodexAccount {
   readonly expectedRefreshSecretEncryptedValue: string | null;
 }
 
-export interface CodexGroupRefreshOutcome {
+interface CodexGroupRefreshOutcome {
   readonly kind: "refreshed" | "rejected" | "failed";
   readonly refreshed: number;
   readonly updatedAccounts: number;
@@ -98,7 +98,7 @@ export interface CodexGroupRefreshOutcome {
   readonly tokenExpiresAt: Date | null;
 }
 
-export type CodexOnDemandRefreshResult =
+type CodexOnDemandRefreshResult =
   | {
       readonly kind: "available";
       readonly refreshed: boolean;

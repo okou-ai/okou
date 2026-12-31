@@ -1,57 +1,24 @@
-import { randomUUID } from "node:crypto";
 import { mockClerkUsers } from "./clerk-users";
 
-import { bankingContract } from "@okouai/api-contracts/contracts/banking";
 import {
-  billingAutoRechargeContract,
   billingCheckoutCompletionContract,
-  billingCreditCheckoutContract,
-  billingDowngradeContract,
-  billingInvoicesContract,
   billingPortalContract,
-  billingRestoreContract,
   billingStatusContract,
-  type AutoRechargeConfig,
-  type BillingInvoicesResponse,
   type BillingStatusResponse,
-  type CreditCheckoutRequest,
 } from "@okouai/api-contracts/contracts/billing";
-import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
-import type { ImageModelId } from "@okouai/api-contracts/contracts/image-models";
-import { usageMembersContract } from "@okouai/api-contracts/contracts/usage";
-import {
-  usageRecordContract,
-  type UsageRecordRange,
-} from "@okouai/api-contracts/contracts/usage-record";
-import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import { voiceIoQuotaContract } from "@okouai/api-contracts/contracts/voice-io-quota";
 import type StripeSDK from "stripe";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
-import { mockEnv } from "../../../../lib/env";
 import {
   mockListStripeInvoices,
   mockStripeClient,
 } from "../../../external/stripe-client";
-import { bankingRoutes } from "../../banking";
-import { billingAutoRechargeRoutes } from "../../billing-auto-recharge";
 import { billingCheckoutRoutes } from "../../billing-checkout";
-import { billingCreditCheckoutRoutes } from "../../billing-credit-checkout";
-import { billingDowngradeRoutes } from "../../billing-downgrade";
-import { billingInvoicesRoutes } from "../../billing-invoices";
 import { billingPortalRoutes } from "../../billing-portal";
-import { billingRestoreRoutes } from "../../billing-restore";
 import { billingStatusRoutes } from "../../billing-status";
-import { builtInGenerationRoutes } from "../../built-in-generation";
 import { featureSwitchesRoutes } from "../../feature-switches";
-import { imageIoGenerateRoutes } from "../../image-io-generate";
-import { usageMembersRoutes } from "../../usage-members";
-import { usageRecordRoutes } from "../../usage-record";
-import { userModelPreferenceRoutes } from "../../user-model-preference";
-import { voiceIoQuotaRoutes } from "../../voice-io-quota";
 import type { ApiTestUser } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 
@@ -100,16 +67,6 @@ interface StripeInvoice {
 interface PortalBody {
   readonly returnUrl: string;
 }
-
-interface AutoRechargeUpdateBody {
-  readonly enabled: boolean;
-  readonly threshold?: number;
-  readonly amount?: number;
-}
-
-type CheckoutStatus = 200 | 400 | 401 | 403 | 500 | 503;
-type BillingMutationStatus = 200 | 400 | 401 | 403 | 409 | 500 | 503;
-type ImageIoStatus = 202 | 400 | 401 | 402 | 403 | 500 | 502 | 503;
 
 function authHeaders(actor: ApiTestUser | null): AuthHeaders {
   return actor ? { authorization: "Bearer clerk-session" } : {};
@@ -207,15 +164,7 @@ export function createBillingMediaApi(context: TestContext) {
     return authHeaders(actor);
   }
 
-  function configureBillingPrices(): void {
-    mockEnv("OKOU_PRICE_PRO", "price_bdd_pro");
-    mockEnv("OKOU_PRICE_TEAM", "price_bdd_team");
-    mockEnv("OKOU_PRICE_CUSTOM_CREDIT_UNIT", "price_bdd_custom_credit_unit");
-  }
-
   return {
-    configureBillingPrices,
-
     async readBillingStatus(
       actor: ApiTestUser,
     ): Promise<BillingStatusResponse> {
@@ -243,172 +192,12 @@ export function createBillingMediaApi(context: TestContext) {
       );
     },
 
-    async startCreditCheckout(actor: ApiTestUser, body: CreditCheckoutRequest) {
-      const client = setupApp({
-        context,
-        routes: billingCreditCheckoutRoutes,
-      })(billingCreditCheckoutContract);
-      return await accept(
-        client.create({ headers: authenticate(actor), body }),
-        [200],
-      );
-    },
-
-    async requestCreditCheckout(
-      actor: ApiTestUser,
-      body: CreditCheckoutRequest,
-      statuses: readonly CheckoutStatus[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: billingCreditCheckoutRoutes,
-      })(billingCreditCheckoutContract);
-      return await accept(
-        client.create({ headers: authenticate(actor), body }),
-        statuses,
-      );
-    },
-
     async openPortal(actor: ApiTestUser, body: PortalBody) {
       const client = setupApp({ context, routes: billingPortalRoutes })(
         billingPortalContract,
       );
       return await accept(
         client.create({ headers: authenticate(actor), body }),
-        [200],
-      );
-    },
-
-    async readAutoRecharge(actor: ApiTestUser): Promise<AutoRechargeConfig> {
-      const client = setupApp({
-        context,
-        routes: billingAutoRechargeRoutes,
-      })(billingAutoRechargeContract);
-      const response = await accept(
-        client.get({ headers: authenticate(actor) }),
-        [200],
-      );
-      return response.body;
-    },
-
-    async updateAutoRecharge(
-      actor: ApiTestUser,
-      body: AutoRechargeUpdateBody,
-      statuses: readonly (200 | 400 | 401 | 403 | 500)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: billingAutoRechargeRoutes,
-      })(billingAutoRechargeContract);
-      return await accept(
-        client.update({ headers: authenticate(actor), body }),
-        statuses,
-      );
-    },
-
-    async readInvoices(actor: ApiTestUser): Promise<BillingInvoicesResponse> {
-      const client = setupApp({ context, routes: billingInvoicesRoutes })(
-        billingInvoicesContract,
-      );
-      const response = await accept(
-        client.get({ headers: authenticate(actor) }),
-        [200],
-      );
-      return response.body;
-    },
-
-    async requestInvoices(
-      actor: ApiTestUser | null,
-      statuses: readonly (200 | 401 | 403 | 500)[],
-    ) {
-      const client = setupApp({ context, routes: billingInvoicesRoutes })(
-        billingInvoicesContract,
-      );
-      return await accept(
-        client.get({ headers: authenticate(actor) }),
-        statuses,
-      );
-    },
-
-    async downgradeBilling(
-      actor: ApiTestUser,
-      body: {
-        readonly targetTier: "limited-free-1" | "pro";
-        readonly returnUrl?: string;
-      },
-      statuses: readonly BillingMutationStatus[],
-    ) {
-      const client = setupApp({ context, routes: billingDowngradeRoutes })(
-        billingDowngradeContract,
-      );
-      return await accept(
-        client.create({ headers: authenticate(actor), body }),
-        statuses,
-      );
-    },
-
-    async restoreBilling(
-      actor: ApiTestUser,
-      body: { readonly returnUrl?: string },
-      statuses: readonly (200 | 401 | 403 | 409 | 500 | 503)[],
-    ) {
-      const client = setupApp({ context, routes: billingRestoreRoutes })(
-        billingRestoreContract,
-      );
-      return await accept(
-        client.create({ headers: authenticate(actor), body }),
-        statuses,
-      );
-    },
-
-    async readUsageMembers(
-      actor: ApiTestUser,
-      query: {
-        readonly range?: UsageRecordRange;
-        readonly tz?: string;
-      } = {},
-    ) {
-      const client = setupApp({ context, routes: usageMembersRoutes })(
-        usageMembersContract,
-      );
-      return await accept(
-        client.get({ headers: authenticate(actor), query }),
-        [200],
-      );
-    },
-
-    async requestUsageMembers(
-      actor: ApiTestUser,
-      query: {
-        readonly range?: UsageRecordRange;
-        readonly tz?: string;
-      },
-      statuses: readonly (200 | 400 | 401 | 403 | 500)[],
-    ) {
-      const client = setupApp({ context, routes: usageMembersRoutes })(
-        usageMembersContract,
-      );
-      return await accept(
-        client.get({ headers: authenticate(actor), query }),
-        statuses,
-      );
-    },
-
-    async readUsageRecord(actor: ApiTestUser, range: UsageRecordRange = "24h") {
-      const client = setupApp({ context, routes: usageRecordRoutes })(
-        usageRecordContract,
-      );
-      return await accept(
-        client.get({
-          headers: authenticate(actor),
-          query: {
-            page: 1,
-            pageSize: 20,
-            scope: "mine",
-            range,
-            tz: "UTC",
-          },
-        }),
         [200],
       );
     },
@@ -426,99 +215,6 @@ export function createBillingMediaApi(context: TestContext) {
           body: { switches },
         }),
         [200],
-      );
-    },
-
-    async readVoiceQuota(actor: ApiTestUser) {
-      const client = setupApp({ context, routes: voiceIoQuotaRoutes })(
-        voiceIoQuotaContract,
-      );
-      return await accept(client.get({ headers: authenticate(actor) }), [200]);
-    },
-
-    /**
-     * Image generation uses the member's image model setting. Echoes the
-     * stored run preference so only the image model changes.
-     */
-    async selectImageModel(actor: ApiTestUser, model: ImageModelId) {
-      const client = setupApp({ context, routes: userModelPreferenceRoutes })(
-        userModelPreferenceContract,
-      );
-      const stored = await accept(
-        client.get({ headers: authenticate(actor) }),
-        [200],
-      );
-      return await accept(
-        client.update({
-          headers: authenticate(actor),
-          body: {
-            selectedModel: stored.body.selectedModel,
-            serviceTier: stored.body.serviceTier,
-            selectedImageModel: model,
-          },
-        }),
-        [200],
-      );
-    },
-
-    async requestImageIoGenerate(
-      actor: ApiTestUser | null,
-      body: {
-        readonly prompt?: string;
-        readonly model?: string;
-        readonly size?: string;
-        readonly quality?: string;
-        readonly background?: string;
-        readonly outputFormat?: string;
-        readonly outputCompression?: number;
-        readonly moderation?: string;
-        readonly seed?: number;
-        readonly safetyTolerance?: string;
-        readonly enhancePrompt?: boolean;
-        readonly imageUrl?: string;
-        readonly imageUrls?: readonly string[];
-        readonly maskImageUrl?: string;
-        readonly inputFidelity?: string;
-        readonly imagePromptStrength?: number;
-      },
-      statuses: readonly ImageIoStatus[],
-    ) {
-      const client = setupApp({ context, routes: imageIoGenerateRoutes })(
-        imageIoGenerateContract,
-      );
-      return await accept(
-        client.post({ headers: authenticate(actor), body }),
-        statuses,
-      );
-    },
-
-    async readBuiltInGeneration(
-      actor: ApiTestUser,
-      generationId = randomUUID(),
-      statuses: readonly (200 | 401 | 403 | 404 | 500)[] = [200],
-    ) {
-      const client = setupApp({ context, routes: builtInGenerationRoutes })(
-        builtInGenerationContract,
-      );
-      return await accept(
-        client.get({
-          params: { generationId },
-          headers: authenticate(actor),
-        }),
-        statuses,
-      );
-    },
-
-    async requestBankingAccounts(
-      actor: ApiTestUser | null,
-      statuses: readonly (200 | 400 | 401 | 403 | 502 | 503)[],
-    ) {
-      const client = setupApp({ context, routes: bankingRoutes })(
-        bankingContract,
-      );
-      return await accept(
-        client.accounts({ headers: authenticate(actor), body: {} }),
-        statuses,
       );
     },
   };

@@ -38,6 +38,7 @@ const serviceChange = discriminatedUnion("action", [
   }).strict(),
   object({ service: accessTarget, action: literal("deny") }).strict(),
   object({ service: accessTarget, action: literal("ask") }).strict(),
+  // iOS 325 still sends this shape. Only settings may reach the grant writer.
   object({
     service: accessTarget,
     action: literal("approve"),
@@ -46,7 +47,10 @@ const serviceChange = discriminatedUnion("action", [
   }).strict(),
 ]);
 export type RemoteServicePolicy = Infer<typeof servicePolicy>;
-export type RemoteServiceChange = Infer<typeof serviceChange>;
+export type RemoteServiceChange = Exclude<
+  Infer<typeof serviceChange>,
+  { action: "approve" }
+>;
 
 const access = discriminatedUnion("mode", [
   object({ mode: literal("denied") }),
@@ -64,6 +68,14 @@ const device = object({
   accessAllowed: boolean(),
   accessExpiresAt: iso.datetime().nullable(),
 });
+const agentHost = device.pick({ id: true, displayName: true }).extend({
+  // Only snapshots include the live endpoint. Directory events are durable.
+  presence: object({ channelName: string(), clientId: string() })
+    .nullable()
+    .optional(),
+});
+export type AgentHost = Infer<typeof agentHost>;
+
 const connection = object({
   supportsTerminal: boolean().optional(),
   supportsAgent: boolean().optional(),
@@ -164,7 +176,7 @@ export const remoteDevicesContract = c.router({
         throughSeq: number().int().nonnegative(),
         reset: boolean(),
         more: boolean(),
-        upserts: array(device.pick({ id: true, displayName: true })),
+        upserts: array(agentHost),
         deletes: array(uuid()),
       }),
     },
@@ -260,4 +272,3 @@ export type RemoteDeviceConnection = Infer<typeof connection>;
 export type RemoteDeviceConnectionKind = RemoteDeviceConnection["kind"];
 export type RemoteDirectoryDevice = Infer<typeof directoryDevice> &
   Infer<typeof inspection>;
-export type RemoteDeviceAccess = Infer<typeof access>;

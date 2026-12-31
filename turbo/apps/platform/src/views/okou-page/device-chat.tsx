@@ -1,3 +1,4 @@
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@okouai/ui";
 import { Clock, ChevronDown } from "lucide-react";
@@ -11,10 +12,8 @@ import {
 import {
   closeDeviceChat$,
   deviceChat$,
-  dialogAccess,
 } from "../../signals/okou-page/device-chat.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { now } from "../../lib/time.ts";
 import { formatLocalDateTime } from "../../i18n/format.ts";
 import { ChatComposer } from "./composer.tsx";
 import { FolderDeviceMenu } from "../projects/folder-device-menu.tsx";
@@ -55,7 +54,7 @@ function AccessRow({
   readonly named: boolean;
 }) {
   const { t } = useTranslation();
-  const time = now();
+  const time = useDeviceAccessTime();
   const connection = device.connections[0];
   if (!connection) {
     return null;
@@ -88,14 +87,13 @@ function AccessRow({
         return $.remoteDevices.agentAccess;
       })}{" "}
       {status}
-      {device.services?.length !== 0 && (
+      {Boolean(device.services?.length) && (
         <div className="ml-auto">
           <FolderDeviceMenu
             accessOnly
-            signals={dialogAccess}
             threadId={undefined}
             device={device}
-            connectionId={connection.id}
+            deviceId={connection.id}
           >
             <span className="inline-flex h-7 items-center gap-1 rounded-lg border border-control-border px-2 text-xs text-foreground hover:bg-state-hover">
               {allowed && until

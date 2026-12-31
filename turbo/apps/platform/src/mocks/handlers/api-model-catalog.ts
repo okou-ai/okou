@@ -1,13 +1,9 @@
-import {
-  modelCatalogContract,
-  type ModelCatalogResponse,
-} from "@okouai/api-contracts/contracts/model-catalog";
+import type { ModelCatalogResponse } from "@okouai/api-contracts/contracts/model-catalog";
 import {
   AUTO_RUN_MODEL,
   AUTO_RUN_PROVIDER,
   AUTO_RUN_UPSTREAM_MODEL,
 } from "@okouai/core/auto-run-model";
-import { mockApi } from "../msw-contract.ts";
 
 type MockCatalogModel = ModelCatalogResponse["models"][number];
 type MockCatalogRoute = ModelCatalogResponse["routes"][number];
@@ -212,9 +208,3 @@ export function mockCatalogHasModel(model: string | null | undefined) {
     return entry.model === model;
   });
 }
-
-export const apiModelCatalogHandlers = [
-  mockApi(modelCatalogContract.get, ({ respond }) => {
-    return respond(200, mockModelCatalog);
-  }),
-];

@@ -1,4 +1,5 @@
 import { AUTO_RUN_MODEL } from "@okouai/core/auto-run-model";
+import { DEFAULT_DRAFT_SYNC } from "../../../mocks/handlers/api-chat-threads.ts";
 import {
   withModelReasoningEffort,
   type ModelSettings,
@@ -11,7 +12,6 @@ import {
 } from "../../../mocks/mock-helpers.ts";
 import {
   chatThreadsContract,
-  chatThreadComputerUseHostContract,
   chatThreadDraftContract,
   chatThreadModelSelectionContract,
   chatThreadEventsContract,
@@ -25,7 +25,6 @@ import {
   type CodexServiceTier,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import {
   chatThreadFollowupContract,
@@ -112,8 +111,6 @@ interface ThreadListItem {
   serviceTier?: "priority" | "ultrafast" | null;
   modelSettings?: ModelSettings;
   workspace?: ChatThreadWorkspace | null;
-  computerUseHostId?: string | null;
-  cloudBrowserEnabled?: boolean;
 }
 
 const UUID_PATTERN =
@@ -135,20 +132,14 @@ export function threadListSnapshot(threads: readonly ThreadListItem[]) {
       serviceTier: thread.serviceTier ?? null,
       modelSettings: thread.modelSettings ?? {},
       workspace: thread.workspace ?? null,
-      computerUseHostId: thread.computerUseHostId ?? null,
-      cloudBrowserEnabled: thread.cloudBrowserEnabled ?? false,
     };
   });
 }
 
 interface MockLifecycleControl {
-  setRunStatus: (status: RunStatus) => void;
-  setRunOutput: (content: string) => void;
   setThreadList: (list: ThreadListItem[]) => void;
-  setCodexServiceTier: (tier: CodexServiceTier | null) => void;
   completeRun: (content?: string) => void;
   failRun: (error: string, failureReason?: string) => void;
-  cancelRun: () => void;
 }
 
 type MockChatEvent = MockChatEventInput;
@@ -282,15 +273,13 @@ function initialMockThreadModelSelection(
     | {
         selectedModel?: string | null;
         codexServiceTier?: CodexServiceTier | null;
-        modelSettings?: ModelSettings;
         reasoningEffort?: ReasoningEffort | null;
       }
     | undefined,
 ) {
   const selectedModel = options?.selectedModel ?? null;
   const modelSettings =
-    options?.modelSettings ??
-    (selectedModel && options?.reasoningEffort
+    selectedModel && options?.reasoningEffort
       ? withModelReasoningEffort(
           {},
           {
@@ -298,7 +287,7 @@ function initialMockThreadModelSelection(
             effort: options.reasoningEffort,
           },
         )
-      : {});
+      : {};
   return {
     selectedModel,
     codexServiceTier: options?.codexServiceTier ?? null,
@@ -353,11 +342,7 @@ export function mockChatLifecycle(
     threadTitle?: string | null;
     selectedModel?: string | null;
     codexServiceTier?: CodexServiceTier | null;
-    modelSettings?: ModelSettings;
     reasoningEffort?: ReasoningEffort | null;
-    workspace?: ChatThreadWorkspace | null;
-    computerUseHostId?: string | null;
-    cloudBrowserEnabled?: boolean;
     activeRunIds?: string[];
     onQueuedEventAppend?: (body: {
       content?: string;
@@ -374,10 +359,6 @@ export function mockChatLifecycle(
     onInterruptEventAppend?: (body: {
       interruptsRunId: string;
       clientEventId: string;
-    }) => void;
-    onComputerUseHostUpdate?: (body: {
-      computerUseHostId: string | null;
-      cloudBrowserEnabled?: boolean;
     }) => void;
     /**
      * Promise the append handler awaits before responding. Lets a test observe
@@ -401,8 +382,6 @@ export function mockChatLifecycle(
         model?: string | null;
         modelSelection?: ModelSelectionRequest | null;
         runOptions?: ChatRunOptionsRequest;
-        computerUseHostId?: string | null;
-        cloudBrowserEnabled?: boolean;
         revokesEventId?: string;
         sourceRunId?: string;
         sourceEventId?: string;
@@ -418,8 +397,6 @@ export function mockChatLifecycle(
       userMessage?: UserMessageDocument;
       model?: string | null;
       modelSelection?: ModelSelectionRequest | null;
-      computerUseHostId?: string | null;
-      cloudBrowserEnabled?: boolean;
       sourceRunId?: string;
       sourceEventId?: string;
     }) => void;
@@ -468,9 +445,6 @@ export function mockChatLifecycle(
   let threadTitle: string | null = options?.threadTitle ?? null;
   let { selectedModel, codexServiceTier, modelSettings } =
     initialMockThreadModelSelection(options);
-  const workspace: ChatThreadWorkspace | null = options?.workspace ?? null;
-  let computerUseHostId: string | null = options?.computerUseHostId ?? null;
-  let cloudBrowserEnabled = options?.cloudBrowserEnabled ?? false;
   let latestThreadEventId: string | null = null;
   let latestThreadEventSeqId: number | null = null;
   const queuedEvents: MockChatEvent[] = [];
@@ -545,7 +519,7 @@ export function mockChatLifecycle(
     return { threadId: body.threadId, createdAt: now };
   };
 
-  const terminal = new Set(["completed", "failed", "cancelled", "timeout"]);
+  const terminal = new Set(["completed", "failed", "cancelled"]);
 
   const associatedRunEvents = (): (MockChatEvent & { id: string })[] => {
     if (!runAssociated) {
@@ -631,9 +605,7 @@ export function mockChatLifecycle(
         selectedModel,
         modelSettings,
         serviceTier: codexServiceTier === "fast" ? ("priority" as const) : null,
-        workspace,
-        computerUseHostId,
-        cloudBrowserEnabled,
+        workspace: null,
       },
     ];
   };
@@ -728,8 +700,6 @@ export function mockChatLifecycle(
     userMessage?: UserMessageDocument;
     model?: string | null;
     runOptions?: ChatRunOptionsRequest;
-    computerUseHostId?: string | null;
-    cloudBrowserEnabled?: boolean;
     revokesEventId?: string;
     sourceRunId?: string;
     sourceEventId?: string;
@@ -747,13 +717,6 @@ export function mockChatLifecycle(
     runPrompt = body.prompt ?? null;
     runUserEventId = body.clientEventId ?? crypto.randomUUID();
     runUserMessage = body.userMessage;
-    if (body.cloudBrowserEnabled === true) {
-      computerUseHostId = null;
-      cloudBrowserEnabled = true;
-    } else if (body.computerUseHostId) {
-      computerUseHostId = body.computerUseHostId;
-      cloudBrowserEnabled = false;
-    }
     const modelSelection = modelSelectionFromBody(body);
     options?.onRunCreate?.({ ...body, modelSelection }, currentRunId);
     runStatus = "running";
@@ -827,6 +790,7 @@ export function mockChatLifecycle(
     return respond(200, {
       draftUserMessage: null,
       draftAttachments: null,
+      sync: DEFAULT_DRAFT_SYNC,
     });
   });
   context.mocks.api(
@@ -849,22 +813,6 @@ export function mockChatLifecycle(
         modelSelection,
         codexServiceTier: body.codexServiceTier,
         reasoningEffort: body.reasoningEffort,
-      });
-      return respond(204);
-    },
-  );
-  context.mocks.api(
-    chatThreadComputerUseHostContract.update,
-    ({ body, respond }) => {
-      computerUseHostId = body.computerUseHostId;
-      cloudBrowserEnabled =
-        body.cloudBrowserEnabled ??
-        (body.computerUseHostId ? false : cloudBrowserEnabled);
-      latestThreadEventId = body.eventId ?? crypto.randomUUID();
-      latestThreadEventSeqId = (latestThreadEventSeqId ?? 0) + 1;
-      options?.onComputerUseHostUpdate?.({
-        computerUseHostId: body.computerUseHostId,
-        cloudBrowserEnabled: body.cloudBrowserEnabled,
       });
       return respond(204);
     },
@@ -958,8 +906,6 @@ export function mockChatLifecycle(
       userMessage: body.userMessage,
       model: body.model,
       modelSelection: modelSelectionFromBody(body),
-      computerUseHostId: body.computerUseHostId,
-      cloudBrowserEnabled: body.cloudBrowserEnabled,
       sourceRunId: body.sourceRunId,
       sourceEventId: body.sourceEventId,
     });
@@ -968,13 +914,6 @@ export function mockChatLifecycle(
       ? await appendQueuedUserMessage(body)
       : await startRunFromUserMessage(body);
     return respond(201, responseBody);
-  });
-  context.mocks.api(runsCancelContract.cancel, ({ respond }) => {
-    return respond(200, {
-      id: "a0000000-0000-4000-a000-000000000001",
-      status: "cancelled",
-      message: "Run cancelled",
-    });
   });
   context.mocks.api(computerUseHostsContract.get, ({ respond }) => {
     return respond(404, {
@@ -1003,21 +942,8 @@ export function mockChatLifecycle(
   );
 
   return {
-    setRunStatus: (s) => {
-      runStatus = s;
-    },
-    setRunOutput: (content) => {
-      resultContent = content;
-      assistantSeqId = allocateDynamicSeqId();
-      createChatEvent(threadId);
-    },
     setThreadList: (list) => {
       threadListOverride = list;
-    },
-    setCodexServiceTier: (tier) => {
-      codexServiceTier = tier;
-      latestThreadEventId = crypto.randomUUID();
-      latestThreadEventSeqId = (latestThreadEventSeqId ?? 0) + 1;
     },
     completeRun: (content?: string) => {
       const activeSeedRunId = activeRunIds.at(-1);
@@ -1065,9 +991,6 @@ export function mockChatLifecycle(
       assistantSeqId = allocateDynamicSeqId();
       createChatEvent(threadId);
       changeChatIndicators();
-    },
-    cancelRun: () => {
-      markRunCancelled();
     },
   };
 }

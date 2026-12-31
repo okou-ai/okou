@@ -4,8 +4,6 @@ import type {
   ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
 import { reasoningEffortSchema } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
-import { mockApi } from "../msw-contract.ts";
 import { getMockModelCatalog } from "./api-model-catalog.ts";
 import { getMockPersonalModelProviders } from "./api-personal-model-providers.ts";
 
@@ -130,9 +128,3 @@ function response(): AvailableRunModelsResponse {
 export function getMockAvailableRunModelsResponse(): AvailableRunModelsResponse {
   return response();
 }
-
-export const apiAvailableRunModelsHandlers = [
-  mockApi(runModelsMainContract.list, ({ respond }) =>
-    respond(200, response()),
-  ),
-];

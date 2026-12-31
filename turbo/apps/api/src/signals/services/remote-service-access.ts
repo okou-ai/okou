@@ -24,20 +24,20 @@ import {
 function hasServiceGrants() {
   return exists(
     new QueryBuilder()
-      .select({ id: grants.connectionId })
+      .select({ id: grants.deviceId })
       .from(grants)
-      .where(eq(grants.connectionId, hosts.id)),
+      .where(eq(grants.deviceId, hosts.id)),
   );
 }
 
 function hasActiveServiceGrant() {
   return exists(
     new QueryBuilder()
-      .select({ id: grants.connectionId })
+      .select({ id: grants.deviceId })
       .from(grants)
       .where(
         and(
-          eq(grants.connectionId, hosts.id),
+          eq(grants.deviceId, hosts.id),
           eq(grants.action, "allow"),
           sql`(${grants.expiresAt} IS NULL OR ${grants.expiresAt} > ${remoteDeviceStatementTime()})`,
         ),
@@ -91,7 +91,7 @@ export function servicePolicies(
 }
 
 type DeadlineRequest = RemoteDeviceOwner & {
-  connectionId: string;
+  deviceId: string;
   credentialActive: SQL | undefined;
   services: readonly RemoteService[];
   service: ComputerService;
@@ -110,7 +110,7 @@ export const serviceDeadline$ = command(
       .innerJoin(
         access,
         and(
-          eq(access.connectionId, hosts.id),
+          eq(access.deviceId, hosts.id),
           eq(access.userId, params.userId),
           eq(access.service, params.service),
           eq(access.action, "allow"),
@@ -118,7 +118,7 @@ export const serviceDeadline$ = command(
       )
       .where(
         and(
-          eq(hosts.id, params.connectionId),
+          eq(hosts.id, params.deviceId),
           eq(hosts.orgId, params.orgId),
           isNull(hosts.revokedAt),
           eq(registeredEndpointSql, endpointId),

@@ -106,7 +106,6 @@ test("browser-connection-diagnostics-02 refreshed session details admit input th
   const runId = "b0000000-0000-4000-a000-000000000803";
   createChatRunFixtures(context).installRunChat({
     threadId: browser.threadId,
-    cloudBrowserEnabled: true,
     chatEvents: [
       assistantEvent({
         id: "session-card",

@@ -1,4 +1,5 @@
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import type { MessageArtifactDetail } from "@okouai/api-contracts/contracts/message-artifact";
 import type { infer as zInfer } from "zod";
 import type { composerDraftSchema } from "@okouai/api-contracts/validators/chat-threads";
@@ -235,7 +236,10 @@ export function mockAttachmentChat(
   if (options.draft) {
     const draft = options.draft;
     context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
-      return respond(200, draft);
+      return respond(200, {
+        ...draft,
+        sync: draft.sync ?? draftSyncFor(draft),
+      });
     });
   }
 }

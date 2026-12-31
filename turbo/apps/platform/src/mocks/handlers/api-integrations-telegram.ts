@@ -1,14 +1,11 @@
 import {
   integrationsTelegramContract,
   type TelegramBot,
-  type TelegramBotStatus as TelegramBotStatusResponse,
+  type TelegramBotStatus,
   type TelegramLinkStatusResponse,
   type TelegramListResponse,
 } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { mockApi } from "../msw-contract.ts";
-
-export type MockTelegramBotStatus = TelegramBotStatusResponse;
-type TelegramBotStatus = MockTelegramBotStatus;
 
 type TelegramConnectedUser = NonNullable<TelegramBot["connectedUser"]>;
 

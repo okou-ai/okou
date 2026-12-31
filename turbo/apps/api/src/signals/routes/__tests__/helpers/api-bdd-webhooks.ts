@@ -4,7 +4,6 @@ import { emailInboundContract } from "@okouai/api-contracts/contracts/email";
 import { integrationsHeartbeatContract } from "@okouai/api-contracts/contracts/integrations-heartbeat";
 import type { IntegrationHeartbeatType } from "@okouai/api-contracts/contracts/runners";
 import {
-  webhookBuiltInGenerationFalContract,
   webhookClerkContract,
   webhookCompleteContract,
   webhookEventsContract,
@@ -21,7 +20,7 @@ import { vi } from "vitest";
 import type { infer as zInfer } from "zod";
 
 import { createApp } from "../../../../app-factory";
-import { env, mockEnv, mockOptionalEnv } from "../../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { now, nowDate } from "../../../../lib/time";
 import { mockStripeClient } from "../../../external/stripe-client";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
@@ -32,24 +31,11 @@ import { webhooksAgentCompleteRoutes } from "../../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../../webhooks-agent-storage";
-import { webhooksBuiltInGenerationRoutes } from "../../webhooks-built-in-generations";
 import { webhooksClerkRoutes } from "../../webhooks-clerk";
 import { webhooksGithubRoutes } from "../../webhooks-github";
 import { webhooksStripeRoutes } from "../../webhooks-stripe";
 import { emailInboundRoutes } from "../../email-inbound";
 import { integrationsHeartbeatRoutes } from "../../integrations-heartbeat";
-
-const TEST_APP_ROUTES = Object.freeze([
-  ...webhooksAgentCompleteRoutes,
-  ...webhooksAgentEventsRoutes,
-  ...webhooksAgentHealthUsageRoutes,
-  ...webhooksAgentStorageRoutes,
-  ...webhooksBuiltInGenerationRoutes,
-  ...webhooksClerkRoutes,
-  ...webhooksGithubRoutes,
-  ...webhooksStripeRoutes,
-  ...emailInboundRoutes,
-]);
 
 type AgentEventsBody = zInfer<(typeof webhookEventsContract.send)["body"]>;
 type AgentCompleteBody = zInfer<
@@ -67,10 +53,6 @@ type AgentStoragePrepareBody = zInfer<
 type AgentStorageCommitBody = zInfer<
   (typeof webhookStoragesCommitContract.commit)["body"]
 >;
-interface EventConsumerSignatureHeaders {
-  readonly "x-okou-signature": string;
-  readonly "x-okou-timestamp": string;
-}
 
 type SvixHeaders = {
   readonly "svix-id": string;
@@ -95,7 +77,6 @@ interface GithubWebhookResponse {
   readonly headers: Headers;
 }
 
-type BuiltInGenerationProvider = "fal";
 const CLERK_WEBHOOK_SECRET = `whsec_${randomBytes(32).toString("base64")}`;
 const RESEND_WEBHOOK_SECRET = "whsec_test";
 interface StripeWebhookResponse {
@@ -116,28 +97,6 @@ async function parseRawResponseBody(response: Response): Promise<unknown> {
     return await response.text();
   }
   return await response.blob();
-}
-
-function builtInGenerationToken(args: {
-  readonly provider: BuiltInGenerationProvider;
-  readonly generationId: string;
-  readonly visualKey?: string;
-}): string {
-  return createHmac("sha256", env("SECRETS_ENCRYPTION_KEY"))
-    .update([args.provider, args.generationId, args.visualKey ?? ""].join(":"))
-    .digest("hex");
-}
-
-function eventConsumerSignatureHeaders(
-  body: unknown,
-): EventConsumerSignatureHeaders {
-  const timestamp = Math.floor(now() / 1000);
-  return {
-    "x-okou-signature": createHmac("sha256", env("SECRETS_ENCRYPTION_KEY"))
-      .update(`${timestamp}.${serializedContractBody(body)}`)
-      .digest("hex"),
-    "x-okou-timestamp": String(timestamp),
-  };
 }
 
 function svixHeaders(
@@ -173,7 +132,7 @@ async function requestRawGithubWebhook(
 ): Promise<GithubWebhookResponse> {
   const response = await createApp({
     signal: context.signal,
-    routes: TEST_APP_ROUTES,
+    routes: webhooksGithubRoutes,
   }).request("/api/webhooks/github", {
     method: "POST",
     headers: {
@@ -208,14 +167,6 @@ async function requestRawGithubWebhook(
 
 export function createWebhookCallbackApi(context: TestContext) {
   return {
-    disableStripeWebhookSecret(): void {
-      mockOptionalEnv("STRIPE_WEBHOOK_SECRET", undefined);
-    },
-
-    configureStripeWebhookSecret(): void {
-      mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_bdd_stripe");
-    },
-
     /**
      * Configure prices, the webhook secret, and the Stripe SDK mock.
      * Uses the same price ids as `grantProEntitlement`, so the two can be
@@ -262,7 +213,7 @@ export function createWebhookCallbackApi(context: TestContext) {
       const execute = async (): Promise<StripeWebhookResponse> => {
         const response = await createApp({
           signal: context.signal,
-          routes: TEST_APP_ROUTES,
+          routes: webhooksStripeRoutes,
         }).request("/api/webhooks/stripe", {
           method: "POST",
           headers: { "stripe-signature": "t=1,v1=bdd" },
@@ -379,16 +330,8 @@ export function createWebhookCallbackApi(context: TestContext) {
       mockOptionalEnv("GITHUB_APP_WEBHOOK_SECRET", "github-bdd-secret");
     },
 
-    disableGithubWebhookSecret(): void {
-      mockOptionalEnv("GITHUB_APP_WEBHOOK_SECRET", undefined);
-    },
-
     configureResendWebhookSecret(): void {
       mockEnv("RESEND_WEBHOOK_SECRET", RESEND_WEBHOOK_SECRET);
-    },
-
-    disableResendApiKey(): void {
-      mockEnv("RESEND_API_KEY", undefined);
     },
 
     async requestGithubWebhook(
@@ -433,40 +376,6 @@ export function createWebhookCallbackApi(context: TestContext) {
       );
     },
 
-    falGenerationWebhookToken(
-      generationId: string,
-      visualKey?: string,
-    ): string {
-      return builtInGenerationToken({
-        provider: "fal",
-        generationId,
-        visualKey,
-      });
-    },
-
-    async requestFalGenerationWebhook(args: {
-      readonly generationId: string;
-      readonly token: string;
-      readonly visualKey?: string;
-      readonly body: unknown;
-      readonly statuses: readonly (200 | 400 | 401 | 503)[];
-    }) {
-      return await accept(
-        setupApp({ context, routes: webhooksBuiltInGenerationRoutes })(
-          webhookBuiltInGenerationFalContract,
-        ).post({
-          params: { generationId: args.generationId },
-          query: { token: args.token, visualKey: args.visualKey },
-          body: args.body as string,
-        }),
-        args.statuses,
-      );
-    },
-
-    signedEventConsumerHeaders(body: unknown): EventConsumerSignatureHeaders {
-      return eventConsumerSignatureHeaders(body);
-    },
-
     async requestAgentEvents(
       body: AgentEventsBody,
       headers: SandboxWebhookHeaders,
@@ -499,22 +408,6 @@ export function createWebhookCallbackApi(context: TestContext) {
         client.complete({
           headers,
           body,
-        }),
-        statuses,
-      );
-    },
-
-    async requestAgentCompleteUnchecked(
-      body: unknown,
-      headers: SandboxWebhookHeaders,
-      statuses: readonly (400 | 401 | 404 | 500)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: webhooksAgentCompleteRoutes })(
-          webhookCompleteContract,
-        ).complete({
-          headers,
-          body: body as AgentCompleteBody,
         }),
         statuses,
       );

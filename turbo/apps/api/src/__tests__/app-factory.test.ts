@@ -6,7 +6,6 @@ import { mockEnv } from "../lib/env";
 import webClientCompatibility from "../lib/web-client-compatibility.json";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { artifactCatalogRoutes } from "../signals/routes/artifact-catalog";
-import { artifactMentionCandidatesRoutes } from "../signals/routes/artifact-mention-candidates";
 import { auditEventsRoutes } from "../signals/routes/audit-events";
 import { chatThreadCreateRoutes } from "../signals/routes/chat-threads-create";
 import { featureSwitchesRoutes } from "../signals/routes/feature-switches";
@@ -146,6 +145,7 @@ describe("createApp", () => {
         "x-client-session-id",
         "x-client-request-id",
         "x-okou-api-route",
+        "x-okou-device-fields",
       ];
 
       const response = await request("/api/chat-threads", {
@@ -177,33 +177,27 @@ describe("createApp", () => {
 
   it.each([
     ["App", "1.5.0", "1.5.1"],
-    ["Android", "0.236.0", "0.237.0"],
+    ["Android", "0.237.0", "0.238.0"],
   ])(
     "checks the %s floor before authorizing artifact reads",
     async (type, older, minimum) => {
       const request = setupRawAppRequest({
         context,
-        routes: [...artifactCatalogRoutes, ...artifactMentionCandidatesRoutes],
+        routes: artifactCatalogRoutes,
       });
-      for (const path of [
-        "/api/artifacts/catalog",
-        "/api/artifact-mention-candidates",
-        "/api/artifacts/sync",
-      ]) {
-        const read = (version: string) => {
-          return request(path, {
-            method: "GET",
-            headers: {
-              "x-client-type": type,
-              "x-client-version": version,
-            },
-          });
-        };
-        const rejected = await read(older);
-        expect(rejected.status).toBe(426);
-        expect(rejected.headers.get("cache-control")).toBe("no-store");
-        expect((await read(minimum)).status).toBe(401);
-      }
+      const read = (version: string) => {
+        return request("/api/artifacts/sync", {
+          method: "GET",
+          headers: {
+            "x-client-type": type,
+            "x-client-version": version,
+          },
+        });
+      };
+      const rejected = await read(older);
+      expect(rejected.status).toBe(426);
+      expect(rejected.headers.get("cache-control")).toBe("no-store");
+      expect((await read(minimum)).status).toBe(401);
     },
   );
 
@@ -252,18 +246,18 @@ describe("createApp", () => {
   it("enforces the published Android boundary before route dispatch", async () => {
     const request = setupRawAppRequest({ context, routes: healthRoutes });
     const previous = await request("/health", {
-      headers: { "x-client-type": "Android", "x-client-version": "0.236.0" },
+      headers: { "x-client-type": "Android", "x-client-version": "0.237.0" },
     });
     expect(previous.status).toBe(426);
     expect(previous.headers.get("cache-control")).toBe("no-store");
     expect(previous.body).toMatchObject({
       error: { code: "ANDROID_UPDATE_REQUIRED" },
-      minimumSupportedVersion: "0.237.0",
+      minimumSupportedVersion: "0.238.0",
     });
     await expect(
       checkHealth({
         "x-client-type": "Android",
-        "x-client-version": "0.237.0",
+        "x-client-version": "0.238.0",
       }),
     ).resolves.toMatchObject({ status: 200 });
   });

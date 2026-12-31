@@ -37,7 +37,6 @@ export {
 const c = initContract();
 
 export const workflowVisibilitySchema = zEnum(["public", "private"]);
-export type WorkflowVisibility = zInfer<typeof workflowVisibilitySchema>;
 
 /**
  * Workflow name (slug) validation regex.
@@ -105,6 +104,8 @@ export const workflowFilesSchema = array(workflowFileEntrySchema)
     { message: "Total file size must not exceed 5MB" },
   );
 
+const workflowFilesVersionSchema = string().regex(/^(?:empty|[a-f0-9]{64})$/u);
+
 export const workflowFileMetadataSchema = object({
   path: string(),
   size: number(),
@@ -113,8 +114,6 @@ export const workflowFileMetadataSchema = object({
 export const workflowInstructionSchema = string().max(WORKFLOW_FILES_MAX_BYTES);
 
 export type WorkflowScheduleType = "cron" | "loop" | "once";
-
-export type WorkflowAutomationKind = "schedule" | "event";
 
 export const automationEventTypeSchema = zEnum([
   "chat-run-finished",
@@ -415,27 +414,18 @@ export const googleCalendarEventCreatedEventConfigSchema = object({
   event: literal("event_created"),
   calendarId: string().trim().min(1).max(1024).default("primary"),
 }).strict();
-export type GoogleCalendarEventCreatedEventConfig = zInfer<
-  typeof googleCalendarEventCreatedEventConfigSchema
->;
 
 export const googleCalendarEventUpdatedEventConfigSchema = object({
   provider: literal("google-calendar"),
   event: literal("event_updated"),
   calendarId: string().trim().min(1).max(1024).default("primary"),
 }).strict();
-export type GoogleCalendarEventUpdatedEventConfig = zInfer<
-  typeof googleCalendarEventUpdatedEventConfigSchema
->;
 
 export const googleCalendarEventCancelledEventConfigSchema = object({
   provider: literal("google-calendar"),
   event: literal("event_cancelled"),
   calendarId: string().trim().min(1).max(1024).default("primary"),
 }).strict();
-export type GoogleCalendarEventCancelledEventConfig = zInfer<
-  typeof googleCalendarEventCancelledEventConfigSchema
->;
 
 export const googleCalendarAutomationEventConfigSchema = discriminatedUnion(
   "event",
@@ -466,20 +456,12 @@ export const googleMeetTranscriptGeneratedEventConfigSchema = object({
     .strict()
     .default({ type: "organizer_user" }),
 }).strict();
-export type GoogleMeetTranscriptGeneratedEventConfig = zInfer<
-  typeof googleMeetTranscriptGeneratedEventConfigSchema
->;
-export type GoogleMeetAutomationEventConfig =
-  GoogleMeetTranscriptGeneratedEventConfig;
 
 export const googleFormsFormReferenceSchema = object({
   id: string().trim().min(1).max(255),
   title: string().trim().min(1).max(512),
   url: url(),
 }).strict();
-export type GoogleFormsFormReference = zInfer<
-  typeof googleFormsFormReferenceSchema
->;
 
 export const googleFormsResponseSubmittedEventConfigSchema = object({
   provider: literal("google-forms"),
@@ -499,9 +481,6 @@ export const googleFormsResponseSubmittedEventCreateConfigSchema = object({
 export type GoogleFormsResponseSubmittedEventCreateConfig = zInfer<
   typeof googleFormsResponseSubmittedEventCreateConfigSchema
 >;
-
-export type GoogleFormsAutomationEventConfig =
-  GoogleFormsResponseSubmittedEventConfig;
 
 export const notionPageReferenceSchema = object({
   id: uuid(),
@@ -1347,6 +1326,7 @@ export const workflowDetailResponseSchema = workflowSummarySchema.extend({
   updatedAt: iso.datetime(),
   instruction: string().nullable(),
   files: array(workflowFileMetadataSchema).nullable(),
+  filesVersion: workflowFilesVersionSchema.optional(),
   // Updates return metadata without reading R2. GET supplies file bodies.
   fileContents: array(workflowFileEntrySchema).nullable(),
   automations: array(workflowAutomationSummarySchema),
@@ -1388,6 +1368,8 @@ export const workflowCreateRequestSchema = object({
 });
 
 export const workflowUpdateRequestSchema = object({
+  // Older clients can still submit updates without a file precondition.
+  ifFilesVersion: workflowFilesVersionSchema.optional(),
   recap: workflowRecapSchema.optional(),
   recapOperationId: uuid().optional(),
   name: workflowNameSchema.optional(),
@@ -2019,15 +2001,6 @@ export type WorkflowDetailResponse = zInfer<
 >;
 export type WorkflowCreateRequest = zInfer<typeof workflowCreateRequestSchema>;
 export type WorkflowUpdateRequest = zInfer<typeof workflowUpdateRequestSchema>;
-export type WorkflowCopyRequest = zInfer<typeof workflowCopyRequestSchema>;
-export type WorkflowChatThreadResponse = zInfer<
-  typeof workflowChatThreadResponseSchema
->;
-export type WorkflowRunResponse = zInfer<typeof workflowRunResponseSchema>;
 export type WorkflowAutomationsListEntry = zInfer<
   typeof workflowAutomationsListEntrySchema
 >;
-export type WorkflowsCollectionContract = typeof workflowsCollectionContract;
-export type WorkflowsDetailContract = typeof workflowsDetailContract;
-export type WorkflowVisibilityContract = typeof workflowVisibilityContract;
-export type WorkflowAutomationsContract = typeof workflowAutomationsContract;

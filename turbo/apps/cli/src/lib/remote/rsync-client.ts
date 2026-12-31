@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { ensureRemoteDaemon, type DaemonRequest } from "./daemon";
-import { connectionDir, ensurePrivateDir } from "./paths";
+import { deviceDir, ensurePrivateDir } from "./paths";
 
 export type RemoteTransferDirection = "upload" | "download";
 
@@ -16,8 +16,8 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-function writeRshShim(connectionId: string): string {
-  const dir = connectionDir(connectionId);
+function writeRshShim(deviceId: string): string {
+  const dir = deviceDir(deviceId);
   ensurePrivateDir(dir);
   const shimPath = join(dir, "rsh.sh");
   const entry = process.argv[1];
@@ -35,7 +35,7 @@ function writeRshShim(connectionId: string): string {
 }
 
 export interface RemoteRsyncOptions {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly direction: RemoteTransferDirection;
   readonly sourcePath: string;
   readonly destinationPath: string;
@@ -49,8 +49,8 @@ export interface RemoteRsyncOptions {
 export async function runDesktopRemoteRsync(
   options: RemoteRsyncOptions,
 ): Promise<void> {
-  const sockPath = await ensureRemoteDaemon(options.connectionId, "rsync");
-  const rshProgram = writeRshShim(options.connectionId);
+  const sockPath = await ensureRemoteDaemon(options.deviceId, "rsync");
+  const rshProgram = writeRshShim(options.deviceId);
 
   const remotePath =
     options.direction === "upload"

@@ -78,9 +78,9 @@ export interface RuntimeApiGateInput {
   readonly desktopTransforms: readonly ClientResponseTransform[];
   readonly iosAppStoreFloor?: NativeFloorChange;
   readonly iosAppStorePublishedVersion?: string | undefined;
-  readonly iosRetiredRoutes?: readonly string[];
   readonly iosPolicyErrors?: readonly string[];
   readonly iosSubmissionErrors?: readonly string[];
+  readonly iosRetiredRoutes?: readonly string[];
   readonly iosTransforms?: readonly ClientResponseTransform[];
   readonly androidFloor?: NativeFloorChange;
   readonly androidPublishedVersion?: string;
@@ -156,7 +156,7 @@ export function evaluateRuntimeApiGate(
         ...finding,
         outcome: "proven" as const,
         resolution:
-          "No prior App Store release. The pinned build 325 audit and deployed TestFlight minimum exclude this route from iOS usage.",
+          "The build 435 audit covers this retirement at the deployed pre-launch TestFlight minimum of 0.153.0.",
       };
     }
     return classifyFinding(

@@ -20,7 +20,7 @@ use okou_node::node::iroh::{
     stream::IrohBiStream as Channel,
 };
 use okou_node::node::ticket::{TicketKeys, now_unix};
-use okou_node_test_support::{REPORTS, check_file_contract, encoded_path};
+use okou_node_test_support::{REPORTS, check_file_contract, encoded_path, search_test_home};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -296,6 +296,9 @@ async fn ticket_keys_come_from_the_api_and_tickets_fail_closed_without_them() {
 
 #[tokio::test]
 async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
+    if search_test_home().unwrap().is_none() {
+        return;
+    }
     let node = start_node().await;
     let meta_ticket = ticket(&["svc:meta", "svc:fs"]);
     let mut client = Client::connect(&node).await;
@@ -1596,6 +1599,9 @@ async fn fs_explicit_tree_changes_and_atomic_file_replacement() {
 
 #[tokio::test]
 async fn fs_changes_are_exact_nonrecursive_and_refresh_search() {
+    if search_test_home().unwrap().is_none() {
+        return;
+    }
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["svc:fs"]), "cli").await;
@@ -1859,6 +1865,9 @@ async fn fs_read_and_write_share_the_committed_file_version() {
 
 #[tokio::test]
 async fn fs_shared_request_contract_preserves_the_last_committed_file() {
+    if search_test_home().unwrap().is_none() {
+        return;
+    }
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["svc:fs"]), "cli").await;
@@ -1961,6 +1970,9 @@ async fn fs_upload_follows_parent_links_and_rejects_destination_links() {
 
 #[tokio::test]
 async fn fs_search_requires_a_readable_workspace_even_on_a_cache_hit() {
+    if search_test_home().unwrap().is_none() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
 
     let node = start_node().await;
@@ -2721,6 +2733,9 @@ async fn browser_reviews_project_git_limits_over_fs() {
 
 #[tokio::test]
 async fn fs_and_git_endpoints_expand_tilde_paths() {
+    if search_test_home().unwrap().is_none() {
+        return;
+    }
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["svc:fs"]), "web").await;

@@ -1,5 +1,12 @@
 import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import {
+  approvalFields,
+  requestChatAction,
+  trustedActionUrl,
+} from "../../lib/api/domains/chat-actions";
+import { requestActionCommand } from "./request-action";
 import { approvalOption } from "../../lib/approval";
+import { driveUploadCommand } from "./drive-upload";
 import { randomUUID } from "node:crypto";
 
 import chalk from "chalk";
@@ -34,9 +41,10 @@ import {
 import {
   attachUpload,
   checkFileRoute,
-  materializeUpload,
+  markUpload,
   readUpload,
   saveDownload,
+  uploadSizeLimit,
   type McpUpload,
 } from "./file-transfer";
 import { Command, Option } from "commander";
@@ -51,10 +59,6 @@ import {
 } from "../../lib/api/core/client-factory";
 import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
 import { getOkouChatThreadId } from "../../lib/okou-env";
-import {
-  requestChatAction,
-  trustedActionUrl,
-} from "../../lib/api/domains/chat-actions";
 import {
   formatLinkInstruction,
   printLinkInstruction,
@@ -540,6 +544,7 @@ async function prepareAccountTool(
     return runAccountTool(
       toolRequestSchema.parse({
         ...account,
+        presentation: options.approval,
         action: "forward",
         server: selected.server,
         arguments: input,
@@ -549,6 +554,7 @@ async function prepareAccountTool(
   }
   const request = toolRequestSchema.parse({
     ...account,
+    presentation: options.approval,
     action: "call",
     server: selected.server,
     arguments: input,
@@ -595,10 +601,11 @@ async function callAccountTool(
     throw new Error("A saved confirmation already identifies its MCP server");
   checkFileRoute(routes, toolName, options);
   const upload = await readUpload(options.uploadFile, signal);
+  const { presentation } = await approvalFields(options.approval);
   const result = await prepareAccountTool(
     routes,
     toolName,
-    options,
+    { ...options, approval: presentation },
     upload,
     signal,
   );
@@ -631,7 +638,7 @@ async function callAccountTool(
   });
   if (!route) throw new Error("Confirmed MCP server is unavailable");
   checkFileRoute([route], toolName, options);
-  const wire = materializeUpload(result.arguments, upload);
+  const wire = markUpload(result.arguments, upload);
   const { replay } = result;
   const input: McpToolInput = replay
     ? async (era) => {
@@ -658,7 +665,7 @@ async function callAccountTool(
     deadline,
     replay ? options.elicitationId : undefined,
     signal,
-    upload !== undefined,
+    upload,
   );
   printCleanupWarning(outcome.cleanupWarning);
   if (outcome.value.kind === "completed") {
@@ -677,6 +684,7 @@ async function callAccountTool(
       slug: route.slug,
       connectionId: route.connectionId,
       toolName,
+      presentation,
       action: "confirm",
       arguments: upload ? result.arguments : outcome.value.input,
       server: result.server,
@@ -853,7 +861,7 @@ export function createMcpCallCommand(
     .addOption(inputFileOption)
     .option(
       "--upload-file <path>",
-      "Drive create_file or upload_file_revision (up to 4 MiB). Supply contentMimeType and repeat the same file on resume.",
+      `Drive create_file or upload_file_revision (up to ${uploadSizeLimit}). Supply contentMimeType and repeat the same file on resume.`,
     )
     .option(
       "--output-file <path>",
@@ -985,7 +993,9 @@ export const mcpCommand = new Command()
   .description("Use this Chat's current MCP connector accounts")
   .addCommand(listCommand)
   .addCommand(listToolsCommand)
+  .addCommand(driveUploadCommand)
   .addCommand(createMcpCallCommand())
+  .addCommand(requestActionCommand)
   .addCommand(createFormCommand("elicitation-url"))
   .addHelpText(
     "after",
@@ -999,7 +1009,7 @@ Examples:
   Upload a Drive file:           okou mcp call google-workspace-drive-mcp create_file --server drive --upload-file report.pdf --input '{"title":"report.pdf","contentMimeType":"application/pdf"}' --json
   Download a Drive file:         okou mcp call google-workspace-drive-mcp download_file_content --server drive --output-file report.pdf --input '{"fileId":"<id>"}' --json
   Resume an elicitation:         okou mcp call _acme-mcp search --elicitation-id <uuid> --elicitation-action accept --elicitation-content '{"choice":"ALLOW_ONCE"}' --json
-  Build a form card URL:         okou mcp elicitation-url --source gmail --message "Allow search?" --schema '{"type":"object","properties":{"choice":{"type":"string","enum":["ALLOW_ONCE","DENY_ONCE"]}},"required":["choice"]}'
+  Build a form card URL:         okou mcp elicitation-url --message "Which region?" --schema '{"type":"object","properties":{"region":{"type":"string","title":"Region"}},"required":["region"]}'
 
 Notes:
   - Select by full slug, custom UUID, builtin:<selector>, custom:<selector>, or an exact unique display name

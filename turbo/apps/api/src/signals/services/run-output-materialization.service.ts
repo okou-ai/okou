@@ -237,7 +237,7 @@ const materializePreparedRunOutputEvents$ = command(
           orgId: thread.orgId,
           threadId: thread.chatThreadId,
           threadHidden: thread.hidden,
-          ...(insertion?.syncThroughSeqId !== undefined
+          ...(insertion.syncThroughSeqId !== undefined
             ? { syncThroughSeqId: insertion.syncThroughSeqId }
             : {}),
         },

@@ -310,7 +310,7 @@ export interface WorkflowComposerSignals {
   readonly feedback: ComposerFeedbackSignals;
 }
 
-export type ComposerTemplateAttachmentType =
+type ComposerTemplateAttachmentType =
   | "custom"
   | "document"
   | "presentation"
@@ -1433,7 +1433,7 @@ function composerLeafText(node: ProseMirrorNode): string {
     return artifactMentionText(node);
   }
   if (node.type.name === LOCAL_AGENT_MENTION_NODE_NAME) {
-    return "@Agent";
+    return `@${String(node.attrs.name)}`;
   }
   if (node.type.name === DEVICE_MENTION_NODE_NAME) {
     return `@${String(node.attrs.nameSnapshot)}`;
@@ -1581,7 +1581,7 @@ function buildUrlDecorations(doc: ProseMirrorNode): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
-export interface PromptTextOptions {
+interface PromptTextOptions {
   /** Mark the appended text once so the person sees where the chip put it. */
   readonly landed?: boolean;
 }
@@ -2779,7 +2779,7 @@ function suggestionNode(row: ComposerChatThreadSuggestion): JSONContent {
     case "local_agent": {
       return {
         type: LOCAL_AGENT_MENTION_NODE_NAME,
-        attrs: { connectionId: row.connectionId, instanceId: row.instanceId },
+        attrs: { deviceId: row.deviceId, name: row.title },
       };
     }
     case "remote_device": {
@@ -3092,7 +3092,7 @@ function createInsertUserMessageCommand(editor: Editor, draft: DraftSignals) {
         part.type === "chat_thread" ||
         part.type === "artifact" ||
         part.type === "workspace_file" ||
-        part.type === "local_agent" ||
+        part.type === "agent_session" ||
         part.type === "workspace_skill" ||
         part.type === "feedback" ||
         part.type === "template"

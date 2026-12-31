@@ -97,8 +97,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
     description: "Sync chat drafts across devices while typing.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ArtifactMentionRanking]: {
     maintainer: "bingjie@okou.ai",
@@ -147,7 +146,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ImagePreviewMode]: {
     maintainer: "ming@okou.ai",
     description:
-      "Open chat images in a dialog or the sidebar and remember the last view.",
+      "Choose whether images in chat messages open in a dialog or the sidebar.",
     enabled: true,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
@@ -164,17 +163,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ConnectorLocalSync]: {
-    maintainer: "ethan@okou.ai",
+  [FeatureSwitchKey.DriveUploadReview]: {
+    maintainer: "yuma@okou.ai",
     description:
-      "Read built-in connector accounts and permissions from a local directory.",
+      "Review a batch of files in Chat and save them to one Google Drive folder.",
     enabled: false,
-  },
-  [FeatureSwitchKey.RemoteDeviceLocalSync]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show saved personal computers while the live directory is unavailable.",
-    enabled: true,
   },
   [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {
     maintainer: "bingjie@okou.ai",
@@ -201,6 +194,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "After sign-in, open chat as the main window on Mac. Turn this off to keep the Status window and open chat in your browser.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.SandboxPeerServices]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Allow your running sandboxes to exchange files, run commands and connect to local ports in your other active chats.",
+    enabled: true,
   },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
@@ -391,6 +390,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "lancy@okou.ai",
     description: "Allow adding a personal Google AI subscription.",
     enabled: true,
+  },
+  [FeatureSwitchKey.GrokSubscription]: {
+    maintainer: "liangyou@okou.ai",
+    description: "Allow adding a personal Grok subscription.",
+    enabled: false,
   },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",

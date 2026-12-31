@@ -1,4 +1,4 @@
-export interface RemoteDisplay {
+interface RemoteDisplay {
   readonly id: number;
   readonly width: number;
   readonly height: number;

@@ -6,11 +6,12 @@ description = "File service contract shared by Okou Node host tests"
 publish = false
 
 [features]
-test-support = ["dep:serde", "dep:serde_json", "dep:url"]
+test-support = ["dep:serde", "dep:serde_json", "dep:tempfile", "dep:url"]
 
 [dependencies]
 serde = { workspace = true, optional = true, features = ["derive", "std"] }
 serde_json = { workspace = true, optional = true, features = ["std"] }
+tempfile = { workspace = true, optional = true }
 url = { workspace = true, optional = true, features = ["std"] }
 
 [lints]

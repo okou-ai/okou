@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.288.51](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.50...runner-rs-v0.288.51) (2026-12-31)
+
+
+### Refactoring
+
+* remove retired api routes and obsolete assertions ([#61902](https://github.com/okou-ai/okou/issues/61902)) ([e982ab9](https://github.com/okou-ai/okou/commit/e982ab914e227fa29834893482de63451a985723))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.50](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.49...runner-rs-v0.288.50) (2026-12-31)
+
+## [0.288.49](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.48...runner-rs-v0.288.49) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.48](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.47...runner-rs-v0.288.48) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.47](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.46...runner-rs-v0.288.47) (2026-12-31)
+
+
+### Performance Improvements
+
+* stream drive mcp uploads and raise the agent limit to 8 mib ([#61745](https://github.com/okou-ai/okou/issues/61745)) ([2804ed3](https://github.com/okou-ai/okou/commit/2804ed341961af6feea38b01e0404f697997f473))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.46](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.45...runner-rs-v0.288.46) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.45](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.44...runner-rs-v0.288.45) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.44](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.43...runner-rs-v0.288.44) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.43](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.42...runner-rs-v0.288.43) (2026-12-31)
 
 ### Release Dependencies

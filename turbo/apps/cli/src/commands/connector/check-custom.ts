@@ -209,7 +209,6 @@ export async function printCustomConnectorCheckStatus(
         : null;
   if (action?.supportsCallback) {
     const setup = await connectorSetupLink(
-      platformOrigin,
       action.selector,
       action.connectionId,
     );

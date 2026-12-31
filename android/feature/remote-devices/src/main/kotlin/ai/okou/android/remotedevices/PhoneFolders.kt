@@ -15,6 +15,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import java.io.IOException
+import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -53,7 +54,18 @@ internal enum class FolderMode {
     Unavailable,
 }
 
-internal data class FolderEntry(val folder: PhoneFolder, val mode: FolderMode) {
+// Evidence from the system storage provider's open descriptor. Keep it in
+// memory only. Neither a SAF document ID nor a mount UUID proves separation.
+internal data class LocalRoot(val path: Path, val identity: Pair<Long, Long>) {
+    fun independentOf(other: LocalRoot) =
+        identity != other.identity && !path.startsWith(other.path) && !other.path.startsWith(path)
+}
+
+internal data class FolderEntry(
+    val folder: PhoneFolder,
+    val mode: FolderMode,
+    val localRoot: LocalRoot? = null,
+) {
     val visible
         get() = mode != FolderMode.Lost && mode != FolderMode.Unavailable
 
@@ -86,7 +98,22 @@ internal enum class FolderProblem {
 
 internal class FolderFailure(val problem: FolderProblem) : IOException()
 
-internal data class FolderState(val entries: List<FolderEntry>? = null, val failed: Boolean = false)
+internal data class FolderState(
+    val entries: List<FolderEntry>? = null,
+    val failed: Boolean = false,
+) {
+    fun independentMounts(source: String?, destination: String?): List<String> {
+        val folders = entries ?: return emptyList()
+        val changed =
+            listOfNotNull(source ?: return emptyList(), destination).map { id ->
+                folders.find { it.folder.mount == id }?.localRoot ?: return emptyList()
+            }
+        return folders.mapNotNull { entry ->
+            val root = entry.localRoot ?: return@mapNotNull null
+            entry.folder.mount.takeIf { changed.all(root::independentOf) }
+        }
+    }
+}
 
 // Android persists tree permissions for the application. Releasing the last reference
 // and accepting a grant in another workspace must be serialized across owners.
@@ -298,7 +325,8 @@ internal constructor(
             val grant = grantFor(uri) ?: return FolderEntry(folder, FolderMode.Lost)
             val tree = tree(uri, signal)
             val root = tree.directory()
-            FolderEntry(folder.copy(name = root.name), tree.mode(grant.isWritePermission, root))
+            val (mode, localRoot) = tree.access(grant.isWritePermission, root)
+            FolderEntry(folder.copy(name = root.name), mode, localRoot)
         } catch (error: CancellationException) {
             throw error
         } catch (_: SecurityException) {
@@ -360,16 +388,17 @@ internal constructor(
                 throw FolderFailure(FolderProblem.Storage)
             val revision = nextRevision.get()
             val existing = store.data.data.first().folders(key)
-            val (root, mode) =
+            val (root, access) =
                 queryProvider { signal ->
                     val document = validate(uri, restoring, existing, signal)
                     val root = document.directory()
                     root to
-                        document.mode(
+                        document.access(
                             permissions and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0,
                             root,
                         )
                 }
+            val (mode, localRoot) = access
             val previous = existing.find { it.mount == restoring }
             val folder =
                 PhoneFolder(
@@ -381,7 +410,7 @@ internal constructor(
                         packages.resolveContentProvider(it, 0)?.loadLabel(packages)?.toString()
                     },
                 )
-            FolderSelection(FolderEntry(folder, mode), permissions, restoring, revision)
+            FolderSelection(FolderEntry(folder, mode, localRoot), permissions, restoring, revision)
         }
 
     internal suspend fun add(selection: FolderSelection, readOnly: Boolean) {

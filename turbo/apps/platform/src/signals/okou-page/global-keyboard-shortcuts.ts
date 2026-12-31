@@ -29,13 +29,19 @@ import {
 import { shortcuts$ } from "./settings/user-preferences.ts";
 import {
   canToggleWorkspacePanel$,
+  canToggleWorkspacePanelFullscreen$,
+  hasPanelFullscreenControl,
   toggleWorkspacePanel$,
+  toggleWorkspacePanelFullscreen$,
 } from "../chat-page/workspace-panel-shortcut.ts";
-import { switchPanelTab$ } from "../chat-page/panel-tabs.ts";
+import {
+  canCloseActivePanelTab$,
+  closeActivePanelTab$,
+  switchPanelTab$,
+} from "../chat-page/panel-tabs.ts";
 import {
   canUseMainTabs$,
   closeMainTab$,
-  desktopMenuTabs$,
   switchMainTab$,
 } from "../chat-page/main-tabs.ts";
 import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
@@ -109,14 +115,29 @@ const moveSidebarSelection$ = command(
   },
 );
 
+const searchSidebar$ = command(async ({ get, set }, signal: AbortSignal) => {
+  if (get(sidebarSection$) === "chats") {
+    set(openThreeColumnSearchDialog$);
+    return;
+  }
+  set(showChatSidebar$, signal);
+  await waitForBrowserPaint(signal);
+  signal.throwIfAborted();
+  const search = document.querySelector<HTMLInputElement>(
+    "#workspace-directory-search",
+  );
+  search?.focus();
+  search?.select();
+});
+
+const canNavigateWorkspace$ = computed((get) => {
+  return get(desktopWorkspaceMode$) && get(desktopChatList$);
+});
+
 export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const canSwitch = (event: KeyboardEvent) => {
-      return (
-        get(desktopWorkspaceMode$) &&
-        get(desktopChatList$) &&
-        shouldHandleShortcutPress(event)
-      );
+      return get(canNavigateWorkspace$) && shouldHandleShortcutPress(event);
     };
     const canSwitchFromEditor = (event: KeyboardEvent) => {
       return canSwitch(event) && !sessionOwnsKeyboard(event);
@@ -159,7 +180,11 @@ export const setupChatListShortcut$ = command(
     const panelTabMovement = {
       allowInEditableTarget: true,
       shouldHandle: (event: KeyboardEvent) => {
-        return canSwitchFromEditor(event) && get(canToggleWorkspacePanel$);
+        return (
+          canSwitchFromEditor(event) &&
+          !(event.ctrlKey && event.getModifierState("AltGraph")) &&
+          get(canToggleWorkspacePanel$)
+        );
       },
     };
     setupGlobalShortcut(
@@ -180,19 +205,8 @@ export const setupChatListShortcut$ = command(
         searchSidebar: {
           allowInEditableTarget: true,
           shouldHandle: canSwitch,
-          run: async () => {
-            if (get(sidebarSection$) === "chats") {
-              set(openThreeColumnSearchDialog$);
-              return;
-            }
-            set(showChatSidebar$, signal);
-            await waitForBrowserPaint(signal);
-            signal.throwIfAborted();
-            const search = document.querySelector<HTMLInputElement>(
-              "#workspace-directory-search",
-            );
-            search?.focus();
-            search?.select();
+          run: () => {
+            return set(searchSidebar$, signal);
           },
         },
         switchToPreviousTab: {
@@ -219,6 +233,15 @@ export const setupChatListShortcut$ = command(
             return set(switchPanelTab$, "next", signal);
           },
         },
+        closePanelTab: {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return canSwitchFromEditor(event) && get(canCloseActivePanelTab$);
+          },
+          run: (event) => {
+            return set(closeActivePanelTab$, event.target, signal);
+          },
+        },
         toggleChatList: {
           allowInEditableTarget: true,
           shouldHandle: () => {
@@ -242,13 +265,8 @@ export const setupChatListShortcut$ = command(
 export const setupGlobalKeyboardShortcuts$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const actions = {
-      closeTab: async () => {
-        const pending = get(desktopMenuTabs$);
-        const selection = await pending;
-        signal.throwIfAborted();
-        if (selection && pending === get(desktopMenuTabs$)) {
-          set(closeMainTab$, selection, selection.active.id);
-        }
+      closeTab: () => {
+        return set(closeMainTab$, undefined, signal);
       },
       newChat: () => {
         if (get(mobileChatViewport$)) {
@@ -307,6 +325,21 @@ export const setupGlobalKeyboardShortcuts$ = command(
           },
           run: () => {
             return set(toggleWorkspacePanel$, signal);
+          },
+        },
+        togglePanelFullscreen: {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return (
+              shouldHandleShortcutPress(event) &&
+              !sessionOwnsKeyboard(event) &&
+              !(event.ctrlKey && event.getModifierState("AltGraph")) &&
+              get(canToggleWorkspacePanelFullscreen$) &&
+              hasPanelFullscreenControl()
+            );
+          },
+          run: () => {
+            return set(toggleWorkspacePanelFullscreen$, signal);
           },
         },
         newChat: {

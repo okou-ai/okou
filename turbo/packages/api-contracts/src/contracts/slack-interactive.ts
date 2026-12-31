@@ -18,5 +18,3 @@ export const slackInteractiveContract = c.router({
     summary: "Handle Okou Slack interactive component callbacks",
   },
 });
-
-export type SlackInteractiveContract = typeof slackInteractiveContract;

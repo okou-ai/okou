@@ -636,8 +636,6 @@ export const billingStatusContract = c.router({
   },
 });
 
-export type BillingStatusContract = typeof billingStatusContract;
-
 /** Reconcile an existing hosted checkout; never creates a purchase. */
 export const billingCheckoutCompletionContract = c.router({
   complete: {
@@ -656,9 +654,6 @@ export const billingCheckoutCompletionContract = c.router({
     summary: "Complete Stripe checkout session",
   },
 });
-
-export type BillingCheckoutCompletionContract =
-  typeof billingCheckoutCompletionContract;
 
 /**
  * Contract for POST /api/billing/usage-pack-checkout
@@ -702,9 +697,6 @@ export const billingUsagePackCheckoutContract = c.router({
   },
 });
 
-export type BillingUsagePackCheckoutContract =
-  typeof billingUsagePackCheckoutContract;
-
 export const billingUsagePackCatalogContract = c.router({
   get: {
     method: "GET",
@@ -720,9 +712,6 @@ export const billingUsagePackCatalogContract = c.router({
     summary: "Get the validated Stripe usage pack catalog",
   },
 });
-
-export type BillingUsagePackCatalogContract =
-  typeof billingUsagePackCatalogContract;
 
 export const billingUsagePackManagementContract = c.router({
   get: {
@@ -813,9 +802,6 @@ export const billingUsagePackManagementContract = c.router({
   },
 });
 
-export type BillingUsagePackManagementContract =
-  typeof billingUsagePackManagementContract;
-
 export const billingUsagePackCreditsContract = c.router({
   get: {
     method: "GET",
@@ -832,8 +818,6 @@ export const billingUsagePackCreditsContract = c.router({
   },
 });
 
-export type BillingUsagePackCreditsContract =
-  typeof billingUsagePackCreditsContract;
 export type UsagePackCreditsResponse = zInfer<
   typeof usagePackCreditsResponseSchema
 >;
@@ -927,9 +911,6 @@ export const billingUsagePackMigrationContract = c.router({
   },
 });
 
-export type BillingUsagePackMigrationContract =
-  typeof billingUsagePackMigrationContract;
-
 /**
  * Contract for POST /api/billing/concurrency-checkout
  */
@@ -967,9 +948,6 @@ export const billingConcurrencyCheckoutContract = c.router({
     summary: "Start a Stripe purchase for concurrency add-on slots",
   },
 });
-
-export type BillingConcurrencyCheckoutContract =
-  typeof billingConcurrencyCheckoutContract;
 
 /**
  * Contract for concurrency subscriptions.
@@ -1055,9 +1033,6 @@ export const billingConcurrencySubscriptionContract = c.router({
   },
 });
 
-export type BillingConcurrencySubscriptionContract =
-  typeof billingConcurrencySubscriptionContract;
-
 /**
  * Contract for POST /api/billing/credit-checkout
  */
@@ -1095,9 +1070,6 @@ export const billingCreditCheckoutContract = c.router({
   },
 });
 
-export type BillingCreditCheckoutContract =
-  typeof billingCreditCheckoutContract;
-
 /**
  * Contract for POST /api/billing/portal
  */
@@ -1118,8 +1090,6 @@ export const billingPortalContract = c.router({
     summary: "Create Stripe billing portal session",
   },
 });
-
-export type BillingPortalContract = typeof billingPortalContract;
 
 /**
  * Contract for /api/billing/auto-recharge
@@ -1152,8 +1122,6 @@ export const billingAutoRechargeContract = c.router({
   },
 });
 
-export type BillingAutoRechargeContract = typeof billingAutoRechargeContract;
-
 /**
  * Contract for GET /api/billing/invoices
  */
@@ -1184,8 +1152,6 @@ export const billingInvoicesContract = c.router({
     summary: "Get invoices for current org",
   },
 });
-
-export type BillingInvoicesContract = typeof billingInvoicesContract;
 
 // ---------------------------------------------------------------------------
 // Downgrade
@@ -1245,8 +1211,6 @@ export const billingDowngradeContract = c.router({
   },
 });
 
-export type BillingDowngradeContract = typeof billingDowngradeContract;
-
 /**
  * Contract for POST /api/billing/restore
  */
@@ -1267,8 +1231,6 @@ export const billingRestoreContract = c.router({
     summary: "Restore a subscription scheduled for cancellation",
   },
 });
-
-export type BillingRestoreContract = typeof billingRestoreContract;
 
 /** Reward eligibility only; survey content and responses belong to PostHog. */
 export const billingFeedbackRewardContract = c.router({
@@ -1291,7 +1253,6 @@ export const billingFeedbackRewardContract = c.router({
 // Inferred types from Zod schemas
 export type BillingStatusResponse = zInfer<typeof billingStatusResponseSchema>;
 export type AutoRechargeConfig = zInfer<typeof autoRechargeSchema>;
-export type CheckoutResponse = zInfer<typeof checkoutResponseSchema>;
 export type UsagePackCheckoutRequest = zInfer<
   typeof usagePackCheckoutRequestSchema
 >;
@@ -1300,9 +1261,6 @@ export type UsagePackPurchasePreviewResponse = zInfer<
 >;
 export type BillingPurchaseConfirmResponse = zInfer<
   typeof billingPurchaseConfirmResponseSchema
->;
-export type ConcurrencyCheckoutRequest = zInfer<
-  typeof concurrencyCheckoutRequestSchema
 >;
 export type ConcurrencySubscriptionChangePreviewResponse = zInfer<
   typeof concurrencySubscriptionChangePreviewResponseSchema
@@ -1317,10 +1275,7 @@ export type CreditPurchasePreviewResponse = zInfer<
 export type CreditPurchaseConfirmResponse = zInfer<
   typeof creditPurchaseConfirmResponseSchema
 >;
-export type PortalResponse = zInfer<typeof portalResponseSchema>;
 export type BillingInvoice = zInfer<typeof invoiceSchema>;
 export type BillingInvoicesResponse = zInfer<
   typeof billingInvoicesResponseSchema
 >;
-export type DowngradeResponse = zInfer<typeof downgradeResponseSchema>;
-export type RestoreResponse = zInfer<typeof restoreResponseSchema>;

@@ -5,7 +5,6 @@
     <string name="chat_followup_revoked">フォローアップが取り消されました</string>
     <string name="conversation_action_unavailable_title">アクションを利用できません</string>
     <string name="conversation_action_unavailable_description">このアクションはこのチャットのものではないか、無効になっています。</string>
-    <string name="chat_remote_authorization_unavailable">このリモートアクセスリンクは無効になりました。リモートデバイスへのアクセスを申請するよう Okou に依頼してください。</string>
     <string name="conversation_action_checking">リクエストを確認中…</string>
     <string name="conversation_action_cancelled">リクエストをキャンセルしました</string>
     <string name="conversation_action_check_failed">リクエストを確認できませんでした。</string>

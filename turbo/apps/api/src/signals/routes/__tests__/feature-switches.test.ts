@@ -126,6 +126,8 @@ describe("/api/feature-switches", () => {
     expect(appEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
       "artifactLocalSync",
+      "remoteDeviceLocalSync",
+      "connectorLocalSync",
       "composerWebsiteCategories",
       "developerOnboarding",
       "holidayTemplates",
@@ -133,7 +135,6 @@ describe("/api/feature-switches", () => {
       "smoothMailDraftExpansion",
       "terminalColorThemes",
       "composerImageCategories",
-      "composerVoiceOnly",
       "presentationColorThemes",
       "markdownHtmlPreview",
     ]);
@@ -153,6 +154,8 @@ describe("/api/feature-switches", () => {
       expect(enabled.body.enabled).toStrictEqual([
         ...enabledKeys,
         "artifactLocalSync",
+        "remoteDeviceLocalSync",
+        "connectorLocalSync",
       ]);
       await expect(read(extraHeaders)).resolves.toStrictEqual(initial);
     }
@@ -172,8 +175,9 @@ describe("/api/feature-switches", () => {
     expect(iosEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
       "artifactLocalSync",
+      "remoteDeviceLocalSync",
+      "connectorLocalSync",
       "composerImageCategories",
-      "composerVoiceOnly",
       "presentationColorThemes",
       "markdownHtmlPreview",
       "mailBatchSend",
@@ -191,7 +195,6 @@ describe("/api/feature-switches", () => {
       markdownHtmlPreview: true,
       computers: true,
       composerImageCategories: true,
-      composerVoiceOnly: true,
       presentationColorThemes: true,
       remoteBatchApproval: true,
     });
@@ -230,7 +233,12 @@ describe("/api/feature-switches", () => {
       [dummy]: false,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
-      [...registered, "artifactLocalSync"].sort(),
+      [
+        ...registered,
+        "artifactLocalSync",
+        "remoteDeviceLocalSync",
+        "connectorLocalSync",
+      ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
   });
@@ -247,31 +255,43 @@ describe("/api/feature-switches", () => {
         [CLIENT_TYPE_HEADER]: type,
         [CLIENT_VERSION_HEADER]: version,
       };
-      const key = "artifactLocalSync";
+      const keys = [
+        "artifactLocalSync",
+        "remoteDeviceLocalSync",
+        "connectorLocalSync",
+      ];
       const startup = await accept(
         api().enabled({ headers, extraHeaders: client }),
         [200],
       );
       expect(startup.headers.get("cache-control")).toBe("private, no-store");
-      expect(startup.body.enabled).toContain(key);
-      expect(
-        (await update({ [key]: false }, client)).effectiveSwitches[key],
-      ).toBeTruthy();
-      expect((await read(client)).effectiveSwitches[key]).toBeTruthy();
+      const changed = await update(
+        {
+          artifactLocalSync: false,
+          remoteDeviceLocalSync: false,
+          connectorLocalSync: false,
+        },
+        client,
+      );
+      const refreshed = await read(client);
       const enabled = await accept(
         api().enabled({ headers, extraHeaders: client }),
         [200],
       );
-      expect(enabled.body.enabled).toContain(key);
       const lab = await accept(
         api().lab({ headers, extraHeaders: client }),
         [200],
       );
-      expect(
-        lab.body.items.map(({ key }) => {
-          return key;
-        }),
-      ).not.toContain(key);
+      const listed = lab.body.items.map(({ key }) => {
+        return key;
+      });
+      for (const key of keys) {
+        expect(startup.body.enabled).toContain(key);
+        expect(changed.effectiveSwitches[key]).toBeTruthy();
+        expect(refreshed.effectiveSwitches[key]).toBeTruthy();
+        expect(enabled.body.enabled).toContain(key);
+        expect(listed).not.toContain(key);
+      }
     },
   );
 

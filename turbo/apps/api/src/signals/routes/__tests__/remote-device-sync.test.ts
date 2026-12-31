@@ -1,5 +1,3 @@
-import { requireOrgId } from "./helpers/chat-events-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
@@ -194,7 +192,15 @@ describe("Personal remote device directory", () => {
     ]);
     await expect(hosts(owner)).resolves.toMatchObject({
       reset: true,
-      upserts: started.upserts,
+      upserts: [
+        {
+          ...started.upserts[0],
+          presence: {
+            channelName: `computer-use-host:${owner.userId}:${owner.orgId}:${hostId}:${connection.endpointId}`,
+            clientId: owner.userId,
+          },
+        },
+      ],
     });
     await expect(hosts(owner, started.throughSeq + 1)).resolves.toMatchObject({
       reset: true,
@@ -246,25 +252,13 @@ describe("Personal remote device directory", () => {
     });
   });
 
-  it("honors an explicit opt-out even when directory sync is generally available", async () => {
+  it("returns a live empty directory for a new member", async () => {
     const owner = createBddApi(context).user();
     await expect(read(owner, undefined, "1")).resolves.toMatchObject({
       reset: true,
       throughSeq: 0,
       live: { owned: [], shared: [] },
     });
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...owner, orgId: requireOrgId(owner) },
-      { remoteDeviceLocalSync: false },
-    );
-    const sync = setupApp({ context, routes: remoteDevicesRoutes })(
-      remoteDeviceSyncContract,
-    );
-    await accept(
-      sync.read({ headers: headers(owner), query: { live: "1" } }),
-      [404],
-    );
   });
 
   it("preserves the chosen name and cursor across disconnect and re-registration, then removes a deleted device", async () => {

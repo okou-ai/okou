@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.height
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.*
@@ -68,10 +69,16 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         api.observe = { _, _ -> gate.await() }
         render { ElicitationActionCard(envForm()) }
         awaitTag("elicitation-action-loading")
+        val height = tag("elicitation-action-card").getUnclippedBoundsInRoot().height
         assertMissing("Submit")
         gate.completeExceptionally(httpError(404))
         await("Action unavailable")
         assertDisplayed("Action unavailable")
+        assertEquals(
+            height,
+            tag("conversation_unavailable_action_card").getUnclippedBoundsInRoot().height,
+        )
+        assertMissing("prod", "Submit")
     }
 
     @Test
@@ -93,8 +100,12 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         api.observe = { _, _ -> throw httpError(503, retryAfter = 0) }
         render { ElicitationActionCard(envForm()) }
         awaitCardText("Couldn’t check this request. You can still submit.").assert(politeLiveRegion)
+        val card = tag("elicitation-action-card")
+        val height = card.getUnclippedBoundsInRoot().height
         text("prod").performClick()
         text("Submit").assertIsEnabled().clickAndExpect { awaitSubmitted() }
+        assertEquals(height, card.getUnclippedBoundsInRoot().height)
+        assertMissing("Submit")
         onIdle { assertEquals(1, api.writes.size) }
     }
 
@@ -156,15 +167,21 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
     fun inlineWriteInReturnsEmptyWhenResyncRestoresAccessWithoutRemounting() {
         switches.value = chatForms
         val cards = renderQuestion(regionForm())
-        await("Europe")
+        await(singleWriteIn)
+        val height = tag("elicitation-action-card").getUnclippedBoundsInRoot().height
         node(singleWriteIn).performTextInput("Japan")
         text("Submit").assertIsEnabled()
         val observe = api.observe
         resync(cards) { api.observe = { _, _ -> throw httpError(403) } }
         await("Action unavailable")
         node(singleWriteIn).assertDoesNotExist()
+        assertEquals(
+            height,
+            tag("conversation_unavailable_action_card").getUnclippedBoundsInRoot().height,
+        )
         resync(cards) { api.observe = observe }
         await("Europe")
+        assertEquals(height, tag("elicitation-action-card").getUnclippedBoundsInRoot().height)
         assertMissing("Japan")
         text("Submit").assertIsNotEnabled()
         node(singleWriteIn).performTextInput("Canada")

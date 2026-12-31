@@ -410,7 +410,7 @@ describe("project reference admission through chat send", () => {
     },
   );
 
-  it("preserves exact local Agent targets in message order and gives the runner remote access instructions", async () => {
+  it("preserves named local Agent targets in message order and gives the runner remote access instructions", async () => {
     const actor = bdd.user();
     prepareRunEnvironment();
     const cleanup = registerRunCleanup(actor);
@@ -419,13 +419,13 @@ describe("project reference admission through chat send", () => {
       provisionWorkspace(actor),
     ]);
     cleanup.setRunnerGroup(runnerGroup);
-    const connectionId = randomUUID();
+    const deviceId = randomUUID();
     const first = {
-      type: "local_agent" as const,
-      connectionId,
-      instanceId: randomUUID(),
+      type: "agent_session" as const,
+      deviceId,
+      name: "home-2",
     };
-    const second = { ...first, instanceId: randomUUID() };
+    const second = { ...first, name: "review-3" };
     const sent = await accept(
       chatEventsClient.send({
         headers: sessionHeaders(actor),
@@ -452,18 +452,20 @@ describe("project reference admission through chat send", () => {
     const execution = await runs.nextReceivedExecution(runnerGroup);
     cleanup.track(execution.runId, execution.sandboxToken);
     expect(execution.prompt).toContain(
-      `Check [Local Agent connectionId=${connectionId} instanceId=${first.instanceId}]`,
+      `Check [Local Agent deviceId=${deviceId} name=${first.name}]`,
     );
     expect(execution.prompt).toContain(
-      `Compare with [Local Agent connectionId=${connectionId} instanceId=${second.instanceId}]`,
+      `Compare with [Local Agent deviceId=${deviceId} name=${second.name}]`,
     );
-    expect(execution.prompt).toContain("okou remote show <connectionId>");
+    expect(execution.prompt).toContain("okou remote agent read");
     expect(execution.prompt).toContain(
-      "okou remote exec --connection-id <connectionId>",
+      "okou remote agent send --device-id <deviceId> --name <name> --text <text> --wait --json",
     );
-    expect(execution.prompt).toContain("session.json");
+    expect(execution.prompt).toContain(
+      "A mention alone never authorizes input",
+    );
 
-    const followup = { ...first, connectionId: randomUUID() };
+    const followup = { ...first, deviceId: randomUUID() };
     await accept(
       chatEventsClient.send({
         headers: sessionHeaders(actor),
@@ -485,10 +487,10 @@ describe("project reference admission through chat send", () => {
       execution.runId,
     );
     expect(input?.prompt).toContain(
-      `connectionId=${followup.connectionId} instanceId=${followup.instanceId}`,
+      `deviceId=${followup.deviceId} name=${followup.name}`,
     );
-    expect(input?.prompt).toContain("okou remote exec");
-    expect(input?.prompt).not.toContain(second.instanceId);
+    expect(input?.prompt).toContain("okou remote agent status");
+    expect(input?.prompt).not.toContain(second.name);
   });
 
   it("passes selected computer and workspace references without exposing live device metadata", async () => {

@@ -117,7 +117,6 @@ function batchWrite(
     type: "remote_device",
     action: "device.access_changed",
     deviceId: sql`d.id`,
-    connectionId: sql`d.id`,
     connectionKind: sql`d.host_kind`,
     details: auditDetailsSql({
       displayName: sql`d.display_name`,
@@ -136,7 +135,10 @@ function batchWrite(
         AND NOT EXISTS (SELECT 1 FROM policies WHERE action = 'deny')
         AND NOT EXISTS (SELECT 1 FROM member_policies WHERE action = 'deny')
         AND ${computerGrantAllowed(owner.orgId, "allow", hours)}`;
-  const claim = request.write.claim(resource);
+  const claim = request.write.claim(
+    resource,
+    sql`jsonb_build_object('grantUntil',to_char(${expiry},'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`,
+  );
   // A missing host, changed
   // endpoint, revoked share or denial prevents claiming even one permission.
   // If a denial is inserted concurrently, the NOT NULL constraint on action
@@ -237,6 +239,31 @@ function remoteReceipt(
   };
 }
 
+function deviceIds(items: RemoteBatchItem[]) {
+  return [
+    ...new Set(
+      items.map((item) => {
+        return item.deviceId;
+      }),
+    ),
+  ];
+}
+
+function remoteClaim(write: ActionWrite, ids: string[], devices: Target[]) {
+  const onlineIds = new Set(
+    devices.map((device) => {
+      return device.id;
+    }),
+  );
+  const offlineDeviceIds = ids.filter((id) => {
+    return !onlineIds.has(id);
+  });
+  const receipt = sql`${JSON.stringify({ offlineDeviceIds })}::jsonb`;
+  return (guard: SQL, facts?: SQL) => {
+    return write.claim(guard, facts ? sql`${receipt} || ${facts}` : receipt);
+  };
+}
+
 export const approveRemoteBatch$ = command(
   async (
     { get, set },
@@ -248,13 +275,7 @@ export const approveRemoteBatch$ = command(
   ) => {
     const items = request.items;
     const chat = request.row.chatThreadId !== null;
-    const ids = [
-      ...new Set(
-        items.map((item) => {
-          return item.deviceId;
-        }),
-      ),
-    ];
+    const ids = deviceIds(items);
     const rows = await get(db$)
       .select({ host: hostAvailabilityFields })
       .from(hosts)
@@ -330,6 +351,7 @@ export const approveRemoteBatch$ = command(
     if (!write) {
       return;
     }
+    const claim = remoteClaim(write, ids, devices);
     // Even a wholly offline batch has a decision and exactly one receipt.
     if (!devices.length) {
       const guard = computerGrantAllowed(
@@ -340,13 +362,16 @@ export const approveRemoteBatch$ = command(
       const [claimed] = parseRawRows(
         object({ id: uuid() }),
         await set(writeDb$).execute(
-          sql`WITH claimed AS (${write.claim(guard)})${write.continuation} SELECT id FROM claimed`,
+          sql`WITH claimed AS (${claim(guard)})${write.continuation} SELECT id FROM claimed`,
         ),
       );
       signal.throwIfAborted();
       return claimed ? devices : undefined;
     }
-    const batch = { write, threadId: request.row.chatThreadId };
+    const batch = {
+      write: { ...write, claim },
+      threadId: request.row.chatThreadId,
+    };
     const result = parseRawRows(
       object({ id: uuid() }),
       await set(writeDb$).execute(

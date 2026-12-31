@@ -9,13 +9,13 @@ import { tryAcquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
 export const openBrowserStream$ = command(
   async (
     { get, set },
-    connectionId: string,
+    deviceId: string,
     purpose: "terminal" | "desktop" | "agent" | "agentList",
     signal: AbortSignal,
   ) => {
     const operation = purpose === "agentList" ? "agent" : purpose;
     const identity = get(authenticatedSessionKey$);
-    const control = await set(tryAcquireControl$, connectionId, signal);
+    const control = await set(tryAcquireControl$, deviceId, signal);
     signal.throwIfAborted();
     if (control.kind === "error") {
       if (control.error instanceof ControlRefused) {
@@ -29,7 +29,7 @@ export const openBrowserStream$ = command(
     async function open() {
       const api = get(apiClient$)(nodeTunnelContract);
       const body = {
-        connectionId,
+        deviceId,
         operation,
         sessionId: session.welcome.sessionId,
       };
@@ -48,7 +48,7 @@ export const openBrowserStream$ = command(
         return response;
       }
       if (purpose !== "agentList") {
-        set(recordComputerAccess$, identity, connectionId);
+        set(recordComputerAccess$, identity, deviceId);
       }
       const grant = response.body;
       const target = operation === "desktop" ? "svc:screen" : "svc:terminal";
@@ -94,22 +94,39 @@ export const openBrowserStream$ = command(
 export function createStreamWriter<Packet>(
   write: (packet: Packet) => Promise<void>,
   signal: AbortSignal,
+  strategy?: QueuingStrategy<Packet>,
 ) {
   let queued: ReadableStreamDefaultController<Packet> | undefined;
-  const packets = new ReadableStream<Packet>({
-    start(controller) {
-      queued = controller;
+  const packets = new ReadableStream<Packet>(
+    {
+      start(controller) {
+        queued = controller;
+      },
+      cancel() {
+        queued = undefined;
+      },
     },
-    cancel() {
-      queued = undefined;
-    },
-  });
+    strategy,
+  );
   return {
     enqueue(packet: Packet) {
-      if (!signal.aborted) {
-        queued?.enqueue(packet);
+      if (signal.aborted || !queued || queued.desiredSize === null) {
+        return;
       }
+      if (strategy?.size && strategy.size(packet) > queued.desiredSize) {
+        queued.error(new Error("Interactive stream write queue full"));
+        return;
+      }
+      queued.enqueue(packet);
     },
-    done: packets.pipeTo(new WritableStream<Packet>({ write }), { signal }),
+    done: packets.pipeTo(
+      new WritableStream<Packet>({
+        write(packet) {
+          signal.throwIfAborted();
+          return write(packet);
+        },
+      }),
+      { signal },
+    ),
   };
 }

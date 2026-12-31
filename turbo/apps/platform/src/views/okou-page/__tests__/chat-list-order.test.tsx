@@ -1,4 +1,5 @@
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -68,7 +69,7 @@ test("A remote draft moves its sidebar mark without reordering unopened chats", 
   });
 });
 
-test("A member can replay early configuration after leaving the retired agent URL", async () => {
+test("A member can replay early configuration after navigating home from an unknown URL", async () => {
   const record = chatListThread(8, "Prepared conversation", {
     selectedModel: "deepseek-v4-flash",
   });
@@ -95,11 +96,8 @@ test("A member can replay early configuration after leaving the retired agent UR
   });
   await setupPage({
     context,
-    path: "/agents/c7000000-0000-4000-a000-000000000001/chat",
+    path: "/missing-chat-list-page",
   });
-  const browse = await findFastControl("link", "Browse workflows");
-  expect(browse).toHaveAttribute("href", "/workflows");
-  expect(screen.queryByText(record.title!)).toBeNull();
   click(
     await findFastControl("link", "Back to home", screen.getByRole("main")),
   );
@@ -285,13 +283,14 @@ test("chat-list-event-order-003 retains pin-time ordering when activity reorders
 const savedDraft = "Continue the saved shipment review";
 function offerServerDraft() {
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
-    return respond(200, {
+    const draft = {
       draftAttachments: null,
       draftUserMessage: {
-        version: 1,
-        parts: [{ type: "text", text: savedDraft }],
+        version: 1 as const,
+        parts: [{ type: "text" as const, text: savedDraft }],
       },
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
 }
 

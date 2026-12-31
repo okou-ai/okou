@@ -121,7 +121,7 @@ export interface ArtifactSubtitleFormats {
   readonly generatedTime: Intl.DateTimeFormat;
 }
 
-function formatArtifactBytes(
+export function formatArtifactBytes(
   bytes: number,
   formats: ArtifactSubtitleFormats["bytes"],
 ): string {

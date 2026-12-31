@@ -161,7 +161,7 @@ export type GoogleCalendarEvent = zInfer<typeof calendarEventSchema>;
 export type GoogleCalendarWatchStateRow =
   typeof googleCalendarWatchStates.$inferSelect;
 
-export interface GoogleCalendarChannelIdentity {
+interface GoogleCalendarChannelIdentity {
   readonly channelId: string;
   readonly channelToken: string;
   readonly resourceId: string;
@@ -288,7 +288,7 @@ async function stopCalendarChannel(args: {
   return true;
 }
 
-export async function stopCalendarChannelWithLifecycleOwnership(args: {
+async function stopCalendarChannelWithLifecycleOwnership(args: {
   readonly accessToken: string;
   readonly channel: GoogleCalendarChannelIdentity;
 }): Promise<boolean> {
@@ -501,7 +501,7 @@ const upsertCalendarEventSnapshotBatch$ = command(
   },
 );
 
-export const upsertCalendarEventSnapshots$ = command(
+const upsertCalendarEventSnapshots$ = command(
   async (
     { set },
     args: CalendarSnapshotBatch,
@@ -1250,7 +1250,6 @@ const deleteInactiveCalendarWatch$ = command(
     { set },
     args: {
       readonly state: GoogleCalendarWatchStateRow;
-      readonly forceStop?: boolean;
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
@@ -1265,7 +1264,7 @@ const deleteInactiveCalendarWatch$ = command(
         and(
           eq(googleCalendarWatchStates.id, args.state.id),
           eq(googleCalendarWatchStates.channelId, args.state.channelId),
-          args.forceStop ? undefined : notExists(consumers),
+          notExists(consumers),
         ),
       );
     signal.throwIfAborted();
@@ -1407,7 +1406,6 @@ export const reconcileGoogleCalendarWatchState$ = command(
     args: {
       readonly connectorId: string;
       readonly calendarId: string;
-      readonly forceStop?: boolean;
       readonly renewBefore?: Date;
     },
     signal: AbortSignal,
@@ -1429,8 +1427,7 @@ export const reconcileGoogleCalendarWatchState$ = command(
     if (!loaded) {
       return { kind: "unchanged" };
     }
-    const { hasConsumer: hasEnabledConsumer, ...state } = loaded;
-    const hasConsumer = !args.forceStop && hasEnabledConsumer;
+    const { hasConsumer, ...state } = loaded;
     if (!hasConsumer) {
       const access = await set(
         resolveGoogleCalendarAccess$,
@@ -1439,7 +1436,7 @@ export const reconcileGoogleCalendarWatchState$ = command(
       );
       const deleted = await set(
         deleteInactiveCalendarWatch$,
-        { state, forceStop: args.forceStop },
+        { state },
         signal,
       );
       if (!deleted) {
@@ -1709,7 +1706,7 @@ export interface PendingGoogleCalendarWatchStop {
   readonly channels: readonly GoogleCalendarChannelIdentity[];
 }
 
-export function normalizeGoogleCalendarId(
+function normalizeGoogleCalendarId(
   calendarId: string,
   emailAddress: string | null,
 ): string {

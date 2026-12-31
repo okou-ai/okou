@@ -226,7 +226,8 @@ struct ChatSettingsView: View {
         // Keep authorization mounted while connector and account pages are pushed. Its web
         // page is read from the connectors' Store.
         StoreProvider(connectors.graph) {
-          Color.clear.connectorAuthorizationPresentation(store: connectors)
+          Color.clear.connectorAuthorization(
+            store: connectors.authorization, failureTitle: "Could not open connector")
         }
       }
     }
@@ -241,11 +242,7 @@ struct ChatSettingsView: View {
   }
 
   private func openConnectors() {
-    let models = store.modelStore
-    connectors = ComposerConnectorStore(
-      service: models.connectorAccess, authorizationService: models.connectorAuthorization,
-      webURL: store.webURL, graph: models.stateStore, includesRemote: false,
-      didFail: { [weak models] in models?.report($0) })
+    connectors = store.modelStore.openSettingsConnectors()
   }
 
   private var profile: some View {

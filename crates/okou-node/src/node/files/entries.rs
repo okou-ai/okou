@@ -41,6 +41,8 @@ pub enum Kind {
 
 #[derive(Default)]
 pub struct Window {
+    #[cfg(not(target_os = "android"))]
+    pub(super) directory: Option<(u64, u64)>,
     rows: BTreeMap<String, Option<Entry>>,
     bytes: usize,
     structure: u128,
@@ -107,26 +109,74 @@ struct Snapshot {
 }
 
 #[derive(Default)]
-pub struct DirectoryPages(Mutex<Vec<Arc<Snapshot>>>);
+struct Windows {
+    generation: u64,
+    // Only the Android mounts spared by the latest change can keep earlier scans.
+    retained_since: BTreeMap<String, u64>,
+    snapshots: Vec<Arc<Snapshot>>,
+}
+
+impl Windows {
+    fn earliest_generation(&self, mount: Option<&str>) -> u64 {
+        mount
+            .and_then(|id| self.retained_since.get(id))
+            .copied()
+            .unwrap_or(self.generation)
+    }
+}
+
+#[derive(Default)]
+pub struct DirectoryPages(Mutex<Windows>);
 
 impl DirectoryPages {
+    #[cfg(not(target_os = "android"))]
     pub fn invalidate(&self) {
-        // Drop potentially large windows after releasing the lock.
-        let _old = std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()));
+        self.retain(&[], |_| false);
     }
 
-    fn get(&self, path: &str) -> Option<Arc<Snapshot>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+    #[cfg(not(target_os = "android"))]
+    pub(super) fn invalidate_upload(&self, parent: (u64, u64)) {
+        self.retain(&[], |s| s.window.directory.is_some_and(|id| id != parent));
+    }
+
+    pub fn retain_mounts(&self, independent: &[String]) {
+        self.retain(independent, |s| {
+            super::in_mounts(s.path.as_ref(), independent)
+        });
+    }
+
+    fn retain(&self, independent: &[String], keep: impl Fn(&Snapshot) -> bool) {
+        // Drop potentially large windows after releasing the lock.
+        let _old: Vec<_> = {
+            let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            // Keep a scan only if every change since it began spared its mount.
+            state.retained_since = independent
+                .iter()
+                .map(|id| (id.clone(), state.earliest_generation(Some(id))))
+                .collect();
+            state.generation += 1;
+            state.snapshots.extract_if(.., |s| !keep(s)).collect()
+        };
+    }
+
+    fn get(&self, path: &str) -> (u64, Option<Arc<Snapshot>>) {
+        let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let snapshot = state
+            .snapshots
             .iter()
             .find(|s| s.path == path && s.created.elapsed() < CACHE_TTL)
-            .cloned()
+            .cloned();
+        (state.generation, snapshot)
     }
 
-    fn remember(&self, snapshot: Snapshot) {
+    fn remember(&self, generation: u64, snapshot: Snapshot) {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mount = super::mount_id(snapshot.path.as_ref());
+        if generation < state.earliest_generation(mount) {
+            return;
+        }
         // Prefer the newest scans. A single large directory can still use the full budget.
-        let mut snapshots = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let snapshots = &mut state.snapshots;
         let mut remaining = CACHE_BYTES - snapshot.window.bytes;
         snapshots.retain(|old| {
             if old.path == snapshot.path
@@ -211,13 +261,15 @@ impl Page {
             let key = scan(None, &mut window)?;
             let cached = cache
                 .get(path)
+                .1
                 .filter(|s| s.id == Some(id) && key.as_ref() == Some(&s.key))
                 .ok_or(Error::Conflict(Conflict::StaleCursor))?;
             return Ok(self
                 .select(path, &cached.window, key.as_ref())?
                 .into_json(cached.id));
         }
-        let candidate = self.cursor.and_then(|_| cache.get(path)).filter(|s| {
+        let (generation, cached) = cache.get(path);
+        let candidate = self.cursor.and(cached).filter(|s| {
             s.id.is_none()
                 && s.window.rows.contains_key(&self.after)
                 && s.window
@@ -244,13 +296,16 @@ impl Page {
         {
             let id = matches!(key, ListingKey::Directory(_)).then(Uuid::new_v4);
             let result = page.into_json(id);
-            cache.remember(Snapshot {
-                path: path.to_owned(),
-                key,
-                id,
-                created: Instant::now(),
-                window,
-            });
+            cache.remember(
+                generation,
+                Snapshot {
+                    path: path.to_owned(),
+                    key,
+                    id,
+                    created: Instant::now(),
+                    window,
+                },
+            );
             return Ok(result);
         }
         Ok(page.into_json(None))
@@ -464,6 +519,95 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "android"))]
+    fn uploads_retire_alias_windows_but_preserve_other_stamped_directories() {
+        let cache = DirectoryPages::default();
+        let first = Page::parse(&"/v1/fs/entries?limit=1".parse().unwrap()).unwrap();
+        let read = |page: &Page, path: &str, id, hit: bool| {
+            page.read(path, &cache, |stamp, window| {
+                assert_eq!(stamp, hit.then_some("stamp"));
+                if stamp.is_none() {
+                    window.directory = Some(id);
+                    for name in ["a", "b"] {
+                        window.push(page, file(path, name.into()));
+                    }
+                }
+                Ok(Some(ListingKey::Stamp("stamp".into())))
+            })
+            .unwrap()
+        };
+        let pages = [("/alias", (1, 10)), ("/other", (2, 10))].map(|(path, id)| {
+            let reply = read(&first, path, id, false);
+            let cursor = reply["nextCursor"].as_str().unwrap();
+            let uri = format!("/v1/fs/entries?cursor={cursor}");
+            (path, id, Page::parse(&uri.parse().unwrap()).unwrap())
+        });
+        cache.invalidate_upload((1, 10));
+        for (path, id, next) in pages {
+            let reply = read(&next, path, id, path == "/other");
+            assert_eq!(reply["entries"][0]["name"], "b");
+        }
+    }
+
+    #[test]
+    fn an_unstamped_scan_survives_changes_to_other_mounts() {
+        let cache = DirectoryPages::default();
+        let path = "~/b/sub";
+        let first = Page::parse(&"/v1/fs/entries?limit=1".parse().unwrap()).unwrap();
+        let listing = || Ok(Some(ListingKey::Directory("sub".into())));
+        let reply = first
+            .read(path, &cache, |_, window| {
+                window.push(&first, file(path, "one".into()));
+                // Two uploads finish while the provider is fetching the next batch.
+                cache.retain_mounts(&["b".into(), "c".into()]);
+                cache.retain_mounts(&["a".into(), "b".into()]);
+                window.push(&first, file(path, "two".into()));
+                listing()
+            })
+            .unwrap();
+        let cursor = reply["nextCursor"].as_str().unwrap();
+        let uri = format!("/v1/fs/entries?cursor={cursor}").parse().unwrap();
+        let next = Page::parse(&uri).unwrap();
+        assert!(next.is_snapshot());
+        let reply = next.read(path, &cache, |_, _| listing()).unwrap();
+        assert_eq!(reply["entries"][0]["name"], "two");
+    }
+
+    #[test]
+    fn a_late_scan_cannot_replace_the_window_created_after_a_change() {
+        let cache = DirectoryPages::default();
+        let path = "/a";
+        let first = Page::parse(&"/v1/fs/entries?limit=1".parse().unwrap()).unwrap();
+        let fill = |window: &mut Window, name: &str| {
+            for key in ["a", name] {
+                window.push(&first, file(path, key.into()));
+            }
+            Ok(Some(ListingKey::Directory(path.into())))
+        };
+        let mut fresh = Value::Null;
+        first
+            .read(path, &cache, |_, old| {
+                cache.retain_mounts(&["b".into()]);
+                fresh = first.read(path, &cache, |_, window| fill(window, "new"))?;
+                // Keeping A on a later change cannot reinstate its earlier scan.
+                cache.retain_mounts(&["a".into()]);
+                fill(old, "old")
+            })
+            .unwrap();
+        let uri = format!(
+            "/v1/fs/entries?cursor={}",
+            fresh["nextCursor"].as_str().unwrap()
+        );
+        let next = Page::parse(&uri.parse().unwrap()).unwrap();
+        let reply = next
+            .read(path, &cache, |_, _| {
+                Ok(Some(ListingKey::Directory(path.into())))
+            })
+            .unwrap();
+        assert_eq!(reply["entries"][0]["name"], "new");
+    }
+
+    #[test]
     fn interleaved_pages_share_a_budget_and_recheck_each_directory() {
         let cache = DirectoryPages::default();
         let read = |path: &str, cursor: &str, hit: bool| {
@@ -502,8 +646,12 @@ mod tests {
         }
         // Advance only this window's age without sleeping.
         {
-            let mut snapshots = cache.0.lock().unwrap();
-            let saved = snapshots.iter_mut().find(|s| s.path == "/phone").unwrap();
+            let mut state = cache.0.lock().unwrap();
+            let saved = state
+                .snapshots
+                .iter_mut()
+                .find(|s| s.path == "/phone")
+                .unwrap();
             Arc::get_mut(saved).unwrap().created -= CACHE_TTL;
         }
         assert!(matches!(
@@ -511,16 +659,19 @@ mod tests {
             Err(Error::Conflict(Conflict::StaleCursor))
         ));
         let phone = first("/phone");
-        cache.remember(Snapshot {
-            path: "/large".into(),
-            key: ListingKey::Stamp("full".into()),
-            id: None,
-            created: Instant::now(),
-            window: Window {
-                bytes: CACHE_BYTES,
-                ..Default::default()
+        cache.remember(
+            0,
+            Snapshot {
+                path: "/large".into(),
+                key: ListingKey::Stamp("full".into()),
+                id: None,
+                created: Instant::now(),
+                window: Window {
+                    bytes: CACHE_BYTES,
+                    ..Default::default()
+                },
             },
-        });
+        );
         assert!(matches!(
             read("/phone", &phone, false),
             Err(Error::Conflict(Conflict::StaleCursor))

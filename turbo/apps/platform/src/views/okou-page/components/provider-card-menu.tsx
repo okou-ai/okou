@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
-import { Settings } from "lucide-react";
-import { Button } from "@okouai/ui";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@okouai/ui/components/ui/popover";
 import { useTranslation } from "react-i18next";
+import { ChannelMenuButton } from "./works-channel-card-content.tsx";
 
 export function ProviderCardMenu({
   children,
@@ -31,18 +30,7 @@ export function ProviderCardMenu({
   return (
     <Popover>
       <PopoverTrigger
-        render={
-          <Button
-            showTooltip
-            type="button"
-            variant="quiet"
-            size="icon-xs"
-            className="shrink-0"
-            aria-label={moreOptionsLabel}
-          >
-            <Settings />
-          </Button>
-        }
+        render={<ChannelMenuButton aria-label={moreOptionsLabel} />}
       />
       <PopoverContent
         align="end"
@@ -70,7 +58,7 @@ export function ProviderCardMenu({
           <button
             type="button"
             aria-label={uninstallLabel}
-            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-left text-destructive hover:bg-state-hover hover:text-accent-foreground transition-colors"
+            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-left text-destructive hover:bg-state-hover transition-colors"
             onClick={onUninstall}
           >
             {t(($) => {

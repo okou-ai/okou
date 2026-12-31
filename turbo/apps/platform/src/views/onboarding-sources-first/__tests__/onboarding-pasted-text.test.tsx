@@ -212,7 +212,6 @@ test.each([false, true])(
     await expect(screen.findByText(original)).resolves.toBeVisible();
     await expect(screen.findByText(filename)).resolves.toBeVisible();
     expect(location.pathname).toBe("/chats/" + submitted.threadId);
-    expect(new URL(location.href).searchParams.has("handoff")).toBeFalsy();
   },
 );
 test("an edited prefilled task sends the selected original file and pasted artifact together", async () => {

@@ -10,7 +10,11 @@ import {
   SelectTrigger,
   SelectValue,
   cn,
+  SelectionIndicator,
+  selectionAnchorVariants,
+  selectionScopeClassName,
 } from "@okouai/ui";
+import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { useLastResolved, useGet, useSet } from "ccstate-react";
 import {
   Bug,
@@ -35,12 +39,12 @@ import {
   Wrench,
   Wallet,
 } from "lucide-react";
+import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ASSISTANT_NAME } from "../../../../signals/branding.ts";
 import { desktopWorkspaceMode$ } from "../../../../signals/okou-page/workspace-sidebar-mode.ts";
-import { i18n } from "../../../../i18n/index.ts";
 import { thisMac$ } from "../../../../signals/desktop-computer.ts";
 import type { DesktopComputer } from "../../../../lib/desktop-chat.ts";
 import {
@@ -80,7 +84,15 @@ import { PreferenceSection } from "./sections/preference-section.tsx";
 import { WalletSection } from "./sections/wallet-section.tsx";
 import { UsageRecordsSection } from "./sections/usage-records-section.tsx";
 import { MyOkouSection } from "./sections/my-okou-section.tsx";
+import { SettingsSearch, type SettingsPage } from "./settings-search.tsx";
+import { PageScrollArea } from "../../../components/page-scroll-area.tsx";
 import { SkillsSection } from "../../../workflows-page/workflow-directory-page.tsx";
+import { FeishuSettingsPage, FeishuSetupPage } from "../../feishu-card.tsx";
+import {
+  channelDetail$,
+  feishuGuideCanvas,
+  reviewingChannelBot$,
+} from "../../../../signals/okou-page/feishu.ts";
 import { ChannelsSection } from "../../works-page.tsx";
 import { AuditHistorySection } from "../../../audit-page/audit-history-page.tsx";
 import { OrgGeneralTab } from "../org-manage/org-general-tab.tsx";
@@ -133,209 +145,209 @@ const SECTION_CONFIG = {
 >;
 
 const STATIC_SECTION_META = {
-  "my-okou": () => {
+  "my-okou": (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.myOkou.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.myOkou.proactiveSettings.description;
       }),
     };
   },
-  preference: () => {
+  preference: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.dialog.sections.preference.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.dialog.sections.preference.description;
       }),
     };
   },
-  shortcuts: (system: string | null) => {
+  shortcuts: (t: TFunction<"common">, system) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.shortcuts.title;
       }),
       description: system
-        ? i18n.t(
+        ? t(
             ($) => {
               return $.settings.shortcuts.description;
             },
             { system },
           )
-        : i18n.t(($) => {
+        : t(($) => {
             return $.settings.shortcuts.web;
           }),
     };
   },
-  chat: () => {
+  chat: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.preferences.chat.sectionTitle;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.preferences.chat.description;
       }),
     };
   },
-  "app-general": () => {
+  "app-general": (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.dialog.sections.general.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.thisMac.generalDescription;
       }),
     };
   },
-  "computer-use": () => {
+  "computer-use": (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.remoteControlSetup.computerUse;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.thisMac.description;
       }),
     };
   },
-  "chrome-extension": () => {
+  "chrome-extension": (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.thisMac.chrome;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.thisMac.chromeHint;
       }),
     };
   },
-  "this-mac": () => {
+  "this-mac": (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.thisMac.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.thisMac.description;
       }),
     };
   },
-  model: () => {
+  model: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.dialog.sections.model.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.dialog.sections.model.autoDescription;
       }),
     };
   },
-  debug: () => {
+  debug: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.dialog.sections.debug.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.dialog.sections.debug.description;
       }),
     };
   },
-  general: () => {
+  general: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.dialog.sections.general.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.dialog.sections.general.description;
       }),
     };
   },
-  computers: () => {
+  computers: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.computers.settings;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.computers.rule;
       }),
     };
   },
-  people: () => {
+  people: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.dialog.sections.people.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.dialog.sections.people.description;
       }),
     };
   },
-  billing: () => {
+  billing: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.dialog.sections.billing.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.dialog.sections.billing.description;
       }),
     };
   },
-  usage: () => {
+  usage: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.dialog.sections.usage.balanceTitle;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.dialog.sections.usage.balanceDescription;
       }),
     };
   },
-  wallet: () => {
+  wallet: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.wallet.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.wallet.scope;
       }),
     };
   },
-  invoices: () => {
+  invoices: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.dialog.sections.invoices.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.dialog.sections.invoices.description;
       }),
     };
   },
-  "access-history": () => {
+  "access-history": (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.auditHistory.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.auditHistory.description;
       }),
     };
   },
-  skills: () => {
+  skills: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.appShell.sidebar.workspace.skills;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.workflows.list.directoryDescription;
       }),
     };
   },
-  channels: () => {
+  channels: (t: TFunction<"common">) => {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.appShell.sidebar.rail.works;
       }),
-      description: i18n.t(
+      description: t(
         ($) => {
           return $.works.apps.description;
         },
@@ -345,40 +357,44 @@ const STATIC_SECTION_META = {
   },
 } as const satisfies Record<
   Exclude<SettingsSection, "usage-records" | "tools">,
-  (system: string | null) => { title: string; description: string }
+  (
+    t: TFunction<"common">,
+    system: string | null,
+  ) => { title: string; description: string }
 >;
 
 function sectionMetaFor(
+  t: TFunction<"common">,
   section: SettingsSection,
   showUsageDashboard: boolean,
   system: string | null = null,
 ): { title: string; description: string } {
   if (section === "tools") {
     return {
-      title: i18n.t(($) => {
+      title: t(($) => {
         return $.settings.dialog.sections.tools.title;
       }),
-      description: i18n.t(($) => {
+      description: t(($) => {
         return $.settings.paidTools.description;
       }),
     };
   }
   if (section !== "usage-records") {
-    return STATIC_SECTION_META[section](system);
+    return STATIC_SECTION_META[section](t, system);
   }
   return {
     title: showUsageDashboard
-      ? i18n.t(($) => {
+      ? t(($) => {
           return $.settings.dialog.sections.usage.usageDashboardTitle;
         })
-      : i18n.t(($) => {
+      : t(($) => {
           return $.settings.dialog.sections.usage.usageTitle;
         }),
     description: showUsageDashboard
-      ? i18n.t(($) => {
+      ? t(($) => {
           return $.settings.dialog.sections.usage.usageDashboardDescription;
         })
-      : i18n.t(($) => {
+      : t(($) => {
           return $.settings.dialog.sections.usage.usageDescription;
         }),
   };
@@ -418,6 +434,7 @@ function switchedOffSections(
 }
 
 function buildSidebarGroups(
+  t: TFunction<"common">,
   hiddenSections: ReadonlySet<SettingsSection>,
   isAdmin: boolean,
 ): readonly SidebarGroup[] {
@@ -439,7 +456,7 @@ function buildSidebarGroups(
   });
   const groups: SidebarGroup[] = [
     {
-      label: i18n.t(($) => {
+      label: t(($) => {
         return $.settings.dialog.groups.personal;
       }),
       sections: personalSections,
@@ -452,7 +469,7 @@ function buildSidebarGroups(
   });
   if (appSections.length) {
     groups.push({
-      label: i18n.t(($) => {
+      label: t(($) => {
         return $.settings.dialog.groups.app;
       }),
       sections: appSections,
@@ -460,7 +477,7 @@ function buildSidebarGroups(
   }
   if (isAdmin) {
     groups.push({
-      label: i18n.t(($) => {
+      label: t(($) => {
         return $.settings.dialog.groups.workspace;
       }),
       sections: ["general", "people", "computers"],
@@ -468,13 +485,13 @@ function buildSidebarGroups(
   }
   groups.push(
     {
-      label: i18n.t(($) => {
+      label: t(($) => {
         return $.settings.dialog.groups.models;
       }),
       sections: ["model"],
     },
     {
-      label: i18n.t(($) => {
+      label: t(($) => {
         return $.settings.dialog.groups.billing;
       }),
       sections: isAdmin
@@ -483,6 +500,39 @@ function buildSidebarGroups(
     },
   );
   return groups;
+}
+
+/** Every page in the navigation, in its order. */
+function settingsPages(
+  t: TFunction<"common">,
+  english: TFunction<"common">,
+  groups: readonly SidebarGroup[],
+  showUsageDashboard: boolean,
+  system: string | null,
+): readonly SettingsPage[] {
+  const hasAppGeneral = groups.some((group) => {
+    return group.sections.includes("app-general");
+  });
+  return groups.flatMap((group) => {
+    return group.sections.map((section) => {
+      const meta = sectionMetaFor(t, section, showUsageDashboard, system);
+      // Both groups have a General page, so those two also name their group.
+      const shared =
+        hasAppGeneral && (section === "app-general" || section === "general");
+      return {
+        ...meta,
+        section,
+        icon: SECTION_CONFIG[section].icon,
+        label: shared ? group.label + " · " + meta.title : meta.title,
+        englishTitle: sectionMetaFor(
+          english,
+          section,
+          showUsageDashboard,
+          system,
+        ).title,
+      };
+    });
+  });
 }
 
 export function SettingsDialogMount() {
@@ -529,90 +579,101 @@ function SettingsDialogSession() {
   );
 }
 
-function SettingsDialogNavigation({
-  groups,
+/** On a phone the section list folds into one select. */
+function SettingsSectionPicker({
+  pages,
   resolvedSection,
-  showUsageDashboard,
   onSectionChange,
 }: {
-  readonly groups: readonly SidebarGroup[];
+  readonly pages: readonly SettingsPage[];
   readonly resolvedSection: SettingsSection;
-  readonly showUsageDashboard: boolean;
   readonly onSectionChange: (section: SettingsSection) => void;
 }) {
   const { t } = useTranslation();
-  const hasAppGeneral = groups.some((group) => {
-    return group.sections.includes("app-general");
-  });
-  const sectionItems = groups.flatMap((group) => {
-    return group.sections.map((section) => {
-      const title = sectionMetaFor(section, showUsageDashboard).title;
-      return {
-        value: section,
-        label:
-          hasAppGeneral && (section === "app-general" || section === "general")
-            ? group.label + " · " + title
-            : title,
-      };
-    });
+  const sectionItems = pages.map(({ section, label }) => {
+    return { value: section, label };
   });
 
   return (
-    <>
-      <div className="sm:hidden shrink-0 px-4 pr-14 pt-4 pb-4 border-b border-border/50 bg-[hsl(var(--gray-0))]">
-        <Select
-          items={sectionItems}
-          value={resolvedSection}
-          onValueChange={(value, details) => {
-            const section = sectionItems.find((item) => {
-              return item.value === value;
-            });
-            if (!section) {
-              details.cancel();
-              return;
-            }
-            if (section.value !== resolvedSection) {
-              onSectionChange(section.value);
-            }
-          }}
+    <div className="sm:hidden shrink-0 px-4 pr-14 pt-4 pb-4 border-b border-b-gray-400 bg-background">
+      <Select
+        items={sectionItems}
+        value={resolvedSection}
+        onValueChange={(value, details) => {
+          const section = sectionItems.find((item) => {
+            return item.value === value;
+          });
+          if (!section) {
+            details.cancel();
+            return;
+          }
+          if (section.value !== resolvedSection) {
+            onSectionChange(section.value);
+          }
+        }}
+      >
+        <SelectTrigger
+          className="h-9 w-full"
+          aria-label={t(($) => {
+            return $.settings.dialog.sectionNavigation;
+          })}
         >
-          <SelectTrigger
-            className="h-9 w-full"
-            aria-label={t(($) => {
-              return $.settings.dialog.sectionNavigation;
-            })}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {sectionItems.map((item) => {
-              return (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
-      </div>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {sectionItems.map((item) => {
+            return (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            );
+          })}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
 
-      <nav className="hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-[hsl(var(--gray-0))]">
-        {groups.map((group) => {
-          return (
-            <div
-              key={group.label}
-              role="group"
-              aria-label={group.label}
-              className="shrink-0"
-            >
-              <div className="h-7 flex items-center pl-2">
-                <span className="text-[13px] leading-4 text-sidebar-foreground/50 font-medium">
-                  {group.label}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1">
-                {group.sections.map((section) => {
-                  const Icon = SECTION_CONFIG[section].icon;
+function SettingsNavigation({
+  groups,
+  pages,
+  resolvedSection,
+  onSectionChange,
+}: {
+  readonly groups: readonly SidebarGroup[];
+  readonly pages: readonly SettingsPage[];
+  readonly resolvedSection: SettingsSection;
+  readonly onSectionChange: (section: SettingsSection) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <nav
+      data-slot="settings-navigation"
+      aria-label={t(($) => {
+        return $.settings.dialog.sectionNavigation;
+      })}
+      className={cn(selectionScopeClassName, "flex flex-col gap-4")}
+    >
+      <SelectionIndicator className="rounded-lg bg-state-selected" />
+      {groups.map((group) => {
+        return (
+          <div
+            key={group.label}
+            role="group"
+            aria-label={group.label}
+            className="shrink-0"
+          >
+            <div className="h-7 flex items-center pl-2">
+              <span className="text-[13px] leading-4 text-sidebar-foreground/50 font-medium">
+                {group.label}
+              </span>
+            </div>
+            <div className="flex flex-col gap-1">
+              {pages
+                .filter(({ section }) => {
+                  return group.sections.includes(section);
+                })
+                .map(({ section, title, icon: Icon }) => {
                   const isActive = resolvedSection === section;
                   const wrapTitle = section === "computer-use";
                   return (
@@ -624,10 +685,13 @@ function SettingsDialogNavigation({
                         onSectionChange(section);
                       }}
                       className={cn(
-                        "flex w-full h-8 items-center gap-2 rounded-lg p-2 text-left text-sm leading-5 transition-colors duration-200 focus-visible:bg-state-hover focus-visible:outline-none",
+                        "flex w-full h-8 items-center gap-2 rounded-lg p-2 text-left text-sm leading-5 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                         wrapTitle && "h-auto min-h-8 py-1",
                         isActive
-                          ? "bg-state-selected text-foreground font-medium"
+                          ? cn(
+                              "bg-state-selected font-medium text-foreground",
+                              selectionAnchorVariants({ when: "always" }),
+                            )
                           : "text-sidebar-foreground hover:bg-state-hover",
                       )}
                     >
@@ -643,29 +707,71 @@ function SettingsDialogNavigation({
                           wrapTitle ? "min-w-0 wrap-anywhere" : "truncate"
                         }
                       >
-                        {sectionMetaFor(section, showUsageDashboard).title}
+                        {title}
                       </span>
                     </button>
                   );
                 })}
-              </div>
             </div>
-          );
-        })}
-      </nav>
-    </>
+          </div>
+        );
+      })}
+    </nav>
   );
 }
 
-function SettingsDialog({
-  open,
-  onOpenChange,
-  onOpenChangeComplete,
-}: SettingsDialogProps) {
-  const { t } = useTranslation();
+/**
+ * One page under its title. The search field, the title and the close button
+ * share one line, and both columns scroll from the same height under it. On a
+ * phone the section picker already names the page.
+ */
+function SettingsPagePane({
+  section,
+  title,
+  description,
+  hidden,
+}: {
+  readonly section: SettingsSection;
+  readonly title: string;
+  readonly description: string;
+  readonly hidden: boolean;
+}) {
+  const SectionComponent = SECTION_CONFIG[section].Component;
+  return (
+    <div
+      hidden={hidden}
+      className={cn(
+        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background",
+        hidden && "hidden",
+      )}
+    >
+      <h2 className="hidden h-14 shrink-0 truncate pt-5 pr-16 pl-10 text-xl font-semibold tracking-tight text-foreground sm:block">
+        {title}
+      </h2>
+      <PageScrollArea
+        key={section}
+        className="scroll-pt-6 px-4 pt-6 pb-10 sm:px-10 sm:pt-0"
+      >
+        {/* A new page starts at its own top with one short entrance. */}
+        <div className="motion-safe:animate-template-page-in">
+          <p className="max-w-3xl pb-5 text-sm text-muted-foreground sm:pb-7">
+            {description}
+            {section === "tools" && (
+              <>
+                {" "}
+                <ToolUsageLink />
+              </>
+            )}
+          </p>
+          <SectionComponent />
+        </div>
+      </PageScrollArea>
+    </div>
+  );
+}
+
+function useSettingsNavigation() {
   const activeSection = useGet(settingsActiveSection$);
-  const setActiveSection = useSet(setSettingsActiveSection$);
-  const signal = useGet(pageSignal$);
   const features = useLastResolved(featureSwitches$);
   const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
@@ -691,9 +797,42 @@ function SettingsDialog({
   const resolvedSection: SettingsSection = hiddenSections.has(availableSection)
     ? "preference"
     : availableSection;
+  return {
+    hiddenSections,
+    isAdmin,
+    showUsageDashboard,
+    resolvedSection,
+  };
+}
+
+function SettingsDialog({
+  open,
+  onOpenChange,
+  onOpenChangeComplete,
+}: SettingsDialogProps) {
+  const { t, i18n } = useTranslation();
+  const { hiddenSections, isAdmin, showUsageDashboard, resolvedSection } =
+    useSettingsNavigation();
+  const setActiveSection = useSet(setSettingsActiveSection$);
+  const signal = useGet(pageSignal$);
+  const syncGuide = useSet(feishuGuideCanvas.syncLayout$);
   const system = shortcutSystemName(useGet(editableShortcutPlatform$));
-  const meta = sectionMetaFor(resolvedSection, showUsageDashboard, system);
-  const SectionComponent = SECTION_CONFIG[resolvedSection].Component;
+  const meta = sectionMetaFor(t, resolvedSection, showUsageDashboard, system);
+  const groups = buildSidebarGroups(t, hiddenSections, isAdmin);
+  const pages = settingsPages(
+    t,
+    i18n.getFixedT("en-US", "common"),
+    groups,
+    showUsageDashboard,
+    system,
+  );
+  const onSectionChange = (section: SettingsSection) => {
+    detach(setActiveSection(section, signal), Reason.DomCallback);
+  };
+  const detail = useGet(channelDetail$);
+  const channel = resolvedSection === "channels" ? detail : null;
+  const reviewing = useLastResolved(reviewingChannelBot$);
+  const expanded = !!channel?.bot && reviewing === true;
 
   return (
     <Dialog
@@ -702,11 +841,27 @@ function SettingsDialog({
       onOpenChangeComplete={onOpenChangeComplete}
     >
       <DialogContent
+        data-settings-dialog
         closeLabel={t(($) => {
           return $.settings.shared.close;
         })}
-        maxWidth={1200}
+        maxWidth={expanded ? 1440 : 1200}
+        animateWidth
+        onTransitionEnd={(event) => {
+          if (
+            expanded &&
+            event.currentTarget === event.target &&
+            event.propertyName === "max-width"
+          ) {
+            syncGuide();
+          }
+        }}
         height="fill"
+        // Open on the dialog itself: focusing the first section would paint it
+        // like a second selection next to the open one.
+        initialFocus={() => {
+          return document.querySelector<HTMLElement>("[data-settings-dialog]");
+        }}
         contentClassName="flex flex-col p-0 gap-0 overflow-hidden bg-card"
       >
         <DialogTitle className="sr-only">
@@ -721,54 +876,42 @@ function SettingsDialog({
         </DialogDescription>
 
         <div className="flex flex-col sm:flex-row h-full min-h-0">
-          <SettingsDialogNavigation
-            groups={buildSidebarGroups(hiddenSections, isAdmin)}
-            resolvedSection={resolvedSection}
-            showUsageDashboard={showUsageDashboard}
-            onSectionChange={(section) => {
-              detach(setActiveSection(section, signal), Reason.DomCallback);
-            }}
-          />
-
-          <div className="relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-background">
-            {resolvedSection !== "model" && (
-              <header className="shrink-0 px-4 sm:px-10 pt-6 sm:pt-8 pb-1">
-                <div
-                  className={cn(
-                    "flex min-h-7 items-center gap-2",
-                    (resolvedSection === "my-okou" ||
-                      resolvedSection === "tools" ||
-                      resolvedSection === "computers") &&
-                      "max-sm:hidden",
-                  )}
-                >
-                  <h2 className="hidden h-7 items-center text-xl font-semibold tracking-tight text-foreground sm:flex">
-                    {meta.title}
-                  </h2>
-                </div>
-                <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-                  {meta.description}
-                  {resolvedSection === "tools" && (
-                    <>
-                      {" "}
-                      <ToolUsageLink />
-                    </>
-                  )}
-                </p>
-              </header>
-            )}
-            <div
-              className={cn(
-                "flex-1 overflow-y-auto px-4 sm:px-10 pt-4 sm:pt-6 pb-10 [scrollbar-gutter:stable]",
-                resolvedSection === "model" && "pt-6 sm:pt-8",
-                (resolvedSection === "invoices" ||
-                  resolvedSection === "people") &&
-                  "flex min-h-0 flex-col overflow-hidden",
-              )}
-            >
-              <SectionComponent />
-            </div>
+          <div hidden={expanded} className={expanded ? "hidden" : "contents"}>
+            <SettingsSectionPicker
+              pages={pages}
+              resolvedSection={resolvedSection}
+              onSectionChange={onSectionChange}
+            />
+            <SettingsSearch pages={pages} currentSection={resolvedSection}>
+              <SettingsNavigation
+                groups={groups}
+                pages={pages}
+                resolvedSection={resolvedSection}
+                onSectionChange={onSectionChange}
+              />
+            </SettingsSearch>
           </div>
+
+          {/* Keep the channel grid and bot FAQ mounted across a guide visit. */}
+          <SettingsPagePane
+            section={resolvedSection}
+            title={meta.title}
+            description={meta.description}
+            hidden={!!channel}
+          />
+          {channel && (
+            <ViewLifetime key={channel.platform} value={channel.signal}>
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+                <div
+                  hidden={!!channel.bot}
+                  className={channel.bot ? "hidden" : "contents"}
+                >
+                  <FeishuSettingsPage />
+                </div>
+                {channel.bot && <FeishuSetupPage />}
+              </div>
+            </ViewLifetime>
+          )}
         </div>
       </DialogContent>
     </Dialog>

@@ -13,9 +13,6 @@ interface OrgTierLimits {
   readonly autoRechargeAllowed: boolean;
   readonly restrictedBuiltInModels: boolean;
   readonly workflowWebhookAutomationAllowed: boolean;
-  readonly audioLifetimeLimit: number | null;
-  readonly audioDailyRateLimit: number;
-  readonly audioDailyDurationSeconds: number;
 }
 
 /**
@@ -35,9 +32,6 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
     autoRechargeAllowed: false,
     restrictedBuiltInModels: true,
     workflowWebhookAutomationAllowed: false,
-    audioLifetimeLimit: 10,
-    audioDailyRateLimit: 40,
-    audioDailyDurationSeconds: 10 * 60,
   },
   pro: {
     planRank: 1,
@@ -50,9 +44,6 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
     autoRechargeAllowed: true,
     restrictedBuiltInModels: false,
     workflowWebhookAutomationAllowed: false,
-    audioLifetimeLimit: null,
-    audioDailyRateLimit: 300,
-    audioDailyDurationSeconds: 200 * 60,
   },
   team: {
     planRank: 2,
@@ -65,9 +56,6 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
     autoRechargeAllowed: true,
     restrictedBuiltInModels: false,
     workflowWebhookAutomationAllowed: true,
-    audioLifetimeLimit: null,
-    audioDailyRateLimit: 500,
-    audioDailyDurationSeconds: 500 * 60,
   },
 };
 

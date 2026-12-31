@@ -11,7 +11,7 @@ import { command, computed } from "ccstate";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$ } from "../context/hono";
-import { bodyResultOf } from "../context/request";
+import { bodyResultOf, queryOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
   bankingAccounts$,
@@ -157,7 +157,13 @@ const accessRequestStatus$ = command(async ({ get, set }) => {
   if (!(await set(bankingEnabled$))) {
     return bankingDisabled;
   }
-  return await set(bankingAccessRequestStatus$, { owner: get(bankingOwner$) });
+  const { actionId } = get(
+    queryOf(bankingWorkspaceContract.accessRequestStatus),
+  );
+  return await set(bankingAccessRequestStatus$, {
+    owner: get(bankingOwner$),
+    actionId,
+  });
 });
 
 const connectSession$ = command(async ({ get, set }, signal: AbortSignal) => {

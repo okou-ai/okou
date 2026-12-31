@@ -1,5 +1,4 @@
 import { cronChatActionReceiptsRoutes } from "./routes/cron-chat-action-receipts";
-import { retiredHostRoutes } from "./routes/retired-hosts";
 import { auditEventsRoutes } from "./routes/audit-events";
 import { artifactAccessRoutes } from "./routes/artifact-access";
 import { integrationsEmailRoutes } from "./routes/integrations-email";
@@ -13,7 +12,6 @@ import { composerDraftRoutes } from "./routes/composer-draft";
 import { feedRoutes } from "./routes/feed";
 import { instructionsRoutes } from "./routes/instructions";
 import { artifactCatalogRoutes } from "./routes/artifact-catalog";
-import { artifactMentionCandidatesRoutes } from "./routes/artifact-mention-candidates";
 import { artifactFavoritesRoutes } from "./routes/artifact-favorites";
 import { artifactDownloadRoutes } from "./routes/artifact-downloads";
 import { artifactReferenceRoutes } from "./routes/artifact-references";
@@ -46,6 +44,7 @@ import {
   antigravityDeviceAuthRoutes,
   claudeCodeDeviceAuthRoutes,
   codexDeviceAuthRoutes,
+  grokDeviceAuthRoutes,
 } from "./routes/model-provider-device-auth";
 import { cliAuthRoutes } from "./routes/cli-auth";
 import { computerUseRoutes } from "./routes/computer-use";
@@ -190,7 +189,6 @@ import { paidToolsRoutes } from "./routes/paid-tools";
 import { presentationTemplatesRoutes } from "./routes/presentation-templates";
 import { androidPushRegistrationsRoutes } from "./routes/android-push-registrations";
 import { androidNotificationsRoutes } from "./routes/android-notifications";
-import { iosLiveActivitiesRoutes } from "./routes/ios-live-activities";
 import { iosPushRegistrationsRoutes } from "./routes/ios-push-registrations";
 import { iosNotificationsRoutes } from "./routes/ios-notifications";
 import { pushSubscriptionsRoutes } from "./routes/push-subscriptions";
@@ -230,10 +228,7 @@ import { userExportRoutes } from "./routes/user-export";
 import { userModelPreferenceRoutes } from "./routes/user-model-preference";
 import { userPreferencesRoutes } from "./routes/user-preferences";
 import { userTemplatesRoutes } from "./routes/user-templates";
-import { voiceIoPolishRoutes } from "./routes/voice-io-polish";
-import { voiceIoQuotaRoutes } from "./routes/voice-io-quota";
 import { transcribeRoutes } from "./routes/transcribe";
-import { voiceIoTranscribeRoutes } from "./routes/voice-io-transcribe";
 import { gmailRunAttachmentRoutes } from "./routes/gmail-run-attachments";
 import { webFileUrlRoutes } from "./routes/web-file-url";
 
@@ -341,7 +336,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...feedRoutes,
   ...instructionsRoutes,
   ...artifactCatalogRoutes,
-  ...artifactMentionCandidatesRoutes,
   ...artifactFavoritesRoutes,
   ...billingAutoRechargeRoutes,
   ...billingCheckoutRoutes,
@@ -368,6 +362,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...computerUseRoutes,
   ...nodeTunnelRoutes,
   ...codexDeviceAuthRoutes,
+  ...grokDeviceAuthRoutes,
   ...connectorCatalogRoutes,
   ...connectedConnectorsRoutes,
   ...remotesRoutes,
@@ -381,7 +376,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...remoteDevicesRoutes,
   ...chatActionsRoutes,
   ...retiredIosApprovalRoutes,
-  ...retiredHostRoutes,
   ...workspacesRoutes,
   ...auditEventsRoutes,
   ...connectorPermissionsRoutes,
@@ -420,10 +414,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...meThirdPartySubscriptionsListRoutes,
   ...meModelProvidersResetSubscriptionRoutes,
   ...meModelProvidersUpsertRoutes,
-  ...voiceIoQuotaRoutes,
-  ...voiceIoPolishRoutes,
   ...transcribeRoutes,
-  ...voiceIoTranscribeRoutes,
   ...webFileUrlRoutes,
   ...gmailRunAttachmentRoutes,
   ...realtimeTokenRoutes,
@@ -445,7 +436,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...pushSubscriptionsRoutes,
   ...androidPushRegistrationsRoutes,
   ...androidNotificationsRoutes,
-  ...iosLiveActivitiesRoutes,
   ...iosPushRegistrationsRoutes,
   ...iosNotificationsRoutes,
   ...userPreferencesRoutes,

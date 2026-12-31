@@ -54,7 +54,7 @@ describe("catalog artifact mention protocol", () => {
             note: [artifact, { type: "future_note", value: "ignored" }],
           },
         ],
-      }),
+      }).draftUserMessage,
     ).toStrictEqual({
       version: 1,
       parts: [

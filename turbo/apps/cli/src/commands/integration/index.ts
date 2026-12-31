@@ -87,12 +87,11 @@ export function createIntegrationCommand(): Command {
       `${channelHelp}
 
 Examples:
-  okou integration connect sms --callback-prompt "Continue setting up my text alerts."
+  okou integration connect sms --approval '{"title":"Receive deployment alerts"}' --callback-prompt "Continue setting up my text alerts."
   okou integration connect email --callback-prompt "Show me how to forward a thread to Okou."
   okou integration connect discord --callback-prompt "Continue setting up Discord replies."
 
-Web Chat displays a phone QR code for SMS and iMessage. The user sends the
-prefilled code from their device. Never include codes or secrets in chat.
+The SMS and iMessage card opens phone settings. Pairing codes stay on the user's device.
 Outside Web Chat, omit --callback-prompt to share a standalone setup link.
 This command does not connect an account or send a message.`,
     )

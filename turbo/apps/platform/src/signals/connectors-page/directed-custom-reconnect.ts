@@ -1,5 +1,4 @@
 import { command, computed, state, type Command, type Computed } from "ccstate";
-import { uuid } from "zod";
 import type { ThreadConnectorSignals } from "../chat-page/thread-connector-signals.ts";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
 import { resetSignal } from "../utils.ts";
@@ -14,12 +13,11 @@ import {
 } from "../okou-page/settings/custom-connectors.ts";
 interface CustomReconnectConnectorActionDescriptor {
   readonly originalUrl: string;
-  readonly kind: "custom-reconnect";
   readonly customConnectorId: string;
   readonly connectionId: string;
 }
 
-export type ReconnectConnectorStatus<Definition> =
+type ReconnectConnectorStatus<Definition> =
   | { readonly kind: "unavailable" }
   | {
       readonly kind: "ready";
@@ -70,16 +68,6 @@ const setDirectedCustomReconnectDialog$ = command(
 export const closeDirectedCustomReconnectDialog$ = command(({ set }) => {
   set(setDirectedCustomReconnectDialog$, null);
 });
-
-export function customReconnectConnectorId(
-  selector: string | undefined,
-): string | null {
-  if (!selector?.startsWith("custom:")) {
-    return null;
-  }
-  const id = uuid().safeParse(selector.slice("custom:".length));
-  return id.success ? id.data.toLowerCase() : null;
-}
 
 export function createCustomReconnectConnectorSignals(
   descriptor: CustomReconnectConnectorActionDescriptor,

@@ -4,10 +4,7 @@
 import type {
   chatSearchContract as OriginalChatSearchContract,
   chatThreadArchiveContract as OriginalChatThreadArchiveContract,
-  chatThreadArtifactsContract as OriginalChatThreadArtifactsContract,
   chatThreadByIdContract as OriginalChatThreadByIdContract,
-  chatThreadComputerUseHostContract as OriginalChatThreadComputerUseHostContract,
-  chatThreadConnectorSelectionContract as OriginalChatThreadConnectorSelectionContract,
   chatThreadDraftContract as OriginalChatThreadDraftContract,
   chatThreadEstimatesContract as OriginalChatThreadEstimatesContract,
   chatThreadEventsContract as OriginalChatThreadEventsContract,
@@ -69,22 +66,6 @@ export const chatThreadArchiveContract: ClientDescriptor<
   },
 };
 
-export const chatThreadArtifactsContract: ClientDescriptor<
-  typeof OriginalChatThreadArtifactsContract
-> = {
-  list: {
-    method: "GET",
-    path: "/api/chat-threads/:threadId/artifacts",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-};
-
 export const chatThreadByIdContract: ClientDescriptor<
   typeof OriginalChatThreadByIdContract
 > = {
@@ -115,60 +96,6 @@ export const chatThreadByIdContract: ClientDescriptor<
       400: true,
       401: true,
       402: true,
-      404: true,
-    },
-  },
-};
-
-export const chatThreadComputerUseHostContract: ClientDescriptor<
-  typeof OriginalChatThreadComputerUseHostContract
-> = {
-  update: {
-    method: "POST",
-    path: "/api/chat-threads/:id/computer-use-host",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-};
-
-export const chatThreadConnectorSelectionContract: ClientDescriptor<
-  typeof OriginalChatThreadConnectorSelectionContract
-> = {
-  get: {
-    method: "GET",
-    path: "/api/chat-threads/:id/connector-selections",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  update: {
-    method: "PUT",
-    path: "/api/chat-threads/:id/connector-selections",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  clear: {
-    method: "DELETE",
-    path: "/api/chat-threads/:id/connector-selections",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      403: true,
       404: true,
     },
   },

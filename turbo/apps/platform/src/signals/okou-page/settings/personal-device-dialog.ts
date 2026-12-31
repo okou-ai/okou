@@ -1,3 +1,4 @@
+import type { grokDeviceAuthContract } from "@okouai/api-contracts/client/grok-device-auth";
 import type { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/client/claude-code-device-auth";
 import type { codexDeviceAuthContract } from "@okouai/api-contracts/client/codex-device-auth";
 import { command, computed, state, type Command } from "ccstate";
@@ -20,7 +21,9 @@ export function createPersonalDeviceDialog<
   },
 >(
   contract:
-    typeof claudeCodeDeviceAuthContract | typeof codexDeviceAuthContract,
+    | typeof claudeCodeDeviceAuthContract
+    | typeof codexDeviceAuthContract
+    | typeof grokDeviceAuthContract,
 ) {
   const dialog$ = state<PersonalDeviceAuthArgs | null>(null);
   const flow$ = state<{ readonly status: "idle" } | Pending | Failure>({
@@ -57,7 +60,7 @@ export function createPersonalDeviceDialog<
       set(reloadThirdPartySubscriptions$);
       return;
     }
-    const client = get(apiClient$)(contract, { apiBase: "api" });
+    const client = get(apiClient$)(contract);
     await accept(
       client.cancel({
         body: { sessionToken: flow.sessionToken },

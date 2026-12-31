@@ -3,9 +3,6 @@
     "close": "Tutup"
   },
   "activity": {
-    "context": {
-      "access": "Akses"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -71,6 +68,7 @@
   },
   "appShell": {
     "closeMainTab": "Tutup tab",
+    "closeOtherTabs": "Tutup tab lainnya",
     "homeTab": "Beranda",
     "mainTabs": "Tab utama",
     "panelStart": {
@@ -105,6 +103,7 @@
         "blurComposer": "Kaburkan composer",
         "changeIcon": "Ubah ikon",
         "clearIcon": "Hapus ikon",
+        "closePanelTab": "Tutup tab panel saat ini",
         "collapseProject": "Ciutkan proyek",
         "expandProject": "Luaskan proyek",
         "newChat": "Chat baru",
@@ -124,6 +123,7 @@
         "switchToPreviousPanel": "Panel sebelumnya",
         "switchToPreviousTab": "Tab sebelumnya",
         "togglePanel": "Tampilkan atau sembunyikan panel kanan",
+        "togglePanelFullscreen": "Alihkan layar penuh panel",
         "togglePin": "Sematkan / lepas sematan chat",
         "toggleSidebar": "Alihkan sidebar"
       },
@@ -165,7 +165,7 @@
         "newProject": "Proyek baru",
         "open": "Tampilkan bilah sisi",
         "openInNewTab": "Buka di tab baru",
-        "searchAgents": "Cari agen",
+        "searchAgents": "Cari sesi",
         "searchChats": "Cari obrolan",
         "searchConnectors": "Cari konektor",
         "skills": "Keahlian",
@@ -226,7 +226,6 @@
       "markdownExportFailed": "Ekspor gagal. Pilih format untuk mencoba lagi.",
       "more": "Aksi artefak lainnya",
       "nextImage": "Artefak gambar berikutnya",
-      "openInSidebar": "Buka di bilah sisi",
       "openNewWindow": "Buka di jendela baru",
       "openSplitView": "Buka dalam tampilan terbagi",
       "previousImage": "Artefak gambar sebelumnya",
@@ -339,9 +338,19 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Periksa Drive",
+      "batchCount_one": "{{count}} file",
+      "batchCount_other": "{{count}} file",
+      "batchNotice": "File asli akan diunggah ke folder tertaut dengan akun Google ini. Anda dapat menutup halaman setelah mengonfirmasi. Kembali ke sini jika Google meminta persetujuan Anda.",
+      "batchProgress": "{{done}} dari {{total}} diupload",
+      "batchQueued": "Dalam antrean",
+      "batchReview": "Google memerlukan persetujuan Anda",
+      "batchStopped": "Upload terhenti. Periksa folder di Drive sebelum membuat permintaan baru.",
+      "batchUploading": "Mengunggah",
       "connect": "Hubungkan Google Drive",
       "conversionUnconfirmed": "Konversi Google tidak dapat dikonfirmasi. Periksa Drive sebelum mencoba lagi.",
       "largeFileAccess": "File ini memerlukan koneksi terpisah ke Google Drive. Gunakan akun Google yang sama untuk mengunggahnya.",
+      "myDrive": "Drive Saya",
       "openDocs": "Buka di Google Docs",
       "openDrive": "Buka di Google Drive",
       "openSheets": "Buka di Google Sheets",
@@ -355,6 +364,7 @@
       "upload": "Unggah ke Google Drive",
       "uploadDocs": "Unggah ke Google Docs",
       "uploadSheets": "Unggah ke Google Sheets",
+      "uploadTo": "Upload ke",
       "viewIt": "Lihat"
     },
     "jsonPreview": {
@@ -1331,9 +1341,7 @@
       "title": "Tindakan tidak tersedia"
     },
     "agentSuggestions": {
-      "addReason": "Tambahkan alasan",
       "closeFeedback": "Tutup masukan",
-      "customDirection": "Saya ingin…",
       "customDirectionDescription": "Ajukan pertanyaan atau jelaskan apa yang ingin Anda lakukan.",
       "customPlaceholder": "Apa yang Anda pikirkan?",
       "dismiss": "Abaikan",
@@ -1341,9 +1349,7 @@
       "done": "Selesai",
       "doneRecorded": "Dicatat, ini sudah selesai",
       "editDraft": "Siapkan draf di chat yang ada",
-      "editReason": "Edit alasan",
       "feedbackPrompt": "Bagaimana saran ini?",
-      "feedLabel": "Feed",
       "forYou": {
         "cover": {
           "change": "Ganti sampul",
@@ -1367,7 +1373,6 @@
       "homeCard": {
         "completeDescription": "Saran baru dari Okou akan muncul di sini.",
         "completeTitle": "Semua beres",
-        "feedback": "Tindakan saran",
         "reflection": "Dirimu di mata Okou"
       },
       "label": "Saran",
@@ -1377,8 +1382,6 @@
       "lessRecorded": "Anda akan melihat lebih sedikit saran seperti ini.",
       "messageSent": "Pesan terkirim",
       "openChat": "Buka chat",
-      "reasonLabel": "Tambahkan alasan (opsional)",
-      "saveReason": "Simpan",
       "sending": "Mengirim…",
       "sendNew": "Kirim ke chat baru",
       "sent": "Dikirim ke chat baru",
@@ -1392,9 +1395,13 @@
     "approval": {
       "allow": "Izinkan",
       "approved": "Disetujui",
+      "backToChat": "Kembali ke chat",
       "cancelled": "Dibatalkan",
       "changed": "Opsi berubah. Tinjau kembali.",
+      "checkStatus": "Periksa status",
       "completed": "Selesai",
+      "connectAndAllow": "Hubungkan dan izinkan",
+      "deferred": "Tidak ada file yang diminta. Anda dapat membuka tautan ini lagi.",
       "denied": "Ditolak",
       "deny": "Tolak",
       "details": "Detail",
@@ -1406,12 +1413,16 @@
       "devicesOffline": "Tidak ada akses yang diberikan · Luring",
       "devicesPartial": "Akses ke {{granted}} dari {{total}} perangkat diizinkan · Sisanya luring",
       "expired": "Kedaluwarsa",
-      "failed": "Gagal mengirim. Coba lagi.",
+      "linkReview": "Tinjau di Link",
       "loading": "Memuat…",
+      "notNow": "Nanti saja",
       "queued": "Tugas dalam antrean",
+      "resetCredit": "Gunakan 1 kredit reset",
       "review": "Tinjau",
+      "settings": "Buka pengaturan",
       "title": "Permintaan persetujuan",
-      "unavailable": "Permintaan tidak tersedia."
+      "unavailable": "Permintaan tidak tersedia.",
+      "uncertain": "Keputusan belum dikonfirmasi. Periksa status."
     },
     "attachments": {
       "attach": "Lampirkan",
@@ -1792,7 +1803,6 @@
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",
       "selectedModelUnavailableToast": "Model yang dipilih tidak tersedia",
       "selectModel": "Pilih model",
-      "setAsDefault": "Jadikan default",
       "slashActions": {
         "actions": "Tindakan",
         "archive": "Arsipkan obrolan",
@@ -1820,8 +1830,6 @@
         "hint": "Cari tindakan dan alur kerja…"
       },
       "temporarilySwitchTo": "Beralih sementara ke",
-      "thisChatOnly": "Hanya chat ini",
-      "ultrafastTemporary": "“Supercepat” tidak dapat dijadikan mode default.",
       "useForFutureChats": "Gunakan ini untuk chat berikutnya",
       "useSuggestion": "Gunakan saran ini",
       "workflows": {
@@ -1843,12 +1851,6 @@
     "connectorConfirmation": {
       "description": "Periksa akun dan izin sebelum melanjutkan.",
       "title": "Hubungkan akun"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "Minta admin untuk mengaktifkan",
-        "openDetailAria": "Buka detail {{connector}}"
-      }
     },
     "documentTitle": "Chat",
     "elicitation": {
@@ -2375,7 +2377,7 @@
       "refreshDraft": "Muat ulang draf",
       "refreshStatus": "Perbarui status",
       "reviewUnavailable": "Tinjauan ini tidak tersedia di ruang kerja ini.",
-      "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa Outlook sebelum mencoba lagi.",
+      "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa {{provider}} sebelum mencoba lagi.",
       "sentToast": "Email terkirim",
       "status": {
         "bounced": "Dikembalikan",
@@ -2432,8 +2434,6 @@
       "allowFile": "Selalu izinkan untuk file ini",
       "allowRecipient": "Selalu izinkan untuk penerima ini",
       "allowTool": "Selalu izinkan alat ini",
-      "cancelled": "Dibatalkan",
-      "connectorDenyTitle": "Blokir tindakan ini di {{connectorName}}?",
       "denied": "Ditolak",
       "deny": "Tolak",
       "operationTitle": "Izinkan tindakan ini di {{connectorName}}?",
@@ -2643,107 +2643,38 @@
       },
       "taskSettings": "Pengaturan {{task}}",
       "visualization": {
-        "allCharts": "Semua grafik",
-        "back": "Kembali ke opsi grafik",
-        "categories": {
-          "all": "Semua",
-          "comparison": "Perbandingan",
-          "composition": "Komposisi",
-          "distribution": "Distribusi",
-          "map": "Peta",
-          "metric": "Metrik",
-          "more": "Lainnya",
-          "relationship": "Hubungan",
-          "trend": "Tren"
-        },
-        "chartCategories": "Kategori grafik",
         "charts": {
-          "3d-bar": "Grafik batang 3D",
-          "3d-line": "Grafik garis 3D",
-          "3d-scatter": "Diagram pencar 3D",
-          "3d-surface": "Grafik permukaan 3D",
-          "animated-timeline": "Linimasa animasi",
           "area": "Grafik area",
           "bar": "Grafik batang",
           "bar-race": "Peringkat batang animasi",
           "box-plot": "Diagram kotak garis",
           "bubble": "Grafik gelembung",
-          "bullet": "Grafik peluru",
-          "calendar-heatmap": "Peta panas kalender",
           "candlestick": "Grafik lilin",
           "chord": "Diagram tali busur",
           "choropleth-map": "Peta koroplet",
-          "comparison-funnel": "Corong perbandingan",
-          "diverging-bar": "Grafik batang divergen",
           "donut": "Grafik donat",
-          "flowchart": "Diagram alur",
           "funnel": "Grafik corong",
           "gantt": "Bagan Gantt",
           "gauge": "Grafik pengukur",
-          "geo-scatter": "Peta sebaran geografis",
-          "grade-gauge": "Pengukur tingkat",
-          "grouped-bar": "Grafik batang berkelompok",
           "heatmap": "Peta panas",
           "histogram": "Histogram",
-          "horizontal-bar": "Grafik batang horizontal",
-          "kpi-card": "Kartu KPI",
-          "kpi-sparkline": "Kartu KPI dengan grafik mini",
           "line": "Grafik garis",
-          "liquid-fill": "Pengukur level cairan",
           "lollipop": "Grafik lolipop",
           "nested-donut": "Grafik donat bertingkat",
           "network": "Grafik jaringan",
-          "parallel-coordinates": "Koordinat paralel",
-          "percent-stacked-bar": "Grafik batang bertumpuk 100%",
-          "pictorial-bar": "Grafik batang bergambar",
           "pie": "Diagram lingkaran",
-          "polar-bar": "Grafik batang polar",
-          "progress-ring": "Cincin progres",
           "radar": "Grafik radar",
-          "radial-tree": "Pohon radial",
-          "ripple-scatter": "Diagram pencar dengan efek riak",
           "rose": "Diagram mawar",
           "route-map": "Peta rute",
           "sankey": "Diagram Sankey",
           "scatter": "Diagram pencar",
-          "scatter-trendline": "Diagram pencar dengan garis tren",
-          "small-multiples": "Grafik kecil berdampingan",
-          "smooth-line": "Grafik garis halus",
-          "stacked-area": "Grafik area bertumpuk",
           "stacked-bar": "Grafik batang bertumpuk",
-          "step-line": "Grafik garis bertangga",
-          "strip-plot": "Diagram titik berjalur",
           "sunburst": "Grafik semburat matahari",
-          "theme-river": "Grafik aliran tema",
-          "threshold-line": "Grafik garis dengan ambang batas",
-          "tree": "Diagram pohon",
           "treemap": "Peta pohon",
           "waterfall": "Grafik air terjun",
           "word-cloud": "Awan kata"
         },
-        "chooseAny": "Boleh pilih lebih dari satu",
-        "chooseCharts": "Pilih grafik",
-        "chooseOne": "Pilih satu",
-        "close": "Tutup",
-        "description": "Pilih hanya jika Anda punya preferensi.",
-        "done": "Selesai",
-        "featuredCharts": {
-          "bar": "Batang",
-          "donut": "Donat",
-          "line": "Garis",
-          "scatter": "Pencar"
-        },
-        "libraryHint": "Secara default, belum ada grafik yang dipilih.",
-        "libraryResult": "Menampilkan {{visible}} dari {{total}} jenis grafik · Pilihan ini hanya sebagai acuan",
         "messageCharts": "Grafik",
-        "methodHint": "Pilih minimal satu · Bisa dikombinasikan",
-        "methods": {
-          "data-charts": "Grafik data",
-          "diagrams": "Diagram",
-          "key-numbers": "Angka penting",
-          "maps": "Peta"
-        },
-        "more": "Lainnya",
         "noCharts": "Tidak ada grafik yang cocok",
         "outputFormat": "Format keluaran",
         "outputs": {
@@ -2753,15 +2684,7 @@
           "website": "Situs web"
         },
         "panelLabel": "Opsi grafik",
-        "preferredCharts": "Grafik pilihan",
-        "recommendedForData": "Sesuai dengan data Anda",
-        "recommendedFrom": "Direkomendasikan dari {{filename}}",
-        "searchCharts": "Cari grafik",
-        "selectedCount_one": "{{count}} dipilih",
-        "selectedCount_other": "{{count}} dipilih",
-        "summary": "{{output}} · Metode {{methodCount}} · Grafik {{chartCount}}",
-        "useWhenSuitable": "Gunakan jika sesuai",
-        "visualMethods": "Jenis visualisasi"
+        "preferredCharts": "Grafik pilihan"
       },
       "workflows": {
         "browse": "Jelajahi workflow",
@@ -3478,13 +3401,12 @@
     "noneShared": "Tidak ada perangkat yang dibagikan kepada Anda",
     "okou": "Komputer Okou",
     "one": "Setiap tugas aktif memerlukan satu Komputer Okou. Tugas yang sudah selesai tidak dihitung dalam batas ini.",
-    "other": "Lainnya",
     "others": "Anggota lain",
     "plan": "Hingga {{slots}} komputer Okou aktif",
     "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",
     "quantity_other": "{{count}} Komputer Okou",
     "queued": "Tugas Anda dalam antrean dan akan dimulai otomatis saat ada komputer yang tersedia.",
-    "reconnect": "Pastikan perangkat aktif, terhubung ke internet, dan menjalankan Okou.",
+    "reconnect": "Pastikan perangkat aktif, terhubung ke internet, dan menjalankan Okou. Jika perangkat sedang diperbarui, mungkin perlu beberapa menit hingga perangkat kembali online.",
     "rule": "Setiap tugas menggunakan satu komputer cloud hingga selesai.",
     "scopeHint": "Hanya obrolan aktif terbaru yang ditampilkan. Tugas lain mungkin masih menggunakan komputer.",
     "settings": "Komputer",
@@ -3546,7 +3468,6 @@
       "apply": "Terapkan",
       "cancel": "Batal",
       "close": "Tutup",
-      "closeWindow": "Tutup jendela",
       "connect": "Hubungkan",
       "connecting": "Menghubungkan...",
       "create": "Buat",
@@ -3567,6 +3488,7 @@
     "authorizationWindow": {
       "blocked": "Jendela otorisasi tidak dapat dibuka. Izinkan pop-up untuk situs ini, lalu coba lagi.",
       "description": "{{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
+      "oauth": "OAuth",
       "open": "Buka {{connector}}",
       "source": {
         "agent": "Diminta oleh agen",
@@ -3578,13 +3500,12 @@
     },
     "callback": {
       "connected": "{{connector}} terhubung",
-      "connectedAs": "Terhubung sebagai {{username}}. Tutup jendela ini dan kembali ke halaman semula untuk melanjutkan.",
-      "connectedDescription": "Akun Anda telah terhubung. Tutup jendela ini dan kembali ke halaman semula untuk melanjutkan.",
+      "connectedAs": "Terhubung sebagai {{username}}.",
+      "connectedDescription": "Akun Anda sudah terhubung.",
       "connecting": "Menghubungkan {{connector}}…",
       "connectingDescription": "Harap tunggu saat kami menyelesaikan koneksi akun Anda.",
       "customConnectorLabel": "Konektor kustom",
       "documentTitle": "Hubungkan {{connector}}",
-      "errorDescription": "{{error}} Tutup jendela ini dan coba lagi.",
       "errorFallback": "Terjadi kesalahan saat menghubungkan.",
       "failed": "Koneksi gagal",
       "failedTitle": "Tidak dapat menghubungkan {{connector}}",
@@ -3602,8 +3523,7 @@
       "nativeErrorDescription": "{{error}} Kembali ke Okou untuk mencoba lagi.",
       "oauthConfirm": "Lanjutkan hanya jika Anda meminta koneksi ini untuk {{workspace}} sebagai {{user}}.",
       "oauthRecovery": "Tautan mungkin kedaluwarsa. Periksa akun dan ruang kerja yang Anda gunakan saat memulai.",
-      "oauthReturn": "Buka aplikasi tempat Anda memulai untuk menyelesaikan koneksi.",
-      "success": "Terhubung"
+      "oauthReturn": "Buka aplikasi tempat Anda memulai untuk menyelesaikan koneksi."
     },
     "card": {
       "connectAria": "Hubungkan {{connector}}",
@@ -3907,8 +3827,10 @@
     "directed": {
       "connectDocumentTitle": "Hubungkan {{connector}}",
       "connected": "{{connector}} terhubung",
-      "needsConnector": "{{assistantName}} membutuhkan {{connector}} untuk melanjutkan",
-      "reconnecting": "Menyambungkan ulang..."
+      "reconnecting": "Menyambungkan ulang...",
+      "requestCancelled": "Permintaan koneksi dibatalkan",
+      "requestCompleted": "Permintaan koneksi selesai",
+      "requestExpired": "Permintaan koneksi kedaluwarsa"
     },
     "expiration": {
       "inDays_one": "Kedaluwarsa dalam {{count}} hari",
@@ -4270,12 +4192,9 @@
       }
     },
     "redirect": {
-      "back": "Kembali ke {{brandName}}",
       "errorDescription": "Kembali ke {{brandName}} dan coba sambungkan lagi.",
-      "errorStatus": "Tidak dapat memulai koneksi",
       "errorTitle": "Tidak dapat membuka {{connector}}",
       "mobileWarning": "Aplikasi {{connector}} mungkin tidak mendukung tautan OAuth ini. Selesaikan koneksi ini di aplikasi web {{brandName}} di komputer.",
-      "preparing": "Menyiapkan koneksi aman",
       "redirectDescription": "Anda akan melanjutkan ke {{connector}} untuk mengizinkan {{brandName}}.",
       "redirectTitle": "Mengarahkan ke {{connector}}…"
     },
@@ -4861,11 +4780,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Instal agen ini untuk melanjutkan.",
     "alreadyInstalled": "Sudah terinstal?",
     "blocked": "Perlu masukan",
+    "change": "Ubah",
     "check": "Periksa lagi",
     "choose": "Pilih agen untuk {{computer}}.",
     "confirm": "Akhiri {{name}} di komputer ini? Tugas yang sedang berjalan akan terhenti.",
+    "connectHint": "Hubungkan komputer untuk menjalankan agen pemrograman.",
     "create": "Sesi baru",
     "cwd": "Folder kerja",
     "done": "Siap",
@@ -4874,6 +4796,7 @@
     "error": "Kesalahan",
     "format": "Awali dengan huruf kecil. Gunakan a-z, angka, - atau _. Nama seperti t1 sudah dicadangkan.",
     "history": "Sesi yang berakhir",
+    "historyHint": "Pilih komputer untuk melihat sesi sebelumnya.",
     "home": {
       "all": "Lihat semua",
       "explore": "Jelajahi fitur",
@@ -4883,7 +4806,6 @@
       "noResults": "Tidak ada sesi yang cocok",
       "offline": "Offline",
       "pending": "{{n}} perlu ditangani",
-      "retry": "Coba lagi",
       "search": "Cari sesi, komputer, folder, atau alat",
       "syncing": "Menyinkronkan…",
       "title": "Sesi agen",
@@ -4893,17 +4815,26 @@
     "idle": "Diam",
     "install": "Instal Codex, Claude Code, atau Antigravity di komputer ini.",
     "installAgent": "Instal {{agent}}",
+    "installAnother": "Instal agen lain",
     "installButton": "Instal",
     "installed": "Terinstal",
     "installFailed": "Instalasi gagal",
     "installing": "Menginstal…",
+    "launchFailed": "Sesi tidak dapat dibuka. Periksa komputer, nama sesi, dan folder.",
     "name": "Nama sesi",
+    "noHistory": "Belum ada sesi sebelumnya di komputer ini.",
+    "notResumable": "Tidak ada sesi tersimpan yang bisa dipulihkan.",
+    "pickComputer": "Pilih komputer untuk menjalankan agen Anda.",
     "resume": "Lanjutkan {{name}}",
+    "resumeAction": "Lanjutkan",
+    "sessionHistory": "Riwayat sesi",
     "setup": "Siapkan agen pemrograman",
     "start": "Mulai sesi",
     "title": "Agen",
     "unavailable": "Sesi tidak dapat dibuka. Periksa menu Agen sebelum mencoba lagi.",
-    "working": "Bekerja"
+    "working": "Bekerja",
+    "workOnFiles": "Kerjakan file lokal",
+    "workOnFilesHint": "Gunakan Codex atau Claude Code untuk meninjau dan mengedit file di komputer Anda."
   },
   "markdown": {
     "tableExport": {
@@ -6007,7 +5938,6 @@
     "displayRemoved": "Layar terputus. Pilih layar lain.",
     "displays": "Layar",
     "download": "Unduh",
-    "expired": "Sesi berakhir. Periksa akses dan hubungkan kembali.",
     "frames": "Pembaruan layar",
     "history": "Unduh · 60 dtk",
     "input": "Kontrol jarak jauh",
@@ -6052,7 +5982,6 @@
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "accessOff": "Akses nonaktif",
     "accessStillActive": "Akses masih aktif",
     "accessUntil": "hingga {{time}}",
@@ -6087,7 +6016,6 @@
     "localAgents": "Agen lokal",
     "mac": "Mac",
     "memory": "Memori",
-    "minutesLeft": "Sisa {{minutes}} mnt",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
     "newDesktop": "Desktop baru",
@@ -6105,7 +6033,6 @@
     "renameDevice": "Ubah nama perangkat",
     "retry": "Coba lagi",
     "revocationPending": "Pencabutan tertunda. Coba lagi untuk memastikan koneksi ditutup.",
-    "revoke": "Cabut akses",
     "save": "Simpan",
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
     "serviceLabels": {
@@ -6264,6 +6191,7 @@
         "personal": "Pribadi",
         "workspace": "Ruang kerja"
       },
+      "search": "Cari setelan",
       "sectionNavigation": "Bagian setelan",
       "sections": {
         "billing": {
@@ -6429,16 +6357,25 @@
         "codex": {
           "connectedToast": "ChatGPT terhubung",
           "connectTitle": "Hubungkan Codex",
-          "deviceCode": "Kode perangkat",
           "expired": "Sesi koneksi Codex kedaluwarsa. Mulai lagi untuk mencoba kembali.",
           "freePlanRejected": "Paket ChatGPT gratis tidak dapat menggunakan Codex melalui {{brandName}}. Tingkatkan ke Plus atau Pro lalu coba lagi.",
-          "instructions": "Salin dulu kode perangkat dengan tombol salin, lalu buka halaman persetujuan. Lalu tempel kode perangkat ke OpenAI saat diminta. Terakhir, setujui akses dan biarkan dialog ini tetap terbuka sampai {{brandName}} selesai menyambungkan.",
           "invalidTokenFormat": "Codex menghasilkan format token masuk yang tidak dikenali {{brandName}}. Perbarui Codex lalu coba lagi.",
-          "openApproval": "Buka halaman persetujuan",
           "reconnectAction": "Sambungkan ulang ChatGPT",
           "reconnectTitle": "Sambungkan ulang Codex",
           "regionUnavailable": "Langganan ini tidak tersedia di wilayah Anda saat ini.",
           "signIn": "Masuk dengan ChatGPT"
+        },
+        "deviceCode": {
+          "instructions": "Salin dulu kode perangkat dengan tombol salin, lalu buka halaman persetujuan. Lalu tempel kode perangkat ke {{provider}} saat diminta. Terakhir, setujui akses dan biarkan dialog ini tetap terbuka sampai {{brandName}} selesai menyambungkan.",
+          "label": "Kode perangkat",
+          "openApproval": "Buka halaman persetujuan"
+        },
+        "grok": {
+          "connectedToast": "Grok terhubung",
+          "connectTitle": "Hubungkan Grok",
+          "reconnectAction": "Hubungkan ulang Grok",
+          "reconnectTitle": "Hubungkan ulang Grok",
+          "signIn": "Masuk dengan Grok"
         },
         "planUsageNotice": "Tugas yang dijalankan dengan paket ini menggunakan kuota paket dan tidak menghabiskan kredit Okou.",
         "subscriptionScopeNotice": "Langganan Anda hanya digunakan untuk menjalankan tugas Anda sendiri di komputer cloud Okou.",
@@ -6476,6 +6413,7 @@
         "disconnectTitle": "Putuskan koneksi ke {{account}}?",
         "estimatedUsage": "Perkiraan hingga Codex melaporkan penggunaan.",
         "globalReset": "Reset global",
+        "grokTitle": "Grok",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",
         "noAccounts": "Belum ada akun terhubung.",
@@ -6607,7 +6545,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Terapkan palet yang cerah dan lembut ke setiap lapisan antarmuka.",
+          "description": "Digunakan di aplikasi dan terminal web.",
           "options": {
             "berryBlush": "Merah muda beri",
             "blueHorizon": "Cakrawala biru",
@@ -6620,7 +6558,6 @@
           },
           "title": "Tema warna"
         },
-        "description": "Pilih tampilan antarmuka.",
         "sectionTitle": "Tampilan",
         "theme": {
           "dark": "Gelap",
@@ -6637,7 +6574,7 @@
         },
         "description": "Pilih default untuk chat baru dan cara pesan dikirim.",
         "imagePreview": {
-          "description": "Mengubah tampilan di bilah alat gambar juga akan memperbarui pengaturan ini.",
+          "description": "Pilih cara gambar dibuka saat Anda mengekliknya di pesan obrolan.",
           "dialog": "Kotak dialog",
           "sidebar": "Bilah sisi",
           "title": "Pratinjau gambar"
@@ -6728,6 +6665,7 @@
         "preparing": "Menyiapkan saran per jam. Anda dapat menonaktifkannya kapan saja.",
         "title": "Saran"
       },
+      "regionTitle": "Bahasa dan waktu",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Tekan ⌘/Ctrl+Enter untuk mengirim, Enter untuk baris baru",
@@ -6736,10 +6674,8 @@
         "title": "Kirim pesan dengan"
       },
       "timezone": {
-        "description": "Waktu ditampilkan kepada Anda dan digunakan untuk eksekusi otomatis.",
         "rowDescription": "Okou menggunakan zona waktu ini saat menjalankan tugas.",
         "rowTitle": "Zona waktu",
-        "sectionTitle": "Zona Waktu",
         "zones": {
           "alaska": "Waktu Alaska (AKT)",
           "auckland": "Waktu Selandia Baru (NZST)",
@@ -7187,7 +7123,6 @@
       "myUsage": "Penggunaan saya",
       "teamLoadError": "Tidak dapat memuat penggunaan tim.",
       "teamUsage": "Penggunaan tim",
-      "thread": "Utas",
       "unavailableThread": "Utas tidak tersedia",
       "untitled": "(tanpa judul)"
     },

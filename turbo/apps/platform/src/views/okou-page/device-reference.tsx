@@ -3,15 +3,15 @@ import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { ChromeProfilePicker } from "./chrome-profile-picker.tsx";
 import { InlineReferenceContent, inlineReferenceVariants } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { ChevronDown, Laptop, Smartphone } from "lucide-react";
+import { Bot, ChevronDown, Laptop, Smartphone } from "lucide-react";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import type { LocalAgentChip } from "../../signals/okou-page/composer-local-agent-mention-node.ts";
 import type { DeviceChip } from "../../signals/okou-page/composer-device-mention-node.ts";
-import { referenceAccess } from "../../signals/okou-page/device-chat.ts";
 import {
   remoteDeviceDirectory$,
   deviceAccessAllowed,
 } from "../../signals/remote-devices.ts";
-import { now } from "../../lib/time.ts";
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { FolderDeviceMenu } from "../projects/folder-device-menu.tsx";
 import { LocalFolderStatusDot } from "../projects/composer-project.tsx";
 
@@ -20,30 +20,33 @@ export function DeviceReference({
   threadId,
   onRemove,
   picker,
-  access = referenceAccess,
 }: {
-  readonly part: Pick<
-    DeviceChip,
-    "deviceId" | "nameSnapshot" | "chromeProfiles"
-  >;
+  readonly part:
+    | Pick<DeviceChip, "deviceId" | "nameSnapshot" | "chromeProfiles">
+    | Pick<LocalAgentChip, "deviceId" | "name">;
   readonly picker?: DeviceChip;
   readonly threadId: string | undefined;
   readonly onRemove?: () => void;
-  readonly access?: ComposerSignals["folderAccess"];
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
+  const time = useDeviceAccessTime();
   const device = devices?.find((item) => {
     return item.id === part.deviceId;
   });
   const connection = device?.connections[0];
+  const agent = "name" in part;
   const chip = (
     <span
       className={inlineReferenceVariants({
         interactive: Boolean(connection),
-        className: "max-w-full select-none",
+        className: agent
+          ? "ph-no-capture max-w-full select-none"
+          : "max-w-full select-none",
       })}
     >
-      {connection?.kind === "android" ? (
+      {agent ? (
+        <Bot size={14} aria-hidden />
+      ) : connection?.kind === "android" ? (
         <Smartphone size={14} aria-hidden />
       ) : (
         <Laptop size={14} aria-hidden />
@@ -51,21 +54,29 @@ export function DeviceReference({
       {device && connection && (
         <LocalFolderStatusDot
           status={
-            deviceAccessAllowed(device, now()) ? "allowed" : "needs-access"
+            deviceAccessAllowed(device, time) ? "allowed" : "needs-access"
           }
         />
       )}
-      <span className="max-w-40 truncate">{part.nameSnapshot}</span>
-      {part.chromeProfiles?.map((profile) => {
-        return (
-          <span
-            key={profile.profileId}
-            className="max-w-28 truncate text-muted-foreground"
-          >
-            {profile.name} · {profile.profileId.slice(0, 6)}
-          </span>
-        );
-      })}
+      <span className="max-w-40 truncate">
+        {agent ? `@${part.name}` : part.nameSnapshot}
+      </span>
+      {agent && device && (
+        <span className="max-w-28 truncate text-muted-foreground">
+          {device.displayName}
+        </span>
+      )}
+      {!agent &&
+        part.chromeProfiles?.map((profile) => {
+          return (
+            <span
+              key={profile.profileId}
+              className="max-w-28 truncate text-muted-foreground"
+            >
+              {profile.name} · {profile.profileId.slice(0, 6)}
+            </span>
+          );
+        })}
       {connection && (
         <ChevronDown
           size={13}
@@ -82,13 +93,10 @@ export function DeviceReference({
     <FolderDeviceMenu
       inline
       device={device}
-      connectionId={connection.id}
-      signals={access}
+      deviceId={connection.id}
       threadId={threadId}
       chromeProfiles={
-        picker && (
-          <ChromeProfilePicker chip={picker} connectionId={connection.id} />
-        )
+        picker && <ChromeProfilePicker chip={picker} deviceId={connection.id} />
       }
       onRemove={onRemove}
     >
@@ -97,11 +105,11 @@ export function DeviceReference({
   );
 }
 
-function EditorDeviceChip({
+export function EditorDeviceChip({
   chip,
   composer,
 }: {
-  readonly chip: DeviceChip;
+  readonly chip: DeviceChip | LocalAgentChip;
   readonly composer: ComposerSignals;
 }) {
   const remove = useSet(chip.remove$);
@@ -111,9 +119,8 @@ function EditorDeviceChip({
     <InlineReferenceContent host={chip.host}>
       <DeviceReference
         part={chip}
-        picker={enabled ? chip : undefined}
+        picker={enabled && "selectProfiles$" in chip ? chip : undefined}
         threadId={composer.threadId}
-        access={composer.folderAccess}
         onRemove={remove}
       />
     </InlineReferenceContent>

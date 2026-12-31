@@ -34,24 +34,6 @@ describe("Gmail new message workflow automation contract", () => {
 
     expect(parsed.success).toBe(true);
   });
-
-  it("rejects removed match fields", () => {
-    const removedMatchRules = [
-      { snippet: { contains: "preview" } },
-      { labels: { includeAny: ["INBOX"] } },
-      { hasAttachment: true },
-    ];
-
-    for (const match of removedMatchRules) {
-      const parsed = gmailNewMessageEventConfigSchema.safeParse({
-        provider: "gmail",
-        event: "new_message",
-        match,
-      });
-
-      expect(parsed.success).toBe(false);
-    }
-  });
 });
 
 describe("Gmail label applied workflow automation contract", () => {

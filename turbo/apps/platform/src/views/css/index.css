@@ -44,9 +44,6 @@
    labels and chevrons, including beside a long project or model name. */
 @custom-variant task-wide (@container task (width >= 25rem));
 
-/* The project and default action fit together before the full model name does. */
-@custom-variant composer-scope-inline (@container composer (width >= 490px));
-
 /* The avatar and gap need 46px outside the centered 900px message column.
    At 960px of content width, the 30px margin and 24px padding leave 8px clear. */
 @custom-variant transcript-wide (@container transcript (width >= 960px));
@@ -69,6 +66,7 @@
   --breakpoint-workspace-wide: 1079px;
   --animate-locator-landed: okou-locator-landed 1.15s
     cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-setting-landed: okou-setting-landed 1.6s ease-out;
   --animate-reference-landed: okou-reference-landed 1.1s
     cubic-bezier(0.2, 0.8, 0.2, 1);
   /* Composer text a chip just appended: holds, then fades (see keyframes). */
@@ -1118,6 +1116,19 @@ body {
   0%,
   40% {
     background-color: hsl(var(--primary) / 0.2);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+/* The row a Settings search opened. The page may still be scrolling to it, so
+   the tint holds for half its time before fading. Background only: a halo
+   would cover the rows above and below. */
+@keyframes okou-setting-landed {
+  0%,
+  50% {
+    background-color: hsl(var(--primary) / 0.1);
   }
   to {
     background-color: transparent;

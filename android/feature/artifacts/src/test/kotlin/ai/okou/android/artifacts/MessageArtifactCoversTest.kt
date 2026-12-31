@@ -581,51 +581,58 @@ class MessageArtifactCoversTest {
             val pausedDocReq = MessageCoverRequest("chat-a", "$link#section", maxWidth = 800)
             val siteReq = MessageCoverRequest("chat-a", siteRoot, maxWidth = 800)
 
+            suspend fun Flow<MessageArtifactCover>.readyCover() =
+                awaitResult().also {
+                    assertEquals(MessageCoverStatus.Ready, it.status)
+                    assertNotNull(it.bitmap)
+                }
+
+            suspend fun openPreview(id: String): ArtifactPreviewState {
+                model.select(id)
+                val preview =
+                    model.observePreview(id).first { it?.problem != null || it?.content != null }
+                // Deliver the preview's revocation or restart to the existing cover collectors.
+                testScheduler.runCurrent()
+                return checkNotNull(preview)
+            }
+
             val activeDoc = watch(covers, activeDocReq)
+            activeDoc.readyCover()
             val pausedDoc =
                 covers
                     .observeCached(pausedDocReq)
                     .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(pausedDocReq))
+            val initialPaused = covers.observe(pausedDocReq).readyCover()
+            testScheduler.runCurrent()
+            assertEquals(initialPaused, pausedDoc.value)
             val activeSite = watch(covers, siteReq)
-
-            assertNotNull(activeDoc.first { it.status == MessageCoverStatus.Ready }.bitmap)
-            assertNotNull(
-                covers.observe(pausedDocReq).first { it.status == MessageCoverStatus.Ready }.bitmap,
-            )
-            assertNotNull(activeSite.first { it.status == MessageCoverStatus.Ready }.bitmap)
+            activeSite.readyCover()
 
             docStatus.set(403)
             siteStatus.set(403)
             model.setActive(visible = true, showCatalog = false)
-            model.select(link)
-            model.observePreview(link).first { it?.problem == ArtifactProblem.Denied }
+            assertEquals(ArtifactProblem.Denied, openPreview(link).problem)
             val denied = MessageArtifactCover(MessageCoverStatus.Denied)
-            assertEquals(denied, activeDoc.first { it.status == MessageCoverStatus.Denied })
-            assertEquals(denied, pausedDoc.first { it.status == MessageCoverStatus.Denied })
+            assertEquals(denied, activeDoc.value)
+            assertEquals(denied, pausedDoc.value)
 
-            model.select(siteRoot)
-            model.observePreview(siteRoot).first { it?.problem == ArtifactProblem.Denied }
-            assertEquals(denied, activeSite.first { it.status == MessageCoverStatus.Denied })
+            assertEquals(ArtifactProblem.Denied, openPreview(siteRoot).problem)
+            assertEquals(denied, activeSite.value)
 
             // Restore backend access and open previews again without calling revisit().
             docStatus.set(200)
             siteStatus.set(200)
             model.select(null)
-            model.select(link)
-            model.observePreview(link).first { it?.content is ArtifactContent.Text }
-            val restoredDoc = activeDoc.first { it.status == MessageCoverStatus.Ready }
+            assertTrue(openPreview(link).content is ArtifactContent.Text)
+            val restoredDoc = activeDoc.readyCover()
             assertEquals("brief.md", restoredDoc.filename)
             assertEquals(12_345L, restoredDoc.sizeBytes)
-            assertNotNull(restoredDoc.bitmap)
-            val restoredPausedDoc =
-                covers.observe(pausedDocReq).first { it.status == MessageCoverStatus.Ready }
+            val restoredPausedDoc = covers.observe(pausedDocReq).readyCover()
             assertEquals("brief.md", restoredPausedDoc.filename)
-            assertNotNull(restoredPausedDoc.bitmap)
 
             model.select(null)
-            model.select(siteRoot)
-            model.observePreview(siteRoot).first { it?.content is ArtifactContent.HostedWeb }
-            assertNotNull(activeSite.first { it.status == MessageCoverStatus.Ready }.bitmap)
+            assertTrue(openPreview(siteRoot).content is ArtifactContent.HostedWeb)
+            activeSite.readyCover()
         }
 
     @Test

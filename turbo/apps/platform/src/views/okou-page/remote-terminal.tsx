@@ -1,5 +1,4 @@
 import { RemoteViewport } from "./remote-viewport.tsx";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   Button,
   DropdownMenuItem,
@@ -15,29 +14,29 @@ import {
   type TerminalSignals,
 } from "../../signals/remote-terminal.ts";
 import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
-import { TerminalLink } from "./terminal-link.tsx";
 
 interface TerminalProps {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly signals: TerminalSignals;
   readonly onClose: () => void;
   readonly embedded?: boolean;
+  readonly preview?: boolean;
 }
 
 export function StandaloneTerminal({
-  connectionId,
-}: Pick<TerminalProps, "connectionId">) {
+  deviceId,
+}: Pick<TerminalProps, "deviceId">) {
   const close = useSet(closeRemotePanel$);
   return (
     <RemoteTerminal
-      connectionId={connectionId}
+      deviceId={deviceId}
       signals={standaloneTerminal}
       onClose={close}
     />
   );
 }
 
-function TerminalHeader({ connectionId, signals, onClose }: TerminalProps) {
+function TerminalHeader({ deviceId, signals, onClose }: TerminalProps) {
   const { t } = useTranslation();
   const {
     id: current,
@@ -77,7 +76,7 @@ function TerminalHeader({ connectionId, signals, onClose }: TerminalProps) {
   });
   return (
     <StandaloneSessionHeader
-      connectionId={connectionId}
+      deviceId={deviceId}
       icon={
         <SquareTerminal
           size={16}
@@ -126,13 +125,11 @@ function TerminalHeader({ connectionId, signals, onClose }: TerminalProps) {
   );
 }
 export function RemoteTerminal(props: TerminalProps) {
-  const { connectionId, signals } = props;
+  const { signals } = props;
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
   const view = useGet(signals.terminalView$);
-  const signal = useViewSignal();
-
-  const reconnect = useSet(signals.open$);
+  const reconnect = useSet(signals.retry$);
   const { phase, id } = view;
   const online = phase === "ready" || phase === "unavailable";
   return (
@@ -143,7 +140,6 @@ export function RemoteTerminal(props: TerminalProps) {
       })}
     >
       {!props.embedded && <TerminalHeader {...props} />}
-      {id && <TerminalLink signals={signals} />}
       {phase !== "ready" && (
         <div role="status" className="flex items-center gap-2 p-3 text-sm">
           {phase === "connecting" &&
@@ -163,12 +159,7 @@ export function RemoteTerminal(props: TerminalProps) {
               return $.webTerminal.unavailable;
             })}
           {!online && phase !== "connecting" && (
-            <Button
-              size="sm"
-              onClick={() => {
-                reconnect(connectionId, signal);
-              }}
-            >
+            <Button size="sm" onClick={reconnect}>
               {t(($) => {
                 return $.webTerminal.retry;
               })}
@@ -178,7 +169,10 @@ export function RemoteTerminal(props: TerminalProps) {
       )}
       <div
         className={cn(
-          "min-h-0 flex-1 overflow-auto",
+          "min-h-0 flex-1",
+          props.preview
+            ? "overflow-clip [container-type:size] [&_canvas]:m-0! [&_canvas]:[translate:var(--terminal-crop)]"
+            : "overflow-auto",
           // The old grid can overflow while the controller measures the new
           // one. A temporary scrollbar would cost a row or column until the
           // next input. Viewers still need scrollbars for the host's grid.
@@ -190,6 +184,7 @@ export function RemoteTerminal(props: TerminalProps) {
           data-embedded={props.embedded || undefined}
           className={cn(
             "relative h-full w-full caret-transparent outline-none mac-window:select-text",
+            props.preview && "[&>div]:py-0",
             !id && "invisible",
           )}
         />

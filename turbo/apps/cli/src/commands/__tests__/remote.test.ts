@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { http, HttpResponse } from "msw";
 import { afterEach, expect, it, vi } from "vitest";
 import {
-  connectionDir,
+  deviceDir,
   daemonSocketPath,
   ensurePrivateDir,
 } from "../../lib/remote/paths";
@@ -21,11 +21,11 @@ import { daemonKey } from "../../lib/remote/daemon";
 stubChatActions();
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
-const desktopConnectionId = "c0000000-0000-4000-8000-000000000002";
-const buildConnectionId = "c0000000-0000-4000-8000-000000000003";
+const desktopDeviceId = "c0000000-0000-4000-8000-000000000002";
+const buildDeviceId = "c0000000-0000-4000-8000-000000000003";
 const connections = [
   {
-    id: desktopConnectionId,
+    id: desktopDeviceId,
     kind: "desktop",
     serviceSessions: true,
     supportsTunnelV3: true,
@@ -35,7 +35,7 @@ const connections = [
     accessExpiresAt: null,
   },
   {
-    id: buildConnectionId,
+    id: buildDeviceId,
     kind: "desktop",
     serviceSessions: true,
     supportsTunnelV3: true,
@@ -52,7 +52,7 @@ const devices = connections.map(({ id, kind, displayName, lastSeenAt }) => {
     accessExpiresAt: null,
     serviceSessions: true,
     supportsTunnelV3: true,
-    ...(id === buildConnectionId
+    ...(id === buildDeviceId
       ? { services: [{ service: "exec", action: "ask", expiresAt: null }] }
       : {}),
     connections: [{ id, kind, displayName, lastSeenAt }],
@@ -182,11 +182,11 @@ it("shows a phone alongside computers with standard Control and Network services
     { from: "user" },
   );
   const approval = JSON.parse(String(log.mock.lastCall?.[0])) as {
-    connectionId: string;
+    deviceId: string;
     displayName: string;
     authorizationUrl: string;
   };
-  expect(approval.connectionId).toBe(id);
+  expect(approval.deviceId).toBe(id);
   expect(approval.displayName).toBe(displayName);
   const approvalUrl = new URL(approval.authorizationUrl);
   expect(approvalUrl.pathname + approvalUrl.search).toBe(actionPath);
@@ -195,7 +195,7 @@ it("shows a phone alongside computers with standard Control and Network services
   });
 });
 
-it("prints exact connection IDs and builds a Chat-scoped approval link from the Run directory", async () => {
+it("prints exact device IDs and builds a Chat-scoped approval link from the Run directory", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
@@ -216,7 +216,7 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   await remoteCommand.parseAsync(
     [
       "request-access",
-      buildConnectionId,
+      buildDeviceId,
       "--reason",
       "Check build + test logs",
       "--callback-prompt",
@@ -249,7 +249,7 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
       arguments: {
         items: [
           {
-            deviceId: buildConnectionId,
+            deviceId: buildDeviceId,
             service: "control",
             reason: "Check build + test logs",
           },
@@ -262,7 +262,7 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   await createRemoteCommand().parseAsync(
     [
       "request-access",
-      buildConnectionId,
+      buildDeviceId,
       "--reason",
       "Check build + test logs",
       "--callback-prompt",
@@ -299,7 +299,7 @@ it.each([
     await expect(
       command.parseAsync(
         [
-          buildConnectionId,
+          buildDeviceId,
           "--reason",
           "Check usage",
           "--callback-prompt",
@@ -334,7 +334,7 @@ it.each([[], ["--callback-prompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"]])(
       createRemoteCommand().parseAsync(
         [
           "request-access",
-          buildConnectionId,
+          buildDeviceId,
           "--reason",
           "Deploy the test page",
           ...flags,
@@ -365,6 +365,7 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     "rename",
     "delete",
     "request-access",
+    "agent",
     "exec",
     "upload",
     "download",
@@ -415,9 +416,14 @@ it("limits Thread pipes to loopback TCP and separately authorized agent services
       ["sandbox-node:publish"],
       ["--service", "svc:agent", "--remote-port", "3000"],
     ],
-    [["sandbox-node:publish"], ["--connection-id", desktopConnectionId]],
+    [["sandbox-node:publish"], ["--device-id", desktopDeviceId]],
     [["sandbox-node:publish"], ["--remote-port", "3000"]],
-    [["sandbox-node:publish"], ["--service", "svc:network"]],
+    [["sandbox-node:publish"], ["--service", "svc:fs"]],
+    [["sandbox-node:publish"], ["--service", "svc:exec"]],
+    [
+      ["sandbox-node:publish"],
+      ["--service", "svc:network", "--remote-port", "3000"],
+    ],
     [["sandbox-node:publish"], ["--service", "svc:agent:context"]],
     [["sandbox-node:publish"], ["--service", "svc:agent"]],
   ] as const) {
@@ -434,9 +440,54 @@ it("limits Thread pipes to loopback TCP and separately authorized agent services
   }
   expect(requests).toEqual([
     { threadId, target: "svc:network" },
+    { threadId, target: "svc:network" },
     { threadId, target: "svc:agent:context" },
     { threadId, target: "svc:agent" },
   ]);
+});
+
+it("denies agent input without Control even with Network access", async () => {
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["computer-use:shell:write"]));
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [
+          {
+            ...devices[0],
+            services: [
+              { service: "exec", action: "deny", expiresAt: null },
+              { service: "forward", action: "allow", expiresAt: null },
+            ],
+          },
+        ],
+      });
+    }),
+  );
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("exit");
+  });
+
+  await expect(
+    createRemoteCommand().parseAsync(
+      [
+        "agent",
+        "send",
+        "--device-id",
+        desktopDeviceId,
+        "--name",
+        "home",
+        "--text",
+        "hi",
+      ],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("exit");
+  expect(error.mock.calls.flat().join(" ")).toContain(
+    "control access is denied",
+  );
 });
 
 it("guides unapproved access and rejects unsupported computer services", async () => {
@@ -469,8 +520,8 @@ it("guides unapproved access and rejects unsupported computer services", async (
     remoteCommand.parseAsync(
       [
         "exec",
-        "--connection-id",
-        desktopConnectionId,
+        "--device-id",
+        desktopDeviceId,
         "--reason",
         "Echo greeting",
         "echo hi",
@@ -479,7 +530,7 @@ it("guides unapproved access and rejects unsupported computer services", async (
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
-    `okou remote request-access ${desktopConnectionId}`,
+    `okou remote request-access ${desktopDeviceId}`,
   );
 
   error.mockClear();
@@ -496,8 +547,8 @@ it("guides unapproved access and rejects unsupported computer services", async (
     remoteCommand.parseAsync(
       [
         "pipe",
-        "--connection-id",
-        buildConnectionId,
+        "--device-id",
+        buildDeviceId,
         "--reason",
         "Forward dev server",
         "3000",
@@ -514,8 +565,8 @@ it("guides unapproved access and rejects unsupported computer services", async (
     remoteCommand.parseAsync(
       [
         "exec",
-        "--connection-id",
-        buildConnectionId,
+        "--device-id",
+        buildDeviceId,
         "--reason",
         "Echo greeting",
         "echo hi",
@@ -558,13 +609,7 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
 
   await expect(
     remoteCommand.parseAsync(
-      [
-        "exec",
-        "--connection-id",
-        desktopConnectionId,
-        "--reason",
-        "Missing command",
-      ],
+      ["exec", "--device-id", desktopDeviceId, "--reason", "Missing command"],
       { from: "user" },
     ),
   ).rejects.toThrow("process.exit called");
@@ -577,8 +622,8 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
     remoteCommand.parseAsync(
       [
         "exec",
-        "--connection-id",
-        desktopConnectionId,
+        "--device-id",
+        desktopDeviceId,
         "--reason",
         "Conflicting input",
         "--stdin",
@@ -602,8 +647,8 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
     remoteCommand.parseAsync(
       [
         "exec",
-        "--connection-id",
-        desktopConnectionId,
+        "--device-id",
+        desktopDeviceId,
         "--reason",
         "Empty stdin",
         "--stdin",
@@ -625,8 +670,8 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
 
   const tempDir = mkdtempSync(join(tmpdir(), "okou-remote-stdin-"));
   vi.stubEnv("TMPDIR", tempDir);
-  const key = await daemonKey(desktopConnectionId, "control");
-  ensurePrivateDir(connectionDir(key));
+  const key = await daemonKey(desktopDeviceId, "control");
+  ensurePrivateDir(deviceDir(key));
   const sockPath = daemonSocketPath(key);
 
   let receivedExec: {
@@ -666,7 +711,7 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
             type: "exited",
             status: {
               jobId,
-              connectionId: desktopConnectionId,
+              deviceId: desktopDeviceId,
               pid: 1234,
               state: "exited",
               exitCode: 0,
@@ -706,8 +751,8 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
     await remoteCommand.parseAsync(
       [
         "exec",
-        "--connection-id",
-        desktopConnectionId,
+        "--device-id",
+        desktopDeviceId,
         "--reason",
         "Run multiline script",
         "--stdin",
@@ -762,7 +807,7 @@ it("updates an owned computer without a grant and verifies the online version", 
       return HttpResponse.json({
         chatThreadId,
         devices:
-          id === desktopConnectionId
+          id === desktopDeviceId
             ? [
                 {
                   ...devices[0],
@@ -781,7 +826,7 @@ it("updates an owned computer without a grant and verifies the online version", 
       return HttpResponse.json({ desktop: null, node: "1.10.0" });
     }),
     http.post(
-      root + "/remote-devices/" + desktopConnectionId + "/update",
+      root + "/remote-devices/" + desktopDeviceId + "/update",
       async ({ request }) => {
         requests.push(await request.json());
         version = "1.10.1";
@@ -791,17 +836,17 @@ it("updates an owned computer without a grant and verifies the online version", 
   );
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const remote = createRemoteCommand();
-  const args = ["update", desktopConnectionId, "--json"];
+  const args = ["update", desktopDeviceId, "--json"];
   await remote.parseAsync(args, { from: "user" });
   expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
-    deviceId: desktopConnectionId,
+    deviceId: desktopDeviceId,
     status: "updated",
     previousVersion: "1.9.0",
     version: "1.10.1",
   });
   await remote.parseAsync(args, { from: "user" });
   expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
-    deviceId: desktopConnectionId,
+    deviceId: desktopDeviceId,
     status: "current",
     version: "1.10.1",
   });
@@ -853,7 +898,7 @@ it.each([
       throw new Error("exit");
     });
     await expect(
-      createRemoteCommand().parseAsync(["update", desktopConnectionId], {
+      createRemoteCommand().parseAsync(["update", desktopDeviceId], {
         from: "user",
       }),
     ).rejects.toThrow("exit");
@@ -865,7 +910,7 @@ it("shows and manages one Node by its registration ID", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const root = "http://localhost:3000/api";
-  const node = root + "/remote-devices/" + desktopConnectionId;
+  const node = root + "/remote-devices/" + desktopDeviceId;
   const mutations: unknown[] = [];
   server.use(
     http.get(root + "/run/remote-devices/directory", () => {
@@ -887,14 +932,14 @@ it("shows and manages one Node by its registration ID", async () => {
   const remote = createRemoteCommand();
   await remote.parseAsync(["list", "--json"], { from: "user" });
   expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({ connections });
-  await remote.parseAsync(["show", desktopConnectionId, "--json"], {
+  await remote.parseAsync(["show", desktopDeviceId, "--json"], {
     from: "user",
   });
   expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual(connections[0]);
-  await remote.parseAsync(["rename", desktopConnectionId, "Studio"], {
+  await remote.parseAsync(["rename", desktopDeviceId, "Studio"], {
     from: "user",
   });
-  await remote.parseAsync(["delete", desktopConnectionId], { from: "user" });
+  await remote.parseAsync(["delete", desktopDeviceId], { from: "user" });
   expect(mutations).toEqual([{ displayName: "Studio" }, "deleted"]);
 });
 
@@ -949,7 +994,7 @@ it.each([true, false])(
       await createRemoteCommand().parseAsync(
         [
           "request-access",
-          desktopConnectionId,
+          desktopDeviceId,
           ...args,
           "--reason",
           "Build",
@@ -967,7 +1012,7 @@ it.each([true, false])(
         resumePrompt: "Build the app",
         request: {
           arguments: {
-            items: [{ deviceId: desktopConnectionId, service: "control" }],
+            items: [{ deviceId: desktopDeviceId, service: "control" }],
           },
         },
       });
@@ -1002,7 +1047,7 @@ it.each(["network", "forward"])(
     await createRemoteCommand().parseAsync(
       [
         "request-access",
-        desktopConnectionId,
+        desktopDeviceId,
         "--service",
         service,
         "--reason",
@@ -1019,7 +1064,7 @@ it.each(["network", "forward"])(
     expect(new URL(action.authorizationUrl).pathname).toBe(actionPath);
     expect(issuedActions.at(-1)?.request).toMatchObject({
       arguments: {
-        items: [{ deviceId: desktopConnectionId, service: "network" }],
+        items: [{ deviceId: desktopDeviceId, service: "network" }],
       },
     });
   },
@@ -1041,7 +1086,7 @@ it("never emits a whole-device approval for a computer with no scoped policies",
     createRemoteCommand().parseAsync(
       [
         "request-access",
-        desktopConnectionId,
+        desktopDeviceId,
         "--reason",
         "Build",
         "--callback-prompt",
@@ -1092,7 +1137,7 @@ it.each(["control", "network"])(
       createRemoteCommand().parseAsync(
         [
           "request-access",
-          desktopConnectionId,
+          desktopDeviceId,
           "--service",
           service,
           "--reason",
@@ -1120,7 +1165,7 @@ it("reports the owner's audience in list and show", async () => {
       "http://localhost:3000/api/run/remote-devices/directory",
       ({ request }) => {
         const inspect = new URL(request.url).searchParams.get("inspect");
-        if (inspect !== "all" && inspect !== desktopConnectionId)
+        if (inspect !== "all" && inspect !== desktopDeviceId)
           return new HttpResponse(null, { status: 400 });
         return HttpResponse.json({
           chatThreadId,
@@ -1149,7 +1194,7 @@ it("reports the owner's audience in list and show", async () => {
       connections[1],
     ],
   });
-  await remote.parseAsync(["show", desktopConnectionId], { from: "user" });
+  await remote.parseAsync(["show", desktopDeviceId], { from: "user" });
   expect(log.mock.lastCall?.[0]).toContain(
     "online · shared with: user_alice, user_bob",
   );
@@ -1230,7 +1275,7 @@ it("shows each service once and keeps partial, expired and denied grants distinc
   expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
     connections: [
       {
-        id: desktopConnectionId,
+        id: desktopDeviceId,
         kind: "desktop",
         serviceSessions: true,
         supportsTunnelV3: true,
@@ -1248,7 +1293,7 @@ it("shows each service once and keeps partial, expired and denied grants distinc
     ["denied", "deny"],
   ] as const) {
     state = next;
-    await remote.parseAsync(["show", desktopConnectionId, "--json"], {
+    await remote.parseAsync(["show", desktopDeviceId, "--json"], {
       from: "user",
     });
     expect(JSON.parse(String(log.mock.lastCall?.[0]))).toMatchObject({
@@ -1267,7 +1312,7 @@ it("registers the same deduplicated, scoped remote request it links to", async (
   const dir = mkdtempSync(join(tmpdir(), "remote-approval-"));
   const file = join(dir, "batch.json");
   const control = {
-    connectionId: buildConnectionId,
+    deviceId: buildDeviceId,
     service: "control",
     reason: "Check + build",
   };
@@ -1326,13 +1371,13 @@ it("registers the same deduplicated, scoped remote request it links to", async (
     expect(issuedActions[0]?.request.arguments).toEqual({
       items: [
         {
-          deviceId: buildConnectionId,
+          deviceId: buildDeviceId,
           service: "control",
           reason: "Check + build",
           operations: ["exec", "fs"],
         },
         {
-          deviceId: buildConnectionId,
+          deviceId: buildDeviceId,
           service: "network",
           reason: "Transfer",
           operations: ["forward"],
@@ -1385,7 +1430,7 @@ it("uses the non-resources Control daemon for resource-less devices and rejects 
   const tempDir = mkdtempSync(join(tmpdir(), "okou-remote-android-daemon-"));
   vi.stubEnv("TMPDIR", tempDir);
   const key = await daemonKey(phoneId, "shared-control");
-  ensurePrivateDir(connectionDir(key));
+  ensurePrivateDir(deviceDir(key));
   const sockPath = daemonSocketPath(key);
 
   let receivedCommand: string | undefined;
@@ -1451,7 +1496,7 @@ it("uses the non-resources Control daemon for resource-less devices and rejects 
 
   try {
     await createRemoteCommand().parseAsync(
-      ["exec", "--connection-id", phoneId, "--reason", "Check phone", "true"],
+      ["exec", "--device-id", phoneId, "--reason", "Check phone", "true"],
       { from: "user" },
     );
     expect(receivedCommand).toBe("true");

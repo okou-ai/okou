@@ -105,7 +105,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             open().performClick().performTextInput("@wee")
             awaitConversation { response.started.count == 0L }
             fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
-                mentionDevices("Weekly B", id = CHAT_PERSONAL)
+                mentionDevices("Weekly B", id = CHAT_PERSONAL, orgId = "org-b")
             }
             val session = onIdle { compose.activity.sessionModel() }
             (app.authentication as TestAuthentication).state.value =

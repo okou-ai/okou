@@ -144,7 +144,6 @@ interface WorkspaceSubscriptionCall {
 interface WorkspaceEventsProvider {
   readonly created: WorkspaceSubscriptionCall[];
   readonly deleted: WorkspaceSubscriptionCall[];
-  readonly renewed: string[];
   subscriptionsForToken(token: string): readonly string[];
 }
 
@@ -226,7 +225,6 @@ function workspacePubSubToken(): string {
 function mockWorkspaceEventsApi(): WorkspaceEventsProvider {
   const created: WorkspaceSubscriptionCall[] = [];
   const deleted: WorkspaceSubscriptionCall[] = [];
-  const renewed: string[] = [];
 
   server.use(
     http.get(`${WORKSPACE_EVENTS_API}/subscriptions`, () => {
@@ -251,7 +249,6 @@ function mockWorkspaceEventsApi(): WorkspaceEventsProvider {
     }),
     http.patch(`${WORKSPACE_EVENTS_API}/subscriptions/:id`, ({ params }) => {
       const name = `subscriptions/${String(params.id)}`;
-      renewed.push(name);
       return HttpResponse.json({ done: true, response: { name } });
     }),
     http.delete(
@@ -267,7 +264,6 @@ function mockWorkspaceEventsApi(): WorkspaceEventsProvider {
   return {
     created,
     deleted,
-    renewed,
     subscriptionsForToken(token: string): readonly string[] {
       return created
         .filter((entry) => {

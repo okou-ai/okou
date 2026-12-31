@@ -77,7 +77,7 @@ export type CreditCheckoutSelection =
   | { readonly credits: number; readonly customAmount: true };
 type CreditPurchaseOrigin = "billing" | "chat" | "sidebar" | "pwa_me";
 type ConcurrencyPurchaseOrigin = "billing" | "queue";
-export type ConcurrencyChangeMode = "quantity" | "cancel";
+type ConcurrencyChangeMode = "quantity" | "cancel";
 
 // Hosted payment return URLs name the pending plan change. The value moves
 // into memory on arrival so a later billing refresh can still confirm it.
@@ -175,7 +175,7 @@ const usagePackManagementReload$ = state(0);
 const usagePackMigrationReload$ = state(0);
 const internalDowngradeDialogOpen$ = state(false);
 const internalRestoreDialogOpen$ = state(false);
-export interface AutoRechargeDraft {
+interface AutoRechargeDraft {
   readonly enabled?: boolean;
   readonly threshold?: string;
   readonly amount?: string;
@@ -203,7 +203,7 @@ const autoRechargeEditor$ = computed((get) => {
   return createAutoRechargeEditor();
 });
 const internalConcurrencySubscriptionQuantity$ = state<number | null>(null);
-const internalConcurrencyPurchaseDialogOpen$ = state(false);
+const purchaseDialog$ = state<object | null>(null);
 
 interface ConcurrencySubscriptionConfirmDialogState {
   readonly action: "change" | "restore";
@@ -276,7 +276,7 @@ export const concurrencySubscriptionQuantity$ = computed((get) => {
   return get(internalConcurrencySubscriptionQuantity$);
 });
 export const concurrencyPurchaseDialogOpen$ = computed((get) => {
-  return get(internalConcurrencyPurchaseDialogOpen$);
+  return get(purchaseDialog$) !== null;
 });
 export const concurrencyConfirmDialog$ = computed((get) => {
   return get(internalConcurrencyConfirmDialog$);
@@ -310,10 +310,10 @@ export const openConcurrencyPurchaseDialog$ = command(({ set }) => {
     internalConcurrencySubscriptionQuantity$,
     CONCURRENCY_SUBSCRIPTION_QUANTITY_MIN,
   );
-  set(internalConcurrencyPurchaseDialogOpen$, true);
+  set(purchaseDialog$, {});
 });
 export const closeConcurrencyPurchaseDialog$ = command(({ set }) => {
-  set(internalConcurrencyPurchaseDialogOpen$, false);
+  set(purchaseDialog$, null);
 });
 export const openConcurrencyConfirmDialog$ = command(
   (
@@ -1640,7 +1640,7 @@ export const startConcurrencyCheckout$ = command(
       set(markBillingPurchaseCompleted$, "concurrency", attribution);
       set(bumpBillingReload$);
       set(internalConcurrencyConfirmDialog$, null);
-      set(internalConcurrencyPurchaseDialogOpen$, false);
+      set(purchaseDialog$, null);
       toast.success(
         i18n.t(($) => {
           return $.billing.toasts.concurrencyAdded;
@@ -1660,6 +1660,10 @@ export const openConcurrencyPurchaseReview$ = command(
     origin: ConcurrencyPurchaseOrigin,
     signal: AbortSignal,
   ): Promise<void> => {
+    const dialog = get(purchaseDialog$);
+    if (origin === "billing" && !dialog) {
+      return;
+    }
     set(
       recordBillingEntry$,
       origin === "queue" ? "queue_concurrency" : "billing_concurrency",
@@ -1683,7 +1687,15 @@ export const openConcurrencyPurchaseReview$ = command(
       [200],
     );
     signal.throwIfAborted();
-    set(internalConcurrencyPurchaseDialogOpen$, false);
+    if (origin === "billing") {
+      if (
+        dialog !== get(purchaseDialog$) ||
+        get(internalConcurrencySubscriptionQuantity$) !== quantity
+      ) {
+        return;
+      }
+      set(purchaseDialog$, null);
+    }
     captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
     if (result.body.checkoutUrl) {
       set(markBillingCheckoutStarted$, "concurrency", attribution);

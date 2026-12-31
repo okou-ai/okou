@@ -33,7 +33,6 @@ private val inlineStart = Scanner.of(SourceLines.of(SourceLine.of("", null))).po
 internal class ConversationMarkdownLinks(
     private val source: String,
     private val relativePrefixes: List<String> = emptyList(),
-    private val completeRelativePaths: List<String> = emptyList(),
     private val allowUrlAfterIdeograph: Boolean,
     readMarkdown: () -> Node,
 ) : InlineContentParserFactory {
@@ -104,9 +103,7 @@ internal class ConversationMarkdownLinks(
     }
 
     private fun scan(scanner: Scanner, start: Position): ParsedInline? {
-        val prefix =
-            readUrlPrefix(scanner, relativePrefixes, completeRelativePaths)
-                ?: return ParsedInline.none()
+        val prefix = readUrlPrefix(scanner, relativePrefixes) ?: return ParsedInline.none()
         val prefixEnd = scanner.position()
         scanner.setPosition(start)
         // Typed user prose can put an explicit web address directly after a Han character.
@@ -120,13 +117,11 @@ internal class ConversationMarkdownLinks(
             else readLeadingEmphasis(scanner, start) ?: return ParsedInline.none()
         scanner.setPosition(prefixEnd)
 
-        if (prefix != UrlPrefix.Complete) {
-            val brackets = BareUrlBrackets()
-            while (isBareUrlCharacter(scanner.peek()) && brackets.accept(scanner.peek())) {
-                scanner.next()
-            }
-            if (scanner.position() == prefixEnd) return ParsedInline.none()
+        val brackets = BareUrlBrackets()
+        while (isBareUrlCharacter(scanner.peek()) && brackets.accept(scanner.peek())) {
+            scanner.next()
         }
+        if (scanner.position() == prefixEnd) return ParsedInline.none()
         val scanned = scanner.getSource(start, scanner.position())
         val raw = scanned.content
         val end = footnoteBoundary(raw, scanned)
@@ -230,13 +225,11 @@ private data class EmphasisClosing(val opensAt: Int, val delimiter: String)
 private enum class UrlPrefix {
     WithBody,
     Www,
-    Complete,
 }
 
 private fun readUrlPrefix(
     scanner: Scanner,
     relativePrefixes: List<String>,
-    completeRelativePaths: List<String>,
 ): UrlPrefix? {
     if (scanner.peek() != '/') {
         val www = scanner.peek().lowercaseChar() == 'w'
@@ -248,18 +241,7 @@ private fun readUrlPrefix(
         if (scanner.peek().lowercaseChar() == 's') scanner.next()
         return if (scanner.next("://")) UrlPrefix.WithBody else null
     }
-    if (relativePrefixes.any { scanner.next(it) }) return UrlPrefix.WithBody
-    if (completeRelativePaths.none { scanner.next(it) }) return null
-
-    // Complete relative paths (e.g. banking access) can be standalone or include a query.
-    val pathEnd = scanner.position()
-    if (scanner.next('?') && isBareUrlCharacter(scanner.peek()) && scanner.peek() !in ")]}") {
-        return UrlPrefix.WithBody
-    }
-    scanner.setPosition(pathEnd)
-    val following = scanner.peek()
-    return if (following.isAsciiLetter() || following in '0'..'9' || following in "_/-") null
-    else UrlPrefix.Complete
+    return if (relativePrefixes.any { scanner.next(it) }) UrlPrefix.WithBody else null
 }
 
 // GFM allows underscores in earlier domain labels, but not the last two.

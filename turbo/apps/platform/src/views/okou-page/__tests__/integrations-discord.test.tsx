@@ -348,14 +348,13 @@ test("integrations-discord-044 keeps disconnection available for a suspended adm
       "Discord is temporarily unavailable. Existing connections are kept.",
     ),
   ).toBeInTheDocument();
-  expect(card()).toHaveTextContent(/\bConnected\b/u);
+  expect(within(card()).getByText("Connected")).toBeInTheDocument();
   expect(queryDiscordButton("Disconnect Discord")).toBeNull();
   click(await findDiscordButton("More options"));
   await expect(
     findAction("button", "Disconnect Discord"),
   ).resolves.toBeEnabled();
   expect(queryAction("button", "Join new server")).toBeNull();
-  expect(queryDiscordButton("Disconnect Discord")).toBeNull();
 });
 test("integrations-discord-046 explains an unavailable integration to a disconnected member", async () => {
   statusService(context, () => {

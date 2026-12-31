@@ -153,9 +153,6 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
         private val featureSwitches =
             WorkspaceFeatureSwitches({ emptySet() }).also { owners.put("switches", it) }
         private val overlays = ConversationCardOverlaySlot()
-        private val overlayAuthorization = authorization?.let {
-            ConversationConnectorAuthorization(it, overlays)
-        }
         val cards =
             ConversationActionCards.forTesting(changes, overlays) { scope ->
                     ConversationActionCardStores(
@@ -168,7 +165,9 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
                                 { throw AssertionError(it) },
                                 scope,
                                 reconnectHost =
-                                    overlayAuthorization?.let(::ConversationMailReconnectHost),
+                                    authorization?.let {
+                                        ConversationMailReconnectHost(it, overlays)
+                                    },
                                 providerMark = providerMark,
                             ),
                         mailReconnectAuthorization = authorization,
@@ -187,7 +186,7 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
 
         fun replaceFirstDraft(draft: MailDraft) {
             drafts[firstMailId] = draft
-            model.refresh(firstMailId)
+            model.onDraftChanged(firstMailId)
         }
 
         fun invalidateFirstDraft() {

@@ -394,9 +394,9 @@ function openChat(config, reply, reportFailure) {
     const request = accountRequest(action, config.orgId, organizationId);
     if (request) reply(JSON.stringify(request));
   });
-  ipcMain.on("chat:open", (event, action, connectionId, sessionId) => {
+  ipcMain.on("chat:open", (event, action, deviceId, sessionId) => {
     if (!isReady() || !trusted(event)) return;
-    const request = computerRequest(action, connectionId, sessionId);
+    const request = computerRequest(action, deviceId, sessionId);
     if (request) reply(JSON.stringify(request));
   });
   ipcMain.on("chat:setting", (event, payload) => {

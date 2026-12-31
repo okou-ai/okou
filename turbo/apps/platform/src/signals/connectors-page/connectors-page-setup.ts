@@ -1,3 +1,4 @@
+import { standaloneDesktop, standaloneDesktopId$ } from "../remote-desktop.ts";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { thisMac$ } from "../desktop-computer.ts";
 import { agentConnection$, standaloneAgent } from "../remote-agent.ts";
@@ -17,13 +18,17 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
   set(updatePage$, createElement(ConnectorsPage), "sidebar");
   const terminal = get(terminalConnection$);
   const agent = get(agentConnection$);
+  const desktop = get(standaloneDesktopId$);
+  // Mac handles standalone links in its native viewer after confirmation.
+  if ((terminal || desktop) && get(thisMac$) !== undefined) {
+    return;
+  }
   if (terminal) {
-    // Mac handles standalone links in its native viewer after confirmation.
-    if (get(thisMac$) === undefined) {
-      set(standaloneTerminal.open$, terminal, signal);
-    }
+    set(standaloneTerminal.open$, terminal, signal);
   } else if (agent) {
-    set(standaloneAgent.reconnect$, agent, signal);
+    set(standaloneAgent.open$, agent, signal);
+  } else if (desktop) {
+    set(standaloneDesktop.open$, desktop, signal);
   }
 });
 

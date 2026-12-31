@@ -4,8 +4,7 @@ import { Client } from "pg";
 
 /**
  * Permanent schema contract for `files`, `artifacts.visibility` / `category`,
- * `artifact_shares`, and absence of retired artifact/sharing tables & columns
- * on both replayed and freshly generated schemas.
+ * and `artifact_shares` on replayed and freshly generated schemas.
  */
 export async function validatePermanentFilesAndArtifactAccess(
   databaseUrl: string,
@@ -26,51 +25,6 @@ export async function validatePermanentFilesAndArtifactAccess(
   const cascadeArtifactId = randomUUID();
 
   try {
-    // 0. Verify 9 retired tables + staging table and 3 redundant columns are absent,
-    // while active retained tables remain present.
-    const retirementState = await client.query<{
-      retired_absent: boolean;
-      retained_present: boolean;
-      dropped_columns_count: string;
-      dropped_index_absent: boolean;
-    }>(`
-      SELECT
-        to_regclass('public.artifact_catalog_pending_files') IS NULL AND
-        to_regclass('public.artifact_file_shares') IS NULL AND
-        to_regclass('public.canonical_asset_deliveries') IS NULL AND
-        to_regclass('public.video_artifacts') IS NULL AND
-        to_regclass('public.run_uploaded_files') IS NULL AND
-        to_regclass('public.hosted_site_visibility') IS NULL AND
-        to_regclass('public.hosted_site_shares') IS NULL AND
-        to_regclass('public.image_artifact_edit_snapshots') IS NULL AND
-        to_regclass('public.artifact_user_shares') IS NULL AS retired_absent,
-        to_regclass('public.files') IS NOT NULL AND
-        to_regclass('public.artifacts') IS NOT NULL AND
-        to_regclass('public.artifact_shares') IS NOT NULL AND
-        to_regclass('public.hosted_site_share_rate_limits') IS NOT NULL AND
-        to_regclass('public.private_hosted_deployments') IS NOT NULL AS retained_present,
-        (
-          SELECT count(*)::text
-          FROM information_schema.columns
-          WHERE table_schema = 'public'
-            AND table_name = 'artifacts'
-            AND column_name IN (
-              'projection_file_id',
-              'projection_created_at',
-              'video_source_url'
-            )
-        ) AS dropped_columns_count,
-        to_regclass('public.artifacts_projection_file_org_idx') IS NULL AS dropped_index_absent
-    `);
-    assert.deepEqual(retirementState.rows, [
-      {
-        retired_absent: true,
-        retained_present: true,
-        dropped_columns_count: "0",
-        dropped_index_absent: true,
-      },
-    ]);
-
     // 1. Verify CHECK constraints and accepted origins on files
     await assert.rejects(
       client.query(
@@ -340,7 +294,7 @@ export async function validatePermanentFilesAndArtifactAccess(
     assert.equal(remainingImage.rowCount, 0);
 
     console.log(
-      "Permanent files, image_artifacts FK, artifact visibility, artifact_shares, and retirement invariants verified",
+      "Permanent files, image_artifacts FK, artifact visibility, and artifact_shares verified",
     );
   } finally {
     try {

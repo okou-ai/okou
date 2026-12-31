@@ -20,10 +20,10 @@ import {
 
 const L = logger("api:axiom");
 
-function logClientError(error: Error, dataset?: string): void {
+function logClientError(error: Error, dataset: string): void {
   L.error("Axiom client operation failed", {
     client: "telemetry",
-    ...(dataset === undefined ? {} : { dataset }),
+    dataset,
     failureKind: error.name === "TimeoutError" ? "timeout" : "transport_error",
     api_commit_sha: env("GIT_COMMIT_SHA"),
     error: serializeError(error),

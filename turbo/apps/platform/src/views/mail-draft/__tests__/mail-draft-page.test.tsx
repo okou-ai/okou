@@ -1,3 +1,4 @@
+import { confirmMailAction } from "../../okou-page/__tests__/chat-capability-mail-test-helpers.ts";
 import {
   mockReview,
   reviewId,
@@ -169,6 +170,7 @@ test("Sending from the standalone page shows the sent email on the same URL", as
   await expect(screen.findByText("Budget review")).resolves.toBeInTheDocument();
 
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
 
   await waitFor(() => {
     expect(button("Send")).toBeUndefined();
@@ -296,6 +298,7 @@ test("Deleting from the standalone page removes the email without opening a chat
   await expect(screen.findByText("Budget review")).resolves.toBeInTheDocument();
 
   click(await findEnabledButton("Delete"));
+  await confirmMailAction(false);
 
   await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
   expect(screen.queryByText("Budget review")).not.toBeInTheDocument();
@@ -318,6 +321,7 @@ test("An uncertain Outlook send offers a status check without resending", async 
   await expect(screen.findByText("Budget review")).resolves.toBeInTheDocument();
 
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
 
   await expect(
     screen.findByText(
@@ -664,6 +668,7 @@ test.each(["expired", "edited"])(
     });
     await openReviewedPage();
     click(await findEnabledButton("Send"));
+    await confirmMailAction();
     if (scenario === "expired") {
       click(await findEnabledButton("Allow once"));
     }
@@ -699,6 +704,7 @@ test.each(["expired", "edited"])(
         : [{ messageId: "message-budget" }],
     );
     click(send);
+    await confirmMailAction();
     await screen.findByText("Approve the new send?");
     expect(writes.at(-1)).toStrictEqual({
       messageId: scenario === "edited" ? "updated-revision" : "message-budget",
@@ -728,6 +734,7 @@ test("retrying a failed Gmail refresh only reads the draft", async () => {
   });
   await openReviewedPage();
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
   await screen.findByText(
     "The email wasn’t sent and the draft couldn’t be refreshed.",
   );
@@ -753,6 +760,7 @@ test("a missing draft replaces the rejected preview instead of offering a retry"
   });
   await openDraftPage();
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
   await screen.findByText(UNAVAILABLE);
   expect(screen.queryByText("Budget review")).not.toBeInTheDocument();
   expect(button("Send")).toBeUndefined();
@@ -783,6 +791,7 @@ test("a stale send cannot reuse read access or turn a fresh read into a send", a
   });
   await openReviewedPage();
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
   await screen.findByText(
     "Your email wasn’t sent. Google needs your permission to refresh the draft.",
   );
@@ -809,6 +818,7 @@ test.each([
   });
   await openReviewedPage();
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
   await waitFor(() => {
     expect(sentry.reports).toContainEqual(
       expect.objectContaining({
@@ -848,6 +858,7 @@ test("a Gmail reply with no files has no attachment section before sending, afte
   await screen.findByText("Approved, thank you.");
   expect(button("Load attachments")).toBeUndefined();
   click(await findEnabledButton("Send"));
+  await confirmMailAction();
   await screen.findByText("Sent");
   expect(button("Load attachments")).toBeUndefined();
   expect(screen.queryByText("No attachments")).not.toBeInTheDocument();
@@ -1335,6 +1346,7 @@ test.each(["revision", "mode", "outlook"] as const)(
       return;
     }
     click(await findEnabledButton("Move to Trash"));
+    await confirmMailAction(false);
     click(await findEnabledButton("Deny"));
     await findEnabledButton("Move to Trash");
     expect(writes).toStrictEqual(["replacement-id", "replacement-id"]);
@@ -1366,6 +1378,7 @@ test.each([
     });
     await openDraftPage();
     click(await findEnabledButton("Move to Trash"));
+    await confirmMailAction(false);
     if (code === "GMAIL_REVIEW_STALE") {
       click(await findEnabledButton("Allow once"));
     }
@@ -1419,8 +1432,10 @@ test("a declined Gmail move stays editable and only a confirmed move shows Trash
   });
   await openDraftPage();
   click(await findEnabledButton("Move to Trash"));
+  await confirmMailAction(false);
   click(await findEnabledButton("Deny"));
   click(await findEnabledButton("Move to Trash"));
+  await confirmMailAction(false);
   click(await findEnabledButton("Allow once"));
   await expect(screen.findByText("Moved to Trash")).resolves.toBeVisible();
   expect(calls).toHaveLength(4);

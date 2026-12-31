@@ -5,9 +5,12 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.markdown.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.components.listsandrows.okouFoldTurn
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.state.rememberSavedBoolean
 import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,8 +34,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -47,9 +52,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -79,8 +86,12 @@ private val MarkdownRuleSpacing = 24.dp
 // unbreakable non-CJK token (up to 160 dp) or media/card width, fitting inside the page whenever
 // the floors fit and scrolling horizontally only when the floors themselves exceed it.
 private val MarkdownTableHorizontalPadding = 13.dp
+internal val MarkdownTableVerticalPadding = 6.dp
 private val MarkdownTableCellPadding =
-    PaddingValues(horizontal = MarkdownTableHorizontalPadding, vertical = 6.dp)
+    PaddingValues(
+        horizontal = MarkdownTableHorizontalPadding,
+        vertical = MarkdownTableVerticalPadding,
+    )
 private val MarkdownTableColumnMinimum = 80.dp
 private val MarkdownTableWordMaximum = 160.dp
 private val MarkdownTableMediaWidth = 144.dp + MarkdownTableHorizontalPadding * 2
@@ -137,6 +148,7 @@ class MarkdownFindDecoration(
 )
 
 class MarkdownHighlightSlots(
+    val revealBlock: Int? = null,
     val isHighlighted: (path: String) -> Boolean = { false },
     val applyModifier: @Composable (Modifier, path: String, padding: PaddingValues?) -> Modifier =
         { modifier, _, _ ->
@@ -365,10 +377,45 @@ private fun MarkdownBlockColumn(
     val colors = MaterialTheme.colorScheme
     val okouColors = LocalOkouColors.current
     val density = LocalDensity.current
-    MarkdownLayout(blocks, style, modifier, measureFromEnd, embeds) { index, block, previous ->
+    // A window can start in the middle of a disclosure and measure backwards. Resolve
+    // visibility once, outside the individual items that leave composition as we scroll.
+    val summaries =
+        remember(blocks) {
+            blocks.indices.filter { (blocks[it] as? MarkdownBlock.Paragraph)?.disclosure != null }
+        }
+    val collapsed = mutableListOf<IntRange>()
+    val toggles = summaries.associateWith { index ->
+        val disclosure = checkNotNull((blocks[index] as MarkdownBlock.Paragraph).disclosure)
+        val body = (index + 1)..(index + disclosure.bodySize)
+        val expanded =
+            key(focusPrefix, "$path$index") {
+                rememberSavedBoolean(disclosure.initiallyOpen)
+            }
+        val returnTo = LocalMarkdownFootnotes.current?.returnTo
+        if (
+            highlights.revealBlock in body ||
+                (returnTo != null && body.any { blocks[it].hasFootnoteReference(returnTo) })
+        ) {
+            LaunchedEffect(expanded) { expanded.value = true }
+        }
+        if (!expanded.value) collapsed += body
+        expanded
+    }
+    val collapsedInto =
+        remember(blocks.size, collapsed) {
+            if (collapsed.isEmpty()) null
+            else
+                IntArray(blocks.size) { it }
+                    .apply {
+                        for (body in collapsed) fill(body.first - 1, body.first, body.last + 1)
+                    }
+        }
+    MarkdownLayout(blocks, style, modifier, measureFromEnd, embeds, collapsedInto) { index, block ->
+        val previousIndex = collapsedInto?.getOrNull(index - 1) ?: (index - 1)
+        val previous = blocks.getOrNull(previousIndex)
         val previousEndsWithCard =
             previous?.endsWithVisibleCard(showCards) == true &&
-                !previous.endsWithGallery(embeds.media["$path${index - 1}"])
+                !previous.endsWithGallery(embeds.media["$path$previousIndex"])
         val currentStartsWithCard = block.startsWithVisibleCard(showCards)
         val spacing =
             when {
@@ -617,6 +664,20 @@ private fun MarkdownBlockColumn(
                     }
                 }
             is MarkdownBlock.Paragraph -> {
+                val expanded = toggles[index]
+                if (expanded != null) {
+                    val beforeResize = LocalBeforeRichContentResize.current
+                    MarkdownSummaryButton(
+                        block.text,
+                        contentStyle,
+                        expanded.value,
+                        blockModifier,
+                    ) {
+                        beforeResize?.invoke()
+                        expanded.value = !expanded.value
+                    }
+                    return@MarkdownLayout
+                }
                 // iOS `OkouMarkdownHeadingStyle`: H1 Title, H2 Title 2, deeper levels
                 // Headline, all semibold; H6 steps back to muted-foreground.
                 val typography = MaterialTheme.typography
@@ -656,6 +717,31 @@ private fun MarkdownBlockColumn(
                     proseStartInset = if (paragraphHasEmbeds) proseStartInset else 0.dp,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownSummaryButton(
+    label: AnnotatedString,
+    style: TextStyle,
+    expanded: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val state =
+        stringResource(if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed)
+    ConversationTextAction(
+        onClick,
+        modifier.semantics { stateDescription = state },
+        role = Role.Button,
+    ) { foreground ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        ) {
+            OkouRowChevron(Modifier.okouFoldTurn(expanded), color = foreground)
+            Text(label, style = style.copy(fontWeight = FontWeight.SemiBold))
         }
     }
 }

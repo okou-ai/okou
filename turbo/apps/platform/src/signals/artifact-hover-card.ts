@@ -9,7 +9,7 @@ import { isHostedSiteUrl } from "./chat-page/parse-body-blocks.ts";
 import { createShareLinkCopy } from "./share-link-copy.ts";
 import { resetSignal } from "./utils.ts";
 
-export interface ArtifactHoverCardTarget {
+interface ArtifactHoverCardTarget {
   readonly key: string;
   readonly url: string;
   readonly artifactShareIdentity$: AttachmentPreviewSignals["artifactShareIdentity$"];

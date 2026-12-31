@@ -1,6 +1,7 @@
 package ai.okou.android.api
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -42,6 +43,7 @@ class CoalescedRead<T : Any>(
 ) {
     private var job: Job? = null
     private var retryWait: Job? = null
+    private var retryPause: CompletableDeferred<Unit>? = null
 
     /**
      * A refresh received since the last dispatch, available for transfer before a write cancels it.
@@ -56,14 +58,13 @@ class CoalescedRead<T : Any>(
         if (!canRead()) return
         if (running) {
             pending = true
-            return
-        }
-        start()
+            resumeRetry()
+        } else start()
     }
 
     fun join() {
-        if (!canRead() || running) return
-        start()
+        if (!canRead()) return
+        if (running) resumeRetry() else start()
     }
 
     /**
@@ -78,8 +79,24 @@ class CoalescedRead<T : Any>(
             cancel()
             return
         }
-        if (keepScheduledRetry && job != null && retryWait === job) return
+        if (keepScheduledRetry && job != null && retryWait === job) return resumeRetry()
         start()
+    }
+
+    /**
+     * Cancel dispatched work, but hold a scheduled retry even if its delay expires while paused.
+     * The next eligible [join], [refresh] or same-resource replacement resumes it. The owner must
+     * [cancel] on exit to retire a held retry.
+     */
+    fun pause() {
+        if (job == null || retryWait !== job) return cancel()
+        if (retryPause == null) retryPause = CompletableDeferred()
+    }
+
+    private fun resumeRetry() {
+        val pause = retryPause ?: return
+        retryPause = null
+        pause.complete(Unit)
     }
 
     /** A temporary pause can keep the existing delay. Eligibility is checked again when it ends. */
@@ -118,6 +135,11 @@ class CoalescedRead<T : Any>(
                                     retryWait = owner
                                     try {
                                         delay(wait)
+                                        // A second pause can precede dispatch of the resumed job.
+                                        while (true) {
+                                            val pause = retryPause ?: break
+                                            pause.await()
+                                        }
                                     } finally {
                                         if (retryWait === owner) retryWait = null
                                     }
@@ -163,6 +185,7 @@ class CoalescedRead<T : Any>(
                     finish(owner)
                 }
             }
+        retryPause = null
         job = next
         next.invokeOnCompletion { finish(next) }
         retiring?.cancel()
@@ -174,6 +197,7 @@ class CoalescedRead<T : Any>(
     private fun finish(owner: Job) {
         if (job === owner) {
             pending = false
+            retryPause = null
             job = null
             onFinish()
         }

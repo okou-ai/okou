@@ -33,29 +33,6 @@ type SubscriptionUsage = NonNullable<
 >;
 type SubscriptionUsageWindow = NonNullable<SubscriptionUsage["fiveHour"]>;
 
-function unknownUsageWindows(): readonly SubscriptionUsageDisplayWindow[] {
-  return [
-    {
-      kind: "fiveHour",
-      window: {
-        usedPercent: null,
-        remainingPercent: null,
-        resetAt: null,
-        windowSeconds: 18_000,
-      },
-    },
-    {
-      kind: "week",
-      window: {
-        usedPercent: null,
-        remainingPercent: null,
-        resetAt: null,
-        windowSeconds: 604_800,
-      },
-    },
-  ];
-}
-
 function formatUsagePercent(value: number | null): string | null {
   if (value === null || !Number.isFinite(value)) {
     return null;
@@ -69,20 +46,17 @@ function usageTone(remainingPercent: number | null) {
     return {
       ringClassName: "stroke-red-500",
       ringTrackClassName: "stroke-red-500/15",
-      textClassName: "text-red-600 dark:text-red-400",
     };
   }
   if (remainingPercent !== null && remainingPercent < 50) {
     return {
       ringClassName: "stroke-amber-500",
       ringTrackClassName: "stroke-amber-500/15",
-      textClassName: "text-amber-600 dark:text-amber-400",
     };
   }
   return {
     ringClassName: "stroke-emerald-500",
     ringTrackClassName: "stroke-emerald-500/15",
-    textClassName: "text-emerald-600 dark:text-emerald-400",
   };
 }
 
@@ -166,21 +140,13 @@ export function SubscriptionUsageRings({
   identity,
   usage,
   details,
-  showUnknown = false,
-  inlinePercent = false,
 }: {
   readonly className?: string;
-  readonly showUnknown?: boolean;
-  readonly inlinePercent?: boolean;
   readonly identity: string;
   readonly usage: SubscriptionUsage | null | undefined;
   readonly details: ReactNode;
 }) {
-  const knownWindows = subscriptionUsageDisplayWindows(usage);
-  const windows =
-    showUnknown && knownWindows.length === 0
-      ? unknownUsageWindows()
-      : knownWindows;
+  const windows = subscriptionUsageDisplayWindows(usage);
   if (windows.length === 0) {
     return null;
   }
@@ -197,7 +163,6 @@ export function SubscriptionUsageRings({
             key={item.kind === "model" ? `model:${item.key}` : item.kind}
             identity={identity}
             item={item}
-            inlinePercent={inlinePercent}
             details={details}
           />
         );
@@ -214,12 +179,10 @@ function modelRingShortLabel(label: string): string {
 function SubscriptionUsageRing({
   identity,
   item,
-  inlinePercent,
   details,
 }: {
   readonly identity: string;
   readonly item: SubscriptionUsageDisplayWindow;
-  readonly inlinePercent: boolean;
   readonly details: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -268,11 +231,7 @@ function SubscriptionUsageRing({
             variant="quiet"
             size="icon-xs"
             aria-label={ariaLabel}
-            className={cn(
-              "shrink-0 rounded-full p-0 pointer-coarse:size-9 [&_svg]:size-7",
-              inlinePercent &&
-                "h-8 w-auto gap-1 rounded-lg pr-1 text-xs font-medium text-foreground tabular-nums pointer-coarse:w-auto",
-            )}
+            className="shrink-0 p-0 pointer-coarse:size-9 [&_svg]:size-7 h-8 w-auto gap-1 rounded-lg pr-1 text-xs font-medium text-foreground tabular-nums pointer-coarse:w-auto"
           />
         }
       >
@@ -290,7 +249,7 @@ function SubscriptionUsageRing({
             tone={tone}
           />
         </span>
-        {inlinePercent && <span>{formatUsagePercent(remaining) ?? "—"}</span>}
+        <span>{formatUsagePercent(remaining) ?? "—"}</span>
       </PopoverTrigger>
       <PopoverContent
         aria-label={ariaLabel}
@@ -298,13 +257,7 @@ function SubscriptionUsageRing({
         align="end"
         className="max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] space-y-2 overflow-y-auto overscroll-contain text-sm wrap-anywhere"
       >
-        <SubscriptionUsageWindowDetails
-          label={label}
-          inlinePercent={inlinePercent}
-          remaining={remaining}
-          window={window}
-          tone={tone}
-        />
+        <SubscriptionUsageWindowDetails label={label} window={window} />
         {details}
       </PopoverContent>
     </Popover>
@@ -359,21 +312,13 @@ function SubscriptionUsageRingGraphic({
 
 function SubscriptionUsageWindowDetails({
   label,
-  inlinePercent,
-  remaining,
   window,
-  tone,
 }: {
   readonly label: string;
-  readonly inlinePercent: boolean;
-  readonly remaining: number | null;
   readonly window: SubscriptionUsageWindow;
-  readonly tone: ReturnType<typeof usageTone>;
 }) {
-  const { t } = useTranslation();
   const dateFormat = useGet(zonedDateTimeFormat$);
   const numberFormat = useGet(numberFormat$);
-  const displayPercent = formatUsagePercent(remaining);
   const reset = formatSubscriptionUsageReset(
     window.resetAt,
     dateFormat,
@@ -383,18 +328,6 @@ function SubscriptionUsageWindowDetails({
     <div>
       <div className="flex items-center justify-between gap-4">
         <span className="font-medium text-foreground">{label}</span>
-        {!inlinePercent && (
-          <span className={`font-medium ${tone.textClassName}`}>
-            {displayPercent
-              ? t(
-                  ($) => {
-                    return $.settings.models.personal.status.left;
-                  },
-                  { percent: displayPercent },
-                )
-              : "--"}
-          </span>
-        )}
       </div>
       <SubscriptionUsageResetTooltip reset={reset} />
     </div>

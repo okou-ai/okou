@@ -155,7 +155,7 @@ const FILE_CATEGORY_RULES: readonly {
   },
 ];
 
-export function inferFileArtifactCategory(
+function inferFileArtifactCategory(
   kind: ArtifactCatalogKind,
   contentType: string | null,
   filename: string,

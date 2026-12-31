@@ -203,15 +203,13 @@ export const oneClickConnectorCatalog$ = withBuiltinConnectorDefaults(
   }),
 );
 
-export const CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS = 200;
+const CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS = 200;
 
 /**
  * Coalesce rapid search input into one discovery lookup after a quiet pause.
  * Direct URL or state changes that bypass `scheduleKeyword$` resolve without waiting.
  */
-export function createDebouncedCatalogKeyword(
-  delayMs = CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS,
-) {
+export function createDebouncedCatalogKeyword() {
   // A canceled search belongs to its page. Replacing a keystroke must not
   // briefly expose the previous URL keyword as an immediate lookup.
   const pendingKeyword$ = state<{
@@ -225,7 +223,10 @@ export function createDebouncedCatalogKeyword(
       return keyword;
     },
   );
-  const schedule$ = debounceCommand(resolveKeyword$, delayMs);
+  const schedule$ = debounceCommand(
+    resolveKeyword$,
+    CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS,
+  );
 
   const scheduleKeyword$ = command(
     ({ get, set }, keyword: string, signal: AbortSignal): void => {

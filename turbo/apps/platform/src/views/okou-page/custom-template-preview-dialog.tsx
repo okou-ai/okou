@@ -37,7 +37,7 @@ import {
   selectCustomTemplatePage$,
 } from "../../signals/okou-page/custom-template-library.ts";
 
-export function CustomTemplatesLoadError() {
+function CustomTemplatesLoadError() {
   const { t } = useTranslation();
   return (
     <LoadErrorRow

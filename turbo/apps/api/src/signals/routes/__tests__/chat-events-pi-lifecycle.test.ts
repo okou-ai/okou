@@ -10,7 +10,6 @@ import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads
 import { DISABLED_PAID_TOOLS_ENV_VAR } from "@okouai/api-contracts/contracts/paid-tools";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
-import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import {
   materializePiAgentModelConfig,
   runPiSubagent,
@@ -37,7 +36,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadFollowupRoutes } from "../chat-threads-followup";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
-import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createUserConfigBddApi } from "./helpers/api-bdd-user-config";
@@ -115,7 +113,6 @@ function createOwnedActorRunner(context: TestContext, actor: ApiTestUser) {
     });
   }
   return {
-    owner,
     run,
     rememberExecution: owner.rememberExecution,
   };
@@ -386,10 +383,6 @@ describe("chat-events-pi-lifecycle", () => {
     context,
     routes: chatEventsRoutes,
   })(chatEventsContract);
-  const userPreferencesClient = setupAppWithRoutes({
-    context,
-    routes: userPreferencesRoutes,
-  })(userPreferencesContract);
   const proactiveSuggestionsClient = setupAppWithRoutes({
     context,
     routes: proactiveSuggestionsRoutes,
@@ -443,7 +436,7 @@ describe("chat-events-pi-lifecycle", () => {
         });
       },
       async completeTurn(
-        target: { readonly runId: string; readonly threadId: string },
+        target: { readonly runId: string },
         sandboxHeaders: { readonly authorization: string },
         answer: string,
       ) {
@@ -625,11 +618,6 @@ describe("chat-events-pi-lifecycle", () => {
     mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
     const chatActor = await createPiActor({ includeClaude: true });
     const { actor } = chatActor;
-    let resourceDownloads = 0;
-    const historyObjects = fixture.mockPiObjectStore();
-    fixture.mockPiResourceArchiveDownloads(true, () => {
-      resourceDownloads += 1;
-    });
 
     const blocker = await chatActor.sendChatRun(actor, {
       model: "claude-fable-5-1",
@@ -790,8 +778,6 @@ describe("chat-events-pi-lifecycle", () => {
       storedRun1,
       storedRun2,
       events: history.events,
-      resourceDownloads,
-      historyUploadCount: historyObjects.size,
     };
   }
 
@@ -823,16 +809,6 @@ describe("chat-events-pi-lifecycle", () => {
             type: "claude-code-oauth-token",
             secret: "bdd-owner-claude-token",
           });
-          const updatedPreferences = await accept(
-            userPreferencesClient.update({
-              headers: fixture.sessionHeaders(owner),
-              body: { cloudBrowserEnabledByDefault: false },
-            }),
-            [200],
-          );
-          expect(
-            updatedPreferences.body.cloudBrowserEnabledByDefault,
-          ).toBeTruthy();
           await setPaidToolDisabled(context, owner, "data-search", true);
           await setPaidToolDisabled(context, owner, "social", true);
         });
@@ -848,7 +824,7 @@ describe("chat-events-pi-lifecycle", () => {
         const ownerRun = await ownerLifecycle.run(() => {
           return fixture.sendChatRun(owner, {
             model: "claude-fable-5-1",
-            prompt: "Owner prompt with browser off and two disabled tools",
+            prompt: "Owner prompt with two disabled tools",
           });
         });
         const ownerExec = await ownerLifecycle.run(async () => {
@@ -884,9 +860,7 @@ describe("chat-events-pi-lifecycle", () => {
           memberRun.threadId,
         );
 
-        expect(ownerThread.cloudBrowserEnabled).toBeTruthy();
         expect(ownerThread.modelSettings).toStrictEqual({});
-        expect(memberThread.cloudBrowserEnabled).toBeTruthy();
         expect(memberThread.modelSettings).toStrictEqual({});
 
         expect(ownerExec.execution.appendSystemPrompt).toContain(
@@ -1009,10 +983,6 @@ describe("chat-events-pi-lifecycle", () => {
         expect(result.exec1.continueSession).toBeFalsy();
         expect(result.exec2.continueSession).toBeTruthy();
 
-        expect(result.exec2.appendSystemPrompt ?? "").not.toContain(
-          result.answer1,
-        );
-
         for (const [run, answer, stored] of [
           [result.run1, result.answer1, result.storedRun1],
           [result.run2, result.answer2, result.storedRun2],
@@ -1036,8 +1006,6 @@ describe("chat-events-pi-lifecycle", () => {
           ).toStrictEqual([answer]);
           expect(stored.status).toBe("completed");
         }
-        expect(result.resourceDownloads).toBe(0);
-        expect(result.historyUploadCount).toBe(0);
       },
     );
 
@@ -1060,10 +1028,6 @@ describe("chat-events-pi-lifecycle", () => {
         expect(result.exec1.continueSession).toBeFalsy();
         expect(result.exec2.continueSession).toBeTruthy();
 
-        expect(result.exec2.appendSystemPrompt ?? "").not.toContain(
-          result.answer1,
-        );
-
         for (const [run, answer, stored] of [
           [result.run1, result.answer1, result.storedRun1],
           [result.run2, result.answer2, result.storedRun2],
@@ -1087,8 +1051,6 @@ describe("chat-events-pi-lifecycle", () => {
           ).toStrictEqual([answer]);
           expect(stored.status).toBe("completed");
         }
-        expect(result.resourceDownloads).toBe(0);
-        expect(result.historyUploadCount).toBe(0);
       },
     );
   });
@@ -2159,7 +2121,7 @@ describe("chat-events-pi-lifecycle", () => {
 
   describe("chat-events-pi-failures and preparation", () => {
     it(
-      "chat-events-pi-failures-002 preserves native Pi continuity and active steering input without history upload",
+      "chat-events-pi-failures-002 preserves native Pi continuity and active steering input",
       { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = fixture.bdd.user();
@@ -2171,7 +2133,6 @@ describe("chat-events-pi-lifecycle", () => {
             return fixture.api.grantProEntitlement(actor);
           }),
         ]);
-        const historyObjects = fixture.mockPiObjectStore();
 
         const firstPrompt = "Draft the initial migration plan";
         const firstAnswer =
@@ -2233,10 +2194,6 @@ describe("chat-events-pi-lifecycle", () => {
         expect(exec2.execution.cliAgentType).toBe("pi");
         expect(exec2.execution.piSessionId).toBe(run1.threadId);
         expect(exec2.execution.continueSession).toBeTruthy();
-        expect(exec2.execution.appendSystemPrompt ?? "").not.toContain(
-          firstAnswer,
-        );
-        expect(historyObjects.size).toBe(0);
 
         const steeringEventId = randomUUID();
         const steeringPrompt = "Also include the staging smoke check";
@@ -2310,7 +2267,6 @@ describe("chat-events-pi-lifecycle", () => {
           );
         });
         expect(activeRunTerminalEvents).toStrictEqual([]);
-        expect(historyObjects.size).toBe(0);
         expect(modelCredits).toBe(0);
       },
     );

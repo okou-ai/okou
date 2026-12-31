@@ -9,7 +9,7 @@ import XCTest
 @MainActor
 final class ProjectFolderTests: XCTestCase {
   func testCancellingPathEntryRestoresTheFailedChildAndRetrySelectsOnlyThatFolder() throws {
-    let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: nil)
+    let target = ProjectFolderTarget(deviceID: UUID(), name: "Studio", path: nil)
     var browser = ProjectFolderBrowser(target: target)
     let home = ComputerFolderListing(
       path: "/home", parentPath: "/", homePath: "/home",
@@ -45,12 +45,12 @@ final class ProjectFolderTests: XCTestCase {
       truncated: false)
     browser.complete(retry, with: .success(atlas))
     let folder = try XCTUnwrap(browser.selection)
-    XCTAssertEqual(folder.connectionID, target.connectionID)
+    XCTAssertEqual(folder.deviceID, target.deviceID)
     XCTAssertEqual(folder.path, "/home/Atlas")
   }
 
   func testAListingForATrimmedSiblingCannotReplaceTheRequestedFolder() throws {
-    let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: nil)
+    let target = ProjectFolderTarget(deviceID: UUID(), name: "Studio", path: nil)
     var browser = ProjectFolderBrowser(target: target)
     let home = ComputerFolderListing(
       path: "/home", parentPath: "/", homePath: "/home",
@@ -76,7 +76,7 @@ final class ProjectFolderTests: XCTestCase {
   }
 
   func testEditingAFailedPathRemovesItsErrorAndRetryTarget() throws {
-    let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: "/saved")
+    let target = ProjectFolderTarget(deviceID: UUID(), name: "Studio", path: "/saved")
     var browser = ProjectFolderBrowser(target: target)
     let initial = try XCTUnwrap(browser.request)
     browser.complete(initial, with: .failure(FolderReadError.denied))
@@ -97,7 +97,7 @@ final class ProjectFolderTests: XCTestCase {
   }
 
   func testCancelledReadCannotReplaceAFailedReopenAndRevocationDiscardsTheEdit() throws {
-    let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: "/saved")
+    let target = ProjectFolderTarget(deviceID: UUID(), name: "Studio", path: "/saved")
     var browser = ProjectFolderBrowser(target: target)
     let initial = try XCTUnwrap(browser.request)
     browser.complete(initial, with: .failure(FolderReadError.missing))
@@ -134,17 +134,17 @@ final class ProjectFolderTests: XCTestCase {
     for path in [
       "", "relative", "~/Project", "/x\n", "/a\rb", "/a\0b", "/Atlas ", "/Atlas\u{FEFF}"
     ] {
-      XCTAssertNil(ChatProjectFolder(connectionID: host, path: path))
+      XCTAssertNil(ChatProjectFolder(deviceID: host, path: path))
     }
     var draft = ProjectCreationDraft()
     draft.name = "\u{FEFF}"
     XCTAssertFalse(draft.canCreate)
-    let folder = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/Users/you/Atlas"))
+    let folder = try XCTUnwrap(ChatProjectFolder(deviceID: host, path: "/Users/you/Atlas"))
     draft.select(folder, on: "Mac", home: "/Users/you")
     XCTAssertEqual(draft.displayPath, "~/Atlas")
     XCTAssertEqual(draft.name, "Atlas")
     draft.name = "Field notes"
-    let root = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/"))
+    let root = try XCTUnwrap(ChatProjectFolder(deviceID: host, path: "/"))
     draft.select(root, on: "Mac", home: "/Users/you")
     XCTAssertEqual(draft.name, "Field notes")
     draft.revoke(host)
@@ -158,8 +158,8 @@ final class ProjectFolderTests: XCTestCase {
   func testProjectFolderPathLimitCountsUnicodeCodePoints() {
     let host = UUID()
     let path = "/📁" + String(repeating: "/folder", count: 146)
-    XCTAssertEqual(ChatProjectFolder(connectionID: host, path: path)?.path, path)
-    XCTAssertNil(ChatProjectFolder(connectionID: host, path: path + "\u{301}"))
+    XCTAssertEqual(ChatProjectFolder(deviceID: host, path: path)?.path, path)
+    XCTAssertNil(ChatProjectFolder(deviceID: host, path: path + "\u{301}"))
   }
 
   func testFolderRowsAndBindingsKeepDistinctBytesForEquivalentNames() throws {
@@ -169,11 +169,11 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertEqual(first.path, second.path)
     XCTAssertNotEqual(first.id, second.id)
     XCTAssertNotEqual(
-      try XCTUnwrap(ChatProjectFolder(connectionID: host, path: first.path)),
-      try XCTUnwrap(ChatProjectFolder(connectionID: host, path: second.path)))
+      try XCTUnwrap(ChatProjectFolder(deviceID: host, path: first.path)),
+      try XCTUnwrap(ChatProjectFolder(deviceID: host, path: second.path)))
 
     var draft = ProjectCreationDraft()
-    let sibling = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: second.path + "/Notes"))
+    let sibling = try XCTUnwrap(ChatProjectFolder(deviceID: host, path: second.path + "/Notes"))
     draft.select(sibling, on: "Studio", home: first.path)
     XCTAssertEqual(draft.displayPath, sibling.path)
   }
@@ -182,7 +182,7 @@ final class ProjectFolderTests: XCTestCase {
     func checkFolder(
       _ home: String, _ path: String, _ address: String, _ name: String?, _ trail: [String]
     ) throws {
-      let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: address)
+      let target = ProjectFolderTarget(deviceID: UUID(), name: "Studio", path: address)
       var browser = ProjectFolderBrowser(target: target)
       let listing = ComputerFolderListing(
         path: path, parentPath: trail.dropLast().last, homePath: home, directories: [],
@@ -208,7 +208,7 @@ final class ProjectFolderTests: XCTestCase {
     let listing = ComputerFolderListing(
       path: "/home/é", parentPath: "/home", homePath: "/home", directories: [], truncated: false)
     for address in ["~/e\u{301}", "~/é ", "~/é//"] {
-      let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: address)
+      let target = ProjectFolderTarget(deviceID: UUID(), name: "Studio", path: address)
       var browser = ProjectFolderBrowser(target: target)
       browser.complete(try XCTUnwrap(browser.request), with: .success(listing))
       XCTAssertNil(browser.selection)
@@ -225,7 +225,7 @@ final class ProjectFolderTests: XCTestCase {
     let response = "HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body
     let listing = try ComputerFileSearch.listing(from: Data(response.utf8))
     XCTAssertEqual(listing.breadcrumbs, [home, path])
-    let folder = try XCTUnwrap(ChatProjectFolder(connectionID: UUID(), path: listing.path))
+    let folder = try XCTUnwrap(ChatProjectFolder(deviceID: UUID(), path: listing.path))
     var draft = ProjectCreationDraft()
     draft.select(folder, on: "Studio", home: listing.homePath)
     XCTAssertEqual(draft.name, name)
@@ -270,12 +270,21 @@ final class ProjectFolderTests: XCTestCase {
       if matchesChatRequest(request, method: "GET", path: "/api/feature-switches/enabled") {
         return .init(body: #"{"enabled":[]}"#)
       }
-      if matchesChatRequest(request, method: "GET", path: "/api/remote-devices/directory") {
-        guard shared.withLock({ $0 }) else { return .init(body: #"{"devices":[]}"#) }
+      if request.url?.path == "/api/remote-devices/sync" {
+        let visible = shared.withLock { $0 }
+        let query = visible ? ["live": "1"] : ["live": "1", "since": "0"]
+        guard
+          matchesChatRequest(request, method: "GET", path: "/api/remote-devices/sync", query: query)
+        else { throw URLError(.unsupportedURL) }
+        let device = """
+          {"id":"\(host)","displayName":"Studio","sharedWithMe":true,
+          "connections":[{"id":"\(host)","kind":"standalone","displayName":"Studio"}]}
+          """
         return .init(
           body: """
-            {"devices":[{"id":"\(host)","displayName":"Studio","sharedWithMe":true,
-            "connections":[{"id":"\(host)","kind":"standalone","displayName":"Studio"}]}]}
+            {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+            "throughSeq":0,"more":false,"reset":\(visible),"upserts":[],"deletes":[],
+            "live":{"owned":[],"shared":[\(visible ? device : "")]}}
             """)
       }
       guard matchesChatRequest(request, method: "POST", path: "/api/projects") else {
@@ -285,13 +294,14 @@ final class ProjectFolderTests: XCTestCase {
       return .init(
         status: 404, body: #"{"error":{"code":"NOT_FOUND","message":"Project not found"}}"#)
     }
-    let workspace = fixture.workspace()
+    let cache = CacheTestDirectory(owner: self).cache(scope: fixture.memberScope)
+    let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL, cache: cache)
     defer { workspace.close() }
     let resources = workspace.settingsResources
     let computers = resources.remoteDevices.computers
     let before = try await resources.store.get(computers).value
     XCTAssertEqual(before.shared.first?.computer.connection?.id, host)
-    let folder = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/home/Atlas"))
+    let folder = try XCTUnwrap(ChatProjectFolder(deviceID: host, path: "/home/Atlas"))
     let created = await workspace.projects.create(
       name: "Field notes", fromThreadID: storeThreadID, folder: folder)
     XCTAssertNil(created)
@@ -314,9 +324,9 @@ final class ProjectFolderTests: XCTestCase {
     let workspace = fixture.workspace()
     defer { workspace.close() }
     let host = UUID()
-    let first = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/one"))
-    let other = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/two"))
-    let switched = try XCTUnwrap(ChatProjectFolder(connectionID: UUID(), path: "/two"))
+    let first = try XCTUnwrap(ChatProjectFolder(deviceID: host, path: "/one"))
+    let other = try XCTUnwrap(ChatProjectFolder(deviceID: host, path: "/two"))
+    let switched = try XCTUnwrap(ChatProjectFolder(deviceID: UUID(), path: "/two"))
     let decomposed = "Cafe\u{301}"
     for (name, folder) in [
       ("\u{FEFF}Café ", first), ("Café", first), (decomposed, first),

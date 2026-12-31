@@ -1,3 +1,4 @@
+import { currentDeviceSchemas, deviceRequest } from "../validators/device-id";
 import { runDiagnosticsSchema } from "../validators/run-diagnostics";
 import {
   chatThreadArtifactGoogleDriveRecoverySchema,
@@ -25,6 +26,7 @@ import {
   enum as zEnum,
   never as zNever,
   null as zNull,
+  type ZodType,
   type infer as zInfer,
 } from "zod";
 
@@ -36,22 +38,17 @@ import {
 } from "./chat-run-options";
 import { chatEventRowSchema } from "./chat-event-rows";
 import { CHAT_EVENT_TYPES } from "./chat-events";
-import {
-  connectorAccountConnectionSchema,
-  connectorAccountSelectionSchema,
-  connectorAccountTargetSchema,
-} from "./connector-accounts";
 import { apiErrorSchema } from "./errors";
 import {
   type WorkspaceDirectoryEntry,
   type WorkspaceDirectoryListing,
 } from "./desktop-directories-schemas";
-import { initialRemoteAccessOverrideSchema } from "./chat-remote-access";
 import { requireUserMessageForDraftAttachments } from "./draft-user-message";
 import { hostedArtifactKindSchema } from "./host";
 import { runFailureReasonTokenSchema } from "./run-failure-reasons";
 import {
   draftWriteFields,
+  draftWriteDocumentSchema,
   draftReceiptSchema,
   CHAT_THREAD_USAGE_RUN_LIMIT,
   persistedAttachmentSchema,
@@ -60,11 +57,10 @@ import {
   chatThreadSnapshotProjectionSchema,
   chatThreadEventSchema,
   chatThreadWorkspaceSchema,
+  storedWorkspace,
   presentationGenerationTemplateRequestSchema,
-  avatarGenerationOptionsSchema,
   videoGenerationTemplateRequestSchema,
   illustrationGenerationTemplateRequestSchema,
-  workflowGenerationTemplateRequestSchema,
   websiteGenerationTemplateRequestSchema,
   generationTemplateRequestSchema,
   feedbackNotePartSchema,
@@ -84,12 +80,7 @@ export {
   MODEL_FIRST_SELECTION_PROVIDER_ID,
   chatThreadServiceTierSchema,
   chatThreadSnapshotArchiveSchema,
-  chatFollowupsContentDocumentSchema,
   type ChatRecommendedFollowup,
-  type ChatFollowupsContentDocument,
-  parseChatFollowupsContent,
-  resolveChatEventRecommendedFollowups,
-  serializeChatFollowupsContent,
   composerDraftSchema,
   indicatorSchema,
   indicatorsSchema,
@@ -98,7 +89,6 @@ export {
   chatEventNormalSendBodySchema,
   chatEventsContract,
   type ChatEventSendBody,
-  type ChatEventsContract,
 } from "./chat-event-send";
 export type {
   ChatRunOptionsRequest,
@@ -191,11 +181,6 @@ const chatThreadArtifactFileSchema = resolvedAttachFileSchema.extend({
   previewImageUrl: string().optional(),
   aliasUrl: string().optional(),
   googleDriveSync: chatThreadArtifactGoogleDriveSyncSchema.optional(),
-});
-
-const chatThreadArtifactRunSchema = object({
-  runId: string(),
-  files: array(chatThreadArtifactFileSchema),
 });
 
 export { type ReasoningEffort } from "./model-reasoning-effort";
@@ -370,6 +355,25 @@ const chatThreadDetailSchema = object({
   lastReadAt: string().nullable(),
 });
 
+// Installed readers require the old key in these two responses. Derive it
+// here only. Retire it after native floors and the submission pin exclude
+// clients that require connectionId (#56083).
+const workspaceResponse: ZodType<ChatThreadWorkspace> = storedWorkspace
+  .transform(({ deviceId, path }) => {
+    return {
+      deviceId,
+      path,
+      connectionId: deviceId,
+    };
+  })
+  .pipe(chatThreadWorkspaceSchema.extend({ connectionId: uuid() }));
+currentDeviceSchemas.set(workspaceResponse, chatThreadWorkspaceSchema);
+const eventWorkspace = { workspace: workspaceResponse.nullable().optional() };
+const threadEventResponse = discriminatedUnion("kind", [
+  chatThreadEventSchema.options[0].extend(eventWorkspace),
+  chatThreadEventSchema.options[1].extend(eventWorkspace),
+]);
+
 const chatThreadMetadataSchema = object({
   id: string(),
   title: string().nullable(),
@@ -380,7 +384,7 @@ const chatThreadMetadataSchema = object({
   archived: boolean(),
   hidden: boolean().optional(),
   muted: boolean(),
-  workspace: chatThreadWorkspaceSchema.nullable(),
+  workspace: storedWorkspace.nullable(),
   /** Wire-compat only for installed mobile clients; always null from current API. */
   computerUseHostId: uuid().nullable(),
   /** Wire-compat only for installed mobile clients; always true from current API. */
@@ -390,11 +394,17 @@ export type ComposerDraft = zInfer<typeof composerDraftSchema>;
 
 export { chatThreadWorkspaceSchema };
 
+const initialRemoteAccessOverrideSchema = object({
+  protocol: zEnum(["ssh", "vnc"]),
+  connectionId: uuid(),
+  enabled: boolean(),
+}).strict();
+
 const chatThreadCreateBodySchema = object({
   projectId: uuid().optional(),
   clientThreadId: uuid().optional(),
   eventId: chatThreadEventIdSchema.optional(),
-  workspace: chatThreadWorkspaceSchema.optional(),
+  workspace: deviceRequest(chatThreadWorkspaceSchema).optional(),
   initialRemoteAccessOverrides: array(initialRemoteAccessOverrideSchema)
     .superRefine((overrides, ctx) => {
       const seen = new Set<string>();
@@ -506,7 +516,7 @@ export const chatThreadsContract = c.router({
     }),
     responses: {
       200: object({
-        events: array(chatThreadEventSchema),
+        events: array(threadEventResponse),
         hasMore: boolean(),
       }),
       401: apiErrorSchema,
@@ -682,7 +692,7 @@ export const chatThreadByIdContract = c.router({
     body: object({
       suggestionPreset: suggestionPresetSchema.optional(),
       ...draftWriteFields,
-      draftUserMessage: userMessageInputDocumentSchema.nullable(),
+      draftUserMessage: draftWriteDocumentSchema.nullable(),
       draftAttachments: array(persistedAttachmentSchema).nullable().optional(),
     }).superRefine(requireUserMessageForDraftAttachments),
     responses: {
@@ -1047,7 +1057,9 @@ export const chatThreadMetadataContract = c.router({
     headers: authHeadersSchema,
     pathParams: chatThreadIdPathParamsSchema,
     responses: {
-      200: chatThreadMetadataSchema,
+      200: chatThreadMetadataSchema.extend({
+        workspace: workspaceResponse.nullable(),
+      }),
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
@@ -1077,91 +1089,6 @@ export const chatThreadModelSelectionContract = c.router({
       404: apiErrorSchema,
     },
     summary: "Update a chat thread model selection",
-  },
-});
-
-/** Read, set, or clear sparse per-thread connector account overrides. */
-export const chatThreadConnectorSelectionContract = c.router({
-  get: {
-    method: "GET",
-    path: "/api/chat-threads/:id/connector-selections",
-    headers: authHeadersSchema,
-    pathParams: chatThreadIdPathParamsSchema,
-    responses: {
-      200: object({
-        selections: array(connectorAccountSelectionSchema),
-        selectedConnections: array(connectorAccountConnectionSchema),
-      }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Get a chat thread's connector account selections",
-  },
-  update: {
-    method: "PUT",
-    path: "/api/chat-threads/:id/connector-selections",
-    headers: authHeadersSchema,
-    pathParams: chatThreadIdPathParamsSchema,
-    body: connectorAccountSelectionSchema,
-    responses: {
-      200: connectorAccountSelectionSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Update one chat thread connector account selection",
-  },
-  clear: {
-    method: "DELETE",
-    path: "/api/chat-threads/:id/connector-selections",
-    headers: authHeadersSchema,
-    pathParams: chatThreadIdPathParamsSchema,
-    body: connectorAccountTargetSchema,
-    responses: {
-      204: c.noBody(),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Clear one chat thread connector account selection",
-  },
-});
-
-/**
- * Update a chat thread's Computer Use host binding. Kept separate from
- * `chatThreadByIdContract.patch`, which intentionally remains draft-only.
- */
-export const chatThreadComputerUseHostContract = c.router({
-  update: {
-    method: "POST",
-    path: "/api/chat-threads/:id/computer-use-host",
-    headers: authHeadersSchema,
-    pathParams: chatThreadIdPathParamsSchema,
-    body: object({
-      computerUseHostId: uuid().nullable(),
-      cloudBrowserEnabled: boolean().optional(),
-      eventId: chatThreadEventIdSchema.optional(),
-    }).refine(
-      (body) => {
-        return !(body.cloudBrowserEnabled && body.computerUseHostId);
-      },
-      {
-        message: "Cloud browser and Computer Use cannot both be enabled",
-        path: ["cloudBrowserEnabled"],
-      },
-    ),
-    responses: {
-      204: c.noBody(),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Update a chat thread Computer Use host binding",
   },
 });
 
@@ -1205,7 +1132,7 @@ export const chatThreadWorkspaceContract = c.router({
     headers: authHeadersSchema,
     pathParams: chatThreadIdPathParamsSchema,
     body: object({
-      workspace: chatThreadWorkspaceSchema.nullable(),
+      workspace: deviceRequest(chatThreadWorkspaceSchema).nullable(),
       eventId: chatThreadEventIdSchema.optional(),
     }).strict(),
     responses: {
@@ -1373,50 +1300,8 @@ export const chatThreadEventsContract = c.router({
   },
 });
 
-export const chatThreadArtifactsContract = c.router({
-  list: {
-    method: "GET",
-    path: "/api/chat-threads/:threadId/artifacts",
-    headers: authHeadersSchema,
-    pathParams: chatThreadThreadIdPathParamsSchema,
-    query: object({}).optional(),
-    responses: {
-      200: object({
-        runs: array(chatThreadArtifactRunSchema),
-      }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "List a chat thread's uploaded files grouped by source run",
-  },
-});
-
-export type ChatThreadsContract = typeof chatThreadsContract;
-export type ChatThreadByIdContract = typeof chatThreadByIdContract;
-export type ChatThreadDraftContract = typeof chatThreadDraftContract;
-export type ChatThreadMarkReadContract = typeof chatThreadMarkReadContract;
-export type ChatThreadMarkUnreadContract = typeof chatThreadMarkUnreadContract;
-export type ChatThreadMarkAllReadContract =
-  typeof chatThreadMarkAllReadContract;
-export type ChatThreadPinContract = typeof chatThreadPinContract;
-export type ChatThreadPinOrderContract = typeof chatThreadPinOrderContract;
-export type ChatThreadUnpinContract = typeof chatThreadUnpinContract;
-export type ChatThreadRenameContract = typeof chatThreadRenameContract;
-export type ChatThreadMetadataContract = typeof chatThreadMetadataContract;
-export type ChatThreadModelSelectionContract =
-  typeof chatThreadModelSelectionContract;
-export type ChatThreadConnectorSelectionContract =
-  typeof chatThreadConnectorSelectionContract;
-export type ChatThreadComputerUseHostContract =
-  typeof chatThreadComputerUseHostContract;
-export type ChatThreadWorkspaceContract = typeof chatThreadWorkspaceContract;
 export type ChatThreadWorkspace = zInfer<typeof chatThreadWorkspaceSchema>;
 export type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing };
-export type ChatThreadEventsContract = typeof chatThreadEventsContract;
-export type ChatThreadArtifactsContract = typeof chatThreadArtifactsContract;
-export type ChatSearchContract = typeof chatSearchContract;
 export type ChatSearchResponse = zInfer<typeof chatSearchResponseSchema>;
 export type ChatSearchResult = zInfer<typeof chatSearchResultSchema>;
 export type ChatSearchMessage = zInfer<typeof chatSearchMessageSchema>;
@@ -1445,7 +1330,6 @@ export {
   chatThreadArtifactFileSchema,
   chatThreadArtifactGoogleDriveRecoverySchema,
   chatThreadArtifactGoogleDriveSyncSchema,
-  chatThreadArtifactRunSchema,
 };
 
 export type ChatThreadServiceTier = zInfer<typeof chatThreadServiceTierSchema>;
@@ -1460,24 +1344,6 @@ export type UserMessageInputDocument = zInfer<
 >;
 export type UserMessagePart = zInfer<typeof userMessagePartSchema>;
 export type UserMessageDocument = zInfer<typeof userMessageDocumentSchema>;
-export type PresentationGenerationTemplateRequest = zInfer<
-  typeof presentationGenerationTemplateRequestSchema
->;
-export type AvatarGenerationOptions = zInfer<
-  typeof avatarGenerationOptionsSchema
->;
-export type VideoGenerationTemplateRequest = zInfer<
-  typeof videoGenerationTemplateRequestSchema
->;
-export type IllustrationGenerationTemplateRequest = zInfer<
-  typeof illustrationGenerationTemplateRequestSchema
->;
-export type WorkflowGenerationTemplateRequest = zInfer<
-  typeof workflowGenerationTemplateRequestSchema
->;
-export type WebsiteGenerationTemplateRequest = zInfer<
-  typeof websiteGenerationTemplateRequestSchema
->;
 
 export type ChatThreadSnapshotProjection = zInfer<
   typeof chatThreadSnapshotProjectionSchema
@@ -1515,34 +1381,11 @@ export function chatEventResponse(event: ChatEvent): ChatEvent {
   return chatEventSchema.parse(event);
 }
 
-export type ChatInputEvent = Extract<
-  ChatEvent,
-  {
-    eventType:
-      "input.prompt" | "input.automation" | "input.budget" | "input.rejected";
-  }
->;
-export type ChatUserMessageEvent = Extract<
-  ChatEvent,
-  { eventType: "input.prompt" | "input.budget" | "input.rejected" }
->;
-export type ChatAutomationEvent = Extract<
-  ChatEvent,
-  { eventType: "input.automation" }
->;
-export type ChatPromptEvent = Extract<ChatEvent, { eventType: "input.prompt" }>;
-export type ChatUsageEvent = Extract<
-  ChatEvent,
-  { eventType: "usage.recorded" }
->;
 export type ChatEventUsagePayload = zInfer<typeof chatEventUsagePayloadSchema>;
 export type PersistedAttachment = zInfer<typeof persistedAttachmentSchema>;
-export type AttachFile = zInfer<typeof attachFileSchema>;
-export type AssetRef = zInfer<typeof assetRefSchema>;
 export type ResolvedAttachFile = zInfer<typeof resolvedAttachFileSchema>;
 export type ChatThreadArtifactFile = zInfer<
   typeof chatThreadArtifactFileSchema
 >;
 export type { ChatThreadArtifactGoogleDriveSync } from "./artifact-google-drive-sync";
 export type { ChatThreadArtifactGoogleDriveRecovery } from "./artifact-google-drive-sync";
-export type ChatThreadArtifactRun = zInfer<typeof chatThreadArtifactRunSchema>;

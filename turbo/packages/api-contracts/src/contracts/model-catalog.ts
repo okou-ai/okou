@@ -9,13 +9,7 @@ import {
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { PI_ROUTE_CLASSES } from "../validators/model-catalog";
-export {
-  isPiRouteClass,
-  type PiRouteClass,
-  PI_ROUTE_CLASSES,
-} from "../validators/model-catalog";
-
+const PI_ROUTE_CLASSES = ["gpt-codex"] as const;
 const c = initContract();
 
 const modelCatalogModelSchema = object({
@@ -86,5 +80,3 @@ export const modelCatalogContract = c.router({
     summary: "Read the global run model catalog and its routes",
   },
 });
-
-export type ModelCatalogContract = typeof modelCatalogContract;

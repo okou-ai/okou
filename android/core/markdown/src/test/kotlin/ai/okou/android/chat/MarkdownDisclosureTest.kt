@@ -1,0 +1,361 @@
+package ai.okou.android.chat
+
+import org.commonmark.node.Code
+import org.commonmark.node.Heading
+import org.commonmark.node.HtmlBlock
+import org.commonmark.node.Link
+import org.commonmark.node.Paragraph
+import org.commonmark.node.StrongEmphasis
+import org.commonmark.node.Text
+import org.commonmark.node.ThematicBreak
+import org.junit.Assert.*
+import org.junit.Test
+
+class MarkdownDisclosureTest {
+    @Test
+    fun rawHtmlExamplesKeepTheirOwnDisclosureTagsLiteral() {
+        val sample = "<details><summary>Example</summary>Code</details>"
+        val next = "<details><summary>Next</summary>Ready</details>"
+        val div = "<div>\n$sample\n</div>"
+        val span = "<span>\n![Example](image.png)\n~~~\n$sample\n~~~"
+        for (example in listOf(div, span)) {
+            val outside = parseHistoryMarkdownDocument("$example\n\n$next")
+            assertEquals(example, (outside.firstChild as HtmlBlock).literal)
+            assertTrue(outside.markdownImages().none())
+            assertEquals("Next", (outside.firstChild.next as MarkdownSummary).label.literal)
+        }
+
+        for (example in listOf("<pre>\n</details>\n</pre>", "<!--\n</details>\n-->")) {
+            val source = "<details><summary>Check</summary>\n$example\n</details>\n$next"
+            val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
+            assertEquals(1, summary.disclosure.bodySize)
+            assertEquals(example, (summary.next as HtmlBlock).literal)
+            assertEquals("Next", (summary.next.next as MarkdownSummary).label.literal)
+        }
+    }
+
+    @Test
+    fun fencedClosersStayInCodeAndTheFollowingParagraphKeepsItsSourceLocation() {
+        val source =
+            "Before\n<details open>\n<summary>校验信息</summary>\n" +
+                "```html\n</details>\n```\n</details>\nAfter"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        val summary = document.markdownBlockAt("1") as MarkdownSummary
+        assertEquals("校验信息", summary.label.literal)
+        assertEquals(MarkdownDisclosure(initiallyOpen = true, bodySize = 1), summary.disclosure)
+        assertEquals("</details>\n", conversationMarkdownCode(source, "2")?.text)
+        val after = checkNotNull(document.markdownBlockAt("3"))
+        assertEquals("After", (after.firstChild as Text).literal)
+        assertEquals(source.indexOf("After"), after.sourceSpans.single().inputIndex)
+    }
+
+    @Test
+    fun aCompactSectionKeepsInlineCodeEmphasisAndFootnotes() {
+        val source =
+            "<details><summary>A &amp; B</summary>**校验值** `value`[^a]</details>\nNext\n" +
+                "<summary>Unpaired</summary>[^b]</details>\n\n[^a]: Notes\n[^b]: Other"
+        val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
+        assertEquals("A & B", summary.label.literal)
+        assertFalse(summary.disclosure.initiallyOpen)
+        assertTrue(summary.next.firstChild is StrongEmphasis)
+        assertEquals("value", (summary.next.lastChild.previous as Code).literal)
+        assertTrue(summary.next.lastChild is MarkdownFootnoteReference)
+        assertEquals("Next", (summary.next.next.firstChild as Text).literal)
+        assertEquals(listOf("a"), summary.parent.footnoteReferences().map { it.label }.toList())
+    }
+
+    @Test
+    fun compactMarkdownKeepsComparisonsAndClosingTagsInsideCode() {
+        val source = "<details><summary>Check</summary>3 < 5 and `</details>`</details>\n**After**"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        val summary = document.firstChild as MarkdownSummary
+        val body = summary.next
+        assertEquals("3 < 5 and ", (body.firstChild as Text).literal)
+        assertEquals("</details>", (body.lastChild as Code).literal)
+        assertTrue(body.next.firstChild is StrongEmphasis)
+        val offset = source.indexOf("After")
+        assertEquals("2", document.workspaceSearchReadingBlock(offset until offset + 5)?.first)
+    }
+
+    @Test
+    fun aLinkStartingBesideTheSummaryKeepsItsContinuationAndSearchOffsets() {
+        val source =
+            "<details><summary>APK</summary>[Build\r\nready](https://example.com/app)</details>\r\nAfter"
+        val document = parseSearchMarkdown(source)
+        val summary = document.firstChild as MarkdownSummary
+        assertEquals(1, summary.disclosure.bodySize)
+        assertEquals("https://example.com/app", (summary.next.firstChild as Link).destination)
+        val offset = source.indexOf("ready")
+        val range = offset until offset + 5
+        assertEquals("1", document.workspaceSearchReadingBlock(range)?.first)
+        val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(range))
+        assertEquals("Build ready", excerpt.text)
+        assertEquals(listOf(6..10), excerpt.ranges)
+        assertEquals("After", (summary.next.next.firstChild as Text).literal)
+    }
+
+    @Test
+    fun aMultilineCodeSpanStartingBesideTheSummaryKeepsItsLiteralCloser() {
+        val source = "<details><summary>APK</summary>`Build\nready</details>`\n</details>\nAfter"
+        val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
+        assertEquals(1, summary.disclosure.bodySize)
+        assertEquals("Build ready</details>", (summary.next.firstChild as Code).literal)
+        assertEquals("After", (summary.next.next.firstChild as Text).literal)
+    }
+
+    @Test
+    fun aRejectedSummaryLineCannotCreateImagesOrFootnoteReferences() {
+        val start = "<details><summary>Example</summary>![Image](sample.png)[^a]"
+        val unfinishedFence = "<details><summary>Code</summary>```html"
+        for (example in listOf(start, "$start</details>Extra", "$unfinishedFence\n$start")) {
+            val source = "$example\nLater\n\n[^a]: Example note"
+            val document = parseHistoryMarkdownDocument(source)
+            assertTrue(example, document.markdownImages().none())
+            assertTrue(example, document.footnoteReferences().none())
+            val lines =
+                generateSequence(document.firstChild) { it.next }.filterIsInstance<HtmlBlock>()
+            assertEquals(example, lines.joinToString("\n") { it.literal })
+            assertEquals("Later", (document.lastChild.firstChild as Text).literal)
+        }
+    }
+
+    @Test
+    fun aTagInRejectedMultilineCodeCannotChangeTheNextSectionsPairing() {
+        val example = "<details><summary>Example</summary>`one <details>\ntwo` </details> Extra"
+        val section = "<details><summary>Next</summary>![Image](sample.png)[^a]</details>"
+        val document = parseHistoryMarkdownDocument("$example\n$section\n\n[^a]: Note")
+        val summary = document.markdownBlockAt("2") as MarkdownSummary
+        assertEquals("Next", summary.label.literal)
+        assertEquals(1, summary.disclosure.bodySize)
+        assertEquals("sample.png", document.markdownImages().single().destination)
+        assertEquals("a", document.footnoteReferences().single().label)
+    }
+
+    @Test
+    fun aBodyStartingOnTheSummaryLineKeepsItsSourceAndFollowingBlocks() {
+        val source =
+            "<details><summary>Build</summary>**First**[^a]\n\nSecond\n</details>\n" +
+                "**After**\n\n[^a]: Note"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        val summary = document.firstChild as MarkdownSummary
+        assertEquals(MarkdownDisclosure(initiallyOpen = false, bodySize = 2), summary.disclosure)
+        assertTrue(summary.next.firstChild is StrongEmphasis)
+        assertEquals("a", document.footnoteReferences().single().label)
+        for ((index, word) in listOf("Build", "First", "Second", "After").withIndex()) {
+            val offset = source.indexOf(word)
+            val hit = document.workspaceSearchReadingBlock(offset until offset + word.length)
+            assertEquals(word, index.toString(), hit?.first)
+        }
+    }
+
+    @Test
+    fun aCloserOnTheLastBodyLineKeepsTheFollowingParagraphOutside() {
+        val source =
+            "<details>\r\n<summary>Build</summary>\r\nFirst\r\n  **Last**[^a]</details>  \r\n" +
+                "**After**\r\n\r\n[^a]: Note"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        val summary = document.firstChild as MarkdownSummary
+        assertEquals(1, summary.disclosure.bodySize)
+        val body = summary.next
+        assertTrue(body.lastChild is MarkdownFootnoteReference)
+        assertTrue(body.next.firstChild is StrongEmphasis)
+        val last = body.sourceSpans.last()
+        assertEquals(source.indexOf("</details>"), last.inputIndex + last.length)
+        for ((index, word) in listOf("Build", "Last", "After").withIndex()) {
+            val offset = source.indexOf(word)
+            val hit = document.workspaceSearchReadingBlock(offset until offset + word.length)
+            assertEquals(word, index.toString(), hit?.first)
+        }
+    }
+
+    @Test
+    fun indentedCodeAfterAnInlineCloserStaysLiteralAndKeepsItsLineEndings() {
+        val section =
+            "<details><summary>Build</summary>## Done ##</details>\n" +
+                "<details><summary>Notes</summary>\r\nDone</details>\r\n"
+        val source = section + "    **Example**\r\n    ![Image](sample.png)\nAfter"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        assertEquals(1, (document.firstChild as MarkdownSummary).disclosure.bodySize)
+        assertEquals(
+            "**Example**\r\n![Image](sample.png)\n",
+            conversationMarkdownCode(source, "4")?.text,
+        )
+        val offset = source.indexOf("After")
+        assertEquals("5", document.workspaceSearchReadingBlock(offset until offset + 5)?.first)
+        assertEquals(5, document.lastChild.sourceSpans.single().lineIndex)
+    }
+
+    @Test
+    fun linkDefinitionsBesideTheCloserResolveInsideAndOutsideTheSection() {
+        val url = "https://example.com/build"
+        val start = "<details><summary>Build</summary>\n[Inside][apk]"
+        for (middle in
+            listOf(
+                "</details>\n[apk]: $url",
+                "\n\n[apk]: $url\n</details>",
+                "\n\n[apk]: $url</details>",
+                "\n\n[apk]:\n  $url</DETAILS>  ",
+            )) {
+            val source = "$start$middle\n\n[Outside][apk]"
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            for (block in listOf(document.firstChild.next, document.lastChild)) {
+                assertEquals(source, url, (block.firstChild as Link).destination)
+            }
+            assertTrue(source, document.firstChild is MarkdownSummary)
+        }
+    }
+
+    @Test
+    fun aDividerOrHeadingAfterTheCloserStaysOutsideTheSection() {
+        val section = "<details><summary>Build</summary>\n**Done**</details>\n"
+        for (suffix in listOf("---\nAfter", "After\n---", "After\n===")) {
+            val source = section + suffix
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            val summary = document.firstChild as MarkdownSummary
+            assertEquals(1, summary.disclosure.bodySize)
+            val body = summary.next
+            assertTrue(body is Paragraph)
+            assertTrue(body.lastChild is StrongEmphasis)
+            val divider = suffix.startsWith("---")
+            if (divider) assertTrue(body.next is ThematicBreak)
+            val after = document.lastChild
+            if (!divider) assertTrue(after is Heading)
+            assertEquals("After", (after.firstChild as Text).literal)
+            val offset = source.indexOf("After")
+            val hit = document.workspaceSearchReadingBlock(offset until offset + 5)
+            assertEquals(if (divider) "3" else "2", hit?.first)
+        }
+    }
+
+    @Test
+    fun aCompletedSectionStaysFoldableWhileADividerStreamsIn() {
+        val section = "<details><summary>Build</summary>\nDone</details>\n"
+        for (marker in listOf("-", "--", "---", "  ===")) {
+            val source = section + marker
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            val summary = document.firstChild as MarkdownSummary
+            assertEquals(1, summary.disclosure.bodySize)
+            val outside = summary.next.next
+            val standalone = parseHistoryMarkdownDocument(marker).firstChild
+            assertEquals(standalone.javaClass, outside.javaClass)
+            assertEquals(section.length, outside.sourceSpans.single().inputIndex)
+            if (outside.firstChild is Text) {
+                val offset = source.indexOf(marker.trim(), section.length)
+                assertEquals(offset, outside.firstChild.sourceSpans.single().inputIndex)
+            }
+        }
+    }
+
+    @Test
+    fun headingsAndDividersKeepTheirMarkdownAtTheEndOfTheBody() {
+        for (body in listOf("## Done", "## Done ##", "Done\n---", "Done\n===", "***", "---")) {
+            val source = "<details><summary>Build</summary>\n$body</details>\nAfter"
+            val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
+            assertEquals(1, summary.disclosure.bodySize)
+            if (body == "***" || body == "---") {
+                assertTrue(source, summary.next is ThematicBreak)
+            } else {
+                val heading = summary.next as Heading
+                assertEquals(source, if (body.endsWith("===")) 1 else 2, heading.level)
+                assertEquals("Done", (heading.lastChild as Text).literal)
+            }
+            assertEquals("After", (summary.next.next.firstChild as Text).literal)
+        }
+    }
+
+    @Test
+    fun nestedExamplesStayLiteralAndTheNextTopLevelSectionStillFolds() {
+        val outer = "<details><summary>Outer</summary>"
+        val inner = "<details><summary>One</summary>Example[^a]</details>"
+        val starts =
+            listOf(
+                "<details>\n<summary>Outer</summary>\n$inner",
+                "$outer$inner",
+                "$outer\n<details><summary>One</summary>Example[^a]\n\nBody\n</details>",
+                "$outer\n<details class=\"example\">\n<summary>One</summary>\n\nBody\n</details>",
+                "$outer\n- <details><summary>One</summary>Example[^a]\n</details>",
+                "$outer\n> $inner",
+                "$outer\n1. Item <details><summary>One</summary>Body</details>",
+                "$outer\nItem | Value\n--- | ---\nOne | <details>Body</details>",
+                "${outer}Example \\</details>\n$inner",
+            )
+        for (start in starts) {
+            val source =
+                "$start\n<details>\n<summary>Two</summary>\nVisible\n</details>\n</details>\n" +
+                    "<details open>\n<summary>Next</summary>\nActual[^b]\n\n" +
+                    "[^b]: Real note\n\n</details>\nAfter\n\n[^a]: Example note"
+            val document = parseHistoryMarkdownDocument(source)
+            val summaries =
+                generateSequence(document.firstChild) { it.next }
+                    .filterIsInstance<MarkdownSummary>()
+            assertEquals(source, listOf("Next"), summaries.map { it.label.literal }.toList())
+            val summary = summaries.single()
+            assertEquals(MarkdownDisclosure(initiallyOpen = true, bodySize = 1), summary.disclosure)
+            assertEquals("After", (summary.next.next.firstChild as Text).literal)
+            val note = document.footnoteReferences().single()
+            assertEquals("b", note.label)
+            assertEquals(1, note.number)
+        }
+    }
+
+    @Test
+    fun aCloserWithinAListCannotHideTheNextLineOrBlockTheNextSection() {
+        val source =
+            "<details><summary>Outer</summary>\n- Item</details>\nAfter\n" +
+                "<details><summary>Next</summary>Visible</details>"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        assertTrue(document.firstChild is HtmlBlock)
+        assertEquals("Next", (document.firstChild.next.next as MarkdownSummary).label.literal)
+        val offset = source.indexOf("After")
+        assertEquals("1/0/0", document.workspaceSearchReadingBlock(offset until offset + 5)?.first)
+    }
+
+    @Test
+    fun anInvalidLabelCannotConsumeTheFollowingSection() {
+        val example = "<details><summary></summary>Example</details>"
+        val source = "$example\n<details><summary>Next</summary>Visible</details>"
+        val document = parseHistoryMarkdownDocument(source)
+        assertEquals(example, (document.firstChild as HtmlBlock).literal)
+        assertEquals("Next", (document.firstChild.next as MarkdownSummary).label.literal)
+    }
+
+    @Test
+    fun anEmptySectionDoesNotShiftTheFollowingSearchTarget() {
+        for (body in listOf("", "  ", "\n\n")) {
+            val source = "<details><summary>Empty</summary>$body</details>\nAfter"
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            assertEquals(0, (document.firstChild as MarkdownSummary).disclosure.bodySize)
+            val offset = source.indexOf("After")
+            assertEquals(
+                source,
+                "1",
+                document.workspaceSearchReadingBlock(offset until offset + 5)?.first,
+            )
+        }
+    }
+
+    @Test
+    fun incompleteOrAmbiguousSectionsDoNotHideText() {
+        val start = "<details>\n<summary>Check</summary>\n"
+        for (source in
+            listOf(
+                start + "First\n\nLast\n</det",
+                "<details>\nNo label\n</details>",
+                start + start + "Nested\n</details>\n</details>",
+                start + "<summary>Extra</summary>\nLast\n</details>",
+                start + "Example <details><summary>Inner</summary>Text</details>\n</details>",
+                start + "## Example <details><summary>Inner</summary>Text</details>\n</details>",
+                "<details><summary>Check</summary>Example \\</details>",
+                "<details><summary>Check</summary>Example <!DOCTYPE html</details>",
+                "<details><summary>Check</summary><summary>Extra</summary>Last</details>",
+                "<details><summary>Check</summary>One</details>Two</details>",
+            )) {
+            val document = parseHistoryMarkdownDocument(source)
+            assertTrue(source, document.firstChild is HtmlBlock)
+            assertFalse(
+                source,
+                generateSequence(document.firstChild) { it.next }.any { it is MarkdownSummary },
+            )
+        }
+    }
+}

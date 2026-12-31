@@ -14,8 +14,19 @@ import { clerk$ } from "../auth.ts";
 import { updatePage$ } from "../react-router.ts";
 
 export const showConnectorRecovery$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    set(updatePage$, createElement(ConnectorRecoveryPage, {}), "standalone");
+  async (
+    { set },
+    context: {
+      readonly threadId?: string | null;
+      readonly connectorSlug?: string | null;
+    },
+    signal: AbortSignal,
+  ) => {
+    set(
+      updatePage$,
+      createElement(ConnectorRecoveryPage, context),
+      "standalone",
+    );
     await set(hideAppSkeleton$, signal);
   },
 );
@@ -63,7 +74,13 @@ async function readConfirmationAccount(
 }
 
 export const setupConnectorAuthorizationPage$ = command(
-  async ({ get, set }, attemptId: string, signal: AbortSignal) => {
+  async (
+    { get, set },
+    actionId: string,
+    attemptId: string,
+    threadId: string | null,
+    signal: AbortSignal,
+  ) => {
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     const result = await accept(
@@ -78,7 +95,7 @@ export const setupConnectorAuthorizationPage$ = command(
     const pending =
       result.status === 200 ? result.body.pendingAuthorization : undefined;
     if (!pending || !clerk.user || !clerk.organization) {
-      await set(showConnectorRecovery$, signal);
+      await set(showConnectorRecovery$, { threadId }, signal);
       return;
     }
     const account = await readConfirmationAccount(
@@ -88,13 +105,25 @@ export const setupConnectorAuthorizationPage$ = command(
     );
     signal.throwIfAborted();
     if (!account) {
-      await set(showConnectorRecovery$, signal);
+      await set(
+        showConnectorRecovery$,
+        {
+          threadId,
+          connectorSlug:
+            pending.target.kind === "builtin"
+              ? pending.target.connectorSlug
+              : null,
+        },
+        signal,
+      );
       return;
     }
     set(
       updatePage$,
       createElement(ConnectorAuthorizationPage, {
+        actionId,
         attemptId,
+        threadId,
         pending,
         ...account,
         workspace: clerk.organization.name,

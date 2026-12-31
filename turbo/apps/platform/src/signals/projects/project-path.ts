@@ -19,17 +19,12 @@ export const projectHomes$ = computed(async (get) => {
   return parseHomes(get(storage.get$));
 });
 export const rememberProjectHome$ = command(
-  async (
-    { get, set },
-    connectionId: string,
-    home: string,
-    signal: AbortSignal,
-  ) => {
+  async ({ get, set }, deviceId: string, home: string, signal: AbortSignal) => {
     const storage = await get(homesStorage$);
     signal.throwIfAborted();
     const previous = parseHomes(set(storage.readFresh$));
-    if (previous[connectionId] !== home) {
-      set(storage.set$, JSON.stringify({ ...previous, [connectionId]: home }));
+    if (previous[deviceId] !== home) {
+      set(storage.set$, JSON.stringify({ ...previous, [deviceId]: home }));
     }
   },
 );

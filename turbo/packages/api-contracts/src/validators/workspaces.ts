@@ -12,7 +12,6 @@ import {
 import { chatThreadWorkspacePathSchema } from "./chat-threads";
 
 export const workspaceSkillScopeSchema = zEnum(["workspace", "personal"]);
-export type WorkspaceSkillScope = zInfer<typeof workspaceSkillScopeSchema>;
 
 export const workspaceSkillSchema = object({
   name: string().trim().min(1).max(120),
@@ -27,7 +26,7 @@ export const workspaceNameSchema = string().trim().min(1).max(200);
 
 export const workspaceSummarySchema = object({
   id: uuid(),
-  connectionId: uuid(),
+  deviceId: uuid(),
   path: chatThreadWorkspacePathSchema,
   name: workspaceNameSchema,
   skillsRevision: number().int().nonnegative(),
@@ -38,17 +37,11 @@ export const workspaceSummarySchema = object({
 export type WorkspaceSummary = zInfer<typeof workspaceSummarySchema>;
 
 export const workspaceFileEntryKindSchema = zEnum(["file", "directory"]);
-export type WorkspaceFileEntryKind = zInfer<
-  typeof workspaceFileEntryKindSchema
->;
 
 export const workspaceFileSearchItemSchema = object({
   path: string().min(1).max(4096),
   kind: workspaceFileEntryKindSchema,
 }).strict();
-export type WorkspaceFileSearchItem = zInfer<
-  typeof workspaceFileSearchItemSchema
->;
 
 export const workspaceFileSearchResponseSchema = object({
   items: array(workspaceFileSearchItemSchema),

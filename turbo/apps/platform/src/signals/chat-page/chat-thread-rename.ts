@@ -14,7 +14,7 @@ import {
 } from "../okou-page/sidebar-state.ts";
 import { renameChatThread$ } from "./chat-event.ts";
 
-export interface RenameChatThreadDialogRequest {
+interface RenameChatThreadDialogRequest {
   readonly threadId: string;
   readonly title?: string | null;
 }

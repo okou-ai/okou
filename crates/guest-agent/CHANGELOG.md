@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.147.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.147.1...guest-agent-v0.147.2) (2026-12-31)
+
+## [0.147.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.147.0...guest-agent-v0.147.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **okou-node:** preserve sandbox shutdown during tunnel handshakes ([#61662](https://github.com/okou-ai/okou/issues/61662)) ([4f47b46](https://github.com/okou-ai/okou/commit/4f47b464685ae418504137d1231018704e238f40))
+
 ## [0.147.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.12...guest-agent-v0.147.0) (2026-12-31)
 
 

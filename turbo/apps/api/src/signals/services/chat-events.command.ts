@@ -217,8 +217,6 @@ interface NormalSendBody {
   };
   readonly userMessage: UserMessageDocument;
   readonly hasTextContent: boolean;
-  readonly computerUseHostId?: string | null;
-  readonly cloudBrowserEnabled?: boolean;
   readonly clientEventId?: string;
   readonly revokesEventId?: string;
 }
@@ -2611,14 +2609,14 @@ const publishPreparedNormalSend$ = command(
     const { createdAt, syncThroughSeqId, enqueueCommit, publishedLease } =
       committed;
     const destination = args.firstInputDestination;
-    if (destination?.kind === "new_project" && destination.connectionId) {
+    if (destination?.kind === "new_project" && destination.deviceId) {
       requestIO().hint(
         set(
           notifyComputerUseHostWorkspacesChanged$,
           {
             orgId: args.orgId,
             userId: args.userId,
-            connectionId: destination.connectionId,
+            deviceId: destination.deviceId,
           },
           signal,
         ),

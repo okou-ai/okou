@@ -29,8 +29,6 @@ import { artifactGoogleDriveContract as OriginalArtifactGoogleDriveContract } fr
 import { artifactGoogleDriveContract } from "./artifact-google-drive";
 import { artifactLibraryPreviewsContract as OriginalArtifactLibraryPreviewsContract } from "../contracts/artifact-library-previews";
 import { artifactLibraryPreviewsContract } from "./artifact-library-previews";
-import { artifactMentionCandidatesContract as OriginalArtifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
-import { artifactMentionCandidatesContract } from "./artifact-mention-candidates";
 import { artifactOgContract as OriginalArtifactOgContract } from "../contracts/artifact-og";
 import { artifactOgContract } from "./artifact-og";
 import { artifactReferencesContract as OriginalArtifactReferencesContract } from "../contracts/artifact-references";
@@ -107,8 +105,6 @@ import { chatInputStatusContract as OriginalChatInputStatusContract } from "../c
 import { chatInputStatusContract } from "./chat-input-status";
 import { chatRelationsContract as OriginalChatRelationsContract } from "../contracts/chat-relations";
 import { chatRelationsContract } from "./chat-relations";
-import { chatRemoteAccessContract as OriginalChatRemoteAccessContract } from "../contracts/chat-remote-access";
-import { chatRemoteAccessContract } from "./chat-remote-access";
 import { chatResponseFeedbackContract as OriginalChatResponseFeedbackContract } from "../contracts/chat-response-feedback";
 import { chatResponseFeedbackContract } from "./chat-response-feedback";
 import { chatThreadActivitySummaryContract as OriginalChatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
@@ -120,10 +116,7 @@ import { chatThreadPdfFilenameContract } from "./chat-thread-pdf-filename";
 import {
   chatSearchContract as OriginalChatSearchContract,
   chatThreadArchiveContract as OriginalChatThreadArchiveContract,
-  chatThreadArtifactsContract as OriginalChatThreadArtifactsContract,
   chatThreadByIdContract as OriginalChatThreadByIdContract,
-  chatThreadComputerUseHostContract as OriginalChatThreadComputerUseHostContract,
-  chatThreadConnectorSelectionContract as OriginalChatThreadConnectorSelectionContract,
   chatThreadDraftContract as OriginalChatThreadDraftContract,
   chatThreadEstimatesContract as OriginalChatThreadEstimatesContract,
   chatThreadEventsContract as OriginalChatThreadEventsContract,
@@ -144,10 +137,7 @@ import {
 import {
   chatSearchContract,
   chatThreadArchiveContract,
-  chatThreadArtifactsContract,
   chatThreadByIdContract,
-  chatThreadComputerUseHostContract,
-  chatThreadConnectorSelectionContract,
   chatThreadDraftContract,
   chatThreadEstimatesContract,
   chatThreadEventsContract,
@@ -366,6 +356,8 @@ import { githubOauthContract as OriginalGithubOauthContract } from "../contracts
 import { githubOauthContract } from "./github-oauth";
 import { googleDrivePickerContract as OriginalGoogleDrivePickerContract } from "../contracts/google-drive-picker";
 import { googleDrivePickerContract } from "./google-drive-picker";
+import { grokDeviceAuthContract as OriginalGrokDeviceAuthContract } from "../contracts/grok-device-auth";
+import { grokDeviceAuthContract } from "./grok-device-auth";
 import { healthContract as OriginalHealthContract } from "../contracts/health";
 import { healthContract } from "./health";
 import { hostContract as OriginalHostContract } from "../contracts/host";
@@ -492,8 +484,6 @@ import {
   integrationsTelegramUploadCompleteContract,
   integrationsTelegramUploadInitContract,
 } from "./integrations";
-import { iosLiveActivitiesContract as OriginalIosLiveActivitiesContract } from "../contracts/ios-live-activities";
-import { iosLiveActivitiesContract } from "./ios-live-activities";
 import { iosNotificationsContract as OriginalIosNotificationsContract } from "../contracts/ios-notifications";
 import { iosNotificationsContract } from "./ios-notifications";
 import { iosPushRegistrationsContract as OriginalIosPushRegistrationsContract } from "../contracts/ios-push-registrations";
@@ -697,14 +687,6 @@ import { userPreferencesContract as OriginalUserPreferencesContract } from "../c
 import { userPreferencesContract } from "./user-preferences";
 import { userTemplatesContract as OriginalUserTemplatesContract } from "../contracts/user-templates";
 import { userTemplatesContract } from "./user-templates";
-import { vncConnectionsContract as OriginalVncConnectionsContract } from "../contracts/vnc-connections";
-import { vncConnectionsContract } from "./vnc-connections";
-import { voiceIoPolishSegmentsContract as OriginalVoiceIoPolishSegmentsContract } from "../contracts/voice-io-polish";
-import { voiceIoPolishSegmentsContract } from "./voice-io-polish";
-import { voiceIoQuotaContract as OriginalVoiceIoQuotaContract } from "../contracts/voice-io-quota";
-import { voiceIoQuotaContract } from "./voice-io-quota";
-import { voiceIoTranscribeContract as OriginalVoiceIoTranscribeContract } from "../contracts/voice-io-transcribe";
-import { voiceIoTranscribeContract } from "./voice-io-transcribe";
 import {
   walletCallbackContract as OriginalWalletCallbackContract,
   walletContract as OriginalWalletContract,
@@ -798,10 +780,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [artifactFavoritesContract, OriginalArtifactFavoritesContract],
   [artifactGoogleDriveContract, OriginalArtifactGoogleDriveContract],
   [artifactLibraryPreviewsContract, OriginalArtifactLibraryPreviewsContract],
-  [
-    artifactMentionCandidatesContract,
-    OriginalArtifactMentionCandidatesContract,
-  ],
   [artifactOgContract, OriginalArtifactOgContract],
   [artifactReferencesContract, OriginalArtifactReferencesContract],
   [artifactSyncContract, OriginalArtifactSyncContract],
@@ -851,7 +829,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [chatEventsContract, OriginalChatEventsContract],
   [chatInputStatusContract, OriginalChatInputStatusContract],
   [chatRelationsContract, OriginalChatRelationsContract],
-  [chatRemoteAccessContract, OriginalChatRemoteAccessContract],
   [chatResponseFeedbackContract, OriginalChatResponseFeedbackContract],
   [
     chatThreadActivitySummaryContract,
@@ -861,16 +838,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [chatThreadPdfFilenameContract, OriginalChatThreadPdfFilenameContract],
   [chatSearchContract, OriginalChatSearchContract],
   [chatThreadArchiveContract, OriginalChatThreadArchiveContract],
-  [chatThreadArtifactsContract, OriginalChatThreadArtifactsContract],
   [chatThreadByIdContract, OriginalChatThreadByIdContract],
-  [
-    chatThreadComputerUseHostContract,
-    OriginalChatThreadComputerUseHostContract,
-  ],
-  [
-    chatThreadConnectorSelectionContract,
-    OriginalChatThreadConnectorSelectionContract,
-  ],
   [chatThreadDraftContract, OriginalChatThreadDraftContract],
   [chatThreadEstimatesContract, OriginalChatThreadEstimatesContract],
   [chatThreadEventsContract, OriginalChatThreadEventsContract],
@@ -1044,6 +1012,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [githubAppSetupCallbackContract, OriginalGithubAppSetupCallbackContract],
   [githubOauthContract, OriginalGithubOauthContract],
   [googleDrivePickerContract, OriginalGoogleDrivePickerContract],
+  [grokDeviceAuthContract, OriginalGrokDeviceAuthContract],
   [healthContract, OriginalHealthContract],
   [hostContract, OriginalHostContract],
   [imageIoGenerateContract, OriginalImageIoGenerateContract],
@@ -1193,7 +1162,6 @@ export const clientDescriptorContracts: readonly (readonly [
     integrationsTelegramUploadInitContract,
     OriginalIntegrationsTelegramUploadInitContract,
   ],
-  [iosLiveActivitiesContract, OriginalIosLiveActivitiesContract],
   [iosNotificationsContract, OriginalIosNotificationsContract],
   [iosPushRegistrationsContract, OriginalIosPushRegistrationsContract],
   [linkApprovalWorkflowContract, OriginalLinkApprovalWorkflowContract],
@@ -1302,10 +1270,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [userModelPreferenceContract, OriginalUserModelPreferenceContract],
   [userPreferencesContract, OriginalUserPreferencesContract],
   [userTemplatesContract, OriginalUserTemplatesContract],
-  [vncConnectionsContract, OriginalVncConnectionsContract],
-  [voiceIoPolishSegmentsContract, OriginalVoiceIoPolishSegmentsContract],
-  [voiceIoQuotaContract, OriginalVoiceIoQuotaContract],
-  [voiceIoTranscribeContract, OriginalVoiceIoTranscribeContract],
   [walletCallbackContract, OriginalWalletCallbackContract],
   [walletContract, OriginalWalletContract],
   [walletUserContract, OriginalWalletUserContract],

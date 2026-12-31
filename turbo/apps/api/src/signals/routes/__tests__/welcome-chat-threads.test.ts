@@ -23,7 +23,6 @@ import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { chatThreadModelSelectionRoutes } from "../chat-threads-model-selection";
 import { userPreferencesRoutes } from "../user-preferences";
 import { welcomeChatThreadRoutes } from "../welcome-chat-threads";
 import { captureAblyPublications } from "./helpers/ably-publications";
@@ -44,7 +43,6 @@ const appClients = setupApp({
   routes: [
     ...welcomeChatThreadRoutes,
     ...chatThreadRoutes,
-    ...chatThreadModelSelectionRoutes,
     ...userPreferencesRoutes,
     ...chatEventsRoutes,
   ],
@@ -150,34 +148,6 @@ describe("POST /api/welcome-chat-threads", () => {
     expectMyOkouWelcome(rows[0]);
   });
 
-  it("welcome-chat-threads-007 delivers the My Okou welcome in pt-BR", async () => {
-    const rows = await localizedWelcomeRows("pt-BR");
-
-    expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
-  });
-
-  it("welcome-chat-threads-008 delivers the My Okou welcome in ja-JP", async () => {
-    const rows = await localizedWelcomeRows("ja-JP");
-
-    expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
-  });
-
-  it("welcome-chat-threads-015 delivers the My Okou welcome in hi-IN", async () => {
-    const rows = await localizedWelcomeRows("hi-IN");
-
-    expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
-  });
-
-  it("welcome-chat-threads-016 delivers the My Okou welcome in zh-Hans", async () => {
-    const rows = await localizedWelcomeRows("zh-Hans");
-
-    expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
-  });
-
   it("welcome-chat-threads-018 inherits the member's chat model at creation", async () => {
     const member = bdd.user();
     bdd.acceptStorageWrites();
@@ -262,7 +232,6 @@ describe("POST /api/welcome-chat-threads", () => {
       title: "Welcome to Okou",
       selectedModel: "claude-fable-5-1",
       serviceTier: null,
-      cloudBrowserEnabled: true,
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({

@@ -4,7 +4,6 @@ import {
   literal,
   object,
   string,
-  enum as zEnum,
   type infer as zInfer,
 } from "zod";
 
@@ -37,37 +36,6 @@ const teamsConnectStatusSchema = object({
   pendingInstallation: boolean(),
 });
 
-const teamsConnectBodySchema = object({
-  tenantId: string().min(1),
-  tenantName: string().min(1).optional(),
-  teamsUserId: string().min(1).optional(),
-  teamsAadObjectId: string().min(1).optional(),
-  teamsUserDisplayName: string().min(1).optional(),
-  teamsUserPrincipalName: string().min(1).optional(),
-  teamId: string().min(1).optional(),
-  teamName: string().min(1).optional(),
-  serviceUrl: string().min(1).optional(),
-  conversationId: string().min(1).optional(),
-  conversationType: string().min(1).optional(),
-  activityId: string().min(1).optional(),
-  channelId: string().min(1).optional(),
-  threadId: string().min(1).optional(),
-}).refine(
-  (body) => {
-    return Boolean(body.teamsUserId || body.teamsAadObjectId);
-  },
-  {
-    message: "teamsUserId or teamsAadObjectId is required",
-    path: ["teamsUserId"],
-  },
-);
-
-const teamsConnectResponseSchema = object({
-  success: literal(true),
-  connectionId: string(),
-  role: zEnum(["admin", "member"]),
-});
-
 const teamsDisconnectResponseSchema = object({
   success: literal(true),
 });
@@ -82,20 +50,6 @@ export const teamsConnectContract = c.router({
       401: apiErrorSchema,
     },
     summary: "Check user Microsoft Teams connection status",
-  },
-  connect: {
-    method: "POST",
-    path: "/api/integrations/teams/connect",
-    headers: authHeadersSchema,
-    body: teamsConnectBodySchema,
-    responses: {
-      200: teamsConnectResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Connect user to Microsoft Teams installation",
   },
   disconnect: {
     method: "DELETE",
@@ -115,8 +69,6 @@ export const teamsConnectContract = c.router({
 });
 
 export type TeamsConnectStatus = zInfer<typeof teamsConnectStatusSchema>;
-export type TeamsConnectBody = zInfer<typeof teamsConnectBodySchema>;
-export type TeamsConnectResponse = zInfer<typeof teamsConnectResponseSchema>;
 export type TeamsDisconnectResponse = zInfer<
   typeof teamsDisconnectResponseSchema
 >;

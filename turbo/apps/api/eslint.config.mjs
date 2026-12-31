@@ -83,8 +83,6 @@ const crossRequestStateOwners = {
     "schemaDescriptions",
     "listProjectThreadsSchemas",
     "createChatThreadSchemas",
-    "prepareVoiceUploadSchemas",
-    "completeVoiceUploadSchemas",
     "getVoicePlaybackUrlSchemas",
   ],
   "src/signals/external/s3.ts": ["contentBundleSigning"],
@@ -283,11 +281,6 @@ const boundaryTestControls = [
     file: "src/lib/time.ts",
     exports: ["withMockNowForTest", "withNowScopeForTest"],
     reason: "Scoped application clock control owned by one case.",
-  },
-  {
-    file: "src/signals/utils.ts",
-    exports: ["collectAllDetachedErrorsForTest"],
-    reason: "Detached-error ownership hooks for case teardown.",
   },
   {
     file: "src/signals/autonomy-budget-limit.ts",
@@ -687,10 +680,7 @@ export default [
             "createAppWithRoutes",
             // Workers passes its disconnect signal on the platform Request.
             "workerFetch",
-            "readTextLines",
-            "createDir",
             "remove",
-            "createTempFile",
             "exec",
           ],
         },

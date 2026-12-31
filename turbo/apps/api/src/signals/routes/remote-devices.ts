@@ -19,10 +19,7 @@ import {
 } from "@okouai/api-contracts/contracts/client-headers";
 import { shareConnection$ } from "../services/remote-sharing";
 import { remoteDirectoryTransforms } from "@okouai/api-contracts/client-transforms/remote-directory";
-import {
-  changeRemoteService$,
-  type ServiceChange,
-} from "../services/remote-service-change";
+import { changeRemoteService$ } from "../services/remote-service-change";
 import {
   readRemoteDeviceDirectory$,
   remoteDeviceView,
@@ -63,7 +60,6 @@ import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$, rawSqlReadDb$ } from "../external/db";
 import {
   requestComputerUpdate$,
-  publishChatThreadDetailChangedSafely$,
   publishComputerUseAccessChangedSafely$,
   publishRemoteDevicesChangedSafely$,
   publishMemberSignal$,
@@ -180,11 +176,6 @@ const directoryItems$ = command(
 const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const owner = get(organizationAuthContext$);
-  const flags = await get(flags$);
-  signal.throwIfAborted();
-  if (!isFeatureEnabled(FeatureSwitchKey.RemoteDeviceLocalSync, flags)) {
-    return missing;
-  }
   const { since, live } = get(queryOf(remoteDeviceSyncContract.read));
   const body = await set(syncRemoteDevices$, owner, since, signal);
   signal.throwIfAborted();
@@ -277,7 +268,7 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const row = await set(
     updateRemoteDevice$,
-    { userId: owner.userId, orgId: owner.orgId, connectionId: deviceId },
+    { userId: owner.userId, orgId: owner.orgId, deviceId },
     get(activeAgentRun$),
     { displayName: body.data.displayName, nameCustomized: true },
     signal,
@@ -321,7 +312,7 @@ export const notifyDesktopHostsAccessChanged$ = command(
       const target = {
         userId: input.owner.userId,
         orgId: input.owner.orgId,
-        connectionId: host.id,
+        deviceId: host.id,
         hostKind: host.hostKind,
         endpointId: host.endpointId,
       };
@@ -368,43 +359,6 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
-const applyServiceChange$ = command(
-  async (
-    { set },
-    owner: RemoteDeviceOwner,
-    deviceId: string,
-    change: ServiceChange,
-    signal: AbortSignal,
-  ) => {
-    const changed = await set(
-      changeRemoteService$,
-      owner,
-      deviceId,
-      change,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!changed) {
-      return missing;
-    }
-    await set(
-      notifyDesktopHostsAccessChanged$,
-      {
-        owner: { orgId: owner.orgId, userId: changed.hostOwnerId },
-        deviceId,
-      },
-      signal,
-    );
-    await set(publishRemoteDevicesChangedSafely$, owner);
-    signal.throwIfAborted();
-    if (change.action === "approve") {
-      await set(publishChatThreadDetailChangedSafely$, owner, change.threadId);
-    }
-    signal.throwIfAborted();
-    return { status: 200 as const, body: changed };
-  },
-);
-
 const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(
@@ -415,18 +369,16 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  if (body.data.action === "allow" || body.data.action === "approve") {
+  if (body.data.action === "approve") {
+    return missing;
+  }
+  if (body.data.action === "allow") {
     const denied = await set(checkReverification$, "serviceAccess");
     signal.throwIfAborted();
     if (denied) {
       return denied;
     }
-  }
-  if (
-    body.data.action === "allow" ||
-    (body.data.action === "approve" && body.data.expiresIn)
-  ) {
-    const { expiresIn = "1h" } = body.data;
+    const { expiresIn } = body.data;
     const { durations, hours } = await get(computerAccessPolicy$);
     signal.throwIfAborted();
     if (expiresIn === "2h" ? hours === 1 : !durations.includes(expiresIn)) {
@@ -441,16 +393,24 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
       };
     }
   }
-  const result = await set(
-    applyServiceChange$,
+  const changed = await set(
+    changeRemoteService$,
     owner,
     deviceId,
     body.data,
     signal,
   );
-  if (result.status !== 200) {
-    return result;
+  signal.throwIfAborted();
+  if (!changed) {
+    return missing;
   }
+  await set(
+    notifyDesktopHostsAccessChanged$,
+    { owner: { orgId: owner.orgId, userId: changed.hostOwnerId }, deviceId },
+    signal,
+  );
+  await set(publishRemoteDevicesChangedSafely$, owner);
+  signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });
 
@@ -488,7 +448,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(publishComputerUseAccessChangedSafely$, {
     orgId: owner.orgId,
     userId: owner.userId,
-    connectionId: deleted.id,
+    deviceId: deleted.id,
     hostKind: deleted.hostKind,
     endpointId: deleted.endpointId,
   });
@@ -552,7 +512,7 @@ const sendComputerUpdate$ = command(
     const result = await settle(
       set(requestComputerUpdate$, {
         ...host,
-        connectionId: host.id,
+        deviceId: host.id,
         endpointId: host.irohTransport.endpointId,
       }),
       signal,

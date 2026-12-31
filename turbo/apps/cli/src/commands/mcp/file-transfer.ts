@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { openAsBlob } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { StringDecoder } from "node:string_decoder";
 import { isDeepStrictEqual } from "node:util";
 
 import type { CallToolResult, JSONObject } from "@modelcontextprotocol/client";
@@ -9,6 +10,8 @@ import {
   type McpConnector,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { base64, object, string } from "zod";
+
+export const uploadSizeLimit = `${MCP_UPLOAD_MAX_BYTES / (1024 * 1024)} MiB`;
 
 interface FileOptions {
   readonly uploadFile?: string;
@@ -56,7 +59,8 @@ function describeBytes(bytes: Buffer) {
 
 export type McpUpload = {
   readonly reference: ReturnType<typeof describeBytes>;
-  readonly bytes: Buffer;
+  readonly file: Blob;
+  readonly marker: string;
 };
 
 export async function readUpload(
@@ -64,19 +68,23 @@ export async function readUpload(
   signal: AbortSignal,
 ): Promise<McpUpload | undefined> {
   if (path === undefined) return undefined;
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of createReadStream(path, { signal })) {
-    const data = Buffer.from(chunk);
-    size += data.length;
-    if (size > MCP_UPLOAD_MAX_BYTES)
-      throw new Error("MCP uploads are limited to 4 MiB");
-    chunks.push(data);
+  // The file-backed Blob checks for modifications before each read. Hash it
+  // for approval first, without retaining the bytes during discovery or consent.
+  const file = await openAsBlob(path);
+  if (!file.size) throw new Error("Choose a non-empty file for MCP upload");
+  if (file.size > MCP_UPLOAD_MAX_BYTES)
+    throw new Error(`MCP uploads are limited to ${uploadSizeLimit}`);
+  const hash = createHash("sha256");
+  for await (const chunk of file.stream()) {
+    signal.throwIfAborted();
+    hash.update(chunk);
   }
   signal.throwIfAborted();
-  if (!size) throw new Error("Choose a non-empty file for MCP upload");
-  const bytes = Buffer.concat(chunks, size);
-  return { bytes, reference: describeBytes(bytes) };
+  return {
+    file,
+    marker: randomUUID(),
+    reference: { byteLength: file.size, sha256: hash.digest("hex") },
+  };
 }
 
 export function attachUpload(
@@ -103,7 +111,7 @@ export function attachUpload(
   };
 }
 
-export function materializeUpload(
+export function markUpload(
   input: JSONObject,
   upload: McpUpload | undefined,
 ): JSONObject {
@@ -113,7 +121,55 @@ export function materializeUpload(
       "Resume with --upload-file pointing to the original, unchanged file",
     );
   }
-  return { ...input, base64Content: upload.bytes.toString("base64") };
+  return { ...input, base64Content: upload.marker };
+}
+
+async function* encodeUpload(
+  upload: McpUpload,
+  prefix: string,
+  suffix: string,
+  signal: AbortSignal,
+) {
+  // StringDecoder carries incomplete three-byte groups across file reads.
+  const encoder = new StringDecoder("base64");
+  const hash = createHash("sha256");
+  yield Buffer.from(prefix);
+  for await (const chunk of upload.file.stream()) {
+    signal.throwIfAborted();
+    hash.update(chunk);
+    yield Buffer.from(encoder.write(chunk), "ascii");
+  }
+  // The firewall requires a complete body before forwarding the call.
+  if (hash.digest("hex") !== upload.reference.sha256)
+    throw new Error("The upload file changed after approval");
+  yield Buffer.from(encoder.end() + suffix);
+}
+
+// The SDK serializes the small JSON-RPC envelope, including its own id and
+// continuation fields. Only expand our unique marker on the actual POST.
+export function streamUpload(
+  body: RequestInit["body"],
+  upload: McpUpload,
+  headers: Headers,
+  signal: AbortSignal,
+) {
+  if (typeof body !== "string") throw new Error("Expected a JSON MCP request");
+  const [prefix, suffix, extra] = body.split(upload.marker);
+  if (
+    !prefix?.endsWith('"base64Content":"') ||
+    !suffix?.startsWith('"') ||
+    extra !== undefined
+  )
+    throw new Error("Invalid MCP file upload envelope");
+  const encodedSize = 4 * Math.ceil(upload.reference.byteLength / 3);
+  headers.set(
+    "Content-Length",
+    String(Buffer.byteLength(prefix) + encodedSize + Buffer.byteLength(suffix)),
+  );
+  return {
+    body: ReadableStream.from(encodeUpload(upload, prefix, suffix, signal)),
+    duplex: "half" as const,
+  };
 }
 
 const downloadedFile = object({

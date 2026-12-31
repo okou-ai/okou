@@ -37,7 +37,7 @@ async function getNodeTunnelClient() {
 
 export async function connectNodeTunnelV3(
   body: {
-    readonly connectionId: string;
+    readonly deviceId: string;
     readonly services: NodeTunnelService[];
   },
   service: "control" | "network",

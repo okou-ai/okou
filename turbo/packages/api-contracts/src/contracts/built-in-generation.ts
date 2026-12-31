@@ -58,10 +58,6 @@ export const builtInGenerationResponseSchema = object({
   completedAt: string().nullable(),
 });
 
-export type BuiltInGenerationType = zInfer<typeof builtInGenerationTypeSchema>;
-export type BuiltInGenerationStatus = zInfer<
-  typeof builtInGenerationStatusSchema
->;
 export type BuiltInGenerationRealtimeSubscription = zInfer<
   typeof builtInGenerationRealtimeSubscriptionSchema
 >;
@@ -105,5 +101,3 @@ export const builtInGenerationContract = c.router({
     summary: "Get a built-in generation job",
   },
 });
-
-export type BuiltInGenerationContract = typeof builtInGenerationContract;

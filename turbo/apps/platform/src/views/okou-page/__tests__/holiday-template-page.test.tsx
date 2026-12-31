@@ -1,5 +1,6 @@
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
+import { nextDraftReceipt } from "../../../mocks/handlers/api-chat-threads.ts";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
@@ -536,9 +537,9 @@ async function openCard(title: string) {
 
 test("A retired holiday card cannot change the replacement card or its saved prompt", async () => {
   const saves: string[] = [];
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     saves.push(draftPlainText(body.draftUserMessage));
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
   await start();
   const editor = await screen.findByLabelText("Message");

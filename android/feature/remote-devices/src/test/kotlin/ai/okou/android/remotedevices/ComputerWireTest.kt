@@ -25,7 +25,7 @@ internal suspend fun assertDeniedTicket(
         assertTrue(failure is ApiFailure.Http && failure.status == 403)
         val ticket = server.requireRequest()
         assertEquals("/api/node-tunnel/v3/connect?service=control", ticket.path)
-        val expected = json("""{"connectionId":"$host","services":["$service"]}""")
+        val expected = json("""{"deviceId":"$host","services":["$service"]}""")
         assertEquals(expected, json(ticket.body.readUtf8()))
         assertEquals(1, server.requestCount)
     }
@@ -161,7 +161,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                     assertEquals("Bearer test-token", connect.getHeader("Authorization"))
                     assertEquals(
                         json(
-                            """{"connectionId":"$host","services":["svc:meta","svc:fs","svc:resources"]}""",
+                            """{"deviceId":"$host","services":["svc:meta","svc:fs","svc:resources"]}""",
                         ),
                         json(connect.body.readUtf8()),
                     )
@@ -177,7 +177,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                         assertEquals("/api/node-tunnel/v3/authorize-stream", request.path)
                         assertEquals(
                             json(
-                                """{"connectionId":"$host","sessionId":"$sessionId","operation":"$operation"}""",
+                                """{"deviceId":"$host","sessionId":"$sessionId","operation":"$operation"}""",
                             ),
                             json(request.body.readUtf8()),
                         )

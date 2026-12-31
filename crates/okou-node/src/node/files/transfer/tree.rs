@@ -36,12 +36,21 @@ use crate::node::{
 pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
 pub(super) const PROTOCOL: &str = "okou-tree/1";
 const MAX_ENTRIES: usize = 256;
-const MAX_WINDOW: usize = 8 * MAX_ENTRIES;
+const MAX_WINDOW: usize = 32 * MAX_ENTRIES;
 const MAX_DEPTH: usize = 64;
 
 const MAX_POOL_FDS: usize = 512;
+#[cfg(target_os = "linux")]
+const PER_TRANSFER_DIRECTORIES: usize = 18;
+#[cfg(not(target_os = "linux"))]
 const PER_TRANSFER_DIRECTORIES: usize = 32;
+#[cfg(target_os = "linux")]
+const PER_TRANSFER_PUBLICATIONS: usize = 56;
+#[cfg(not(target_os = "linux"))]
 const PER_TRANSFER_PUBLICATIONS: usize = 32;
+#[cfg(target_os = "linux")]
+const WRITEBACK_GROUP: usize = 28;
+#[cfg(not(target_os = "linux"))]
 const WRITEBACK_GROUP: usize = 16;
 const MIN_SCAN_HANDLES: usize = 2;
 const MIN_WAVE_DIRS: usize = 4;
@@ -239,6 +248,63 @@ impl FdPool {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         (state.held_fds, state.leased_fds, state.active_leases)
     }
+}
+
+fn online_cpus() -> usize {
+    // SAFETY: `sysconf(_SC_NPROCESSORS_ONLN)` is a thread-safe read-only query.
+    #[cfg(unix)]
+    let count = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
+    #[cfg(not(unix))]
+    let count = 1i64;
+    usize::try_from(count).unwrap_or(1).max(1)
+}
+
+fn cpu_workers(item_count: usize, total_bytes: u64) -> usize {
+    if item_count < 8 || total_bytes < 128 * 1024 {
+        return 1;
+    }
+    let avail = std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(1);
+    // `available_parallelism()` floors fractional cgroup quotas (e.g. 1.9 vCPU -> 1);
+    // allow up to 2 workers whenever the host exposes at least 2 online CPUs.
+    avail.max(online_cpus().min(2)).clamp(1, 4).min(item_count)
+}
+
+/// Split `items` into up to `workers` non-empty contiguous ranges balanced by
+/// byte weight plus a per-item fixed overhead so mixed small/large batches
+/// utilize cores evenly while preserving exact traversal order.
+fn partition_by_weight<T>(
+    items: &[T],
+    workers: usize,
+    weight: impl Fn(&T) -> u64,
+) -> Vec<std::ops::Range<usize>> {
+    const FIXED_ITEM_WEIGHT: u64 = 4096;
+    if workers <= 1 || items.len() <= 1 {
+        return std::iter::once(0..items.len()).collect();
+    }
+    let total: u64 = items
+        .iter()
+        .map(|item| weight(item).saturating_add(FIXED_ITEM_WEIGHT))
+        .sum();
+    let target = (total / workers as u64).max(1);
+    let mut ranges = Vec::with_capacity(workers);
+    let mut start = 0usize;
+    let mut acc = 0u64;
+    for (idx, item) in items.iter().enumerate() {
+        acc = acc.saturating_add(weight(item).saturating_add(FIXED_ITEM_WEIGHT));
+        let remaining_workers = workers.saturating_sub(ranges.len() + 1);
+        let remaining_items = items.len().saturating_sub(idx + 1);
+        if remaining_workers > 0 && remaining_items >= remaining_workers && acc >= target {
+            ranges.push(start..idx + 1);
+            start = idx + 1;
+            acc = 0;
+        }
+    }
+    if start < items.len() {
+        ranges.push(start..items.len());
+    }
+    ranges
 }
 
 // A short array (including a split at 64 KiB), the end of the tree, or

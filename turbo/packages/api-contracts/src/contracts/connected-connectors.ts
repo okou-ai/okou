@@ -30,7 +30,6 @@ export const customConnectorBriefSchema = object({
 });
 
 export type BuiltinConnectorBrief = zInfer<typeof builtinConnectorBriefSchema>;
-export type CustomConnectorBrief = zInfer<typeof customConnectorBriefSchema>;
 
 // Saved accounts provide directory visibility, not execution authorization.
 export const connectedConnectorsSchema = object({

@@ -1,3 +1,4 @@
+import { forgetComputerPrivacy$ } from "./remote-desktop.ts";
 import { refreshOrg$ } from "./org.ts";
 import { reverify$ } from "./reverification.ts";
 import {
@@ -6,7 +7,6 @@ import {
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import type {
-  RemoteDeviceAccess,
   RemoteServicePolicy,
   RemoteServiceChange,
   RemoteDirectoryDevice,
@@ -217,7 +217,7 @@ export const subscribeRemoteDeviceStatus$ = command(
 
 /** Read each host independently so an unavailable host only affects its own row. */
 export function createRemoteHostDetail(
-  connectionId: string,
+  deviceId: string,
   readable$: Computed<Promise<boolean>>,
 ): Computed<Promise<ComputerUseHost | null>> {
   return computed(async (get) => {
@@ -231,7 +231,7 @@ export function createRemoteHostDetail(
     }
     const response = await accept(
       get(apiClient$)(computerUseHostsContract).get({
-        params: { hostId: connectionId },
+        params: { hostId: deviceId },
       }),
       [200, 404],
       undefined,
@@ -304,7 +304,9 @@ export const renameRemoteDeviceInline$ = command(
 const pendingDeviceAccess$ = state<ReadonlySet<string>>(new Set());
 
 export const deleteRemoteDevice$ = command(
-  async ({ get, set }, deviceId: string, signal: AbortSignal) => {
+  async ({ get, set }, device: RemoteDirectoryDevice, signal: AbortSignal) => {
+    const deviceId = device.id;
+    signal.throwIfAborted();
     await accept(
       get(apiClient$)(remoteDevicesContract).delete({
         params: { deviceId },
@@ -315,6 +317,12 @@ export const deleteRemoteDevice$ = command(
       signal,
     );
     signal.throwIfAborted();
+    set(forgetComputerPrivacy$, [
+      deviceId,
+      ...device.connections.map((item) => {
+        return item.id;
+      }),
+    ]);
     set(invalidateRemoteDeviceDirectory$);
     const params = new URLSearchParams(get(searchParams$));
     if (
@@ -341,18 +349,14 @@ export const updateRemoteDeviceAccess$ = command(
   async (
     { get, set },
     deviceId: string,
-    body: RemoteDeviceAccess | RemoteServiceChange,
+    body: RemoteServiceChange,
     signal: AbortSignal,
   ) => {
     const pending = get(pendingDeviceAccess$);
     if (pending.has(deviceId)) {
       return;
     }
-    if (
-      "service" in body
-        ? body.action === "allow" || body.action === "approve"
-        : body.mode !== "denied"
-    ) {
+    if (body.action === "allow") {
       if (
         !(await set(reverify$, signal)) ||
         get(pendingDeviceAccess$).has(deviceId)
@@ -364,26 +368,15 @@ export const updateRemoteDeviceAccess$ = command(
       pendingDeviceAccess$,
       new Set([...get(pendingDeviceAccess$), deviceId]),
     );
-    const saving =
-      "service" in body
-        ? accept(
-            get(apiClient$)(remoteDevicesContract).setServiceAccess({
-              params: { deviceId },
-              body,
-              fetchOptions: { signal },
-            }),
-            [204],
-            signal,
-          )
-        : accept(
-            get(apiClient$)(remoteDevicesContract).setAccess({
-              params: { deviceId },
-              body,
-              fetchOptions: { signal },
-            }),
-            [200],
-            signal,
-          );
+    const saving = accept(
+      get(apiClient$)(remoteDevicesContract).setServiceAccess({
+        params: { deviceId },
+        body,
+        fetchOptions: { signal },
+      }),
+      [204],
+      signal,
+    );
     await saving.finally(() => {
       set(pendingDeviceAccess$, (current) => {
         const remaining = new Set(current);
@@ -395,38 +388,3 @@ export const updateRemoteDeviceAccess$ = command(
     set(invalidateRemoteDeviceDirectory$);
   },
 );
-
-export function createFolderAccess() {
-  const pane$ = state<"actions" | "device">("actions");
-  return {
-    pane$: computed((get) => {
-      return get(pane$);
-    }),
-    show$: command(({ set }, pane: "actions" | "device") => {
-      set(pane$, pane);
-    }),
-    updateAccess$: command(
-      async (
-        { set },
-        deviceId: string,
-        access: RemoteDeviceAccess,
-        signal: AbortSignal,
-      ) => {
-        await set(updateRemoteDeviceAccess$, deviceId, access, signal);
-        signal.throwIfAborted();
-        set(pane$, "actions");
-      },
-    ),
-    mount$: onRef(
-      command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
-        signal.addEventListener(
-          "abort",
-          () => {
-            set(pane$, "actions");
-          },
-          { once: true },
-        );
-      }),
-    ),
-  };
-}

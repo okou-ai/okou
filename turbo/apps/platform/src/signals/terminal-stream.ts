@@ -1,39 +1,39 @@
+import { createViewerStream, type Viewer } from "./viewer-stream.ts";
 import type {
   NodeTunnelSession,
   NodeTunnelStream,
 } from "@okouai/core/node-tunnel/session";
-import { command, computed, state, type Command, type State } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import { animationFrame } from "signal-timers";
-import type { ITheme } from "ghostty-web";
+import type { ITheme, Terminal as GhosttyTerminal } from "ghostty-web";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
 import { terminalTheme$ } from "./terminal-themes.ts";
-import { openBrowserStream$ } from "./open-browser-stream.ts";
+import {
+  openBrowserStream$,
+  createStreamWriter,
+} from "./open-browser-stream.ts";
 import {
   remoteDeviceDirectory$,
   terminalDevice,
 } from "./remote-device-directory.ts";
 import { createResourceMonitor } from "./node-resources.ts";
 import { reverifyWithPrompt$ } from "./reverification.ts";
-import {
-  detach,
-  onRef,
-  Reason,
-  resetSignal,
-  waitForAnimationFrame,
-} from "./utils.ts";
+import { waitForAnimationFrame, onDomEventFn } from "./utils.ts";
 
-export const standaloneResources = createResourceMonitor("standalone");
+export const standaloneResources = createResourceMonitor();
 
-interface TerminalLink {
-  url: URL;
-  x: number;
-  y: number;
-}
+const openLink$ = command((_, href: string) => {
+  const url = URL.parse(href);
+  if (url && (url.protocol === "https:" || url.protocol === "http:")) {
+    window.open(url.href, "_blank", "noopener,noreferrer");
+  }
+});
 
 interface TerminalSurface {
+  previewable: boolean;
   readTheme: () => Required<ITheme>;
   element: HTMLDivElement;
-  showLink: (link: TerminalLink | null) => void;
+  openLink: (href: string) => void;
 }
 
 export interface TerminalStream {
@@ -44,100 +44,23 @@ export interface TerminalStream {
 
 export type StreamPhase = "connecting" | "disconnected" | "denied";
 
-function createTerminalLinks() {
-  const link$ = state<TerminalLink | null>(null);
-  return {
-    link$: computed((get) => {
-      return get(link$);
-    }),
-    setLink$: command(({ set }, link: TerminalLink | null) => {
-      set(link$, link);
-    }),
-    dismissLink$: command(({ set }) => {
-      set(link$, null);
-    }),
-  };
-}
-
-function createTerminalElement(host: HTMLDivElement | null) {
-  const element = document.createElement("div");
-  // FitAddon subtracts padding before fitting whole rows. Keep a gap even
-  // when the grid would otherwise fill the height exactly.
-  element.className =
-    "relative flex size-full py-[8px] [&>canvas]:m-auto [&>canvas]:flex-none";
-  host?.append(element);
-  return element;
-}
-
-function createTerminalHost(surface$: State<HTMLDivElement | null>) {
-  // A stream owns its screen. React can mount the host before or after the
-  // first snapshot, and can replace it without restarting the connection.
-  const host$ = state<HTMLDivElement | null>(null);
-  const { link$, setLink$, dismissLink$ } = createTerminalLinks();
-  const mount$ = onRef(
-    command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
-      set(host$, host);
-      const surface = get(surface$);
-      if (surface) {
-        host.append(surface);
-      }
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (get(host$) === host) {
-            set(host$, null);
-            set(dismissLink$);
-          }
-        },
-        { once: true },
-      );
-    }),
-  );
-
-  return {
-    mount$,
-    host$: computed((get) => {
-      return get(host$);
-    }),
-    link$,
-    setLink$,
-    dismissLink$,
-  };
-}
-
 export function createTerminalStream(
   target: "agent" | "terminal",
   location: "standalone" | "sidebar",
   run$: Command<Promise<void>, [TerminalStream, AbortSignal]>,
   resetView$: Command<void, [StreamPhase]>,
 ) {
-  const reset$ = resetSignal();
-  const resetStream$ = resetSignal();
-  const surface$ = state<HTMLDivElement | null>(null);
-  const { mount$, host$, link$, setLink$, dismissLink$ } =
-    createTerminalHost(surface$);
   const connect$ = command(
     async (
       { get, set },
-      connectionId: string,
-      passive: boolean,
-      parent: AbortSignal,
+      { element, deviceId, passive }: Viewer,
+      signal: AbortSignal,
     ) => {
-      parent.throwIfAborted();
-      const signal = set(reset$, parent);
-      const element = createTerminalElement(get(host$));
-      set(surface$, element);
+      // FitAddon subtracts padding before fitting whole rows. Keep a gap even
+      // when the grid would otherwise fill the height exactly.
+      element.className =
+        "relative flex size-full py-[8px] [&>canvas]:m-auto [&>canvas]:flex-none";
       set(resetView$, "connecting");
-      signal.addEventListener(
-        "abort",
-        () => {
-          element.remove();
-          set(surface$, null);
-          set(resetView$, "disconnected");
-        },
-        { once: true },
-      );
-
       let phase: StreamPhase = "disconnected";
       async function open() {
         // Only standalone shells can target a host outside the directory.
@@ -145,7 +68,7 @@ export function createTerminalStream(
         if (target === "agent" || location === "sidebar") {
           const devices = await get(remoteDeviceDirectory$);
           signal.throwIfAborted();
-          if (!terminalDevice(devices, connectionId)[target]) {
+          if (!terminalDevice(devices, deviceId)[target]) {
             phase = "denied";
             return;
           }
@@ -162,7 +85,7 @@ export function createTerminalStream(
         }
         const response = await set(
           openBrowserStream$,
-          connectionId,
+          deviceId,
           target,
           signal,
         );
@@ -177,25 +100,22 @@ export function createTerminalStream(
           close();
           return;
         }
-        const owner = set(resetStream$, signal);
-        owner.addEventListener("abort", close, { once: true });
+        signal.addEventListener("abort", close, { once: true });
         const surface: TerminalSurface = {
+          previewable: target === "terminal" && location === "sidebar",
           element,
           readTheme() {
             return get(terminalTheme$);
           },
-          showLink(link) {
-            set(setLink$, link);
+          openLink(href) {
+            set(openLink$, href);
           },
         };
-        owner.addEventListener("abort", () => {
-          set(dismissLink$);
-        });
-        const reader = set(run$, { surface, ...response.body }, owner);
+        const reader = set(run$, { surface, ...response.body }, signal);
         if (location === "standalone") {
           await Promise.all([
             reader,
-            set(standaloneResources.start$, connectionId, owner),
+            set(standaloneResources.start$, deviceId, signal),
           ]);
         } else {
           await reader;
@@ -203,85 +123,63 @@ export function createTerminalStream(
       }
       await open().finally(() => {
         if (!signal.aborted) {
-          set(resetStream$);
           set(resetView$, phase);
         }
       });
     },
   );
 
+  const viewer = createViewerStream(connect$, location === "sidebar");
   return {
-    mount$,
-    link$,
-    dismissLink$,
-    opened$: computed((get) => {
-      return get(surface$) !== null;
-    }),
-    open$: command(
-      ({ set }, id: string, signal: AbortSignal, passive?: boolean) => {
-        detach(set(connect$, id, !!passive, signal), Reason.Daemon);
-      },
-    ),
+    ...viewer,
     close$: command(({ get, set }) => {
-      if (get(surface$)) {
-        set(reset$);
+      if (get(viewer.opened$)) {
+        set(viewer.close$);
+        set(resetView$, "disconnected");
       }
     }),
   };
 }
 
-// Menu actions and keystrokes must share one FIFO. Only the queue inlet
-// is shared across commands. The reader owns the channel and write completion.
-export function createTerminalInput<T extends { type: string }>() {
+// One writer serializes menu actions, host requests and keystrokes. Keep
+// the channel and Ghostty in the reader that owns their lifetime.
+export function createTerminalIO<T extends { type: string }>() {
   type Packet = T | TerminalInput;
-  const inlet$ = state<ReadableStreamDefaultController<Packet> | null>(null);
-  const size = (packet: Packet) => {
-    return "data" in packet && typeof packet.data === "string"
-      ? packet.data.length
-      : 1;
-  };
+  const port$ = state<{
+    enqueue(packet: Packet): void;
+    resize?: (focus?: boolean) => void;
+  } | null>(null);
   return {
     send$: command(({ get }, packet: Packet) => {
-      const inlet = get(inlet$);
-      if (!inlet || inlet.desiredSize === null) {
-        return;
-      }
-      if (size(packet) > inlet.desiredSize) {
-        inlet.error(new Error("Terminal input queue full"));
-        return;
-      }
-      inlet.enqueue(packet);
+      get(port$)?.enqueue(packet);
+    }),
+    resize$: command(({ get }, focus?: boolean) => {
+      get(port$)?.resize?.(focus);
     }),
     write$: command(
       (
         { set },
         write: (packet: Packet) => Promise<void>,
+        resize: ((focus?: boolean) => void) | undefined,
         signal: AbortSignal,
       ) => {
-        const queue = new ReadableStream<Packet>(
-          {
-            start(controller) {
-              set(inlet$, controller);
-            },
+        const writer = createStreamWriter(write, signal, {
+          highWaterMark: 262_144,
+          size(packet) {
+            return "data" in packet && typeof packet.data === "string"
+              ? packet.data.length
+              : 1;
           },
-          { highWaterMark: 262_144, size },
-        );
+        });
+        set(port$, { enqueue: writer.enqueue, resize });
         signal.addEventListener(
           "abort",
           () => {
-            set(inlet$, null);
+            set(port$, null);
           },
           { once: true },
         );
-        return queue.pipeTo(
-          new WritableStream<Packet>({
-            write(packet) {
-              signal.throwIfAborted();
-              return write(packet);
-            },
-          }),
-          { signal },
-        );
+        return writer.done;
       },
     ),
   };
@@ -317,98 +215,84 @@ function selectedTerminalUrl(text: string, cols: number) {
   return URL.parse(lines.join(""));
 }
 
+// The host owns the grid. Only the Dashboard consumes this offset, so
+// returning to the full terminal restores its normal scrollable canvas.
+function trackPreviewCursor(term: GhosttyTerminal) {
+  const renderer = term.renderer;
+  if (!renderer) {
+    return;
+  }
+  const canvas = renderer.getCanvas();
+  // onCursorMove misses horizontal edits. Resolve the offset in CSS so a
+  // panel resize also reframes an idle shell without measuring the DOM.
+  term.onRender(() => {
+    const { cursorX, cursorY } = term.buffer.active;
+    const { width, height } = renderer.getMetrics();
+    const right = (cursorX + 1) * width;
+    const bottom = Math.min(term.rows, cursorY + 2) * height;
+    // Pan eight columns at a time and keep one row below the prompt.
+    const x = `min(0px, round(down, 100cqw - ${right}px, ${8 * width}px))`;
+    const y = `min(0px, round(down, 100cqh - ${bottom}px, ${height}px))`;
+    canvas.style.setProperty("--terminal-crop", `${x} ${y}`);
+  });
+}
+
 function mountScreen(
-  {
-    Terminal,
-    FitAddon,
-    ghostty,
-  }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
-  { element, showLink, readTheme }: TerminalSurface,
+  runtime: Awaited<ReturnType<typeof loadTerminalRuntime>>,
+  surface: TerminalSurface,
   send: (request: TerminalInput) => void,
-  {
-    controlledId,
-    active,
-  }: {
-    controlledId: () => string | undefined;
-    active: () => boolean;
-  },
-  signal: AbortSignal,
+  controlledId: () => string | undefined,
+  active: () => boolean,
 ) {
+  const { element, readTheme, openLink } = surface;
+  const { Terminal, FitAddon, ghostty } = runtime;
   const theme = readTheme();
   element.style.backgroundColor = theme.background;
   const term = new Terminal({
     ghostty,
     fontSize: 14,
-    cursorBlink: true,
+    cursorStyle: "underline",
+    cursorBlink: false,
     theme,
-    // OSC 8 labels and individual printed rows can all point at one URL.
+    autoFocus: false,
     linkActivation: "click",
-    onLinkActivate(href, event) {
-      if (!active()) {
-        return;
-      }
-      // Keep Ghostty's modifier shortcut for its allowed protocols.
-      if (event.metaKey || event.ctrlKey) {
-        window.open(href, "_blank", "noopener,noreferrer");
-        return;
-      }
-      const url = URL.parse(href);
-      if (url && (url.protocol === "https:" || url.protocol === "http:")) {
-        showLink({ url, x: event.clientX, y: event.clientY });
+    onLinkActivate(href) {
+      if (active()) {
+        openLink(href);
       }
     },
   });
-  signal.addEventListener(
-    "abort",
-    () => {
-      term.dispose();
-    },
-    { once: true },
-  );
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(element);
-  // Repaint the live buffer and the whole-cell fitting margins together.
-  // A hidden panel can keep its screen while its host is detached.
-  window.addEventListener(
-    "okou-theme-change",
-    () => {
-      const next = readTheme();
-      if (term.options.theme !== next) {
-        term.options.theme = next;
-        element.style.backgroundColor = next.background;
-      }
-    },
-    { signal },
-  );
-  element.addEventListener(
-    "click",
-    (event) => {
-      if (!active() || !term.hasSelection()) {
-        return;
-      }
-      const url = selectedTerminalUrl(term.getSelection(), term.cols);
-      if (url) {
-        showLink({ url, x: event.clientX, y: event.clientY });
-      }
-    },
-    { signal },
-  );
-
-  function resize() {
-    if (!active()) {
+  if (surface.previewable) {
+    trackPreviewCursor(term);
+  }
+  term.onData((data) => {
+    const id = controlledId();
+    if (!id || !active() || !element.contains(document.activeElement)) {
       return;
     }
-    const size = fit.proposeDimensions();
-    const id = controlledId();
-    if (size && id) {
-      const cols = Math.min(400, size.cols);
-      const rows = Math.min(160, size.rows);
-      if (cols !== term.cols || rows !== term.rows) {
-        send({ type: "resize", id, cols, rows });
+    let part = "";
+    for (const char of data) {
+      part += char;
+      if (part.length >= 8192) {
+        send({ type: "input", id, data: part });
+        part = "";
       }
     }
-  }
+    if (part) {
+      send({ type: "input", id, data: part });
+    }
+  });
+  return { term, fit, runtime };
+}
+
+function listenForResize(
+  element: HTMLDivElement,
+  resize: () => void,
+  signal: AbortSignal,
+) {
   // At the split breakpoint the panel can still be zero-width on window
   // resize. Resolve its owner at event time because the host can remount.
   function onPanelTransition(event: TransitionEvent) {
@@ -426,31 +310,24 @@ function mountScreen(
   window.addEventListener(
     "resize",
     () => {
-      if (active()) {
-        animationFrame(resize, { signal });
+      if (element.isConnected) {
+        animationFrame(
+          () => {
+            resize();
+          },
+          { signal },
+        );
       }
     },
     { signal },
   );
-  window.addEventListener("pointerup", resize, { signal });
-  term.onData((data) => {
-    const id = controlledId();
-    if (!id || !active()) {
-      return;
-    }
-    let part = "";
-    for (const char of data) {
-      part += char;
-      if (part.length >= 8192) {
-        send({ type: "input", id, data: part });
-        part = "";
-      }
-    }
-    if (part) {
-      send({ type: "input", id, data: part });
-    }
-  });
-  return { term, resize };
+  window.addEventListener(
+    "pointerup",
+    () => {
+      resize();
+    },
+    { signal },
+  );
 }
 
 export function createScreen(
@@ -459,46 +336,104 @@ export function createScreen(
   controlledId: () => string | undefined,
   signal: AbortSignal,
 ) {
-  const { element, showLink } = surface;
+  const { element, readTheme } = surface;
   let screen: ReturnType<typeof mountScreen> | undefined;
-  const active = () => {
+  function active() {
     return (
       !signal.aborted &&
+      !document.hidden &&
       element.isConnected &&
       !element.closest("[hidden], [inert]")
     );
-  };
-  function resize(focus = false) {
-    if (!screen || document.hidden || !active()) {
-      return;
-    }
-    screen.resize();
-    if (focus && controlledId()) {
-      screen.term.focus();
+  }
+  function dispose() {
+    screen?.term.dispose();
+    screen = undefined;
+    element.replaceChildren();
+  }
+  signal.addEventListener("abort", dispose, { once: true });
+  function syncCursor() {
+    if (screen) {
+      const focused = element.contains(document.activeElement);
+      screen.term.options.cursorStyle = focused ? "block" : "underline";
+      screen.term.options.cursorBlink = focused;
     }
   }
+  element.addEventListener("focusin", syncCursor, { signal });
+  element.addEventListener("focusout", syncCursor, { signal });
+  window.addEventListener(
+    "okou-theme-change",
+    () => {
+      if (screen) {
+        const next = readTheme();
+        screen.term.options.theme = next;
+        element.style.backgroundColor = next.background;
+      }
+    },
+    { signal },
+  );
+  element.addEventListener(
+    "keydown",
+    onDomEventFn(async (event: KeyboardEvent) => {
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.key.toLowerCase() !== "c" ||
+        !active() ||
+        !screen?.term.hasSelection()
+      ) {
+        return;
+      }
+      const url = selectedTerminalUrl(
+        screen.term.getSelection(),
+        screen.term.cols,
+      );
+      if (url) {
+        event.preventDefault();
+        event.stopPropagation();
+        await navigator.clipboard.writeText(url.href);
+      }
+    }),
+    { capture: true, signal },
+  );
+  function resize(focus?: boolean) {
+    if (!screen || !active()) {
+      return;
+    }
+    const { term, fit } = screen;
+    const id = controlledId();
+    if (!id) {
+      return;
+    }
+    const size = fit.proposeDimensions();
+    if (size) {
+      const cols = Math.min(400, size.cols);
+      const rows = Math.min(160, size.rows);
+      if (cols !== term.cols || rows !== term.rows) {
+        send({ type: "resize", id, cols, rows });
+      }
+    }
+    if (focus) {
+      term.focus();
+    }
+  }
+  listenForResize(element, resize, signal);
   return {
     snapshot(
       runtime: Awaited<ReturnType<typeof loadTerminalRuntime>>,
       { cols, rows }: { cols: number; rows: number },
     ) {
-      showLink(null);
-      if (!screen) {
-        screen = mountScreen(
-          runtime,
-          surface,
-          send,
-          { active, controlledId },
-          signal,
-        );
+      // A new Agent attachment has its own WASM memory. Do not expose cells
+      // from the previous session when the host changes the grid.
+      if (screen && screen.runtime !== runtime) {
+        dispose();
       }
+      screen ??= mountScreen(runtime, surface, send, controlledId, active);
       screen.term.reset();
       screen.term.resize(cols, rows);
       // Ghostty can reuse cells from the previous screen after a resize and reset.
       screen.term.clear();
     },
     clear() {
-      showLink(null);
       screen?.term.reset();
       screen?.term.clear();
     },
@@ -513,8 +448,8 @@ export function createScreen(
       screen?.term.resize(cols, rows);
     },
     resize,
-    async fit(focus = false) {
-      if (!screen || document.hidden || !active()) {
+    async fit(focus?: boolean) {
+      if (!screen || !active()) {
         return;
       }
       await waitForAnimationFrame(signal);

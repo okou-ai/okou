@@ -35,7 +35,7 @@ import {
 import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 const REQUEST_TOKEN_PATTERN = /^vm0_browser_user_action_[A-Za-z0-9_-]{43}$/u;
-export const BROWSER_INPUT_CANCELLATION_PROMPT =
+const BROWSER_INPUT_CANCELLATION_PROMPT =
   "The user cancelled the browser input request.";
 
 type BrowserInputAction = Extract<

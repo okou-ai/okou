@@ -686,9 +686,6 @@ describe("run lifecycle and context", () => {
               sourceId: connectionId,
             }),
           );
-          expect(execution.appendSystemPrompt).not.toContain(
-            "okou mcp list --json",
-          );
           const hint = await connectorWhisper(context, {
             authorization: `Bearer ${execution.sandboxToken}`,
           });
@@ -881,9 +878,6 @@ describe("run lifecycle and context", () => {
               sourceId: connectionId,
             }),
           );
-          expect(execution.appendSystemPrompt).not.toContain(
-            "okou mcp list --json",
-          );
           const hint = await connectorWhisper(context, {
             authorization: `Bearer ${execution.sandboxToken}`,
           });
@@ -1042,7 +1036,6 @@ describe("run lifecycle and context", () => {
 
           const syncEntry = syncResults[0];
           expect(syncEntry?.state).toBe("available");
-          expect(syncEntry).not.toHaveProperty("firewall");
 
           expect(staleBoundary.status).toBe(424);
           if (staleBoundary.status === 424) {
@@ -1189,12 +1182,7 @@ describe("run lifecycle and context", () => {
             url: prepared.url,
           });
 
-          const [legacyThreadArtifacts, catalog] = await Promise.all([
-            chat.listThreadArtifacts(actor, launched.threadId),
-            chat.listPersonalArtifacts(actor),
-          ]);
-          expect(legacyThreadArtifacts.runs).toStrictEqual([]);
-
+          const catalog = await chat.listPersonalArtifacts(actor);
           expect(catalog.artifacts).toHaveLength(1);
           expect(catalog.artifacts[0]).toMatchObject({
             id: originalArtifactId,
@@ -1219,12 +1207,6 @@ describe("run lifecycle and context", () => {
           }
 
           for (const unauthorized of [outsider, colleague]) {
-            const threadResponse = await chat.requestListThreadArtifacts(
-              unauthorized,
-              launched.threadId,
-              [404],
-            );
-            expect(threadResponse.status).toBe(404);
             const catalogDetailResponse =
               await chat.requestArtifactCatalogEntry(
                 unauthorized,

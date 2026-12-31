@@ -4,7 +4,7 @@ import { sendEmail$, type OutboundEmail } from "./email-common.service";
 const EMAIL_CHANNEL_ADDRESS = "okou@okou.io";
 const EMAIL_SIGNUP_REQUEST_HEADER = "X-Okou-Signup-Request";
 
-export interface EmailChannelMessage {
+interface EmailChannelMessage {
   readonly id: string;
   readonly to: string;
   readonly subject: string;

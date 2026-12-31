@@ -3,9 +3,6 @@
     "close": "閉じる"
   },
   "activity": {
-    "context": {
-      "access": "アクセス"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -71,6 +68,7 @@
   },
   "appShell": {
     "closeMainTab": "タブを閉じる",
+    "closeOtherTabs": "他のタブを閉じる",
     "homeTab": "ホーム",
     "mainTabs": "メインタブ",
     "panelStart": {
@@ -105,6 +103,7 @@
         "blurComposer": "コンポーザーからフォーカスを外す",
         "changeIcon": "アイコンの変更",
         "clearIcon": "クリアアイコン",
+        "closePanelTab": "現在のパネルタブを閉じる",
         "collapseProject": "プロジェクトを折りたたむ",
         "expandProject": "プロジェクトを展開",
         "newChat": "新しいチャット",
@@ -124,6 +123,7 @@
         "switchToPreviousPanel": "前のパネル",
         "switchToPreviousTab": "前のタブ",
         "togglePanel": "右パネルの表示切り替え",
+        "togglePanelFullscreen": "パネルの全画面表示を切り替え",
         "togglePin": "チャットをピン留め／解除する",
         "toggleSidebar": "サイドバーの切り替え"
       },
@@ -165,7 +165,7 @@
         "newProject": "新しいプロジェクト",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
-        "searchAgents": "エージェントを検索",
+        "searchAgents": "セッションを検索",
         "searchChats": "チャットを検索",
         "searchConnectors": "コネクタを検索",
         "skills": "スキル",
@@ -226,7 +226,6 @@
       "markdownExportFailed": "エクスポートに失敗しました。形式を選んで再試行してください。",
       "more": "その他のアーティファクトアクション",
       "nextImage": "次の画像アーティファクト",
-      "openInSidebar": "サイドバーで開く",
       "openNewWindow": "新しいウィンドウで開く",
       "openSplitView": "分割ビューで開く",
       "previousImage": "前の画像アーティファクト",
@@ -339,9 +338,19 @@
       "video": "ビデオ"
     },
     "googleDrive": {
+      "batchCheck": "ドライブで確認",
+      "batchCount_one": "ファイル {{count}} 件",
+      "batchCount_other": "ファイル {{count}} 件",
+      "batchNotice": "この Google アカウントで元のファイルをリンク先のフォルダにアップロードします。確認後はページを閉じてもかまいません。Google の承認が必要な場合はこのカードに戻ってください。",
+      "batchProgress": "{{total}} 件中 {{done}} 件をアップロード済み",
+      "batchQueued": "アップロード待ち",
+      "batchReview": "Google の承認が必要です",
+      "batchStopped": "アップロードが停止しました。再度リクエストする前に、ドライブでフォルダを確認してください。",
+      "batchUploading": "アップロード中",
       "connect": "Google Drive を接続します",
       "conversionUnconfirmed": "Google での変換結果を確認できませんでした。再試行する前にドライブを確認してください。",
       "largeFileAccess": "このファイルのアップロードには、別途 Google ドライブへの接続が必要です。上記と同じ Google アカウントを使用してください。",
+      "myDrive": "マイドライブ",
       "openDocs": "Google ドキュメントで開く",
       "openDrive": "Google Drive で開く",
       "openSheets": "Google スプレッドシートで開く",
@@ -355,6 +364,7 @@
       "upload": "Google Drive にアップロード",
       "uploadDocs": "Google ドキュメントにアップロード",
       "uploadSheets": "Google スプレッドシートにアップロード",
+      "uploadTo": "アップロード先",
       "viewIt": "開く"
     },
     "jsonPreview": {
@@ -1331,9 +1341,7 @@
       "title": "アクションを利用できません"
     },
     "agentSuggestions": {
-      "addReason": "理由を追加",
       "closeFeedback": "フィードバックを閉じる",
-      "customDirection": "こんなことがしたい…",
       "customDirectionDescription": "質問や、やりたいことを入力できます。",
       "customPlaceholder": "どんなことを考えていますか？",
       "dismiss": "非表示にする",
@@ -1341,9 +1349,7 @@
       "done": "完了",
       "doneRecorded": "すでに完了したと記録しました",
       "editDraft": "既存のチャットに下書きを作成",
-      "editReason": "理由を編集",
       "feedbackPrompt": "この提案はいかがですか？",
-      "feedLabel": "フィード",
       "forYou": {
         "cover": {
           "change": "カバーを変更",
@@ -1367,7 +1373,6 @@
       "homeCard": {
         "completeDescription": "Okou からの新しい提案がここに表示されます。",
         "completeTitle": "すべて確認しました",
-        "feedback": "提案への操作",
         "reflection": "Okou から見たあなた"
       },
       "label": "提案",
@@ -1377,8 +1382,6 @@
       "lessRecorded": "このような提案を減らします。",
       "messageSent": "メッセージを送信しました",
       "openChat": "チャットを開く",
-      "reasonLabel": "理由を入力（任意）",
-      "saveReason": "保存",
       "sending": "送信中…",
       "sendNew": "新しいチャットに送信",
       "sent": "新しいチャットに送信しました",
@@ -1392,9 +1395,13 @@
     "approval": {
       "allow": "許可",
       "approved": "許可済み",
+      "backToChat": "チャットに戻る",
       "cancelled": "キャンセル済み",
       "changed": "選択肢が変更されました。再度確認してください。",
+      "checkStatus": "状態を確認",
       "completed": "完了",
+      "connectAndAllow": "接続して許可",
+      "deferred": "ファイルはリクエストされていません。このリンクは再度開けます。",
       "denied": "拒否済み",
       "deny": "拒否",
       "details": "詳細",
@@ -1406,12 +1413,16 @@
       "devicesOffline": "オフラインのためアクセスは許可されませんでした",
       "devicesPartial": "{{total}} 台中 {{granted}} 台へのアクセスを許可しました · 残りはオフラインです",
       "expired": "期限切れ",
-      "failed": "送信できません。再試行してください。",
+      "linkReview": "Link で確認",
       "loading": "読み込み中…",
+      "notNow": "後で",
       "queued": "タスクをキューに追加しました",
+      "resetCredit": "リセットを1回使用",
       "review": "確認",
+      "settings": "設定を開く",
       "title": "承認リクエスト",
-      "unavailable": "リクエストを読み込めません。"
+      "unavailable": "リクエストを読み込めません。",
+      "uncertain": "結果を確認できません。状態を確認してください。"
     },
     "attachments": {
       "attach": "添付する",
@@ -1792,7 +1803,6 @@
       "selectedModelUnavailable": "選択されたモデルは使用できません。送信する前に設定してください。",
       "selectedModelUnavailableToast": "選択したモデルは利用できません",
       "selectModel": "モデルを選択してください",
-      "setAsDefault": "デフォルトに設定",
       "slashActions": {
         "actions": "アクション",
         "archive": "チャットをアーカイブ",
@@ -1820,8 +1830,6 @@
         "hint": "操作やワークフローを検索…"
       },
       "temporarilySwitchTo": "一時的な切り替え先",
-      "thisChatOnly": "このチャットのみ",
-      "ultrafastTemporary": "「超高速」はデフォルトに設定できません。",
       "useForFutureChats": "今後のチャットでも使用",
       "useSuggestion": "この提案を使う",
       "workflows": {
@@ -1843,12 +1851,6 @@
     "connectorConfirmation": {
       "description": "続行する前にアカウントと権限を確認してください。",
       "title": "アカウントを接続"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "管理者に有効化を依頼してください",
-        "openDetailAria": "{{connector}} の詳細を開く"
-      }
     },
     "documentTitle": "チャット",
     "elicitation": {
@@ -2375,7 +2377,7 @@
       "refreshDraft": "下書きを再読み込み",
       "refreshStatus": "状態を更新",
       "reviewUnavailable": "このワークスペースではメールを確認できません。",
-      "sendingDescription": "送信を確認できませんでした。再試行する前に Outlook をご確認ください。",
+      "sendingDescription": "送信を確認できませんでした。再試行する前に {{provider}} をご確認ください。",
       "sentToast": "メールを送信しました",
       "status": {
         "bounced": "配信失敗",
@@ -2432,8 +2434,6 @@
       "allowFile": "このファイルでは常に許可",
       "allowRecipient": "この宛先では常に許可",
       "allowTool": "このツールを常に許可",
-      "cancelled": "キャンセル済み",
-      "connectorDenyTitle": "{{connectorName}} でのこの操作をブロックしますか？",
       "denied": "拒否済み",
       "deny": "拒否する",
       "operationTitle": "{{connectorName}} でこの操作を許可しますか？",
@@ -2643,107 +2643,38 @@
       },
       "taskSettings": "{{task}}の設定",
       "visualization": {
-        "allCharts": "すべてのグラフ",
-        "back": "グラフの設定に戻る",
-        "categories": {
-          "all": "すべて",
-          "comparison": "比較",
-          "composition": "構成比",
-          "distribution": "分布",
-          "map": "地図",
-          "metric": "指標",
-          "more": "その他",
-          "relationship": "関係",
-          "trend": "傾向"
-        },
-        "chartCategories": "グラフのカテゴリ",
         "charts": {
-          "3d-bar": "3D 棒グラフ",
-          "3d-line": "3D 折れ線グラフ",
-          "3d-scatter": "3D 散布図",
-          "3d-surface": "3D 曲面グラフ",
-          "animated-timeline": "アニメーション付きタイムライン",
           "area": "面グラフ",
           "bar": "棒グラフ",
           "bar-race": "棒グラフレース",
           "box-plot": "箱ひげ図",
           "bubble": "バブルチャート",
-          "bullet": "ブレットチャート",
-          "calendar-heatmap": "カレンダーヒートマップ",
           "candlestick": "ローソク足チャート",
           "chord": "コード図",
           "choropleth-map": "コロプレスマップ",
-          "comparison-funnel": "比較ファネル",
-          "diverging-bar": "発散型棒グラフ",
           "donut": "ドーナツグラフ",
-          "flowchart": "フローチャート",
           "funnel": "ファネルチャート",
           "gantt": "ガントチャート",
           "gauge": "ゲージチャート",
-          "geo-scatter": "地理散布図",
-          "grade-gauge": "段階別ゲージ",
-          "grouped-bar": "集合棒グラフ",
           "heatmap": "ヒートマップ",
           "histogram": "ヒストグラム",
-          "horizontal-bar": "横棒グラフ",
-          "kpi-card": "KPI カード",
-          "kpi-sparkline": "スパークライン付き KPI カード",
           "line": "折れ線グラフ",
-          "liquid-fill": "水位ゲージ",
           "lollipop": "ロリポップチャート",
           "nested-donut": "多重ドーナツグラフ",
           "network": "ネットワーク図",
-          "parallel-coordinates": "平行座標プロット",
-          "percent-stacked-bar": "100% 積み上げ棒グラフ",
-          "pictorial-bar": "ピクトグラム棒グラフ",
           "pie": "円グラフ",
-          "polar-bar": "極座標棒グラフ",
-          "progress-ring": "進捗リング",
           "radar": "レーダーチャート",
-          "radial-tree": "放射状ツリー",
-          "ripple-scatter": "波紋付き散布図",
           "rose": "ローズチャート",
           "route-map": "経路マップ",
           "sankey": "サンキー図",
           "scatter": "散布図",
-          "scatter-trendline": "近似線付き散布図",
-          "small-multiples": "スモールマルチプル",
-          "smooth-line": "平滑線グラフ",
-          "stacked-area": "積み上げ面グラフ",
           "stacked-bar": "積み上げ棒グラフ",
-          "step-line": "階段グラフ",
-          "strip-plot": "ストリッププロット",
           "sunburst": "サンバースト図",
-          "theme-river": "テーマリバー図",
-          "threshold-line": "しきい値付き折れ線グラフ",
-          "tree": "ツリー図",
           "treemap": "ツリーマップ",
           "waterfall": "ウォーターフォールチャート",
           "word-cloud": "ワードクラウド"
         },
-        "chooseAny": "複数選択可",
-        "chooseCharts": "グラフを選択",
-        "chooseOne": "1 つ選択",
-        "close": "閉じる",
-        "description": "希望がある場合のみ選択してください。",
-        "done": "完了",
-        "featuredCharts": {
-          "bar": "棒グラフ",
-          "donut": "ドーナツグラフ",
-          "line": "折れ線グラフ",
-          "scatter": "散布図"
-        },
-        "libraryHint": "初期状態ではグラフは選択されていません。",
-        "libraryResult": "{{visible}} / {{total}} 種類のグラフを表示 · 選択は優先設定であり必須ではありません",
         "messageCharts": "グラフ",
-        "methodHint": "1 つ以上選択 · 組み合わせ自由",
-        "methods": {
-          "data-charts": "データグラフ",
-          "diagrams": "模式図",
-          "key-numbers": "主要な数値",
-          "maps": "地図"
-        },
-        "more": "その他",
         "noCharts": "一致するグラフがありません",
         "outputFormat": "出力形式",
         "outputs": {
@@ -2753,15 +2684,7 @@
           "website": "ウェブサイト"
         },
         "panelLabel": "グラフの設定",
-        "preferredCharts": "優先するグラフ",
-        "recommendedForData": "データに合うグラフ",
-        "recommendedFrom": "{{filename}} に基づくおすすめ",
-        "searchCharts": "グラフを検索",
-        "selectedCount_one": "{{count}} 件選択",
-        "selectedCount_other": "{{count}} 件選択",
-        "summary": "{{output}} · 表現方法 {{methodCount}} · グラフ {{chartCount}}",
-        "useWhenSuitable": "適した場合に使用",
-        "visualMethods": "表現方法"
+        "preferredCharts": "優先するグラフ"
       },
       "workflows": {
         "browse": "ワークフローを見る",
@@ -3478,13 +3401,12 @@
     "noneShared": "共有されたデバイスはありません",
     "okou": "Okou コンピューター",
     "one": "実行中のタスクごとに Okou コンピューターが 1 台必要です。終了したタスクは上限にカウントされません。",
-    "other": "ほかの人",
     "others": "他のメンバー",
     "plan": "Okou コンピューターを同時に最大 {{slots}} 台使用可能",
     "purchase": "ワークスペースで同時に実行できるタスクを増やします。月ごとの請求です。",
     "quantity_other": "{{count}} Okou コンピューター",
     "queued": "タスクは待機中です。空きができると自動で開始します。",
-    "reconnect": "デバイスのスリープを解除し、インターネット接続と Okou の起動を確認してください。",
+    "reconnect": "デバイスのスリープを解除し、インターネット接続と Okou の起動を確認してください。デバイスのアップデート中は、オンラインに戻るまでに数分かかることがあります。",
     "rule": "各タスクは完了までクラウドコンピュータを 1 台使います。",
     "scopeHint": "最近の実行中のチャットのみ表示されます。他のタスクがコンピュータを使用している場合もあります。",
     "settings": "コンピュータ",
@@ -3546,7 +3468,6 @@
       "apply": "申し込む",
       "cancel": "キャンセル",
       "close": "閉じる",
-      "closeWindow": "ウィンドウを閉じる",
       "connect": "接続する",
       "connecting": "接続中...",
       "create": "作成",
@@ -3567,6 +3488,7 @@
     "authorizationWindow": {
       "blocked": "認証ウィンドウを開けませんでした。このサイトのポップアップを許可して、もう一度お試しください。",
       "description": "{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
+      "oauth": "OAuth",
       "open": "{{connector}} を開く",
       "source": {
         "agent": "エージェントからのリクエスト",
@@ -3578,13 +3500,12 @@
     },
     "callback": {
       "connected": "{{connector}} が接続されました",
-      "connectedAs": "{{username}} として接続されました。このウィンドウを閉じて元のページに戻り、続行してください。",
-      "connectedDescription": "アカウントが接続されました。このウィンドウを閉じて元のページに戻り、続行してください。",
+      "connectedAs": "{{username}} として接続しました。",
+      "connectedDescription": "アカウントが接続されました。",
       "connecting": "{{connector}} を接続中…",
       "connectingDescription": "アカウントの接続が完了するまでお待ちください。",
       "customConnectorLabel": "カスタムコネクタ",
       "documentTitle": "{{connector}} を接続します",
-      "errorDescription": "{{error}} このウィンドウを閉じて、再試行してください。",
       "errorFallback": "接続中にエラーが発生しました。",
       "failed": "接続に失敗しました",
       "failedTitle": "{{connector}} に接続できませんでした",
@@ -3602,8 +3523,7 @@
       "nativeErrorDescription": "{{error}} Okou に戻ってもう一度お試しください。",
       "oauthConfirm": "{{user}} として {{workspace}} にこの接続をリクエストした場合のみ続行してください。",
       "oauthRecovery": "リンクの期限が切れている可能性があります。開始時のアカウントとワークスペースを確認してください。",
-      "oauthReturn": "接続を開始したアプリを開いて完了してください。",
-      "success": "接続済み"
+      "oauthReturn": "接続を開始したアプリを開いて完了してください。"
     },
     "card": {
       "connectAria": "{{connector}} を接続します",
@@ -3907,8 +3827,10 @@
     "directed": {
       "connectDocumentTitle": "{{connector}} を接続します",
       "connected": "{{connector}} が接続されました",
-      "needsConnector": "{{assistantName}} を続行するには {{connector}} が必要です",
-      "reconnecting": "再接続中..."
+      "reconnecting": "再接続中...",
+      "requestCancelled": "接続リクエストはキャンセルされました",
+      "requestCompleted": "接続リクエストが完了しました",
+      "requestExpired": "接続リクエストの有効期限が切れました"
     },
     "expiration": {
       "inDays_one": "{{count}} 日で期限切れになります",
@@ -4270,12 +4192,9 @@
       }
     },
     "redirect": {
-      "back": "{{brandName}} に戻る",
       "errorDescription": "{{brandName}} に戻り、再度接続を試みます。",
-      "errorStatus": "接続を開始できません",
       "errorTitle": "{{connector}} を開けませんでした",
       "mobileWarning": "{{connector}} アプリは、この OAuth リンクをサポートしていない可能性があります。コンピューター上の {{brandName}} Web アプリでこの接続を完了してください。",
-      "preparing": "安全な接続の準備",
       "redirectDescription": "{{connector}} に進み、{{brandName}} を承認します。",
       "redirectTitle": "{{connector}} にリダイレクトしています…"
     },
@@ -4861,11 +4780,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "再開するにはこのエージェントをインストールしてください。",
     "alreadyInstalled": "インストール済みですか？",
     "blocked": "入力待ち",
+    "change": "変更",
     "check": "再確認",
     "choose": "{{computer}} で使用するエージェントを選んでください。",
     "confirm": "このコンピューターで {{name}} を終了しますか？作業中のタスクは中断されます。",
+    "connectHint": "パソコンを接続すると、その端末でコーディングエージェントを実行できます。",
     "create": "新しいセッション",
     "cwd": "作業フォルダー",
     "done": "準備完了",
@@ -4874,6 +4796,7 @@
     "error": "エラー",
     "format": "先頭は英小文字。英小文字、数字、-、_ が使えます。t1 などは予約済みです。",
     "history": "終了したセッション",
+    "historyHint": "履歴を表示するパソコンを選択してください。",
     "home": {
       "all": "すべて表示",
       "explore": "機能を見る",
@@ -4883,7 +4806,6 @@
       "noResults": "該当するセッションはありません",
       "offline": "オフライン",
       "pending": "要対応 {{n}} 件",
-      "retry": "再試行",
       "search": "セッション、PC、フォルダ、ツールを検索",
       "syncing": "同期中…",
       "title": "エージェントのセッション",
@@ -4893,17 +4815,26 @@
     "idle": "待機中",
     "install": "このコンピューターに Codex、Claude Code、Antigravity のいずれかをインストールしてください。",
     "installAgent": "{{agent}} をインストール",
+    "installAnother": "別のエージェントをインストール",
     "installButton": "インストール",
     "installed": "インストール済み",
     "installFailed": "インストール失敗",
     "installing": "インストール中…",
+    "launchFailed": "セッションを開けませんでした。パソコン、セッション名、フォルダーを確認してください。",
     "name": "セッション名",
+    "noHistory": "このパソコンには過去のセッションがありません。",
+    "notResumable": "復元できるセッションが保存されていません。",
+    "pickComputer": "エージェントを実行するパソコンを選択してください。",
     "resume": "{{name}} を再開",
+    "resumeAction": "再開",
+    "sessionHistory": "セッション履歴",
     "setup": "コーディングエージェントを設定",
     "start": "セッションを開始",
     "title": "エージェント",
     "unavailable": "セッションを開けませんでした。エージェントメニューで状態を確認してください。",
-    "working": "実行中"
+    "working": "実行中",
+    "workOnFiles": "ローカルファイルを操作",
+    "workOnFilesHint": "Codex や Claude Code で、パソコン上のファイルを確認・編集できます。"
   },
   "markdown": {
     "tableExport": {
@@ -6007,7 +5938,6 @@
     "displayRemoved": "ディスプレイが切断されました。別のディスプレイを選択してください。",
     "displays": "ディスプレイ",
     "download": "ダウンロード",
-    "expired": "セッションが期限切れです。アクセス権を確認して再接続してください。",
     "frames": "画面更新",
     "history": "ダウンロード · 60 秒",
     "input": "リモート操作",
@@ -6052,7 +5982,6 @@
     "watching": "表示のみ"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
     "accessOff": "アクセスなし",
     "accessStillActive": "アクセスはまだ有効です",
     "accessUntil": "{{time}} まで",
@@ -6087,7 +6016,6 @@
     "localAgents": "ローカルエージェント",
     "mac": "Mac",
     "memory": "メモリ",
-    "minutesLeft": "残り {{minutes}} 分",
     "moreOptions": "{{name}} のその他のオプション",
     "name": "デバイス名",
     "newDesktop": "新規デスクトップ",
@@ -6105,7 +6033,6 @@
     "renameDevice": "デバイス名を変更",
     "retry": "再試行",
     "revocationPending": "取り消しの確認待ちです。再試行して接続の切断を確認してください。",
-    "revoke": "アクセスを取り消す",
     "save": "保存",
     "saveFailed": "デバイスの変更を保存できませんでした。",
     "serviceLabels": {
@@ -6264,6 +6191,7 @@
         "personal": "個人的な",
         "workspace": "ワークスペース"
       },
+      "search": "設定を検索",
       "sectionNavigation": "設定セクション",
       "sections": {
         "billing": {
@@ -6429,16 +6357,25 @@
         "codex": {
           "connectedToast": "ChatGPT が接続されました",
           "connectTitle": "Codex を接続します",
-          "deviceCode": "デバイスコード",
           "expired": "Codex 接続セッションの有効期限が切れました。もう一度やり直してください。",
           "freePlanRejected": "無料の ChatGPT プランでは、{{brandName}} 経由で Codex を使用できません。 Plus または Pro にアップグレードして、もう一度試してください。",
-          "instructions": "まず、コピーボタンでデバイス コードをコピーし、承認ページを開きます。次に、プロンプトが表示されたら、デバイス コードを OpenAI に貼り付けます。最後にアクセスを承認し、{{brandName}} が接続を完了するまでこのダイアログを開いたままにします。",
           "invalidTokenFormat": "Codex は、{{brandName}} が認識できない形式のログイン トークンを生成しました。 Codex を更新して、再試行してください。",
-          "openApproval": "承認ページを開く",
           "reconnectAction": "ChatGPT を再接続する",
           "reconnectTitle": "Codex を再接続します",
           "regionUnavailable": "現在の地域では、このサブスクリプションを利用できません。",
           "signIn": "ChatGPT でサインインする"
+        },
+        "deviceCode": {
+          "instructions": "まず、コピーボタンでデバイス コードをコピーし、承認ページを開きます。次に、プロンプトが表示されたら、デバイス コードを {{provider}} に貼り付けます。最後にアクセスを承認し、{{brandName}} が接続を完了するまでこのダイアログを開いたままにします。",
+          "label": "デバイスコード",
+          "openApproval": "承認ページを開く"
+        },
+        "grok": {
+          "connectedToast": "Grokが接続されました",
+          "connectTitle": "Grokを接続する",
+          "reconnectAction": "Grokを再接続する",
+          "reconnectTitle": "Grokを再接続",
+          "signIn": "Grok でサインインします"
         },
         "planUsageNotice": "このプランで実行したタスクはプランの利用枠にカウントされ、Okou クレジットは消費しません。",
         "subscriptionScopeNotice": "ご利用のサブスクリプションは、Okou クラウドコンピュータでご自身のタスクを実行する場合にのみ使用されます。",
@@ -6476,6 +6413,7 @@
         "disconnectTitle": "{{account}}の接続を解除しますか？",
         "estimatedUsage": "Codex から最新の使用量が届くまで、推定値を表示します。",
         "globalReset": "一斉リセット",
+        "grokTitle": "Grok",
         "loadError": "アカウントを読み込めませんでした。",
         "loadingAccounts": "アカウントを読み込み中…",
         "noAccounts": "接続済みのアカウントはありません。",
@@ -6607,7 +6545,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "明るく淡いカラーパレットをインターフェース全体に反映します。",
+          "description": "アプリと Web ターミナルの両方に使われます。",
           "options": {
             "berryBlush": "ベリーピンク",
             "blueHorizon": "青い地平線",
@@ -6620,7 +6558,6 @@
           },
           "title": "カラーテーマ"
         },
-        "description": "インターフェイスの外観を選択します。",
         "sectionTitle": "外観",
         "theme": {
           "dark": "暗い",
@@ -6637,7 +6574,7 @@
         },
         "description": "新しいチャットの初期設定とメッセージの送信方法を選択します。",
         "imagePreview": {
-          "description": "画像のツールバーで表示方法を切り替えると、この設定も変わります。",
+          "description": "チャットのメッセージ内で画像をクリックしたときの表示方法を選びます。",
           "dialog": "ダイアログ",
           "sidebar": "サイドバー",
           "title": "画像のプレビュー方法"
@@ -6728,6 +6665,7 @@
         "preparing": "毎時間の提案を準備しています。いつでもオフにできます。",
         "title": "提案"
       },
+      "regionTitle": "言語と時刻",
       "send": {
         "cmdEnter": "⌘ 入力してください",
         "cmdEnterDescription": "⌘/Ctrl+Enter を押して送信し、Enter を押して改行します",
@@ -6736,10 +6674,8 @@
         "title": "メッセージを送信する"
       },
       "timezone": {
-        "description": "表示され、オートメーションの実行に使用される時間。",
         "rowDescription": "Okou は実行時にこのタイムゾーンを使用します。",
         "rowTitle": "タイムゾーン",
-        "sectionTitle": "タイムゾーン",
         "zones": {
           "alaska": "アラスカ時間 (AKT)",
           "auckland": "ニュージーランド時間 (NZST)",
@@ -7187,7 +7123,6 @@
       "myUsage": "自分の使用量",
       "teamLoadError": "チームの使用量を読み込めませんでした。",
       "teamUsage": "チームの使用量",
-      "thread": "スレッド",
       "unavailableThread": "利用できないスレッド",
       "untitled": "(無題)"
     },
@@ -8210,7 +8145,7 @@
     },
     "whatsapp": {
       "codeError": "接続コードを作成できませんでした。もう一度お試しください。",
-      "connect": "WhatsAppを接続",
+      "connect": "WhatsAppを接続する",
       "connectDescription": "WhatsApp アカウントを {{brandName}} に連携して Okou とチャットできます。",
       "connected": "WhatsAppに接続しました",
       "description": "WhatsAppから直接Okouとチャット",

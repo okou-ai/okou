@@ -89,13 +89,7 @@ export function ThreadMailLink({
   );
 }
 
-export function ThreadMailButton({
-  thread,
-  largeTarget = false,
-}: {
-  thread: ChatPanelSignals;
-  largeTarget?: boolean;
-}) {
+export function ThreadMailButton({ thread }: { thread: ChatPanelSignals }) {
   const exists = useGet(thread.threadExists$);
   const open = useSet(openThreadMailList$);
   const page = useGet(pageSignal$);
@@ -108,7 +102,7 @@ export function ThreadMailButton({
       label={t(($) => {
         return $.chat.mail.manager.open;
       })}
-      largeTarget={largeTarget}
+      largeTarget
       usage={{
         kind: "action",
         onClick: () => {

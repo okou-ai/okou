@@ -1668,7 +1668,10 @@ test("connector-account-proxy-030 exposes provider pagination without handing th
   const next =
     '<https://api.github.com/repos/owner/repo/pulls?page=2>; rel="next"';
   server.use(
-    http.get("https://api.github.com/repos/owner/repo/pulls", () => {
+    http.get("https://api.github.com/repos/owner/repo/pulls", ({ request }) => {
+      if (request.headers.get("if-none-match") === '"page-one"') {
+        return new HttpResponse(null, { status: 304 });
+      }
       return HttpResponse.json([{ number: 23 }], {
         headers: {
           Link: next,
@@ -1690,16 +1693,16 @@ test("connector-account-proxy-030 exposes provider pagination without handing th
       });
     }),
   );
-  const origin = "https://app.okou.ai";
-  const response = await accept(
-    accounts.proxyGet({
+  function list(extraHeaders: Record<string, string>) {
+    return accounts.proxyGet({
       params: { connectionId: id },
       query: github,
       headers: { ...bdd.authenticate(owner), "x-okou-target-url": pullsUrl },
-      extraHeaders: { origin },
-    }),
-    [200],
-  );
+      extraHeaders: { origin, ...extraHeaders },
+    });
+  }
+  const origin = "https://app.okou.ai";
+  const response = await accept(list({}), [200]);
   await expect(response.json()).resolves.toStrictEqual([{ number: 23 }]);
   const { headers } = response;
   expect(headers.get("x-okou-response-source")).toBe("upstream");
@@ -1724,12 +1727,43 @@ test("connector-account-proxy-030 exposes provider pagination without handing th
     ]),
   );
   expect(exposed).not.toContain("*");
-  expect(headers.get("cache-control")).toBe("no-store");
+  expect(headers.get("cache-control")).toBe("no-store, no-transform");
   expect(headers.has("x-okou-session-token-expired")).toBeFalsy();
   expect(headers.has("clear-site-data")).toBeFalsy();
   expect(headers.has("www-authenticate")).toBeFalsy();
   expect(headers.has("x-internal")).toBeFalsy();
+
+  await accept(
+    list({ "X-Okou-Forward-If-None-Match": headers.get("etag")! }),
+    [304],
+  );
 });
+
+test.each([
+  { etag: 'W/"weak"', encoding: null },
+  { etag: '"one", "two"', encoding: null },
+  { etag: '"encoded"', encoding: "gzip" },
+  { etag: '"private-key"', encoding: null },
+])(
+  "connector-account-proxy-042 keeps the default cache policy for $etag with encoding $encoding",
+  async ({ etag, encoding }) => {
+    const { read } = await connectSearch("private-key");
+    server.use(
+      http.get(searchUrl, () => {
+        const headers = new Headers({ ETag: etag });
+        if (encoding) {
+          headers.set("Content-Encoding", encoding);
+        }
+        return HttpResponse.json({ ok: true }, { headers });
+      }),
+    );
+    const response = await accept(read(), [200]);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("etag")).toBe(
+      etag === '"private-key"' ? null : etag,
+    );
+  },
+);
 
 test("connector-account-proxy-031 drops credential echoes in headers while keeping safe metadata and the response body", async () => {
   const key = 'search~"credential';
@@ -1745,6 +1779,7 @@ test("connector-account-proxy-031 drops credential echoes in headers while keepi
               "attachment; filename*=UTF-8''" + encodeURIComponent(key),
             "X-Trace": key,
             ETag: '"safe"',
+            "Content-Encoding": "identity",
           },
         },
       );
@@ -1756,6 +1791,7 @@ test("connector-account-proxy-031 drops credential echoes in headers while keepi
   expect(headers.has("content-disposition")).toBeFalsy();
   expect(headers.has("x-trace")).toBeFalsy();
   expect(headers.get("etag")).toBe('"safe"');
+  expect(headers.get("cache-control")).toBe("no-store, no-transform");
   await expect(response.json()).resolves.toStrictEqual({ ok: true });
 });
 

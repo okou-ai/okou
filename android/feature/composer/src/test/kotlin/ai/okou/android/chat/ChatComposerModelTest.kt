@@ -1483,6 +1483,6 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             val destination = request.destination as NewProjectDest
             assertEquals("Interview notes", destination.name)
             assertEquals(replacement.path, destination.path)
-            assertEquals(replacement.connectionId, destination.connectionId)
+            assertEquals(replacement.deviceId, destination.deviceId)
         }
 }

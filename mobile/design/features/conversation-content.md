@@ -161,6 +161,24 @@ monospace for longer spans or VoiceOver. Hold unfinished trailing bold text
 and leading-pipe table paragraphs until closed or finalized, leaving completed
 content, links and code untouched.
 
+### Collapsible sections
+
+In Android chat replies, show the summary of a complete top-level
+`<details>` section as a button with a leading `chevron-right`. Turn it down
+when open and announce `Collapsed` or `Expanded`. Start closed unless the
+opening tag has `open`. Tapping the summary toggles only its own Markdown
+body. Keep the choice when scrolling away and back. Use the same inline
+Markdown formatting for single-line and multiline sections. Treat tags
+inside code and escaped tags as literal text. Leave incomplete or ambiguous
+sections readable. Show nested groups literally, without collapse controls.
+Resume normal folding at the next top-level section.
+
+[Copy reply](conversation.md#reply-actions) and
+[Find messages](conversation.md#find-messages) include the summary and full
+body without the wrapper tags. Selecting text covers visible content only.
+Opening a search result or returning to a footnote reference inside a body
+reveals that section. A match in the summary alone leaves the section as it was.
+
 ### Inline HTML, colors and math
 
 - Render a plain `<br>` as a line break including in tables. Support paired
@@ -169,6 +187,11 @@ content, links and code untouched.
   with raised or lowered baseline),
   and Medium monospace `<kbd>`. Keep unknown, unsafe, escaped or malformed
   markup and code literal.
+- In Android chat, highlight plain paired `<mark>` text with
+  `TertiaryContainer` behind the original text or link color. Underline
+  `<u>` and `<ins>` text, keeping any strikethrough. Apply the same styles
+  in table cells. Copy and Find use the enclosed text. Keep the Find
+  highlight visible around marked text.
 - Follow a standalone `#RRGGBB` in prose or a single-token inline code span
   with a decorative `0.875em` square, `3` corners, a `1`-unit foreground-tinted
   edge and `0.3em` gap. Exclude link labels, alt text and code blocks.
@@ -367,6 +390,8 @@ disabled previews and interrupted or rejected content keep their source.
   and both themes. Check links and selection beside punctuation.
 - Follow repeated footnotes and return with keyboard focus. Check Find and
   read-only Share.
+- On Android, check independent sections across scrolling, copying and
+  opening a Find result inside a collapsed section.
 - Check that wide tables keep words and images readable and copy cleanly.
 - Swipe a mixed gallery with tall pages, missing posters and restricted media.
   Check labels, focus and framing with reduced motion.

@@ -1,4 +1,3 @@
-import { retiredIosApprovalRoutes } from "../retired-ios-approvals";
 import {
   createConnectorBddApi,
   mockSlackConnectorOAuth,
@@ -13,7 +12,7 @@ import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-action
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { setupApp } from "../../../__tests__/test-helpers";
 import { createRouteMocks } from "./helpers/route-test";
 import { builtinConnectorsRoutes } from "../connectors";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
@@ -83,7 +82,6 @@ async function pending() {
   return {
     client,
     params,
-    connectionId,
     user,
     org,
     login,
@@ -124,35 +122,6 @@ test("binds the URL to the approver and organization and leaves the account disa
   login(user, org);
   await expect(policy()).resolves.toMatchObject({ enabled: false });
 });
-test("retired account approval leaves the live Action pending and the grant disabled", async () => {
-  const { client, params, connectionId, policy } = await pending();
-  const response = await setupRawAppRequest({
-    context,
-    routes: retiredIosApprovalRoutes,
-  })(`/api/connector-account-access/${connectionId}/approve`, {
-    method: "POST",
-    headers: { ...headers, "content-type": "application/json" },
-    body: JSON.stringify({ target, expiresIn: "always" }),
-  });
-  expect(response.status).toBe(404);
-  expect(response.body).toMatchObject({
-    error: { code: "NOT_FOUND" },
-  });
-  await expect(policy()).resolves.toMatchObject({ enabled: false });
-  expect(
-    (await accept(client.get({ headers, params }), [200])).body.status,
-  ).toBe("pending");
-  await accept(
-    client.decide({
-      headers,
-      params,
-      body: { choice: "approve", duration: "1h" },
-    }),
-    [200],
-  );
-  await expect(policy()).resolves.toMatchObject({ enabled: true });
-});
-
 test("commits one decision under concurrent submissions and never extends a grant on replay", async () => {
   const { client, params, policy } = await pending();
   const approve = () => {
@@ -250,16 +219,23 @@ test("a Gmail review keeps the sender visible and lists files without offering a
     [200],
   );
   expect(review.body.dialog).toMatchObject({
-    description:
-      "From billing@example.com · Agent · Compare the invoice totals",
-    details: ["Check the December statement", "Compare net and gross amounts"],
+    description: "From billing@example.com",
+    details: [],
     reviewRequired: true,
-    actions: [],
+    actions: [{ id: "continue" }],
     groups: [
       {
         type: "group",
         icon: "file",
         items: [{ label: "invoice.pdf" }, { label: "items.csv" }],
+      },
+      {
+        title: "Agent · Task context",
+        items: [
+          { label: "Compare the invoice totals" },
+          { label: "Check the December statement" },
+          { label: "Compare net and gross amounts" },
+        ],
       },
       {
         type: "group",
@@ -274,7 +250,7 @@ test("a Gmail review keeps the sender visible and lists files without offering a
     description: "invoice.pdf, items.csv",
     reviewRequired: true,
     details: [],
-    actions: [],
+    actions: [{ id: "continue" }],
   });
 });
 
@@ -341,7 +317,7 @@ test("an agent cannot supply decisions or bypass review through the presentation
     reviewRequired: false,
     actions: [{ id: "approve" }],
   };
-  const result = await accept(
+  await expect(
     client.create({
       headers: { authorization: "Bearer " + run.token },
       body: {
@@ -350,9 +326,7 @@ test("an agent cannot supply decisions or bypass review through the presentation
         presentation,
       },
     }),
-    [400],
-  );
-  expect(result.status).toBe(400);
+  ).resolves.toMatchObject({ status: 400 });
 });
 
 test("queues one input from the authenticated run without a client callback", async () => {
@@ -389,8 +363,17 @@ test("queues one input from the authenticated run without a client callback", as
   );
   expect(read.body.dialog).toMatchObject({
     title: "Allow cloud browser access?",
-    details: ["Check delivery", "Check taxes"],
-    reviewRequired: false,
+    groups: [
+      {
+        title: "Agent · Task context",
+        items: [
+          { label: "Inspect the order" },
+          { label: "Check delivery" },
+          { label: "Check taxes" },
+        ],
+      },
+    ],
+    reviewRequired: true,
     actions: [{ id: "approve", durations: [] }, { id: "deny" }],
   });
   const decide = () => {
@@ -521,7 +504,11 @@ test("a connector permission batch grants only missing scopes and preserves the 
   const review = await accept(client.get({ headers, params }), [200]);
   expect(review.body.dialog).toMatchObject({
     reviewRequired: true,
-    details: ["slack · chat:write", "slack · conversations:read"],
+    details: [
+      "Slack messages can be sent as you.",
+      "slack · chat:write",
+      "slack · conversations:read",
+    ],
   });
   const grouped = await accept(
     client.get({ headers, params, query: { details: "grouped" } }),
@@ -529,7 +516,7 @@ test("a connector permission batch grants only missing scopes and preserves the 
   );
   expect(grouped.body.dialog).toMatchObject({
     reviewRequired: true,
-    details: [],
+    details: ["Slack messages can be sent as you."],
     groups: [
       {
         type: "group",
@@ -551,7 +538,13 @@ test("a connector permission batch grants only missing scopes and preserves the 
       [200],
     );
   };
-  await Promise.all([approve(), approve()]);
+  const [decision] = await Promise.all([approve(), approve()]);
+  expect(decision.body.dialog.details).toStrictEqual(
+    expect.arrayContaining([
+      "Previously allowed · Original expiry retained · slack · chat:write",
+      expect.stringMatching(/^New grants expire · .* UTC$/u),
+    ]),
+  );
   const granted = await access.readPermissions(actor, account);
   expect(granted.grants).toHaveLength(2);
   expect(granted.grants).toStrictEqual(

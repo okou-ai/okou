@@ -166,7 +166,7 @@ export function createComputerUseBddApi(
   }
 
   return {
-    requestTunnel(auth: ComputerUseAuth, connectionId: string) {
+    requestTunnel(auth: ComputerUseAuth, deviceId: string) {
       return run(() => {
         return accept(
           setupApp({ context, routes: nodeTunnelRoutes })(
@@ -174,7 +174,7 @@ export function createComputerUseBddApi(
           ).connectV3({
             headers: authenticate(auth),
             query: { service: "control" },
-            body: { connectionId, services: ["svc:fs"] },
+            body: { deviceId, services: ["svc:fs"] },
           }),
           [403],
         );
@@ -250,19 +250,6 @@ export function createComputerUseBddApi(
           ...response,
           body: { ...response.body, connection: { ...response.body, actor } },
         };
-      });
-    },
-
-    async requestListComputerUseHosts(
-      actor: ComputerUseAuth,
-      statuses: readonly (200 | 401 | 403)[],
-      signal?: AbortSignal,
-    ) {
-      return await run(async () => {
-        return await accept(
-          hostsClient(signal).list({ headers: authenticate(actor) }),
-          statuses,
-        );
       });
     },
 
@@ -362,18 +349,6 @@ export function createComputerUseBddApi(
           [200],
         );
         return response.body;
-      });
-    },
-
-    async requestStopComputerUseHost(
-      connection: ComputerUseTestConnection | null,
-      statuses: readonly (200 | 401 | 409)[],
-    ) {
-      return await run(async () => {
-        return await accept(
-          deviceClient().unregister(hostRequest(connection)),
-          statuses,
-        );
       });
     },
   };

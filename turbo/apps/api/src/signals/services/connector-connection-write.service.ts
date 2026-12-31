@@ -219,9 +219,8 @@ function connectorConnectionMutationReadPlan(
       orderBy: [],
     };
   }
-  const displayName =
-    args.mutation.intent === "add" ? (args.mutation.displayName ?? null) : null;
-  if (args.mutation.intent === "add" && args.matchExternalId) {
+  const displayName = args.mutation.displayName ?? null;
+  if (args.matchExternalId) {
     return {
       kind: "external" as const,
       displayName,

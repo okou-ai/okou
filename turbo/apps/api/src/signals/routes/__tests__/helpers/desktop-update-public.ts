@@ -13,9 +13,6 @@ import { desktopUpdateRoutes } from "../../desktop-updates";
 
 const TEST_APP_ROUTES = Object.freeze([...desktopUpdateRoutes]);
 
-const LEGACY_OKOU_DESKTOP_UPDATE_MANIFEST_URL =
-  "https://github.com/okou-ai/okou/releases/download/okou-desktop-updates/okou-desktop-update-manifest.json";
-
 interface DesktopUpdateRelease {
   readonly version: string;
   readonly name?: string;
@@ -57,12 +54,9 @@ export function createDesktopUpdatePublicApi(context: TestContext) {
     );
   }
 
-  function mockDesktopUpdateManifest(
-    manifest: DesktopUpdateManifest,
-    manifestUrl = caseManifestUrl(),
-  ): void {
+  function mockDesktopUpdateManifest(manifest: DesktopUpdateManifest): void {
     server.use(
-      http.get(manifestUrl, () => {
+      http.get(caseManifestUrl(), () => {
         return HttpResponse.json(manifest);
       }),
     );
@@ -123,11 +117,9 @@ export function createDesktopUpdatePublicApi(context: TestContext) {
     client,
     appcastRequest,
     serveManifestResponses,
-    appRequest,
     mockDesktopUpdateManifest,
     stableManifest,
     darwinArm64Release,
     okouZipUrl,
-    LEGACY_OKOU_DESKTOP_UPDATE_MANIFEST_URL,
   };
 }

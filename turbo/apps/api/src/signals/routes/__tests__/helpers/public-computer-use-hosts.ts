@@ -92,28 +92,6 @@ export function createPublicComputerUseHosts(context: TestContext) {
         return started;
       });
     },
-    async requestStop(
-      connection: ComputerUseTestConnection | null,
-      statuses: readonly (200 | 401 | 409)[],
-      run: RunOperation,
-    ) {
-      return await run(async () => {
-        const host = [...hosts.values()].find((item) => {
-          return connection !== null && item.issuedConnections.has(connection);
-        });
-        if (host) {
-          host.connection = undefined;
-        }
-        const response = await api.requestStopComputerUseHost(
-          connection,
-          statuses,
-        );
-        if (host && response.status === 200) {
-          host.stopped = true;
-        }
-        return response;
-      });
-    },
     async stop(
       connection: {
         readonly hostId: string;

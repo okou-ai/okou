@@ -19,7 +19,6 @@ import { artifactAccessRoutes } from "../artifact-access";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { hostRoutes } from "../host";
-import { hostedSiteAccessRoutes } from "../hosted-site-access";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -61,7 +60,6 @@ const appClient = setupApp({
     ...artifactFavoritesRoutes,
     ...artifactReferenceRoutes,
     ...hostRoutes,
-    ...hostedSiteAccessRoutes,
     ...uploadsPrepareRoutes,
     ...uploadsCompleteRoutes,
   ],
@@ -100,7 +98,6 @@ function directory(users: readonly ApiTestUser[]) {
 }
 
 interface Artifact {
-  readonly kind: "file" | "site";
   readonly id: string;
   readonly url: string;
   readonly reference: string | null;
@@ -153,7 +150,6 @@ async function uploadFile(
   }
   const url = new URL(completed.body.url, env("APP_URL"));
   return {
-    kind: "file",
     id: prepared.body.id,
     url: url.href,
     reference: url.pathname.split("/").at(-1) ?? null,
@@ -197,7 +193,7 @@ async function publishSite(
           env("APP_URL"),
         ).href
       : completed.body.url;
-  return { kind: "site", id: prepared.body.siteId, url, reference: null };
+  return { id: prepared.body.siteId, url, reference: null };
 }
 
 /**
@@ -360,7 +356,7 @@ async function workspace() {
     accounts.push(user);
     directory(accounts);
     join(slackUserId);
-    return { ...user, slackUserId };
+    return { ...user, orgId: userOrgId, slackUserId };
   }
 
   async function postLink(url: string, user = installed.slackUserId) {
@@ -373,8 +369,8 @@ async function workspace() {
     });
   }
 
-  function promptActions(index = -1) {
-    const call = context.mocks.slack.chat.postEphemeral.mock.calls.at(index);
+  function promptActions() {
+    const call = context.mocks.slack.chat.postEphemeral.mock.calls.at(-1);
     const prompt = object({
       channel: string(),
       user: string(),
@@ -829,7 +825,6 @@ describe("Slack artifact channel sharing", () => {
     expect(w.promptText()).toContain(
       "Access could not be confirmed for 1 member.",
     );
-    expect(w.promptText()).not.toContain("need access");
   });
 
   it("slack-artifact-channel-sharing-002 (1/3) privately prompts the site owner before any shares exist", async () => {
@@ -888,7 +883,6 @@ describe("Slack artifact channel sharing", () => {
     expect(w.promptText()).toContain(
       "Access could not be confirmed for 1 member.",
     );
-    expect(w.promptText()).not.toContain("need access");
   });
 
   it("pf-128 adds a restricted file preview after granting access to every connected member", async () => {
@@ -921,10 +915,6 @@ describe("Slack artifact channel sharing", () => {
     const w = await workspace();
     const file = await uploadFile(w.owner, "private");
     const viewer = await w.connectedMember();
-    const viewerOrgId = viewer.orgId;
-    if (!viewerOrgId) {
-      throw new Error("Expected the viewer workspace");
-    }
     await w.postLink(file.url);
     await w.click("artifact_share_channel");
     const created = await accept(
@@ -974,10 +964,7 @@ describe("Slack artifact channel sharing", () => {
     const w = await workspace();
     const file = await uploadFile(w.owner, "private");
     const other = await w.connectedMember();
-    const otherFile = await uploadFile(
-      { ...other, orgId: other.orgId ?? "" },
-      "private",
-    );
+    const otherFile = await uploadFile(other, "private");
     await integrationApi.postSlackEvent(w.slackWorkspaceId, {
       type: "link_shared",
       channel: CHANNEL,

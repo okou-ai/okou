@@ -1,10 +1,7 @@
+import { ConnectorConnectionError } from "../okou-page/settings/connector-accounts.ts";
+import { i18n } from "../../i18n/index.ts";
 import type { ScopeDiffResponse } from "@okouai/api-contracts/contracts/connector-schemas";
-import {
-  builtinConnectorAutomaticContract,
-  builtinConnectorOauthStartContract,
-  builtinConnectorOpenIdStartContract,
-} from "@okouai/api-contracts/client/connectors";
-import { customConnectorOAuth2Contract } from "@okouai/api-contracts/client/custom-connectors";
+import { chatActionsContract } from "@okouai/api-contracts/client/chat-actions";
 import type {
   PendingConnectorAuthorization,
   ConnectorAccountConnection,
@@ -16,10 +13,11 @@ import {
 } from "./desktop-connector-authorization.ts";
 import { command } from "ccstate";
 import { accept } from "../../lib/accept.ts";
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { reverify$ } from "../reverification.ts";
+import { apiClient$ } from "../api-client.ts";
+import { reverifyWithPrompt$ } from "../reverification.ts";
 
 export interface ConnectorConfirmation {
+  readonly actionId: string;
   readonly attemptId: string;
   readonly pending: PendingConnectorAuthorization;
   readonly selected?: ConnectorAccountConnection;
@@ -28,100 +26,84 @@ export interface ConnectorConfirmation {
   readonly user: string;
 }
 
-function startConfirmed(
-  client: ApiClientFactory,
-  { attemptId, pending }: ConnectorConfirmation,
-  signal: AbortSignal,
-) {
-  const { target, account, authMethod, family } = pending;
-  const completion = { mode: "web" as const, confirmationId: attemptId };
-  const fetchOptions = { signal };
-  const extraHeaders = connectorStartHeaders();
-  if (target.kind === "custom") {
-    return accept(
-      client(customConnectorOAuth2Contract).start({
-        params: { id: target.customConnectorId },
-        body: { account, completion },
-        extraHeaders,
-        fetchOptions,
-      }),
-      [200],
-      signal,
-    );
-  }
-  const request = {
-    params: { connectorSlug: target.connectorSlug },
-    body: { account, authMethod, completion },
-    extraHeaders,
-    fetchOptions,
-  };
-  if (family === "automatic") {
-    return accept(
-      client(builtinConnectorAutomaticContract).start(request),
-      [200],
-      signal,
-    );
-  }
-  if (family === "openid") {
-    return accept(
-      client(builtinConnectorOpenIdStartContract).start(request),
-      [200],
-      signal,
-    );
-  }
-  return accept(
-    client(builtinConnectorOauthStartContract).start(request),
-    [200],
-    signal,
+function unavailableAuthorization() {
+  return new ConnectorConnectionError(
+    i18n.t(($) => {
+      return $.connectors.callback.oauthRecovery;
+    }),
   );
 }
 
 export const confirmConnectorAuthorization$ = command(
   async ({ get, set }, details: ConnectorConfirmation, signal: AbortSignal) => {
-    if (!(await set(reverify$, signal))) {
-      return;
-    }
-    // Older Desktop versions still need their shared-session popup.
-    const popup =
-      window.okouDesktop && !window.okouDesktop.connector
-        ? openIsolatedWindow()
-        : null;
+    signal.throwIfAborted();
+    const desktop = window.okouDesktop?.connector;
+    const popup = desktop ? null : openIsolatedWindow();
     if (popup && popup.kind !== "opened") {
       return "blocked" as const;
     }
     let pendingWindow = popup?.window;
+    const closeWindow = () => {
+      pendingWindow?.close();
+      pendingWindow = undefined;
+    };
     const launch = async () => {
-      const { body } = await startConfirmed(get(apiClient$), details, signal);
+      // A Clerk challenge needs the original page. After the prompt, a fresh
+      // click can open another window without consuming this attempt.
+      const verified = await set(reverifyWithPrompt$, closeWindow, signal);
       signal.throwIfAborted();
-      if (
-        !("authorizationUrl" in body) ||
-        body.oauthAttemptId !== details.attemptId
-      ) {
-        throw new Error("Unexpected connector confirmation");
+      if (!verified) {
+        return;
       }
-      if (window.okouDesktop?.connector) {
+      if (!desktop && (!pendingWindow || pendingWindow.closed)) {
+        return "ready" as const;
+      }
+      const response = await accept(
+        get(apiClient$)(chatActionsContract).decide({
+          params: { actionId: details.actionId },
+          body: { choice: "open" },
+          extraHeaders: connectorStartHeaders(),
+          fetchOptions: { signal },
+        }),
+        [200, 202, 404, 409],
+        signal,
+      );
+      signal.throwIfAborted();
+      if (response.status !== 202) {
+        if (response.status === 200 && response.body.status === "completed") {
+          return "connected" as const;
+        }
+        throw unavailableAuthorization();
+      }
+      const destination = new URL(response.body.url);
+      if (
+        destination.protocol !== "https:" ||
+        destination.username ||
+        destination.password
+      ) {
+        throw new Error("Invalid connector authorization destination");
+      }
+      if (desktop) {
         const connectionId = await authorizeDesktopConnector(
           get(apiClient$),
-          body,
+          {
+            oauthAttemptId: details.attemptId,
+            authorizationUrl: response.body.url,
+          },
           details.pending.target,
           details.pending.account,
           signal,
         );
-        return connectionId ? ("connected" as const) : ("expired" as const);
+        // Starting the native sheet already consumed the confirmation ID.
+        return connectionId ? ("connected" as const) : ("cancelled" as const);
       }
-      if (!pendingWindow) {
-        window.location.assign(body.authorizationUrl);
-        return;
+      if (!pendingWindow || pendingWindow.closed) {
+        throw unavailableAuthorization();
       }
-      if (pendingWindow.closed) {
-        throw new Error("Authorization window closed");
-      }
-      pendingWindow.location.href = body.authorizationUrl;
+      pendingWindow.location.href = response.body.url;
       pendingWindow = undefined;
       return "opened" as const;
     };
-    return await launch().finally(() => {
-      pendingWindow?.close();
-    });
+    return await launch().finally(closeWindow);
   },
 );

@@ -1,9 +1,0 @@
-type VoiceResponseFailureReason = "transcription_rate_exceeded";
-
-/** A finite cause, without retaining provider output or the original error. */
-export class VoiceResponseError extends Error {
-  constructor(readonly reason: VoiceResponseFailureReason) {
-    super("Voice response was unusable");
-    this.name = "VoiceResponseError";
-  }
-}

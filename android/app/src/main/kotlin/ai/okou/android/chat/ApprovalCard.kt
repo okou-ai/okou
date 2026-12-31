@@ -6,30 +6,25 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.SettingsMenuTrigger
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.OkouJson
-import ai.okou.android.api.generated.CanonicalApi
-import ai.okou.android.api.generated.ChatActionDecision
-import ai.okou.android.api.generated.ChatActionDecisionVariant1
-import ai.okou.android.api.generated.ChatActionDecisionVariant1Choice
-import ai.okou.android.api.generated.ChatActionDecisionVariant1Duration
-import ai.okou.android.api.generated.ChatActionDecisionVariant2
-import ai.okou.android.api.generated.ChatActionDecisionVariant2Choice
 import ai.okou.android.api.generated.ChatActionView
 import ai.okou.android.api.generated.ChatActionViewDialogConnectorTargetVariant1
 import ai.okou.android.api.generated.ChatActionViewDialogConnectorTargetVariant2
 import ai.okou.android.api.generated.ChatActionViewDialogGroupsItem
 import ai.okou.android.api.generated.ChatActionViewStatus
 import ai.okou.android.connectors.ConnectorMark
+import ai.okou.android.connectors.ConnectorPermissionCatalog
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorVisual
 import ai.okou.android.connectors.ConnectorVisualMark
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.ChatCardDefaults
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
-import ai.okou.android.designsystem.components.content.OkouApprovalSheet
+import ai.okou.android.designsystem.components.content.OkouApprovalStatusRow
+import ai.okou.android.designsystem.components.content.OkouApprovalTone
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.connectors.R as ConnectorsR
@@ -38,83 +33,67 @@ import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
-
-class ApprovalService(private val transport: ApiTransport, private val verify: suspend () -> Unit) {
-    private val api = transport.createService<CanonicalApi>()
-
-    internal suspend fun read(id: String): ChatActionView =
-        transport.read(api) { getChatAction(it, id, "grouped") }
-
-    internal suspend fun decide(
-        view: ChatActionView,
-        allow: Boolean,
-        duration: String?,
-    ): ChatActionView {
-        val decision: ChatActionDecision =
-            if (allow) {
-                if (
-                    view.request.actionType in
-                        setOf("remote.access", "connector.account", "connector.permission")
-                )
-                    verify()
-                ChatActionDecisionVariant1(
-                    ChatActionDecisionVariant1Choice.APPROVE,
-                    duration?.let {
-                        OkouJson.decodeFromJsonElement<ChatActionDecisionVariant1Duration>(
-                            JsonPrimitive(it),
-                        )
-                    },
-                    reviewedPolicy =
-                        if (view.request.actionType == "remote.access")
-                            view.dialog.actions
-                                .find { it.id == "approve" }
-                                ?.durations
-                                ?.joinToString(",")
-                        else null,
-                )
-            } else ChatActionDecisionVariant2(ChatActionDecisionVariant2Choice.DENY)
-        return OkouJson.decodeFromJsonElement(
-            transport.write(api) { decideChatAction(it, view.actionId, decision) },
-        )
-    }
-}
 
 internal fun allowNativeApproval(actionType: String): Boolean =
     financialActions != null ||
         actionType !in setOf("bank.access", "wallet.approval", "wallet.connect")
+
+internal class ApprovalReviewHost(
+    val interaction: ConversationInteraction,
+    snackbar: SnackbarHostState,
+) {
+    val feedback =
+        SettingsSheetFeedback(
+            snackbar,
+            modifier = Modifier.testTag("conversation_feedback"),
+            manageTimeout = false,
+        )
+    var activeSheet by mutableStateOf<Any?>(null)
+}
+
+internal val LocalApprovalReviewHost = compositionLocalOf<ApprovalReviewHost?> { null }
 
 @Composable
 internal fun ApprovalCard(
@@ -125,55 +104,43 @@ internal fun ApprovalCard(
     focusKey: String,
     unavailable: @Composable () -> Unit,
 ) {
+    key(service, action) {
+        val model = remember { ApprovalModel(service, action.id, action.threadId) }
+        val resumed = rememberDestinationResumed()
+        LaunchedEffect(model, resumed) { if (resumed) model.refresh() }
+        ApprovalCardContent(action, model, modifier, links, focusKey, unavailable)
+    }
+}
+
+@Composable
+private fun ApprovalCardContent(
+    action: ExternalConversationActionBlock.Approval,
+    model: ApprovalModel,
+    modifier: Modifier,
+    links: ConversationLinkActions?,
+    focusKey: String,
+    unavailable: @Composable () -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    val browser = LocalUriHandler.current
-    var current by remember(service, action) { mutableStateOf<ChatActionView?>(null) }
-    var error by remember(service, action) { mutableStateOf<Int?>(null) }
-    var busy by remember(service, action) { mutableStateOf(false) }
-    var open by remember(service, action) { mutableStateOf(false) }
-    var selected by remember(service, action) { mutableStateOf<String?>(null) }
-    fun update(next: ChatActionView) {
-        check(
-            next.actionId == action.id &&
-                (action.threadId == null ||
-                    next.threadId == null ||
-                    next.threadId == action.threadId),
-        )
-        current = next
-        selected = null
-    }
-    suspend fun refresh(onReturn: Boolean = false) {
-        try {
-            val next = service.read(action.id)
-            if (onReturn && (busy || current?.status != ChatActionViewStatus.PENDING)) return
-            update(next)
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            if (onReturn && (busy || current?.status != ChatActionViewStatus.PENDING)) return
-            current = null
-            error = R.string.chat_approval_unavailable
+    var open by remember { mutableStateOf(false) }
+    val state = model.state.collectAsStateWithLifecycle().value
+    val view = state.view
+    val pending = state.pending
+    val busy = state.busy
+    val error =
+        when (state.error) {
+            ApprovalError.Unavailable -> R.string.chat_approval_unavailable
+            ApprovalError.Changed -> R.string.chat_approval_changed
+            ApprovalError.Failed -> R.string.chat_approval_failed
+            null -> null
         }
-    }
-    val resumed = rememberDestinationResumed()
-    LaunchedEffect(action, service, resumed) {
-        if (
-            resumed && !busy && (current == null || current?.status == ChatActionViewStatus.PENDING)
-        ) {
-            error = null
-            refresh(onReturn = current != null)
-        }
-    }
-    val view = current
     if (view != null && !allowNativeApproval(view.request.actionType)) {
-        unavailable()
+        ConversationRequestFallback(modifier) { unavailable() }
         return
     }
     val status =
         when (view?.status) {
-            ChatActionViewStatus.APPROVED ->
-                if (view.continued) R.string.chat_approval_queued
-                else R.string.chat_approval_approved
+            ChatActionViewStatus.APPROVED -> R.string.chat_approval_approved
             ChatActionViewStatus.DENIED -> R.string.chat_approval_denied
             ChatActionViewStatus.COMPLETED -> R.string.chat_approval_completed
             ChatActionViewStatus.CANCELLED -> R.string.chat_approval_cancelled
@@ -181,12 +148,25 @@ internal fun ApprovalCard(
             ChatActionViewStatus.PENDING -> null
             null -> R.string.chat_approval_loading
         }
+    val icon =
+        when (view?.status) {
+            ChatActionViewStatus.APPROVED,
+            ChatActionViewStatus.COMPLETED -> UiR.drawable.okou_ic_circle_check
+            ChatActionViewStatus.DENIED,
+            ChatActionViewStatus.CANCELLED -> UiR.drawable.okou_ic_circle_x
+            ChatActionViewStatus.EXPIRED -> UiR.drawable.okou_ic_hourglass
+            else -> UiR.drawable.okou_ic_shield_check
+        }
     val description =
-        (error ?: status)?.let { stringResource(it) } ?: view?.dialog?.description.orEmpty()
-    if (
-        view?.request?.actionType == "email.review" && view.status == ChatActionViewStatus.PENDING
-    ) {
-        val args = view.request.arguments
+        when {
+            error != null -> stringResource(error)
+            status == null -> view?.dialog?.description.orEmpty()
+            view?.continued == true ->
+                stringResource(status) + " · " + stringResource(R.string.chat_approval_queued)
+            else -> stringResource(status)
+        }
+    if (pending?.request?.actionType == "email.review") {
+        val args = pending.request.arguments
         val draft = args?.draftId
         val batch = args?.batchId
         val review =
@@ -200,10 +180,9 @@ internal fun ApprovalCard(
             return
         }
     }
-    if (view?.request?.actionType == "connector.authorize") {
-        val pending = view.status == ChatActionViewStatus.PENDING
+    if (pending?.request?.actionType == "connector.authorize") {
         val target =
-            when (val verified = view.dialog.connectorTarget) {
+            when (val verified = pending.dialog.connectorTarget) {
                 is ChatActionViewDialogConnectorTargetVariant1 ->
                     ConnectorTarget.Builtin(verified.connectorSlug)
                 is ChatActionViewDialogConnectorTargetVariant2 ->
@@ -212,12 +191,7 @@ internal fun ApprovalCard(
             }
         val loadVisual = LocalConversationActionCards.current?.confirmationVisual
         val visual =
-            if (
-                pending &&
-                    target != null &&
-                    loadVisual != null &&
-                    LocalDestinationInteractive.current
-            ) {
+            if (target != null && loadVisual != null && LocalDestinationInteractive.current) {
                 key(loadVisual, action, target) {
                     val source = remember { loadVisual(target) }
                     source.collectAsStateWithLifecycle(initialValue = null).value
@@ -226,95 +200,139 @@ internal fun ApprovalCard(
         ApprovalSummary(
             modifier = modifier,
             visual = visual,
-            status = if (pending) null else description,
+            connector = pending.dialog.details.firstOrNull(),
             action = action,
             links = links,
             focusKey = focusKey,
         )
         return
     }
-    val pending = view?.takeIf { it.status == ChatActionViewStatus.PENDING }
-    val approve = pending?.dialog?.actions?.find { it.id == "approve" }
-    val durations = approve?.durations.orEmpty()
-    val duration = selected?.takeIf { it in durations } ?: durations.firstOrNull()
     fun decide(allow: Boolean) {
-        if (busy || pending == null) return
-        busy = true
-        error = null
-        scope.launch {
-            try {
-                update(service.decide(pending, allow, duration))
-                open = false
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (failure: Exception) {
-                error =
-                    if ((failure as? ApiFailure.Http)?.status == 409) R.string.chat_approval_changed
-                    else R.string.chat_approval_failed
-                refresh()
-            } finally {
-                busy = false
-            }
-        }
+        scope.launch { if (model.decide(state, allow)) open = false }
     }
+    val decisionLabel =
+        if (pending?.request?.actionType == "subscription.reset")
+            stringResource(R.string.chat_approval_reset)
+        else allowLabel(state.duration)
     val allow: @Composable () -> Unit = {
-        ApprovalAllow(durations, duration, busy, { selected = it }, { decide(true) })
-    }
-    if (pending != null && approve != null && !pending.dialog.reviewRequired && error == null) {
-        ConversationActionCard(
-            title = null,
-            titleText = pending.dialog.title,
-            icon = UiR.drawable.okou_ic_shield_check,
-            modifier = modifier,
-            testTag = "chat-action-card",
-            details = { Text(description, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = OkouSpace.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
-            ) {
-                OkouActionButton(
-                    label = stringResource(R.string.chat_approval_details),
-                    onClick = { open = true },
-                    enabled = !busy,
-                    treatment = OkouActionTreatment.Text,
-                )
-                allow()
-            }
-        }
-    } else {
-        ConversationApprovalCard(
-            title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title),
-            icon = UiR.drawable.okou_ic_shield_check,
-            status = description,
-            testTag = "chat-action-card",
-            modifier = modifier,
-            onOpen = { open = true },
+        ApprovalAllow(
+            state.durations,
+            state.duration,
+            decisionLabel,
+            busy,
+            model::selectDuration,
+            { decide(true) },
         )
     }
+    val title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title)
+    val canQuickApprove =
+        pending != null &&
+            state.canApprove &&
+            !pending.dialog.reviewRequired &&
+            pending.dialog.groups.isNullOrEmpty() &&
+            error == null
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val details = stringResource(R.string.chat_approval_details)
+        val quick =
+            canQuickApprove &&
+                quickApprovalFits(
+                    constraints.maxWidth,
+                    title,
+                    description,
+                    details,
+                    decisionLabel,
+                    state.durations.size > 1,
+                )
+        ConversationRequestCard(
+            title = title,
+            icon = icon,
+            detail = description,
+            contentModifier = Modifier.testTag("chat-action-card"),
+            onOpen =
+                if (busy || (view == null && error == null)) null
+                else {
+                    { open = true }
+                },
+            separateActions = quick,
+        ) {
+            if (quick) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    OkouActionButton(
+                        label = details,
+                        onClick = { open = true },
+                        enabled = !busy,
+                        treatment = OkouActionTreatment.Text,
+                    )
+                    allow()
+                }
+            } else if (view != null || error != null) {
+                val action =
+                    when {
+                        error != null -> stringResource(R.string.chat_approval_check)
+                        pending != null -> stringResource(R.string.chat_approval_review)
+                        else -> details
+                    }
+                Text(
+                    action,
+                    style = ChatCardDefaults.detailStyle(),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
     if (!open) return
-    OkouApprovalSheet(
+    val reviewHost =
+        if (pending != null && !state.canApprove)
+            LocalApprovalReviewHost.current?.takeIf {
+                pending.threadId == null || pending.threadId == it.interaction.threadId
+            }
+        else null
+    val sheet = remember(reviewHost) { Any() }
+    if (reviewHost != null) {
+        // The modal covers the transcript, so only this sheet should display its Snackbar.
+        DisposableEffect(sheet) {
+            reviewHost.activeSheet = sheet
+            onDispose {
+                if (reviewHost.activeSheet === sheet) reviewHost.activeSheet = null
+            }
+        }
+    }
+    ConversationApprovalSheet(
         title = stringResource(R.string.chat_approval_title),
-        closeLabel = stringResource(UiR.string.updates_close),
-        onDismissRequest = { open = false },
+        onDismiss = { open = false },
         dismissible = !busy,
+        feedback = reviewHost?.feedback?.takeIf { reviewHost.activeSheet === sheet },
         footer =
             if (pending == null) null
             else {
                 {
-                    if (approve == null) {
+                    if (!state.canApprove) {
+                        val link =
+                            remember(action) {
+                                ConversationLink.Web(action.originalUrl.toHttpUrl())
+                            }
+                        val target by rememberUpdatedState(links?.takeIf { it.canOpen(link) })
                         OkouActionButton(
                             label = stringResource(R.string.chat_approval_review),
-                            onClick = { browser.openUri(action.originalUrl) },
+                            enabled = reviewHost != null && target != null,
+                            onClick = {
+                                if (
+                                    open &&
+                                        model.state.value == state &&
+                                        reviewHost != null &&
+                                        reviewHost.activeSheet === sheet &&
+                                        reviewHost.interaction.canAct()
+                                )
+                                    target?.open(link, focusKey)
+                            },
                         )
                     } else {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            if (pending.dialog.actions.any { it.id == "deny" })
+                        ConversationApprovalActions {
+                            if (state.canDeny)
                                 OkouActionButton(
                                     label = stringResource(R.string.chat_approval_deny),
                                     onClick = { decide(false) },
@@ -327,16 +345,104 @@ internal fun ApprovalCard(
                 }
             },
     ) {
-        view?.dialog?.let { dialog ->
-            Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
-                Text(dialog.title, style = MaterialTheme.typography.titleMedium)
-                Text(dialog.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                dialog.details.forEach { Text(it) }
-            }
-            dialog.groups?.forEach { ApprovalGroup(it) }
+        if (error != null) {
+            OkouApprovalStatusRow(
+                description,
+                UiR.drawable.okou_ic_circle_alert,
+                tone = OkouApprovalTone.Destructive,
+            )
+        } else if (view == null) {
+            Text(description)
         }
-        if (pending == null || error != null) Text(description)
+        if (view != null) {
+            val dialog = view.dialog
+            val groups = dialog.groups.orEmpty()
+            val items =
+                if (view.request.actionType == "connector.permission")
+                    view.request.arguments?.items.orEmpty()
+                else emptyList()
+            val single = items.singleOrNull()?.takeIf { groups.none { it.icon == "connector" } }
+            ApprovalHeader(view, single?.connectorSlug, single?.permission)
+            if (status != null) {
+                OkouApprovalSection {
+                    val success =
+                        view.status == ChatActionViewStatus.APPROVED ||
+                            view.status == ChatActionViewStatus.COMPLETED
+                    OkouApprovalStatusRow(
+                        stringResource(status),
+                        icon,
+                        tone = if (success) OkouApprovalTone.Success else OkouApprovalTone.Muted,
+                    )
+                    if (view.continued)
+                        OkouApprovalStatusRow(
+                            stringResource(R.string.chat_approval_queued),
+                            UiR.drawable.okou_ic_hourglass,
+                        )
+                }
+            }
+            dialog.details.forEach { Text(it) }
+            groups.forEach { group ->
+                val catalog =
+                    if (group.icon == "connector" && items.any { it.connectorSlug == group.title })
+                        permissionCatalog(group.title)
+                    else null
+                ApprovalGroup(group, catalog)
+            }
+        }
+        if (view == null && error != null) {
+            OkouActionButton(
+                label = stringResource(R.string.chat_approval_check),
+                onClick = { scope.launch { model.refresh() } },
+            )
+        }
     }
+}
+
+/** Never put a one-tap decision below an ellipsis or a clipped duration. */
+@Composable
+private fun quickApprovalFits(
+    widthPx: Int,
+    title: String,
+    description: String,
+    details: String,
+    allow: String,
+    durationMenu: Boolean,
+): Boolean {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // The header rounds each inset, icon and Row gap separately, including the chevron inset.
+    val available = widthPx - with(density) { OkouSpace.lg.roundToPx() * 2 }
+    val textWidth =
+        with(density) {
+            available -
+                OkouIconSize.inline.roundToPx() * 2 -
+                ChatCardDefaults.glyphGap.roundToPx() * 2 -
+                ChatCardDefaults.trailingIconInset.roundToPx()
+        }
+    val buttonStyle = ChatCardDefaults.detailStyle().copy(fontWeight = FontWeight.Medium)
+    fun fits(text: String, style: TextStyle, lines: Int): Boolean {
+        // Match the actual summary. A single ellipsized line can still fit its layout bounds.
+        val layout =
+            measurer.measure(
+                text,
+                style,
+                maxLines = lines,
+                overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = textWidth.coerceAtLeast(0)),
+            )
+        return !layout.hasVisualOverflow && !layout.isLineEllipsized(layout.lineCount - 1)
+    }
+    fun buttonWidth(text: String): Int =
+        with(density) {
+            maxOf(
+                ButtonDefaults.MinWidth.roundToPx(),
+                measurer.measure(text, buttonStyle).size.width + OkouSpace.md.roundToPx() * 2,
+            )
+        }
+    val menu = if (durationMenu) with(density) { OkouControl.minimumTarget.roundToPx() } else 0
+    return fits(title, ChatCardDefaults.titleStyle(), 1) &&
+        fits(description, ChatCardDefaults.detailStyle(), ChatCardDefaults.detailLines()) &&
+        buttonWidth(details) + buttonWidth(allow) + menu <= available
 }
 
 @Composable
@@ -356,13 +462,14 @@ private fun allowLabel(value: String?): String =
 private fun ApprovalAllow(
     options: List<String>,
     duration: String?,
+    decisionLabel: String,
     busy: Boolean,
     select: (String) -> Unit,
     submit: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         OkouActionButton(
-            label = allowLabel(duration),
+            label = decisionLabel,
             onClick = submit,
             enabled = !busy,
             pending = busy,
@@ -405,17 +512,64 @@ private fun ApprovalAllow(
 }
 
 @Composable
-private fun ApprovalGroup(group: ChatActionViewDialogGroupsItem) {
+private fun ApprovalHeader(view: ChatActionView, slug: String?, permission: String?) {
+    val catalog = permissionCatalog(slug)
+    val explanation = permission?.let { catalog?.description(it) }
+    val dialog = view.dialog
+    Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
+        if (catalog != null && explanation != null) {
+            Text(catalog.label, style = MaterialTheme.typography.titleMedium)
+            Text(explanation)
+            Text(
+                dialog.title,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(dialog.title, style = MaterialTheme.typography.titleMedium)
+        }
+        Text(dialog.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun permissionCatalog(slug: String?): ConnectorPermissionCatalog? {
+    val load = LocalConversationActionCards.current?.permissionCatalog
+    if (
+        slug == null ||
+            !isValidConnectorSlug(slug) ||
+            load == null ||
+            !LocalDestinationInteractive.current
+    )
+        return null
+    return key(load, slug) {
+        val source = remember { load(slug) }
+        source.collectAsStateWithLifecycle(initialValue = null).value
+    }
+}
+
+@Composable
+private fun ApprovalGroup(
+    group: ChatActionViewDialogGroupsItem,
+    catalog: ConnectorPermissionCatalog?,
+) {
     var expanded by remember(group) { mutableStateOf(group.previewCount > 0) }
     var more by remember(group) { mutableStateOf(false) }
     val count =
         if (group.previewCount <= 0) group.items.size
         else group.previewCount.coerceAtMost(group.items.size.toLong()).toInt()
     OkouApprovalSection {
-        ApprovalRow(group.icon, group.title, group.description, expanded) { expanded = !expanded }
+        ApprovalRow(group.icon, catalog?.label ?: group.title, group.description, expanded) {
+            expanded = !expanded
+        }
         if (expanded) {
             group.items.take(if (more) group.items.size else count).forEach { item ->
-                ApprovalRow(item.icon, item.label, item.description)
+                val explanation = catalog?.description(item.label)
+                if (item.description == null && explanation != null) {
+                    ApprovalRow(item.icon, explanation, item.label)
+                } else {
+                    ApprovalRow(item.icon, item.label, item.description)
+                }
             }
             if (count < group.items.size) {
                 OkouActionButton(
@@ -496,6 +650,7 @@ internal fun ApprovalSummary(
     visual: ConnectorVisual?,
     modifier: Modifier = Modifier,
     status: String? = null,
+    connector: String? = null,
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
@@ -507,21 +662,30 @@ internal fun ApprovalSummary(
             links.restored()
         }
     }
-    ConversationApprovalCard(
+    ConversationRequestCard(
         title = stringResource(ConnectorsR.string.connector_connect),
         icon = UiR.drawable.okou_ic_link,
-        leadingIcon =
+        detail = connector.orEmpty(),
+        leading =
             if (visual == null) null
             else {
                 { ConnectorConfirmationLogo(visual) }
             },
-        status = status ?: stringResource(ConnectorsR.string.connector_connect_button),
-        testTag = "chat-action-card",
         modifier = modifier,
-        focusRequester = focus,
-        enabled = enabled,
-        onOpen = { links?.open(link, focusKey) },
-    )
+        contentModifier = Modifier.testTag("chat-action-card").focusRequester(focus),
+        onOpen =
+            if (enabled) {
+                { links.open(link, focusKey) }
+            } else null,
+    ) {
+        Text(
+            status ?: stringResource(ConnectorsR.string.connector_connect_button),
+            style = ChatCardDefaults.detailStyle(),
+            color =
+                if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

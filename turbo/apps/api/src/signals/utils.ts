@@ -488,10 +488,7 @@ export function createDeferredPromise<T>(signal: AbortSignal): {
   };
 }
 
-/** Drain the existing test-owned work and let a scenario inspect every error. */
-export async function collectAllDetachedErrorsForTest(): Promise<
-  readonly unknown[]
-> {
+async function collectAllDetachedErrors(): Promise<readonly unknown[]> {
   if (!IN_VITEST) {
     return [];
   }
@@ -524,7 +521,7 @@ export async function collectAllDetachedErrorsForTest(): Promise<
 }
 
 export async function clearAllDetached(): Promise<void> {
-  const errors = await collectAllDetachedErrorsForTest();
+  const errors = await collectAllDetachedErrors();
   if (errors.length > 0) {
     throw errors[0];
   }

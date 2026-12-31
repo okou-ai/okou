@@ -15,10 +15,10 @@ import {
   type IntegrationManagedCustomConnectorResponse,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 
-export type FixtureAccountOverrides = Partial<
+type FixtureAccountOverrides = Partial<
   Omit<ConnectorAccountConnection, "target">
 >;
-export interface ConnectorFixtureAccount {
+interface ConnectorFixtureAccount {
   readonly account?: FixtureAccountOverrides;
 }
 type ManagedFixtureAuth = Partial<

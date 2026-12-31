@@ -99,7 +99,3 @@ export const claudeCodeDeviceAuthContract = c.router({
 export type ClaudeCodeDeviceAuthScope = zInfer<
   typeof claudeCodeDeviceAuthScopeSchema
 >;
-export type ClaudeCodeDeviceAuthMode = zInfer<
-  typeof claudeCodeDeviceAuthModeSchema
->;
-export type ClaudeCodeDeviceAuthContract = typeof claudeCodeDeviceAuthContract;

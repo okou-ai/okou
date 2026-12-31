@@ -1,3 +1,4 @@
+import { AgentShortcuts } from "./agent-launcher.tsx";
 import {
   Button,
   cn,
@@ -196,8 +197,9 @@ function SidebarSwitches() {
       className={cn(
         "relative isolate hidden h-10 w-fit min-w-0 items-center md:flex",
         // A switch is a 32px slot and the gap before it. The first keeps the
-        // full gap at every width, so its icon stays on the rows' axis.
-        "[--start:2.5rem] [--gap:0.5rem] [--step:calc(2rem+var(--gap))] @max-[17rem]:[--gap:0.25rem] @max-[15.5rem]:[--gap:0rem]",
+        // full gap at every width, so its icon stays on the rows' axis. The
+        // gaps tighten before the longest English label would need an ellipsis.
+        "[--start:2.5rem] [--gap:0.5rem] [--step:calc(2rem+var(--gap))] @max-[18.25rem]:[--gap:0.25rem] @max-[17rem]:[--gap:0rem]",
         // The last tab leaves room for its foot and the sheet's corner.
         section === "artifacts" ? "max-w-[calc(100%-1.375rem)]" : "max-w-full",
       )}
@@ -756,7 +758,11 @@ function SectionActions({ section }: { readonly section: SidebarSection }) {
               }
             />
           )}
-          {section !== "agents" && <DirectoryFilters section={section} />}
+          {section === "agents" ? (
+            <AgentShortcuts />
+          ) : (
+            <DirectoryFilters section={section} />
+          )}
         </>
       )}
     </div>

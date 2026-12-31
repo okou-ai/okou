@@ -29,6 +29,157 @@ class ConversationMarkdownRichInlineTest {
     }
 
     @Test
+    fun singleAndMultilineDisclosuresKeepTheSameFormattingCopyAndFindTargets() {
+        assertDisclosureBody("**校验值** 3 < 5 and `</details>`", "校验值 3 < 5 and </details>")
+        assertDisclosureBody("**Build\nready**", "Build ready")
+        assertDisclosureBody("`Build\nready</details>`", "Build ready</details>")
+        val url = "https://example.com/app"
+        assertDisclosureBody("[Build\nready]($url)", "Build ready", url)
+    }
+
+    private fun assertDisclosureBody(body: String, visible: String, link: String? = null) {
+        val formatted = (markdownBlocks(body).single() as MarkdownBlock.Paragraph).text
+        val copied = if (link == null) visible else "$visible ($link)"
+        val expected = listOf("Check", visible, "After")
+        val targets = expected.mapIndexed { index, text -> MarkdownFindPassage(index, text) }
+        val sections =
+            listOf(
+                "<details><summary>Check</summary>$body</details>",
+                "<details><summary>Check</summary>$body\n</details>",
+                "<details>\n<summary>Check</summary>\n$body</details>",
+                "<details>\n<summary>Check</summary>\n$body\n</details>",
+            )
+        for (section in sections) {
+            val source = "$section\n**After**"
+            val blocks = markdownBlocks(source, interactiveLinks = true, foldSections = true)
+            val text = (blocks[1] as MarkdownBlock.Paragraph).text
+            if (link == null) assertEquals(source, formatted, text)
+            else {
+                val target =
+                    text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).single()
+                assertEquals(source, link, target.item)
+                assertEquals(source, visible, text.text.substring(target.start, target.end))
+            }
+            assertCopy("Check\n\n$copied\n\nAfter", source)
+            assertEquals(source, targets, passages(source))
+        }
+    }
+
+    @Test
+    fun aStandaloneHtmlTagBeforeTheCloserStaysLiteralAndDoesNotSwallowTheNextSection() {
+        val expected = listOf("Check", "<img src=\"a.png\">", "After", "Next", "Done")
+        val next = "**After**\n<details><summary>Next</summary>Done</details>"
+        for (gap in listOf("", "\n")) {
+            val source =
+                "<details><summary>Check</summary>$gap<img src=\"a.png\">$gap</details>\n$next"
+            assertSeparateSections(source, expected)
+        }
+    }
+
+    @Test
+    fun copyAndFindKeepTextAfterATableAndAnUnusedNote() {
+        val source =
+            "<details><summary>Files</summary>\nFile | Size\n--- | ---\nAPK | 12</details>\n" +
+                "Keep | this | visible\n" +
+                "<details><summary>Build</summary>\nReady\n\n[^n]: Note</details>\nAfter"
+        assertCopy(
+            "Files\n\nFile\tSize\nAPK\t12\n\nKeep | this | visible\n\nBuild\n\nReady\n\nAfter",
+            source,
+        )
+        val results = passages(source)
+        assertEquals(MarkdownFindPassage(2, "Keep | this | visible"), results[2])
+        assertEquals(MarkdownFindPassage(5, "After"), results.last())
+    }
+
+    @Test
+    fun copyAndFindKeepTheParagraphBetweenANoteTableAndARawExample() {
+        val source =
+            "<details><summary>Files</summary>\nBuild\n\n" +
+                "[^n]: File | Size\n    --- | ---\n    APK | 12 |</details>\nKeep this line.\n" +
+                "<details><summary>Log</summary>\n<pre>Ready</pre></details>"
+        assertSeparateSections(
+            source,
+            listOf("Files", "Build", "Keep this line.", "Log", "<pre>Ready</pre>"),
+        )
+    }
+
+    @Test
+    fun separatePriceLabelsCannotTurnTheInterveningParagraphIntoMath() {
+        val source =
+            "<details><summary>Lunch</summary>\n$$\n</details>\nAfter\n" +
+                "<details><summary>Dinner</summary>\n$$\n</details>"
+        assertSeparateSections(source, listOf("Lunch", "$$", "After", "Dinner", "$$"))
+    }
+
+    private fun assertSeparateSections(source: String, expected: List<String>) {
+        assertCopy(expected.joinToString("\n\n"), source)
+        assertEquals(source, expected, passages(source).map { it.text })
+        val blocks = markdownBlocks(source, foldSections = true)
+        val section = MarkdownDisclosure(initiallyOpen = false, bodySize = 1)
+        assertEquals(
+            source,
+            listOf(section, null, null, section, null),
+            blocks.map { (it as MarkdownBlock.Paragraph).disclosure },
+        )
+    }
+
+    @Test
+    fun anUnfinishedDisclosureKeepsLaterContentVisibleWhileStreaming() {
+        val source = "<details>\n<summary>Check</summary>\n\nFirst\n\nLast\n\n</det"
+        val parts =
+            ReplyMarkdown(
+                    listOf(HistoryBlock(HistoryBlockKind.Text, source)),
+                    interactiveLinks = true,
+                    requireUrlTerminator = true,
+                )
+                .parsed
+                .single()
+        assertTrue(parts.filterIsInstance<MarkdownBlock.Paragraph>().all { it.disclosure == null })
+        assertEquals(
+            listOf("<details>", "<summary>Check</summary>", "First", "Last", "</det"),
+            parts.markdownFindPassages().map { it.text },
+        )
+    }
+
+    @Test
+    fun escapedAndCodeExamplesKeepLiteralDisclosureTags() {
+        val example = "<details><summary>Check</summary>Body</details>"
+        val escaped = example.replace("<", "\\<")
+        assertCopy(
+            "$example\n\n$example\n\n$example",
+            "$escaped\n\n`$example`\n\n```html\n$example\n```",
+        )
+        assertEquals(
+            example,
+            optionsPreviewBlocks(example, false).markdownFindPassages().single().text,
+        )
+    }
+
+    @Test
+    fun copyAndFindKeepHighlightedAndUnderlinedTextInProseAndTables() {
+        val source =
+            "Ship by <mark>Friday</mark>. Review the <u>release notes</u>.\n" +
+                "Updated target: <del>Monday</del> <ins>Tuesday</ins>.\n\n" +
+                "| Date | Change |\n| --- | --- |\n| <mark>**May**</mark> | <u>New</u> |"
+        val prose = "Ship by Friday. Review the release notes. Updated target: Monday Tuesday."
+        assertCopy("$prose\n\nDate\tChange\nMay\tNew", source)
+        assertEquals(listOf(prose, "Date Change May New"), passages(source).map { it.text })
+    }
+
+    @Test
+    fun highlightAndUnderlineExamplesStayLiteral() {
+        val example = "<mark>April</mark> <u>May</u> <ins>June</ins>"
+        val escaped = example.replace("<", "\\<")
+        val literal = "<mark id=x>one</mark> <u>two</ins> <ins>unfinished"
+        val source = "$escaped\n\n`$example`\n\n```html\n$example\n```\n\n$literal"
+        assertCopy("$example\n\n$example\n\n$example\n\n$literal", source)
+        assertEquals(
+            example,
+            optionsPreviewBlocks(example, false).markdownFindPassages().single().text,
+        )
+    }
+
+    @Test
     fun malformedAndUnsafeTagsRemainLiteralWhileValidPairsCanNest() {
         val literal =
             "<b><i>crossed</b></i> <del>unclosed <b id=x>attributed</b> " +

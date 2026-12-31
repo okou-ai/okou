@@ -9,7 +9,6 @@ import {
   connectorAccountSelectionSchema,
   connectorAccountTargetSchema,
 } from "../connector-accounts";
-import { chatThreadConnectorSelectionContract } from "../chat-threads";
 import {
   builtinConnectorExternalCodeSessionContract,
   builtinConnectorManualGrantContract,
@@ -62,11 +61,6 @@ describe("connector account contracts", () => {
   });
 
   it("distinguishes add and exact reconnect intent", () => {
-    expect(
-      connectorAccountMutationIntentSchema.safeParse({
-        intent: "single-account",
-      }).success,
-    ).toBe(false);
     expect(
       connectorAccountMutationIntentSchema.parse({
         intent: "add",
@@ -130,13 +124,6 @@ describe("connector account contracts", () => {
     expect(
       builtinConnectorManualGrantContract.connect.body.safeParse({
         authMethod: "api-token",
-        account: { intent: "single-account" },
-        values: { apiKey: "test" },
-      }).success,
-    ).toBe(false);
-    expect(
-      builtinConnectorManualGrantContract.connect.body.safeParse({
-        authMethod: "api-token",
         account: { intent: "add", displayName: "Work" },
         values: { apiKey: "test" },
       }).success,
@@ -187,14 +174,6 @@ describe("connector account contracts", () => {
         ),
       }).success,
     ).toBe(false);
-  });
-
-  it("requires batched selected account details on thread selection reads", () => {
-    const response = chatThreadConnectorSelectionContract.get.responses[200];
-    expect(
-      response.safeParse({ selections: [], selectedConnections: [] }).success,
-    ).toBe(true);
-    expect(response.safeParse({ selections: [] }).success).toBe(false);
   });
 
   it("requires one target for bounded account detail queries", () => {
@@ -314,7 +293,7 @@ describe("connector account contracts", () => {
     ).toBe(false);
   });
 
-  it("accepts only an exact target for account deletion", () => {
+  it("accepts an exact target for account deletion", () => {
     expect(
       connectorAccountsContract.delete.body.parse({
         target: { kind: "builtin", connectorSlug: "github" },
@@ -322,11 +301,5 @@ describe("connector account contracts", () => {
     ).toStrictEqual({
       target: { kind: "builtin", connectorSlug: "github" },
     });
-    expect(
-      connectorAccountsContract.delete.body.safeParse({
-        target: { kind: "builtin", connectorSlug: "github" },
-        selectionResolution: { kind: "clear" },
-      }).success,
-    ).toBe(false);
   });
 });

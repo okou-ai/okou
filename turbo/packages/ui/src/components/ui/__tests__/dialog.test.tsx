@@ -14,6 +14,27 @@ import { IconButton } from "../icon-button";
 import { Button } from "../button";
 
 describe("Dialog", () => {
+  it("resizes the same window with motion only when requested", () => {
+    const guide = (expanded: boolean) => {
+      return (
+        <Dialog open>
+          <DialogContent maxWidth={expanded ? 1440 : 1200} animateWidth>
+            <DialogTitle>Guide</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      );
+    };
+    const { rerender } = render(guide(false));
+    const popup = screen.getByRole("dialog", { name: "Guide" });
+    expect(popup).toHaveClass("max-w-[1200px]");
+    rerender(guide(true));
+    expect(popup).toBeInTheDocument();
+    expect(popup).toHaveClass(
+      "max-w-[1440px]",
+      "motion-safe:transition-[max-width]",
+    );
+  });
+
   it("keeps a compact fixed-height dialog within the safe viewport", () => {
     render(
       <Dialog open>

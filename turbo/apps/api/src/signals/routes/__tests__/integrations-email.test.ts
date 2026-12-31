@@ -522,7 +522,6 @@ function createEmailHarness() {
   async function provisionProAdmin(
     options: {
       readonly email?: string;
-      readonly enableEmailSwitch?: boolean;
       readonly useRolloutAddress?: boolean;
     } = {},
   ) {
@@ -1316,7 +1315,7 @@ describe("Email multi-account connections", () => {
 
   it("integrations-email-072 does not route an existing mailbox for a banned account", async () => {
     const harness = createEmailHarness();
-    const admin = await harness.provisionProAdmin({ enableEmailSwitch: true });
+    const admin = await harness.provisionProAdmin();
     const gmailAddress = `gmail-banned-${randomUUID()}@external.test`;
     await harness.connectGmailMailbox(admin, gmailAddress);
     harness.addDirectoryUser({
@@ -2024,11 +2023,9 @@ describe("Email integration runs", () => {
     async function provisionProAdmin(
       options: {
         readonly email?: string;
-        readonly enableEmailSwitch?: boolean;
         readonly useRolloutAddress?: boolean;
         readonly orgName?: string;
         readonly extraOrgs?: readonly RunOrgSpec[];
-        readonly withPersonalClaudeSubscription?: boolean;
       } = {},
     ) {
       const userId = `user_email_run_${randomUUID()}`;
@@ -2055,9 +2052,6 @@ describe("Email integration runs", () => {
         subscriptionId: generatedStripeSubscriptionId(),
         currentPeriodEnd,
       });
-      if (options.withPersonalClaudeSubscription) {
-        await runsApi.ensurePersonalSubscriptionModel(actor);
-      }
       syncClerkDirectory();
       return { userId, orgId, email, actor };
     }
@@ -3020,7 +3014,7 @@ describe("Email integration runs", () => {
       const harness = createEmailRunHarness();
       const [runnerGroup, admin] = await Promise.all([
         harness.configureRunner(),
-        harness.provisionProAdmin({ enableEmailSwitch: false }),
+        harness.provisionProAdmin(),
       ]);
       const externalGmail = `first-contact-${randomUUID()}@external.test`;
       await harness.connectGmailMailbox(admin, externalGmail);

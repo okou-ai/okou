@@ -30,7 +30,7 @@ export const availableMacUpdate$ = computed((get) => {
 export const setupDesktopComputer$ = command(
   (
     { get, set },
-    syncViewers$: Command<void, []>,
+    syncViewers$: Command<void, [boolean]>,
     openSettings$: Command<Promise<void>, [AbortSignal]>,
     signal: AbortSignal,
   ) => {
@@ -41,10 +41,17 @@ export const setupDesktopComputer$ = command(
     set(native$, null);
     set(sawChrome$, false);
     const unsubscribe = bridge.subscribe(
-      (computer) => {
+      (update) => {
         if (signal.aborted) {
           return;
         }
+        // Retire once the Desktop floor excludes bridges that send connectionId.
+        const computer =
+          update.deviceId === undefined &&
+          "connectionId" in update &&
+          typeof update.connectionId === "string"
+            ? { ...update, deviceId: update.connectionId }
+            : update;
         const previous = get(native$);
         if (computer.settings?.profiles.length) {
           set(sawChrome$, true);
@@ -64,8 +71,8 @@ export const setupDesktopComputer$ = command(
           set(chromeDraft$, null);
         }
         set(native$, computer);
-        set(syncViewers$);
-        if (previous && previous.connectionId !== computer.connectionId) {
+        set(syncViewers$, previous === null);
+        if (previous && previous.deviceId !== computer.deviceId) {
           set(invalidateRemoteDeviceDirectory$);
         }
       },
@@ -87,7 +94,7 @@ export const setupDesktopComputer$ = command(
 export function canOpenViewer(
   mac: DesktopComputer | null | undefined,
   action: "desktop" | "terminal",
-  connectionId: string,
+  deviceId: string,
 ) {
   if (mac === undefined) {
     return true;
@@ -96,7 +103,7 @@ export function canOpenViewer(
     return false;
   }
   return (
-    mac.connectionId !== connectionId ||
+    mac.deviceId !== deviceId ||
     (action === "terminal" && mac.supportsLocalTerminal === true)
   );
 }
@@ -195,35 +202,26 @@ export const saveChromeName$ = command(({ get, set }, profileId: string) => {
   }
 });
 
-export const openMacAgent$ = command(
-  ({ get }, connectionId: string, name: string) => {
-    const mac = get(native$);
-    if (mac?.computersAvailable && mac.supportsAgentViewer) {
-      window.okouDesktop?.computer?.open("agent", connectionId, name);
-    }
-  },
-);
-
 export const openMacViewer$ = command(
   (
     { get },
     action: "desktop" | "terminal",
-    connectionId: string,
+    deviceId: string,
     sessionId?: string,
   ) => {
     const mac = get(native$);
-    if (mac && canOpenViewer(mac, action, connectionId)) {
-      if (action === "terminal" && sessionId) {
-        if (mac.supportsTerminalSession) {
-          window.okouDesktop?.computer?.open(
-            "terminal",
-            connectionId,
-            sessionId,
-          );
-        }
-      } else {
-        window.okouDesktop?.computer?.open(action, connectionId);
-      }
+    const computer = window.okouDesktop?.computer;
+    if (!computer || !mac || !canOpenViewer(mac, action, deviceId)) {
+      return false;
     }
+    if (action === "terminal" && sessionId) {
+      if (!mac.supportsTerminalSession) {
+        return false;
+      }
+      computer.open(action, deviceId, sessionId);
+    } else {
+      computer.open(action, deviceId);
+    }
+    return true;
   },
 );

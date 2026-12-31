@@ -1,252 +1,323 @@
 # Conversation approvals
 
-Use the [action card and approval sheet](conversation-cards.md#conversation-action-cards)
-for permission, authorization, and external billing requests from the active
-chat. Verify the request, account, and current access before enabling a
-decision. Refresh visible status on return and when permissions change. Refer to
-[follow-ups](conversation-cards.md#follow-ups) for confirmed decisions with
-missing chat messages. For non-approval interactive cards, browser previews,
-forms, Options, and attachment pickers, see
-[Conversation interactive cards](conversation-interactive-cards.md); for Codex
-subscription usage resets in chat recovery, see
-[Usage resets](models.md#usage-resets).
+## Review from a chat link
+
+Start with a [trusted action link](conversation-cards.md#links-and-trusted-actions).
+Check the request, member, workspace and current access before enabling a
+decision. For a chat-bound request, require the original chat to match.
+Keep written instructions and meaningful link labels above the card. Omit
+the bare address. Show the agent’s task context separately. Only the verified
+request determines the account, scope and choices.
+
+For [one-time Google Workspace operations](#one-time-workspace-operations)
+and [Gmail requests](#gmail-requests), verify the exact link on its own
+line in the completed reply from the run that requested access. Accept
+a bare link or the destination of a standalone Markdown link. Keep
+examples in code, quotes, lists and tables out of review.
+
+For a pending request on Android or iOS, use the first matching path below.
+Apply [distribution restrictions](#billing-and-link-wallet-handoffs) before
+offering financial controls. The iOS labels in the feature sections apply
+only within the corresponding dedicated reviews. They never add choices
+to a verified chat request.
+
+1. **Mail or account authorization.** Use the
+   [mail card](mail-review.md#conversation-card-and-link-routing) for a
+   verified email draft or batch. To confirm a connector account and its
+   scopes, use the dedicated
+   [Connect entry](#connect-or-reconnect).
+2. **Inline decision.** Show `Details` and `Allow` only when the request
+   offers native approval, requires no further review and has no groups or
+   unresolved error. `Allow` approves directly. `Details` opens the sheet.
+   On Android keep these targets separate. Show them only if the title,
+   scope, buttons and duration selector fit in full at the current width and
+   text size. Otherwise keep the card height and open the full review in
+   the sheet when tapped.
+3. **Review in chat.** For other native decisions, open the
+   [approval sheet](conversation-cards.md#approval-sheet) before confirmation.
+   Show the full reason and scope. Keep group headings and counts visible.
+   Let users expand each group, reveal all items in a shortened list and
+   return to the preview. Offer `Deny` only when supplied.
+4. **Review on the web.** If the sheet offers no native approval, show
+   the verified details and `Review`. Open the original request through
+   the chat’s [browser](../shared/layout-and-navigation.md#external-links).
+   The destination verifies the request again and handles its own selections,
+   sign-in and confirmation.
+
+Opening, expanding, selecting, returning or dismissing never answers a request.
+For a timed grant, put the selected duration on the confirming button. Use the
+first offered duration initially and a menu only for multiple choices.
+Changing the duration updates the label without granting access. Only an
+explicit grant of remote access, connector account access or connector
+permissions can trigger [native verification](workspace.md#sensitive-actions)
+in this sheet. Cancelling verification grants nothing. Recheck the displayed
+request at submission. If the target, scope or available durations change,
+show the revised request and require fresh confirmation.
+
+## Continuing the task
+
+Only the server queues the next turn for a chat approval, always in the
+original chat. “If requested” means the original request included a
+follow-up. Never send a replacement message from the card.
+
+| Request | Required result | Next turn |
+| --- | --- | --- |
+| [Cloud Browser](#cloud-browser-authorization) | Access approved | Automatic |
+| [Remote access](#remote-device-access) | Approved, even if all devices were skipped | Automatic |
+| [Tool form](#tool-forms) | Answer recorded, including a refusal | Automatic |
+| [One-time Workspace operation](#one-time-workspace-operations) | Google confirms success | Automatic |
+| [Gmail watch or one-run files](#gmail-requests) | Watch or requested files verified | Automatic |
+| [Connector grants](#member-access-and-firewall-permissions) | Access approved | If requested |
+| [Add or reconnect an account](#connect-or-reconnect) | Matching connection verified | If requested |
+| [Channel setup](#connect-or-reconnect) | Channel connection verified for this member and workspace | If requested |
+| [Single mail draft](mail-review.md#conversation-card-and-link-routing) | Send confirmed | If requested |
+| [Drive batch](#drive-batch-uploads) | Every file uploaded successfully | If requested |
+| [Link purchase](#link-wallet) | Purchase approved | If automatic continuation is enabled |
+| [Bank access](#personal-banking-access) | Matching active grant | User selects `Continue` on the web |
+
+Connector account confirmation, Link Wallet setup, mail batches and
+[chat usage resets](#subscription-reset-in-chat) end without a new turn.
+For inputs the app delivers, including browser input, Options and ordinary
+questions, follow the [delivery and retry rules](conversation-cards.md#follow-ups).
+
+## Decisions and receipts
+
+Show the same receipt on every copy of a request. Keep these facts distinct.
+
+- **Decision.** Show the reviewed scope, decision time, duration and expiry
+  where known. Pair the text with `circle-check` for approval or completion,
+  `circle-x` for denial or cancellation and `hourglass` for expiry. Keep
+  resolved and expired requests read-only. Check current access separately.
+- **Queue.** Append `Task queued` to the card status only when the server
+  confirms it, as in `Denied · Task queued`. Show it on its own row in the
+  sheet. The task may still be waiting to run.
+- **Outcome.** Use the actual grant, transfer or provider result. A request
+  can stay pending after confirmation, and a payment can change after
+  approval. [Check the original request](conversation-cards.md#loading-and-status)
+  without repeating the decision or the operation.
 
 ## Cloud Browser authorization
 
-Verify the source chat before enabling approval. On Android offer `Allow Cloud
-Browser` and `Cancel request`. On iOS use `Authorize` in the summary sheet,
-then `Done`. For approved access with a missing continuation, offer `Continue`
-or `Continue task`. See
-[Cloud Browser session preview](conversation-interactive-cards.md#cloud-browser-session-preview)
-and
-[Cloud Browser input requests](conversation-interactive-cards.md#cloud-browser-input-requests)
-for browser previews and live form filling.
+Grant Cloud Browser access only for the verified chat. On iOS use
+`Authorize` and then `Done` in the browser summary. Keep
+[session previews](conversation-interactive-cards.md#cloud-browser-session-preview)
+and [filling a live form](conversation-interactive-cards.md#cloud-browser-input-requests)
+separate from permission to browse.
 
 ## Remote device access
 
-Identify the computer on the `Remote device access` card (`monitor`), or give
-device and permission counts. Show the full reason and each permission the user
-would grant, even when the link names no specific permission. Scopes include
-`Control this computer`, `Run commands`, `Access files`, `Forward any reachable
-TCP port`, `Remote desktop`, `Resources` and unified Mac access. In batches
-group by device and identify permissions already allowed.
+Always review the computers, reasons and capabilities before granting access
+[across chats](computers.md#agent-access-policy). Group capabilities that
+apply to the same devices. Identify each target of a request to run commands,
+read and write files, control the desktop, view system usage or forward
+network traffic. Show a shared reason once and distinct reasons with their
+targets. Distinguish computers with the same name and identify access
+already granted.
 
-- Show only permitted `Access duration` or `Allow for` choices from `1 hour`,
-  `24 hours`, `7 days`, `14 days`, `30 days` and `Always`. Use one selector per
-  request. Offer `Allow` and `Cancel`, then `Continue` when a follow-up remains
-  or `Done`. Restore review if access expires or policy reopens.
-- For missing devices, unsupported or denied scopes, mismatched policy, invalid
-  requests or retired links use
-  [unavailable actions](conversation-cards.md#unavailable-actions).
-- **Android** disables opening until the device list loads. Show `Allow for 1
-  hour` and `Cancel request` without a picker when only one hour is allowed.
-  Keep `Allowing access…` through confirmation, then `Access allowed` or the
-  requested follow-up. Add `Couldn’t check this request.` below an existing
-  outcome on failed refresh. Return focus to the card on close. `Allow` confirms
-  the displayed computer, permissions and selected duration; for a batch, the
-  duration must apply to every pending permission. If verification narrows
-  available choices, show current options and require fresh confirmation. If
-  access is already granted, offer `Continue` when applicable.
-- **iOS** explains `Allow across your chats.` Offer `Retry` for read failure and
-  show `This device is unavailable.` for a missing device. Use `Device access
-  granted` and `Continue task` when appropriate.
+- Use one permitted duration for the request, from `1 hour`, `24 hours`,
+  `7 days`, `14 days`, `30 days` and `Always`. Even a single
+  `Allow for 1 hour` requires review. If policy narrows, confirm again even
+  when the selected duration is still available.
+- Keep missing devices and unsupported or blocked scopes
+  [unavailable](conversation-cards.md#unavailable-actions). When all desktop
+  connections of an owned computer are confirmed offline before submission,
+  keep review available, mark affected items `Offline` and disable the whole
+  grant until reconnection. Shared computers, missing connections and unknown
+  presence retain their normal eligibility.
+- Devices can go offline during approval. Show the result for each device.
+  Distinguish `Offline · skipped` from `Access granted`. If all were skipped,
+  show `All devices offline · No access granted`. If individual results were
+  never recorded, say so.
 
-For an owned computer with desktop connections all confirmed offline, keep the
-request reviewable with a disabled `Offline` action. Mark affected batch items
-and disable the entire grant until reconnect. Shared computers, missing
-connections and unknown presence keep their normal eligibility.
+On iOS explain `Allow across your chats.` Offer `Retry` for read failure and
+show `This device is unavailable.` for a missing device. Reserve
+`Device access granted` for confirmed access and `Continue task` for a
+separate, explicitly offered continuation.
 
 ## Connector and permission requests
 
 ### Connect or reconnect
 
-Name the built-in or custom connector and account. Use `Connect account`,
-`Reconnect` with `Reconnect required`, or `Continue`. A healthy default or
-managed integration can continue directly or show `Connected` without a
-follow-up. Unsupported managed reconnections are unavailable.
+For account authorization, show `Connect account` with `Connect` and the
+verified built-in or custom connector. Use the link glyph if its logo is
+unavailable. `Connect` opens the original confirmation page to check the
+account and requested scopes. Only a matching provider receipt completes
+authorization.
 
-Use [connector authorization](connectors.md#authorization) and reopen any
-unfinished review on tap. Connecting alone opens the panel. Keep explicit
-reconnection tied to the requested account. Clear secret fields on dismissal. On
-iOS use `link` and open provider sign-in in the default browser or a supported
-native app.
+To add or reconnect an account, `Review` opens the connector’s web sign-in.
+Keep reconnection tied to the named account. A healthy default cannot
+satisfy either request. If the target changes, require a new decision.
+Returning from sign-in alone leaves the connection unconfirmed.
 
-Continue or retry only for the same verified, healthy account or managed
-integration. If the default changes, show the new account and wait for a
-decision. A failed check blocks continuation. On access loss remove account
-details and form fields immediately, keeping only controls to finish or cancel
-pending verification. Restored access requires a fresh action.
+For channel setup, opening settings leaves the request pending. Wait for
+confirmation of the channel connection even if setup finished in another tab.
 
-For `connector.authorize`, show **Connect account** with **Connect** in the
-standard approval card. Use the pending request verified for the current user
-and workspace to identify the built-in or custom connector. Fall back to the
-link glyph when its logo is unavailable. Preserve written account instructions
-above the card, including standalone Markdown labels. Omit the bare URL.
+Keep [connector setup](connectors.md#authorization) and
+[mail reconnection](mail-review.md#send-discard-and-reconnect) in their own
+panels. Clear secret fields on dismissal and protected details on access loss.
+On iOS use `link` and open provider sign-in in the default browser or a
+supported native app.
 
-Open the original `/actions/:actionId` for review. Opening it grants no access.
-A default account cannot satisfy an add or reconnect request. Only a matching
-provider receipt completes the action. Disable expired or unavailable requests.
+### Connector permission review
+
+When a service provides a permission description, lead with the service name
+and description. Keep the original request visible for a single permission.
+In grouped requests and receipts, show the exact permission key below its
+description. Preserve any explanation already supplied with the request.
+When a description is unavailable, keep the original wording readable and
+the review usable. Keep task context separate from the scope being granted.
 
 ### Member access and firewall permissions
 
-For member access identify service, account and workspace scope. Offer
-`Continue` if already allowed. For
-[firewall permissions](connectors.md#firewall-permissions) show connector,
-permission, requested decision and any method, path and reason. A batch names
-service and permission counts. A malformed item makes the whole batch
-unavailable. Close review if a connector disappears.
+Review grants in the native sheet. Account access covers the named account
+across chats in the workspace. Choosing which account to use remains a
+separate step. For [firewall permissions](connectors.md#firewall-permissions),
+show the service, requested operations, warnings and reasons. Each permission
+applies across chats and accounts for that service.
 
-- Offer `1 hour`, `24 hours`, `7 days` or `Always` for grants. Hide duration for
-  denials. Show local expiry. Let the user change duration until the first group
-  saves. Preserve successful groups on partial failure. Disable confirmation
-  while checking policy. On Android use a `244dp` anchored menu, stacking the
-  value below its label in tight layouts.
-- Use `Allow` or `Deny` for a single item and `Allow` for a batch. Save only
-  outstanding changes. If requested, send the follow-up once all decisions are
-  in effect. When already satisfied or after delivery failure, `Continue` checks
-  access and sends only the message. Require fresh review on revocation or
-  expiry. Never continue on a failed check.
-- Without a follow-up show `Request saved` after saving, or `Already allowed` /
-  `Already denied` with `Done` for an existing match.
-- On iOS use `shield-check` and `<connector> permissions` with `Allow
-  <permission>` or `Deny <permission>`. For batches show `Permissions requested`
-  and `N services · M permissions`. Distinguish `Checking permissions…`, `Saving
-  permissions…`, `Continuing chat…`, `Permissions allowed · Continue chat`,
-  `Permissions allowed · Chat continued` and `Check permission status`. In the
-  sheet report `Permissions allowed · Your chat has continued.` or `Permissions
-  allowed · Chat not continued` with any error.
+Group a batch by service and show the service and permission counts. Use one
+decision and one duration for the whole request. Keep confirmation disabled
+while checking policy. A malformed item makes the batch unavailable. Close
+review if the connector disappears.
+
+Offer only the supplied grant durations from `1 hour`, `24 hours`, `7 days`
+and `Always`. Approval grants outstanding access and preserves the original
+expiry of existing grants. `Deny` declines the request without changing
+existing permissions. Show retained grants and the expiry of new grants
+when known.
+
+For the iOS permission summary use `shield-check` and
+`<connector> permissions` with `Allow <permission>` or `Deny <permission>`.
+For batches show `Permissions requested` and `N services · M permissions`.
+Distinguish `Checking permissions…`, `Saving permissions…`, `Continuing chat…`
+and `Check permission status`. Reserve `Permissions allowed · Continue chat`
+for a separate continuation offered by the feature. On confirmed delivery
+show `Permissions allowed · Chat continued` and, in the sheet, `Permissions
+allowed · Your chat has continued.` Keep `Permissions allowed · Chat not
+continued` with any delivery error.
+
+### Tool forms
+
+Use `Review` to open the verified form on the web. Show the tool’s
+question, source and choices. Supplying input grants no tool access.
+
+For an Okou tool grant, identify the tool, connector, workspace scope and
+duration. Hide private arguments and account identifiers. Only an explicit
+grant can prompt identity verification. A service confirmation, such as a
+[Google permission choice](#google-permission-choices), leaves Okou tool
+permissions unchanged.
+
+For ordinary questions use the
+[chat controls](conversation-interactive-cards.md#chat-questions-and-form-controls).
 
 ## Personal banking access
 
-Show `Banking access` (`building-2`) with the current state and requested
-purpose. Repeat the exact purpose in review. Keep disabled, invalid or
-cross-chat requests unavailable. On Google Play installs, keep valid banking
-links inline with their label and destination and open them without a sheet.
+On Android website APK and debug builds show `Review read-only bank access`
+with the exact purpose. Apply [Google Play restrictions](#billing-and-link-wallet-handoffs)
+on Play builds. `Review` opens the original banking page for account and
+duration selection, identity verification, changes and revocation. Keep
+credentials with the provider. Read-only access covers only the selected
+healthy accounts and excludes automation runs.
 
-1. `Connect bank account` opens Mastercard Data Connect in Custom Tabs on
-   Android or Safari on iOS. Keep credentials with the provider. Refresh on
-   return. Show `Waiting for bank connection to finish…` and allow restarting
-   abandoned visits. Identify institutions needing repair while leaving healthy
-   accounts selectable.
-2. Start with no accounts checked unless an active grant covers them. Preselect
-   only healthy accounts in that grant. Preserve edits on refresh, drop removed
-   accounts and leave new ones unchecked. Offer `Duration` choices `1 hour`, `24
-   hours`, `7 days` (default) and `30 days`.
-3. Disable `Allow selected accounts` until at least one healthy account is
-   selected. Grant access only to the chosen accounts. Keep edits on failure.
-   Saving access leaves the chat unchanged. Only `Continue` sends the follow-up
-   after confirming a matching grant.
+Saving a grant leaves the chat waiting. At `Continue`, the server verifies
+that the bank connection and grant are active. The same member must have
+saved the grant in this workspace since the request, for the same purpose
+and at least one account. On return show the recorded result and queue status.
 
-**Android** shows `Read-only access · Automation runs off`, then the active
-count and local expiry after approval. Offer `Change` to edit the selection. Ask
-`Revoke banking access?` before `Revoke access`. Keep confirmed actions
-available during ordinary refresh; when access changes or the chat resyncs,
-disable `Continue` and `Revoke access` (while keeping `Cancel` available) until
-the grant is re-verified, closing any open confirmation if the grant changed and
-requiring a new tap if unchanged. While verifying access, disable
-`Allow selected accounts` if any checks still come from the grant. If access
-expires or is revoked elsewhere, return to selection and clear those checks
-even after `Change`. Keep healthy accounts the user checked manually, including
-ones they unchecked and selected again. If the user chooses `Revoke access` in
-this sheet, clear all selections only after revocation succeeds. Check for
-expiry again when the user saves.
-
-**iOS** offers the card on App Store builds. Show `Purpose`, `Needs repair` with
-`Repair`, `Accounts` and `View on Web`. When access matches, make the list
+**iOS** offers the card on App Store builds. In the dedicated banking review,
+show `Purpose`, `Needs repair` with `Repair`, `Accounts` and `View on Web`.
+Open Mastercard Data Connect in Safari. When access matches, make the list
 read-only, hide the duration picker and offer destructive `Revoke` beside
 `Continue`.
 
 ## Google approvals
 
-For enabled, verified Google Workspace requests show direct actions (keep
-ordinary questions as
-[MCP forms](conversation-interactive-cards.md#mcp-form-elicitation-requests)).
-For Gmail use the logo, a short question such as `Allow Okou to read this
-thread?` and a wrapping `Gmail · account` line. Preserve the subject and
-external sender warning on a single read. For complete search results show the
-external count and expandable plain subjects. Keep custom prompts, recipients,
-policy warnings and incomplete lists visible.
+### One-time Workspace operations
 
-Place `Decline`, `Always` with a down chevron and `Allow once` together or stack
-in tight spaces. Show Always only for persistent choices. Offer exactly the
-supplied scopes, distinguishing a single email from all conversations, reading
-drafts from sending, and selected from unrestricted recipients. Preserve
-unfamiliar labels. Expanding details or opening a menu grants nothing. Submit
-only the selected decision.
+For a single operation such as restoring a file from Drive trash, review
+the Google account, operation, targets and warnings on the web. `Allow`
+authorizes that operation once. Explain that `Connect and allow` runs it
+when sign-in succeeds with the matching account. Cancelling sign-in leaves
+the request pending. `Deny` ends it. If the result is unclear, check Google
+without repeating the operation, even when the card says `Approved`.
 
-Keep the summary and progress on the chosen button through delivery. When a
-member decision is saved but missing from chat, including after a decision
-elsewhere, replace the choices with `Tell Okou I approved` or `Tell Okou I
-declined`. Show `Sending…` on that action until delivery and then remove it.
-Keep internal commands hidden.
+### Drive batch uploads
+
+Use `Review` to check the Google account, destination folder and original
+files on the web. Confirmation starts a background transfer. The request
+can remain pending. Reopen the same review to see each file’s progress.
+Keep successful uploads intact.
+
+A Google prompt applies only to the file that paused. Retry a known failure
+only when the review offers it and the user confirms. If an upload is
+unconfirmed, stop and direct the user to `Check Drive`. Never upload that
+file again from the request.
+
+### Google permission choices
+
+Review the account, operation, recipients and policy warnings on the web.
+Keep the supplied choices and scope clear, including one-time or persistent
+access. For Gmail distinguish individual messages from conversations,
+reading drafts from sending and selected recipients from all recipients.
+Preserve the subject, external sender warnings and any indication that a
+list is incomplete.
+
+For a decision while sending or discarding a reviewed draft, stay in
+[Mail review](mail-review.md#google-approval).
 
 ## Gmail requests
 
-For draft cards and sending email see
-[Mail review](mail-review.md#conversation-card-and-link-routing). Use
-[Google approvals](#google-approvals) for Gmail read or send permissions; for
-the non-approval file picker see
-[Gmail attachment picker](conversation-interactive-cards.md#gmail-attachment-picker).
-Trigger creation and one-run file access each require their own enabled review
-in a writable chat.
-
-Show the inline decision only for a single standalone request in a completed
-assistant reply in this chat, excluding examples in code, quotes, lists, and
-tables. Check the request before enabling approval; refresh on return, resync,
-and Gmail connection or access changes. Keep controls disabled during sign-in,
-submission, and continuation, including after dismissing an overlay. Leaving
-the chat ends pending sign-in. Respect decisions made elsewhere.
+A recurring watch and one-run file access require separate, enabled
+requests in a writable chat. Verify the [original link](#review-from-a-chat-link).
+Show the verified summary in chat. `Review` opens the web page for sign-in
+and consent. If sign-in is cancelled or the account differs, leave the
+request unconfirmed. Recheck when Gmail access changes.
 
 ### Gmail workflow triggers
 
-Omit repeated requests and replies also asking for one-run files. Show the saved
-workflow, incoming mail conditions or applied label and any required address.
-Select a sole eligible mailbox. With several, show wrapping radio rows and start
-unselected. On workflow or access changes keep review visible, disable approval
-until a successful check, retain only an eligible selection, and clear it on
-access loss.
-
-- Only `Create trigger` or `Connect and create trigger` authorizes creation. Use
-  Gmail sign-in for new or expired connections. Opening, selecting, cancelling
-  or leaving sign-in unfinished creates nothing. Preserve the selected account
-  on cancellation or failure. Explain account mismatches and missing labels.
-  After rejection or conflict, `Review again` refreshes the request and choices
-  without submitting.
-- On creation continue the source chat once. Keep `Gmail trigger created` in
-  place after the chat records the result. If only creation succeeded,
-  `Continue` sends the follow-up alone. For uncertain creation or a mismatched
-  result require `Check status` before another approval. `Try again` recovers a
-  failed read. Neither creates a trigger.
+Show the recurring rule, including the incoming mail conditions or applied
+label and any required address. An unfiltered new-message rule matches
+every incoming message. Select the mailbox on the web. Never substitute
+the default for a requested address. On return show the verified workflow
+and mailbox. Future matches start separate runs.
 
 ### One-run Gmail attachments
 
-Ask `Read Gmail attachments?` with `From: <sender>`, exact filenames and the
-24-hour limit for the next run only. Show `Cancel` and `Allow once and
-continue`. Android puts progress in the disabled approval button. On iOS use a
-`paperclip` and `Checking request…` or `Submitting…` rows.
+Show the verified sender and exact filenames in the sheet. Expanding the
+group never fetches files. Consent covers only these files from the
+indicated account, up to `25 MB` in total. The server verifies the account,
+sender and files. Only the next run can use the private copies, for up to
+24 hours.
 
-Only explicit approval starts Gmail connection for the indicated account.
-Closing, refusing sign-in, expiry or a different account cannot resume the chat.
-Create one input in the original chat without adding a composer message. Keep
-`Files submitted for one run.` or `This request is closed.` in place on return.
-Explain limits such as `25 MB` total. For uncertain or unavailable results,
-replace approval with `Check status`; checking never resubmits files. On
-Android, reopening or resyncing keeps an unconfirmed submission pending until an
-explicit check or recorded outcome.
+On Android keep uncertain submissions pending until checked or confirmed.
+In history show a wrapping filename and muted `This run only` as static
+text. Exclude it from thumbnails, paging and file actions. Keep other
+attachments and the [Gmail attachment picker](conversation-interactive-cards.md#gmail-attachment-picker)
+independent. For iOS attachment review use `paperclip` with
+`Checking request…` or `Submitting…` rows.
 
-In Android history show a wrapping filename and muted `This run only` as static
-text. Exclude it from thumbnails, paging and file actions without affecting the
-approval card or other attachments.
+## Subscription reset in chat
+
+Review `Reset Codex usage?` in the sheet. Show the eligible account where
+disclosed, available usage windows and renewals, remaining reset credits
+and any next expiry. Explain that redemption is irreversible and costs
+one credit. Only `Use 1 reset credit` confirms. `Deny` spends nothing.
+
+Read the result for that request. Approval can still be awaiting provider
+confirmation. Distinguish a reset from no credit, nothing to reset or an
+already redeemed credit. Never spend another credit to check.
+[Subscriptions and failed-reply recovery](models.md#usage-resets) have
+their own confirmation and recovery steps.
 
 ## Billing and Link Wallet handoffs
 
-Follow
-[Google Play distribution rules](../shared/state-and-feedback.md#platform-compliance-and-consent-gates):
-on Google Play installs keep plan, presentation upgrade, checkout, and wallet
-links in agent replies as ordinary links (preserving text and full destinations
-after reopening), omit payment cards, checks, and continuation controls, keep
-system credit errors free of purchase instructions or checkout addresses, and
-retain read-only balance access. On iOS keep raw billing details and checkout
+Apply [distribution and consent rules](../shared/state-and-feedback.md#platform-compliance-and-consent-gates).
+On Google Play builds keep valid bank, plan, presentation upgrade, checkout
+and wallet links in agent replies as ordinary links. Preserve their labels
+and full destinations on reopening. Once identified, offer no native
+financial review, payment checks or continuation controls. Keep credit
+errors free of purchase instructions and checkout addresses. Retain
+read-only balance access. On iOS keep raw billing details and checkout
 links out of system errors.
 
 ### Workspace plan
@@ -264,32 +335,42 @@ plans on Web` in Safari or `Retry` on read failure.
 
 ### Link Wallet
 
-Keep wallet connection, purchase approval and hosted verification separate. Open
-the provider and check status on return or wallet updates. Require an explicit
-continuation after wallet consent.
+On eligible builds `Review` opens the original web request. Keep wallet
+connection, approval of each purchase and any hosted verification separate.
+Link handles sign-in and consent. Connecting a wallet authorizes no
+purchases. Before opening Link for a purchase, show the amount, currency,
+merchant and any test designation.
 
-- **Android** uses Custom Tabs and `Open in Link` for hosted actions. Keep the
-  link available after `Couldn’t check authorization.` Disable it during
-  `Checking request…`. Distinguish pending from `Approved · Continuing` and
-  offer `Continue` after consent.
-- **iOS** shows `Connect Link Wallet`, `Approve purchase` or `Continue with
-  Link` with `coins` and the provider hostname. Show provider, status and
-  explanation in review. Use `Connect Link Wallet`, `Approve on Link` or
-  `Continue on provider` in Safari, `Continue chat` after authorization and
-  `Done` on completion.
+Refresh the same receipt on return and wallet updates even when the action
+says `Completed`. Both `Purchase approved · Payment unconfirmed` and
+`Purchase submitted · Payment unconfirmed` leave settlement open. Show
+success only when Link confirms it. A later failure, cancellation, expiry
+or decline updates the result without a new purchase or continuation.
+
+For iOS provider review show `Connect Link Wallet`, `Approve purchase` or
+`Continue with Link` with `coins` and the provider hostname. Show provider,
+status and explanation. Use `Connect Link Wallet`, `Approve on Link` or
+`Continue on provider` in Safari. Reserve `Continue chat` for an explicit
+continuation after authorization and `Done` for completion.
 
 ## Verification
 
-- Verify Cloud Browser authorization, missing-continuation `Continue`, and
-  source-chat verification.
-- Check the scope before allowing computer access from a link or a batch.
-  Include offline or unavailable devices and expiring permissions. Verify that
-  retry preserves granted access and narrower durations need fresh confirmation.
-- Change accounts during connector reconnect and verify firewall grant duration,
-  revocation, and partial-failure preservation.
-- Grant access to one bank account, verify only that account is shared while the
-  chat waits for `Continue`, and check revocation and Google Play link behavior.
-- Check Google approval scopes, Gmail mailbox selection, cancellation, uncertain
-  results, and one-run attachment isolation from ordinary uploads.
-- Check billing restrictions and Link Wallet return in both themes, with
-  keyboard focus and reachable actions in a short window.
+- Compare inline and grouped review. Dismiss without deciding and reject a
+  different source chat. Check that a refused tool request can show both
+  `Denied` and `Task queued`.
+- Review a device batch after a duration change. Check a skipped device and
+  distinguish the actual grants from a queued task.
+- Compare connector sign-in and account confirmation. Check single and
+  grouped permissions with and without descriptions. Verify the target,
+  scope, identity check and expiry of retained grants.
+- Reopen a Drive batch after one upload succeeds and the next is unconfirmed.
+  Keep the first result and show `Check Drive` on the web. Verify neither
+  file uploads again and no task is queued.
+- Save bank access on the web and return before and after `Continue`.
+  Check that Play keeps the original links without financial controls.
+- Compare a Gmail watch, one-run files and a draft. Cancel sign-in, reopen
+  a completed request and check that no second input or send occurs.
+- Compare an unconfirmed chat reset with failed-reply recovery. Check the
+  provider result without redeeming another credit.
+- Return to a Link purchase before and after settlement. Check focus and
+  reachable actions in a short window with large text in both themes.

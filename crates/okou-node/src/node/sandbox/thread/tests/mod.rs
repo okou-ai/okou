@@ -429,6 +429,7 @@ fn test_claims(scope: &str, exp: u64) -> TicketClaims {
     TicketClaims {
         chrome_run: None,
         run_id: Some(Uuid::nil()),
+        direct_loopback: false,
         epoch: None,
         service: None,
         owner: false,

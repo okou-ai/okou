@@ -74,10 +74,6 @@ async function complete(
   execution: RunnerExecutionInput,
   reason?: "usage_limit",
 ) {
-  const cliAgentType = execution.cliAgentType;
-  if (!cliAgentType) {
-    throw new Error("Expected the dispatched Runner framework");
-  }
   await callbacks.requestAgentComplete(
     {
       runId: execution.runId,

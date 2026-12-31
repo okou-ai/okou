@@ -2,6 +2,7 @@ import { command } from "ccstate";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 
 import { requiredAuthContext$, setAuthContext$ } from "../auth/auth-context";
+import { agentNodeChannels$ } from "../services/remote-device-sync";
 import { setResHeader$ } from "../context/hono";
 import {
   createOAuthChatRealtimeToken$,
@@ -30,10 +31,19 @@ const getInner$ = command(async ({ set }, signal: AbortSignal) => {
 
   set(setAuthContext$, auth);
 
+  const channels = auth.orgId
+    ? await set(
+        agentNodeChannels$,
+        { userId: auth.userId, orgId: auth.orgId },
+        signal,
+      )
+    : [];
+  signal.throwIfAborted();
   const token = await createPlatformRealtimeJwt(
     auth.userId,
     auth.orgId,
     signal,
+    channels,
   );
   signal.throwIfAborted();
 

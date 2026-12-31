@@ -272,6 +272,8 @@ class ConnectorApiFixture(
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
     val overviewRequests = AtomicInteger()
+    @Volatile var syncPage: String? = null
+    val syncReads = CopyOnWriteArrayList<Pair<String?, String?>>()
     @Volatile var accountsReplyGate: CountDownLatch? = null
     @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var accountListHandler: (() -> MockResponse?)? = null
@@ -955,6 +957,11 @@ class ConnectorApiFixture(
             else account.customConnectorId == null && account.slug == querySlug
 
         return when {
+            path == "/api/connector-sync" -> {
+                syncReads +=
+                    url.queryParameter("accountsSince") to url.queryParameter("permissionsSince")
+                syncPage?.toJsonResponse() ?: rejected(404)
+            }
             path == "/api/feature-switches/enabled" -> """{"enabled":[]}""".toJsonResponse()
             path == "/api/custom-connectors" && request.method == "GET" -> {
                 val snapshot = customConnectors.values.toList()

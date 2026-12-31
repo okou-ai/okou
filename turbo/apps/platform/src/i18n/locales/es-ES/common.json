@@ -3,9 +3,6 @@
     "close": "Cerrar"
   },
   "activity": {
-    "context": {
-      "access": "Acceso"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -72,6 +69,7 @@
   },
   "appShell": {
     "closeMainTab": "Cerrar pestaña",
+    "closeOtherTabs": "Cerrar las demás pestañas",
     "homeTab": "Inicio",
     "mainTabs": "Pestañas principales",
     "panelStart": {
@@ -106,6 +104,7 @@
         "blurComposer": "Quitar el foco del editor",
         "changeIcon": "Cambiar icono",
         "clearIcon": "Quitar icono",
+        "closePanelTab": "Cerrar la pestaña actual del panel",
         "collapseProject": "Contraer proyecto",
         "expandProject": "Expandir proyecto",
         "newChat": "Nuevo chat",
@@ -125,6 +124,7 @@
         "switchToPreviousPanel": "Panel anterior",
         "switchToPreviousTab": "Pestaña anterior",
         "togglePanel": "Mostrar u ocultar el panel derecho",
+        "togglePanelFullscreen": "Alternar pantalla completa del panel",
         "togglePin": "Fijar / desfijar chat",
         "toggleSidebar": "Mostrar u ocultar la barra lateral"
       },
@@ -166,7 +166,7 @@
         "newProject": "Nuevo proyecto",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir en una pestaña nueva",
-        "searchAgents": "Buscar agentes",
+        "searchAgents": "Buscar sesiones",
         "searchChats": "Buscar chats",
         "searchConnectors": "Buscar conectores",
         "skills": "Habilidades",
@@ -227,7 +227,6 @@
       "markdownExportFailed": "La exportación falló. Selecciona un formato para volver a intentarlo.",
       "more": "Más acciones de artefacto",
       "nextImage": "Siguiente artefacto de imagen",
-      "openInSidebar": "Abrir en la barra lateral",
       "openNewWindow": "Abrir en una ventana nueva",
       "openSplitView": "Abrir en vista dividida",
       "previousImage": "Artefacto de imagen anterior",
@@ -340,9 +339,20 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Revisa Drive",
+      "batchCount_one": "{{count}} archivo",
+      "batchCount_many": "{{count}} archivos",
+      "batchCount_other": "{{count}} archivos",
+      "batchNotice": "Los originales se subirán a la carpeta enlazada con esta cuenta de Google. Puedes cerrar la página tras confirmar. Vuelve aquí si Google solicita tu autorización.",
+      "batchProgress": "Se han subido {{done}} de {{total}}",
+      "batchQueued": "En cola",
+      "batchReview": "Google necesita tu autorización",
+      "batchStopped": "Subida detenida. Revisa la carpeta en Drive antes de iniciar otra solicitud.",
+      "batchUploading": "Subiendo",
       "connect": "Conectar Google Drive",
       "conversionUnconfirmed": "No se pudo confirmar la conversión de Google. Revisa Drive antes de reintentar.",
       "largeFileAccess": "Este archivo requiere una conexión adicional a Google Drive. Usa la misma cuenta de Google para subirlo.",
+      "myDrive": "Mi unidad",
       "openDocs": "Abrir en Google Docs",
       "openDrive": "Abrir en Google Drive",
       "openSheets": "Abrir en Google Sheets",
@@ -357,6 +367,7 @@
       "upload": "Subir a Google Drive",
       "uploadDocs": "Subir a Google Docs",
       "uploadSheets": "Subir a Google Sheets",
+      "uploadTo": "Subir a",
       "viewIt": "Ver archivo"
     },
     "jsonPreview": {
@@ -1337,9 +1348,7 @@
       "title": "Acción no disponible"
     },
     "agentSuggestions": {
-      "addReason": "Añadir un motivo",
       "closeFeedback": "Cerrar comentarios",
-      "customDirection": "Me gustaría…",
       "customDirectionDescription": "Haz una pregunta o describe lo que te gustaría hacer.",
       "customPlaceholder": "¿Qué tienes en mente?",
       "dismiss": "Descartar",
@@ -1347,9 +1356,7 @@
       "done": "Listo",
       "doneRecorded": "Anotado, ya está hecho",
       "editDraft": "Preparar un borrador en el chat existente",
-      "editReason": "Editar el motivo",
       "feedbackPrompt": "¿Qué te parece esta sugerencia?",
-      "feedLabel": "Actividad",
       "forYou": {
         "cover": {
           "change": "Cambiar portada",
@@ -1373,7 +1380,6 @@
       "homeCard": {
         "completeDescription": "Aquí aparecerán las nuevas sugerencias de Okou.",
         "completeTitle": "Todo al día",
-        "feedback": "Acciones de sugerencia",
         "reflection": "Cómo te ve Okou"
       },
       "label": "Sugerencia",
@@ -1383,8 +1389,6 @@
       "lessRecorded": "Verás menos sugerencias de este tipo.",
       "messageSent": "Mensaje enviado",
       "openChat": "Abrir chat",
-      "reasonLabel": "Añade un motivo (opcional)",
-      "saveReason": "Guardar",
       "sending": "Enviando…",
       "sendNew": "Enviar a un chat nuevo",
       "sent": "Enviado a un nuevo chat",
@@ -1398,9 +1402,13 @@
     "approval": {
       "allow": "Permitir",
       "approved": "Aprobada",
+      "backToChat": "Volver al chat",
       "cancelled": "Cancelada",
       "changed": "Las opciones han cambiado. Revísalas.",
+      "checkStatus": "Ver estado",
       "completed": "Completada",
+      "connectAndAllow": "Conectar y permitir",
+      "deferred": "No se solicitaron archivos. Puedes volver a abrir este enlace.",
       "denied": "Denegada",
       "deny": "Denegar",
       "details": "Detalles",
@@ -1412,12 +1420,16 @@
       "devicesOffline": "Sin acceso concedido · Sin conexión",
       "devicesPartial": "Acceso permitido a {{granted}} de {{total}} dispositivos · El resto sin conexión",
       "expired": "Caducada",
-      "failed": "No se pudo enviar. Inténtalo de nuevo.",
+      "linkReview": "Revisar en Link",
       "loading": "Cargando…",
+      "notNow": "Ahora no",
       "queued": "Tarea en cola",
+      "resetCredit": "Usar 1 reinicio",
       "review": "Revisar",
+      "settings": "Abrir ajustes",
       "title": "Solicitud de aprobación",
-      "unavailable": "Solicitud no disponible."
+      "unavailable": "Solicitud no disponible.",
+      "uncertain": "Decisión sin confirmar. Consulta el estado."
     },
     "attachments": {
       "attach": "Adjuntar",
@@ -1805,7 +1817,6 @@
       "selectedModelUnavailable": "El modelo seleccionado no está disponible. Configúralo antes de enviar.",
       "selectedModelUnavailableToast": "El modelo seleccionado no está disponible",
       "selectModel": "Seleccionar modelo",
-      "setAsDefault": "Usar por defecto",
       "slashActions": {
         "actions": "Acciones",
         "archive": "Archivar chat",
@@ -1833,8 +1844,6 @@
         "hint": "Buscar acciones y flujos…"
       },
       "temporarilySwitchTo": "Cambiar temporalmente a",
-      "thisChatOnly": "Solo este chat",
-      "ultrafastTemporary": "No puedes establecer «Ultrarrápido» como opción predeterminada.",
       "useForFutureChats": "Usar este modelo en futuros chats",
       "useSuggestion": "Usar esta sugerencia",
       "workflows": {
@@ -1856,12 +1865,6 @@
     "connectorConfirmation": {
       "description": "Revisa la cuenta y los permisos antes de continuar.",
       "title": "Conectar cuenta"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "Pide a un administrador que lo habilite",
-        "openDetailAria": "Abrir los detalles de {{connector}}"
-      }
     },
     "documentTitle": "Chat",
     "elicitation": {
@@ -2413,7 +2416,7 @@
       "refreshDraft": "Actualizar borrador",
       "refreshStatus": "Actualizar estado",
       "reviewUnavailable": "Esta revisión no está disponible en este espacio de trabajo.",
-      "sendingDescription": "No se pudo confirmar el envío. Comprueba Outlook antes de intentarlo de nuevo.",
+      "sendingDescription": "No se pudo confirmar el envío. Comprueba {{provider}} antes de intentarlo de nuevo.",
       "sentToast": "Correo electrónico enviado",
       "status": {
         "bounced": "Devuelto",
@@ -2470,8 +2473,6 @@
       "allowFile": "Permitir siempre para este archivo",
       "allowRecipient": "Permitir siempre para este destinatario",
       "allowTool": "Permitir siempre esta herramienta",
-      "cancelled": "Cancelada",
-      "connectorDenyTitle": "¿Bloquear esta acción en {{connectorName}}?",
       "denied": "Denegado",
       "deny": "Denegar",
       "operationTitle": "¿Permitir esta acción en {{connectorName}}?",
@@ -2690,107 +2691,38 @@
       },
       "taskSettings": "Ajustes de {{task}}",
       "visualization": {
-        "allCharts": "Todos los gráficos",
-        "back": "Volver a las opciones de gráfico",
-        "categories": {
-          "all": "Todos",
-          "comparison": "Comparación",
-          "composition": "Composición",
-          "distribution": "Distribución",
-          "map": "Mapas",
-          "metric": "Métricas",
-          "more": "Más",
-          "relationship": "Relaciones",
-          "trend": "Tendencias"
-        },
-        "chartCategories": "Categorías de gráficos",
         "charts": {
-          "3d-bar": "Gráfico de barras 3D",
-          "3d-line": "Gráfico de líneas 3D",
-          "3d-scatter": "Gráfico de dispersión 3D",
-          "3d-surface": "Gráfico de superficie 3D",
-          "animated-timeline": "Línea de tiempo animada",
           "area": "Gráfico de áreas",
           "bar": "Gráfico de barras",
           "bar-race": "Carrera de barras",
           "box-plot": "Diagrama de caja y bigotes",
           "bubble": "Gráfico de burbujas",
-          "bullet": "Gráfico de bala",
-          "calendar-heatmap": "Mapa de calor de calendario",
           "candlestick": "Gráfico de velas",
           "chord": "Diagrama de cuerdas",
           "choropleth-map": "Mapa de coropletas",
-          "comparison-funnel": "Embudo comparativo",
-          "diverging-bar": "Gráfico de barras divergentes",
           "donut": "Gráfico de anillos",
-          "flowchart": "Diagrama de flujo",
           "funnel": "Gráfico de embudo",
           "gantt": "Diagrama de Gantt",
           "gauge": "Gráfico de indicador",
-          "geo-scatter": "Mapa de dispersión",
-          "grade-gauge": "Indicador por niveles",
-          "grouped-bar": "Gráfico de barras agrupadas",
           "heatmap": "Mapa de calor",
           "histogram": "Histograma",
-          "horizontal-bar": "Gráfico de barras horizontales",
-          "kpi-card": "Tarjeta de KPI",
-          "kpi-sparkline": "Tarjeta de KPI con minigráfico",
           "line": "Gráfico de líneas",
-          "liquid-fill": "Indicador de nivel de líquido",
           "lollipop": "Gráfico de piruletas",
           "nested-donut": "Gráfico de anillos concéntricos",
           "network": "Grafo de red",
-          "parallel-coordinates": "Coordenadas paralelas",
-          "percent-stacked-bar": "Barras apiladas al 100 %",
-          "pictorial-bar": "Gráfico de barras con pictogramas",
           "pie": "Gráfico circular",
-          "polar-bar": "Gráfico de barras polares",
-          "progress-ring": "Anillo de progreso",
           "radar": "Gráfico de radar",
-          "radial-tree": "Árbol radial",
-          "ripple-scatter": "Dispersión con efecto de ondas",
           "rose": "Diagrama de rosa",
           "route-map": "Mapa de rutas",
           "sankey": "Diagrama de Sankey",
           "scatter": "Gráfico de dispersión",
-          "scatter-trendline": "Dispersión con línea de tendencia",
-          "small-multiples": "Gráficos múltiples pequeños",
-          "smooth-line": "Gráfico de curvas suavizadas",
-          "stacked-area": "Gráfico de áreas apiladas",
           "stacked-bar": "Gráfico de barras apiladas",
-          "step-line": "Gráfico escalonado",
-          "strip-plot": "Gráfico de puntos en franjas",
           "sunburst": "Gráfico de proyección solar",
-          "theme-river": "Gráfico de río temático",
-          "threshold-line": "Gráfico de líneas con umbral",
-          "tree": "Diagrama de árbol",
           "treemap": "Mapa de árbol",
           "waterfall": "Gráfico de cascada",
           "word-cloud": "Nube de palabras"
         },
-        "chooseAny": "Puedes elegir varias opciones",
-        "chooseCharts": "Elegir gráficos",
-        "chooseOne": "Elige una opción",
-        "close": "Cerrar",
-        "description": "Elige solo si tienes alguna preferencia.",
-        "done": "Listo",
-        "featuredCharts": {
-          "bar": "Barras",
-          "donut": "Anillos",
-          "line": "Líneas",
-          "scatter": "Dispersión"
-        },
-        "libraryHint": "No hay ningún gráfico seleccionado de forma predeterminada.",
-        "libraryResult": "Mostrando {{visible}} / {{total}} tipos de gráfico · Preferencias, no requisitos",
         "messageCharts": "Gráficos",
-        "methodHint": "Elige al menos una opción · Puedes combinar varias",
-        "methods": {
-          "data-charts": "Gráficos de datos",
-          "diagrams": "Diagramas",
-          "key-numbers": "Cifras clave",
-          "maps": "Mapas"
-        },
-        "more": "Más",
         "noCharts": "No se encontraron gráficos",
         "outputFormat": "Formato de salida",
         "outputs": {
@@ -2800,16 +2732,7 @@
           "website": "Sitio web"
         },
         "panelLabel": "Opciones de gráfico",
-        "preferredCharts": "Gráficos preferidos",
-        "recommendedForData": "Según tus datos",
-        "recommendedFrom": "Recomendado a partir de {{filename}}",
-        "searchCharts": "Buscar gráficos",
-        "selectedCount_one": "{{count}} seleccionado",
-        "selectedCount_many": "{{count}} seleccionados",
-        "selectedCount_other": "{{count}} seleccionados",
-        "summary": "{{output}} · Métodos {{methodCount}} · Gráficos {{chartCount}}",
-        "useWhenSuitable": "Usar cuando sea adecuado",
-        "visualMethods": "Tipos de visualización"
+        "preferredCharts": "Gráficos preferidos"
       },
       "workflows": {
         "browse": "Explorar workflows",
@@ -3526,7 +3449,6 @@
     "noneShared": "No se han compartido dispositivos contigo",
     "okou": "Ordenadores Okou",
     "one": "Cada tarea activa requiere un ordenador Okou. Las tareas finalizadas no cuentan para el límite.",
-    "other": "Otros",
     "others": "Otros miembros",
     "plan": "Hasta {{slots}} ordenadores Okou activos",
     "purchase": "Ejecuta más tareas a la vez en este espacio de trabajo. Facturación mensual.",
@@ -3534,7 +3456,7 @@
     "quantity_many": "{{count}} Ordenadores Okou",
     "quantity_other": "{{count}} Ordenadores Okou",
     "queued": "La tarea está en cola y empezará automáticamente cuando haya un ordenador disponible.",
-    "reconnect": "Comprueba que el dispositivo esté activo, conectado a internet y con Okou en ejecución.",
+    "reconnect": "Comprueba que el dispositivo esté activo, conectado a internet y con Okou en ejecución. Si el dispositivo se está actualizando, puede tardar unos minutos en volver a conectarse.",
     "rule": "Cada tarea usa un ordenador en la nube hasta que termina.",
     "scopeHint": "Solo se muestran los chats activos recientes. Otras tareas pueden seguir usando un ordenador.",
     "settings": "Ordenadores",
@@ -3598,7 +3520,6 @@
       "apply": "Aplicar",
       "cancel": "Cancelar",
       "close": "Cerrar",
-      "closeWindow": "Cerrar ventana",
       "connect": "Conectar",
       "connecting": "Conectando...",
       "create": "Crear",
@@ -3619,6 +3540,7 @@
     "authorizationWindow": {
       "blocked": "No se pudo abrir la ventana de autorización. Permite las ventanas emergentes de este sitio e inténtalo de nuevo.",
       "description": "{{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
+      "oauth": "OAuth",
       "open": "Abrir {{connector}}",
       "source": {
         "agent": "Solicitud de un agente",
@@ -3630,13 +3552,12 @@
     },
     "callback": {
       "connected": "{{connector}} conectado",
-      "connectedAs": "Conectado como {{username}}. Cierra esta ventana y vuelve a la página original para continuar.",
-      "connectedDescription": "Tu cuenta se ha conectado. Cierra esta ventana y vuelve a la página original para continuar.",
+      "connectedAs": "Conectado como {{username}}.",
+      "connectedDescription": "Tu cuenta está conectada.",
       "connecting": "Conectando {{connector}}...",
       "connectingDescription": "Espera mientras terminamos de conectar tu cuenta.",
       "customConnectorLabel": "Conector personalizado",
       "documentTitle": "Conectar {{connector}}",
-      "errorDescription": "{{error}} Cierra esta ventana e inténtalo de nuevo.",
       "errorFallback": "Ocurrió un error durante la conexión.",
       "failed": "Fallo de conexión",
       "failedTitle": "No se pudo conectar {{connector}}",
@@ -3654,8 +3575,7 @@
       "nativeErrorDescription": "{{error}} Vuelve a Okou para intentarlo de nuevo.",
       "oauthConfirm": "Continúa solo si solicitaste esta conexión para {{workspace}} como {{user}}.",
       "oauthRecovery": "Puede que el enlace haya caducado. Comprueba que usas la cuenta y el espacio de trabajo originales.",
-      "oauthReturn": "Abre la aplicación en la que iniciaste la conexión para terminar.",
-      "success": "Conectado"
+      "oauthReturn": "Abre la aplicación en la que iniciaste la conexión para terminar."
     },
     "card": {
       "connectAria": "Conectar {{connector}}",
@@ -3960,8 +3880,10 @@
     "directed": {
       "connectDocumentTitle": "Conectar {{connector}}",
       "connected": "{{connector}} conectado",
-      "needsConnector": "{{assistantName}} necesita {{connector}} para seguir adelante",
-      "reconnecting": "Reconectando..."
+      "reconnecting": "Reconectando...",
+      "requestCancelled": "Solicitud de conexión cancelada",
+      "requestCompleted": "Solicitud de conexión completada",
+      "requestExpired": "Solicitud de conexión caducada"
     },
     "expiration": {
       "inDays_one": "Caduca en {{count}} día",
@@ -4326,12 +4248,9 @@
       }
     },
     "redirect": {
-      "back": "Volviendo a {{brandName}}",
       "errorDescription": "Vuelve a {{brandName}} e intenta conectar de nuevo.",
-      "errorStatus": "No se puede iniciar la conexión",
       "errorTitle": "No se pudo abrir {{connector}}",
       "mobileWarning": "Es posible que la aplicación {{connector}} no admita este enlace OAuth. Completa la conexión desde la aplicación web de {{brandName}} en un ordenador.",
-      "preparing": "Preparando una conexión segura",
       "redirectDescription": "Continuarás en {{connector}} para autorizar a {{brandName}}.",
       "redirectTitle": "Redirigiendo a {{connector}}..."
     },
@@ -4918,11 +4837,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Instala este agente para continuar.",
     "alreadyInstalled": "¿Ya lo instalaste?",
     "blocked": "Requiere atención",
+    "change": "Cambiar",
     "check": "Volver a comprobar",
     "choose": "Elige un agente para {{computer}}.",
     "confirm": "¿Finalizar {{name}} en este equipo? Se interrumpirán las tareas en curso.",
+    "connectHint": "Conecta un ordenador para ejecutar un agente de programación.",
     "create": "Nueva sesión",
     "cwd": "Carpeta de trabajo",
     "done": "Listo",
@@ -4931,6 +4853,7 @@
     "error": "Error",
     "format": "Empieza con una letra minúscula. Usa a-z, números, - o _. Nombres como t1 están reservados.",
     "history": "Sesiones finalizadas",
+    "historyHint": "Elige un ordenador para ver sus sesiones anteriores.",
     "home": {
       "all": "Ver todo",
       "explore": "Explorar funciones",
@@ -4940,7 +4863,6 @@
       "noResults": "No hay sesiones coincidentes",
       "offline": "Sin conexión",
       "pending": "{{n}} pendientes",
-      "retry": "Reintentar",
       "search": "Buscar sesiones, equipos, carpetas o herramientas",
       "syncing": "Sincronizando…",
       "title": "Sesiones de agentes",
@@ -4950,17 +4872,26 @@
     "idle": "Inactivo",
     "install": "Instala Codex, Claude Code o Antigravity en este equipo.",
     "installAgent": "Instalar {{agent}}",
+    "installAnother": "Instalar otro agente",
     "installButton": "Instalar",
     "installed": "Instalado",
     "installFailed": "Error de instalación",
     "installing": "Instalando…",
+    "launchFailed": "No se pudo abrir la sesión. Revisa el ordenador, el nombre de la sesión y la carpeta.",
     "name": "Nombre de la sesión",
+    "noHistory": "No hay sesiones anteriores en este ordenador.",
+    "notResumable": "No hay ninguna sesión guardada.",
+    "pickComputer": "Elige dónde ejecutar tu agente.",
     "resume": "Reanudar {{name}}",
+    "resumeAction": "Reanudar",
+    "sessionHistory": "Historial de sesiones",
     "setup": "Configura un agente de programación",
     "start": "Iniciar sesión",
     "title": "Agente",
     "unavailable": "No se pudo abrir la sesión. Revisa el menú Agente antes de volver a intentarlo.",
-    "working": "En curso"
+    "working": "En curso",
+    "workOnFiles": "Trabaja con archivos locales",
+    "workOnFilesHint": "Usa Codex o Claude Code para revisar y editar archivos en tu ordenador."
   },
   "markdown": {
     "tableExport": {
@@ -6074,7 +6005,6 @@
     "displayRemoved": "Pantalla desconectada. Elige otra pantalla.",
     "displays": "Pantallas",
     "download": "Descarga",
-    "expired": "La sesión ha caducado. Comprueba el acceso y vuelve a conectarte.",
     "frames": "Actualizaciones de pantalla",
     "history": "Descarga · 60 s",
     "input": "Control remoto",
@@ -6119,7 +6049,6 @@
     "watching": "Solo ver"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "La revocación bloquea nuevos accesos en todos los chats. Las conexiones activas pueden permanecer abiertas.",
     "accessOff": "Sin acceso",
     "accessStillActive": "Acceso aún activo",
     "accessUntil": "hasta {{time}}",
@@ -6154,7 +6083,6 @@
     "localAgents": "Agentes locales",
     "mac": "Mac",
     "memory": "Memoria",
-    "minutesLeft": "Quedan {{minutes}} min",
     "moreOptions": "Más opciones para {{name}}",
     "name": "Nombre del dispositivo",
     "newDesktop": "Nuevo escritorio",
@@ -6172,7 +6100,6 @@
     "renameDevice": "Cambiar nombre del dispositivo",
     "retry": "Reintentar",
     "revocationPending": "Revocación pendiente. Reinténtalo para confirmar la desconexión.",
-    "revoke": "Revocar acceso",
     "save": "Guardar",
     "saveFailed": "No se pudo guardar el cambio del dispositivo.",
     "serviceLabels": {
@@ -6336,6 +6263,7 @@
         "personal": "Personal",
         "workspace": "Espacio de trabajo"
       },
+      "search": "Buscar configuración",
       "sectionNavigation": "Sección de configuración",
       "sections": {
         "billing": {
@@ -6501,16 +6429,25 @@
         "codex": {
           "connectedToast": "ChatGPT conectado",
           "connectTitle": "Conectar Codex",
-          "deviceCode": "Código del dispositivo",
           "expired": "La sesión de conexión con Codex ha caducado. Empieza de nuevo para reintentarlo.",
           "freePlanRejected": "Los planes gratuitos de ChatGPT no permiten usar Codex mediante {{brandName}}. Mejora a Plus o Pro e inténtalo de nuevo.",
-          "instructions": "Primero copia el código del dispositivo con el botón de copiar y abre la página de aprobación. Luego pega el código del dispositivo en OpenAI cuando te lo pidan. Finalmente, aprueba el acceso y mantén este diálogo abierto mientras {{brandName}} termina la conexión.",
           "invalidTokenFormat": "Codex generó un formato de token de inicio de sesión que {{brandName}} no reconoce. Actualiza Codex e inténtalo de nuevo.",
-          "openApproval": "Abrir la página de aprobación",
           "reconnectAction": "Volver a conectar ChatGPT",
           "reconnectTitle": "Volver a conectar Codex",
           "regionUnavailable": "Esta suscripción no está disponible en tu región actual.",
           "signIn": "Iniciar sesión con ChatGPT"
+        },
+        "deviceCode": {
+          "instructions": "Primero copia el código del dispositivo con el botón de copiar y abre la página de aprobación. Luego pega el código del dispositivo en {{provider}} cuando te lo pidan. Finalmente, aprueba el acceso y mantén este diálogo abierto mientras {{brandName}} termina la conexión.",
+          "label": "Código del dispositivo",
+          "openApproval": "Abrir la página de aprobación"
+        },
+        "grok": {
+          "connectedToast": "Grok conectado",
+          "connectTitle": "Conectar Grok",
+          "reconnectAction": "Volver a conectar Grok",
+          "reconnectTitle": "Volver a conectar Grok",
+          "signIn": "Inicia sesión con Grok"
         },
         "planUsageNotice": "Las tareas que ejecutes con este plan cuentan para su límite de uso y no consumen créditos de Okou.",
         "subscriptionScopeNotice": "Tu suscripción solo se usa para ejecutar tus tareas en tu ordenador en la nube de Okou.",
@@ -6548,6 +6485,7 @@
         "disconnectTitle": "¿Desconectar {{account}}?",
         "estimatedUsage": "Estimación hasta que Codex informe del uso.",
         "globalReset": "Restablecimiento global",
+        "grokTitle": "Grok",
         "loadError": "No se pudieron cargar tus cuentas.",
         "loadingAccounts": "Cargando cuentas…",
         "noAccounts": "No hay cuentas conectadas.",
@@ -6682,7 +6620,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Aplica una paleta luminosa y sutil a todas las capas de la interfaz.",
+          "description": "Se usa en la app y en la terminal web.",
           "options": {
             "berryBlush": "Rosa frambuesa",
             "blueHorizon": "Horizonte azul",
@@ -6695,7 +6633,6 @@
           },
           "title": "Tema de color"
         },
-        "description": "Elige el aspecto de la interfaz.",
         "sectionTitle": "Apariencia",
         "theme": {
           "dark": "Oscuro",
@@ -6712,7 +6649,7 @@
         },
         "description": "Elige los valores predeterminados para los chats nuevos y cómo se envían los mensajes.",
         "imagePreview": {
-          "description": "Al cambiar la vista en la barra de herramientas de la imagen, también se actualiza este ajuste.",
+          "description": "Elige cómo se abren las imágenes al hacer clic en ellas en los mensajes del chat.",
           "dialog": "Cuadro de diálogo",
           "sidebar": "Barra lateral",
           "title": "Vista previa de imágenes"
@@ -6803,6 +6740,7 @@
         "preparing": "Preparando las sugerencias por hora. Puedes desactivarlas en cualquier momento.",
         "title": "Sugerencias"
       },
+      "regionTitle": "Idioma y hora",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Pulsa ⌘/Ctrl+Enter para enviar, Enter para nueva línea",
@@ -6811,10 +6749,8 @@
         "title": "Enviar mensaje con"
       },
       "timezone": {
-        "description": "Las horas que se muestran y se usan en las ejecuciones de automatización.",
         "rowDescription": "Okou usa esta zona horaria durante las ejecuciones.",
         "rowTitle": "Zona horaria",
-        "sectionTitle": "Zona horaria",
         "zones": {
           "alaska": "Hora de Alaska (AKT)",
           "auckland": "Hora de Nueva Zelanda (NZST)",
@@ -7264,7 +7200,6 @@
       "myUsage": "Mi uso",
       "teamLoadError": "No se pudo cargar el uso del equipo.",
       "teamUsage": "Uso del equipo",
-      "thread": "Hilo",
       "unavailableThread": "Hilo no disponible",
       "untitled": "(sin título)"
     },

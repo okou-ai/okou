@@ -1,5 +1,3 @@
-import type { infer as zInfer } from "zod";
-
 import { initContract } from "./base";
 import {
   integrationOAuthCallbackQuerySchema,
@@ -20,7 +18,3 @@ export const slackOauthCallbackContract = c.router({
     summary: "Handle Slack OAuth callback",
   },
 });
-
-export type SlackOauthCallbackQuery = zInfer<
-  typeof slackOauthCallbackQuerySchema
->;

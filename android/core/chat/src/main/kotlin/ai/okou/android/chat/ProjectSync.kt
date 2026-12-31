@@ -22,15 +22,15 @@ const val ProjectNameLimit = 120
 /** Confirmed remote directory. Only the connection and absolute path go to the API. */
 @Serializable
 data class ProjectFolder(
-    val connectionId: String,
+    val deviceId: String,
     val path: String,
     val home: String,
     val computerName: String,
 )
 
 // A computer rename or a new home abbreviation only changes the displayed choice.
-fun ProjectFolder?.matchesBinding(connectionId: String?, path: String?): Boolean =
-    this?.connectionId == connectionId && this?.path == path
+fun ProjectFolder?.matchesBinding(deviceId: String?, path: String?): Boolean =
+    this?.deviceId == deviceId && this?.path == path
 
 fun newProjectOperationId(wallMillis: Long): String {
     val random = UUID.randomUUID()
@@ -68,7 +68,7 @@ fun ProjectRecord.asConfirmedProject(expectedId: String): ConfirmedProject {
         sortOrder,
         archived,
         lastArchivedAt,
-        connectionId,
+        deviceId,
         path,
     )
 }
@@ -172,7 +172,7 @@ fun replayProjects(checkpoint: ProjectCheckpoint): List<ConfirmedProject> {
                         sortOrder = event.sortOrder ?: existing?.sortOrder,
                         archived = event.archived ?: existing?.archived,
                         lastArchivedAt = event.lastArchivedAt ?: existing?.lastArchivedAt,
-                        connectionId = event.connectionId ?: existing?.connectionId,
+                        deviceId = event.deviceId ?: existing?.deviceId,
                         path = event.path ?: existing?.path,
                     )
             }
@@ -273,7 +273,7 @@ class ProjectSync(
                                 it.sortOrder,
                                 it.archived,
                                 it.lastArchivedAt,
-                                it.connectionId,
+                                it.deviceId,
                                 it.path,
                             )
                         },

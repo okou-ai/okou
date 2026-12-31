@@ -10,7 +10,7 @@ import { isSafeMediaUrl } from "../lib/media-url.ts";
  * the `<img>` element's load events back and renders from `status$`. There is
  * no keyed lookup anywhere.
  */
-export type ImageLoadStatus = "loading" | "loaded" | "error";
+type ImageLoadStatus = "loading" | "loaded" | "error";
 
 export interface ImageLoadSignals {
   readonly status$: Computed<ImageLoadStatus>;

@@ -191,6 +191,7 @@ fun ConversationRoute(
     runControlHost: ConversationRunControlHost? = null,
     workflowOpen: Boolean = false,
     feedback: SnackbarHostState? = null,
+    feedbackInOverlay: Boolean = false,
     feedbackBottomPadding: Dp = 8.dp,
     restorePaneFocus: (() -> Unit)? = null,
     queueOpen: Boolean = false,
@@ -370,22 +371,9 @@ fun ConversationRoute(
                 visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
                     it.runId == summarizeRun
                 }
-            val confirmedThread = thread != null && !missing && shareVisit == null
             val rowActionContext =
-                remember(
-                    threadId,
-                    actionOrgId,
-                    actionUserId,
-                    chatFormsEnabled,
-                    confirmedThread,
-                ) {
-                    ConversationActionContext(
-                        threadId = threadId,
-                        orgId = actionOrgId,
-                        userId = actionUserId,
-                        chatFormsEnabled = chatFormsEnabled,
-                        confirmedThread = confirmedThread,
-                    )
+                remember(threadId, chatFormsEnabled) {
+                    ConversationActionContext(threadId, chatFormsEnabled = chatFormsEnabled)
                 }
             val completion = presentation?.completion?.takeIf { activity == null }
             val candidate = completion?.takeIf {
@@ -439,15 +427,17 @@ fun ConversationRoute(
                     onDispose { runControlHost.publish(null, null) }
                 }
             }
+            val saved = transcript?.savedConversation?.takeIf { it.content === presentation }
             val incomingTimeline =
-                rememberConversationTimeline(
-                    content = content,
-                    activity = activity,
-                    activeMessage = activeMessage,
-                    replying = replying,
-                    completion = completion,
-                    summarizeRun = summarizeRun,
-                )
+                saved?.timeline
+                    ?: rememberConversationTimeline(
+                        content = content,
+                        activity = activity,
+                        activeMessage = activeMessage,
+                        replying = replying,
+                        completion = completion,
+                        summarizeRun = summarizeRun,
+                    )
             // A read behind content that is already there stays silent until it keeps failing.
             val syncFailing =
                 hasContent &&
@@ -617,6 +607,8 @@ fun ConversationRoute(
                 val atEnd by atEndState
                 val density = LocalDensity.current
                 val showQueue = queueOpen && !missing
+                // Keep the sync failure and its dismissal mounted when a modal hosts the Snackbar.
+                val paneFeedback = feedback.takeUnless { feedbackInOverlay }
                 val jumpDistance = with(density) { 80.dp.roundToPx() }
                 val structuralTimeline = timeline.structuralTimeline()
                 // Measure the tail and the nearest four rows, including their message spacing.
@@ -711,6 +703,7 @@ fun ConversationRoute(
                         visibleTimeline = visibleTimeline,
                         terminatedRuns = terminatedRuns,
                         shareSelectionActive = shareSelectionActive,
+                        saved = saved,
                     )
                 val latestUsageAnchors by rememberUpdatedState(usageAnchors)
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -1884,9 +1877,9 @@ fun ConversationRoute(
                                     timelineFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             }
-                            if (feedback != null && !showQueue) {
+                            if (paneFeedback != null && !showQueue) {
                                 WorkspaceFeedbackHost(
-                                    feedback,
+                                    paneFeedback,
                                     Modifier.padding(bottom = feedbackBottomPadding)
                                         .testTag("conversation_feedback"),
                                     manageTimeout = false,
@@ -1912,7 +1905,7 @@ fun ConversationRoute(
                     ConversationQueueModal(
                         queue,
                         controls,
-                        feedback,
+                        paneFeedback,
                         queuePosition ?: rememberLazyListState(),
                         dismissQueue,
                     )

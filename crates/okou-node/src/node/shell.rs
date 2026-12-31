@@ -43,7 +43,6 @@ impl ShellEnv {
                 } else if !path.split(':').any(|item| item == dir) {
                     *path = format!("{dir}:{path}");
                 }
-                env.insert("KANTUTANI_HC".into(), format!("{dir}/herdr-core"));
             }
         }
         if vars.is_none() {

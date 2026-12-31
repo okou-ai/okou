@@ -10,8 +10,6 @@ import org.junit.Test
 class PlayConversationTest {
     private val context = ConversationActionContext(CHAT_PERSONAL)
     private val plans = "/?settings=billing&billingView=plans"
-    private val banking =
-        "/banking/access?reason=Review+spending&threadId=$CHAT_PERSONAL&callbackPrompt=Continue"
 
     private fun project(type: String, payload: String) =
         project(testHistoryEvent(type = type, payload = payload, run = null))
@@ -50,7 +48,6 @@ class PlayConversationTest {
                 "https://login.link.com/auth?scope=payment_methods.agentic&state=$state",
                 "https://app.link.com/activity/approve/request?token=a%2Bb",
                 "https://hooks.stripe.com/3d_secure_2/hosted/verify",
-                banking,
                 "https://example.org/path?q=ordinary",
             )) {
             val restored = project("output.message", """{"content":"[Review]($url) and $url"}""")
@@ -96,20 +93,7 @@ class PlayConversationTest {
             paragraph(listOf(HistoryBlock(HistoryBlockKind.Text, text)), streaming = true)
         assertTrue(parse(plans).destinations().isEmpty())
         assertEquals(listOf(plans), parse("$plans next").destinations())
-        assertEquals(listOf(banking), parse("[Review]($banking)").destinations())
-    }
-
-    @Test
-    fun bankingLinksStayOrdinaryWithoutNativeFinancialControls() {
-        for (url in
-            listOf(
-                banking.replace(CHAT_PERSONAL, "22222222-2222-4222-8222-222222222222"),
-                banking + "&reason=again",
-            )) {
-            val content = paragraph(listOf(HistoryBlock(HistoryBlockKind.Text, url)))
-            assertEquals(listOf(url), content.destinations())
-            assertTrue(content.actions.isEmpty())
-        }
+        assertEquals(listOf(plans), parse("[Plans]($plans)").destinations())
     }
 
     @Test

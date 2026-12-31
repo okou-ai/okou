@@ -1,11 +1,17 @@
 //! Advertise only the first and last live session transitions.
-use super::{Change, Entry, Tools};
-use crate::node::{agent_tools, context::NodeContext};
-use std::{io, sync::Arc};
-use tokio::sync::broadcast;
+use super::{Change, Events, Tools};
+use crate::node::{
+    agent_tools,
+    context::NodeContext,
+    process_group::{DropPolicy, ManagedProcessGroup, SessionSetup},
+};
+use futures_util::StreamExt;
+use serde_json::Value;
+use std::{io, process::Stdio, sync::Arc};
+use tokio_util::codec::{FramedRead, LinesCodec};
 
-// Subscribe before sampling so the first session is discoverable even when
-// no browser is connected. Never forward the list or individual activity.
+// One events process serves discovery and all local viewers for this Node.
+// Only the presence bit leaves the host outside an authorized stream.
 pub(crate) fn observe(
     node: Arc<NodeContext>,
     publish: impl Fn(bool) + Send + Sync + 'static,
@@ -18,57 +24,76 @@ pub(crate) fn observe(
             dir,
             shell: node.shell_env().await,
         };
-        if let Err(error) = observe_tools(&node.terminals.agents, &tools, &publish).await {
-            tracing::warn!(%error, "Agent session discovery stopped");
-            publish(false);
-        }
+        observe_tools(&node.agent_events, &tools, publish).await;
     }))
 }
 
-pub(super) async fn observe_tools(
-    agents: &super::Agents,
-    tools: &Tools,
-    publish: impl Fn(bool),
-) -> io::Result<()> {
-    let monitor = agents.subscribe(tools)?;
-    let mut changes = monitor
-        .changes
-        .upgrade()
-        .ok_or(io::ErrorKind::BrokenPipe)?
-        .subscribe();
-    let any_live = |rows: &[Entry]| rows.iter().any(|row| row.state != "ended");
+pub(super) async fn observe_tools(events: &Events, tools: &Tools, publish: impl Fn(bool)) {
+    while let Err(error) = listen(events, tools, &publish).await {
+        // Core restart ends the event pipe. Arm the wakeup before closing
+        // existing subscriptions so an immediate reconnect cannot be missed.
+        let next = events.subscribed.notified();
+        let _ = events.changes.send(Arc::new(Change::Stopped));
+        tracing::warn!(%error, "Agent session discovery stopped");
+        publish(false);
+        next.await;
+    }
+}
+
+async fn listen(events: &Events, tools: &Tools, publish: impl Fn(bool)) -> io::Result<()> {
+    let mut cmd = tools.core();
+    cmd.args(["events", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut group =
+        ManagedProcessGroup::spawn(cmd, SessionSetup::NewSession, DropPolicy::KillGroup)?;
+    let stdout = group.take_stdout().ok_or(io::ErrorKind::BrokenPipe)?;
+    let mut lines = FramedRead::new(stdout, LinesCodec::new_with_max_length(32 * 1024 * 1024));
     let mut present = None;
-    let mut sample = tools.sessions().await.map(|rows| any_live(&rows));
     loop {
-        match sample {
-            Ok(next) if present != Some(next) => {
-                present = Some(next);
-                publish(next);
+        // Subscribe before the first sample. A single list serves every viewer
+        // for structural changes, and status updates use the event directly.
+        match tools.sessions().await {
+            Ok(sessions) => {
+                let next = sessions.iter().any(|row| row.state != "ended");
+                if present != Some(next) {
+                    present = Some(next);
+                    publish(next);
+                }
+                let _ = events.changes.send(Arc::new(Change::Reload(sessions)));
             }
-            Ok(_) => {}
-            // A failed local list is not evidence that every session ended.
-            // Keep the listener and sample again on the next structural event.
             Err(error) => tracing::warn!(%error, "Cannot read local Agent sessions"),
         }
-        sample = loop {
-            match changes.recv().await {
-                Ok(change) => match change.as_ref() {
-                    Change::Status { .. } => continue,
-                    Change::Reload(shared) => {
-                        break shared
-                            .get_or_try_init(|| tools.sessions())
-                            .await
-                            .map(|rows| any_live(rows));
-                    }
-                },
-                Err(broadcast::error::RecvError::Lagged(_)) => {
-                    changes = changes.resubscribe();
-                    break tools.sessions().await.map(|rows| any_live(&rows));
-                }
-                Err(broadcast::error::RecvError::Closed) => {
-                    return Err(io::ErrorKind::BrokenPipe.into());
-                }
+        loop {
+            let line = lines
+                .next()
+                .await
+                .ok_or(io::ErrorKind::BrokenPipe)?
+                .map_err(io::Error::other)?;
+            let event: Value = serde_json::from_str(&line)?;
+            let kind = event.pointer("/params/type").and_then(Value::as_str);
+            if event.get("terminals").is_some()
+                || event.get("method").and_then(Value::as_str) == Some("missed")
+                || matches!(
+                    kind,
+                    Some("created" | "finished" | "lost" | "restarted" | "removed" | "labels")
+                )
+            {
+                break;
             }
-        };
+            if kind == Some("status")
+                && let Some(address) = event.pointer("/params/terminal").and_then(Value::as_str)
+            {
+                let _ = events.changes.send(Arc::new(Change::Status {
+                    address: address.to_owned(),
+                    state: event
+                        .pointer("/params/data/status/state")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown")
+                        .to_owned(),
+                }));
+            }
+        }
     }
 }

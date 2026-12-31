@@ -1,66 +1,28 @@
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state } from "ccstate";
 import {
   browseNodeDirectories$,
   type NodeTunnelOutcome,
 } from "../node-tunnel-transport.ts";
 import { resetSignal } from "../utils.ts";
 
-export type DesktopFolderPickerStep = "closed" | "devices" | "folders";
-
 export type WorkspaceDirectoryBrowseErrorCode =
   "offline" | "unsupported" | "permission-denied" | "not-found" | "failed";
 
-export type WorkspaceDirectoryBrowseState =
-  | { readonly status: "idle" }
-  | {
-      readonly status: "loading";
-      readonly connectionId: string;
-      readonly requestedPath: string | null;
-      readonly previous: WorkspaceDirectoryListing | null;
-    }
-  | {
-      readonly status: "loaded";
-      readonly connectionId: string;
-      readonly listing: WorkspaceDirectoryListing;
-    }
-  | {
-      readonly status: "error";
-      readonly connectionId: string;
-      readonly requestedPath: string | null;
-      readonly code: WorkspaceDirectoryBrowseErrorCode;
-      readonly previous: WorkspaceDirectoryListing | null;
-    };
-
-export interface DesktopFolderBrowserSignals {
-  readonly search$: Computed<string>;
-  readonly setSearch$: Command<void, [string]>;
-  readonly step$: Computed<DesktopFolderPickerStep>;
-  readonly selectedConnectionId$: Computed<string | null>;
-  readonly pathEditing$: Computed<boolean>;
-  readonly pathDraft$: Computed<string>;
-  readonly browse$: Computed<WorkspaceDirectoryBrowseState>;
-  readonly reset$: Command<void, []>;
-  readonly setStep$: Command<void, [DesktopFolderPickerStep]>;
-  readonly selectDevice$: Command<
-    Promise<void>,
-    [string, string | null, AbortSignal]
-  >;
-  readonly browseDirectory$: Command<
-    Promise<void>,
-    [string, string | null, AbortSignal]
-  >;
-  readonly startPathEdit$: Command<void, [string]>;
-  readonly cancelPathEdit$: Command<void, []>;
-  readonly setPathDraft$: Command<void, [string]>;
+export interface DirectoryFailure {
+  readonly requestedPath: string | null;
+  readonly code: WorkspaceDirectoryBrowseErrorCode;
 }
+
+interface Directory {
+  readonly deviceId: string;
+  readonly listing: WorkspaceDirectoryListing | null;
+  readonly failure?: DirectoryFailure;
+}
+
+export type DesktopFolderBrowserSignals = ReturnType<
+  typeof createDesktopFolderBrowserSignals
+>;
 
 function mapStartBrowseErrorCode(
   status: 403 | 404 | 409 | 503,
@@ -105,177 +67,88 @@ function mapNodeTunnelBrowseErrorCode(
   }
 }
 
-function previousListingForConnection(
-  current: WorkspaceDirectoryBrowseState,
-  connectionId: string,
-): WorkspaceDirectoryListing | null {
-  if (current.status === "idle" || current.connectionId !== connectionId) {
-    return null;
-  }
-  if (current.status === "loaded") {
-    return current.listing;
-  }
-  return current.previous;
-}
-
-function createBrowseDirectoryCommand(
-  browseState$: State<WorkspaceDirectoryBrowseState>,
-  resetBrowseSignal$: ReturnType<typeof resetSignal>,
-  finishPathEdit$: Command<void, []>,
-) {
-  return command(
-    async (
-      { get, set },
-      connectionId: string,
-      path: string | null,
-      parentSignal: AbortSignal,
-    ): Promise<void> => {
-      const signal = set(resetBrowseSignal$, parentSignal);
-      signal.throwIfAborted();
-      const previous = previousListingForConnection(
-        get(browseState$),
-        connectionId,
-      );
-      set(browseState$, {
-        status: "loading",
-        connectionId,
-        requestedPath: path,
-        previous,
-      });
-
-      const tunneled = await set(
-        browseNodeDirectories$,
-        connectionId,
-        path,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (tunneled.kind === "ok") {
-        set(finishPathEdit$);
-        set(browseState$, {
-          status: "loaded",
-          connectionId,
-          listing: tunneled.value,
-        });
-        return;
-      }
-      set(browseState$, {
-        status: "error",
-        connectionId,
-        requestedPath: path,
-        code: mapNodeTunnelBrowseErrorCode(tunneled),
-        previous,
-      });
-    },
-  );
-}
-
-function restoreLoadedOrIdle(
-  current: WorkspaceDirectoryBrowseState,
-): WorkspaceDirectoryBrowseState {
-  return current.status === "loading" && current.previous
-    ? {
-        status: "loaded",
-        connectionId: current.connectionId,
-        listing: current.previous,
-      }
-    : { status: "idle" };
-}
-
-export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals {
-  const search$ = state("");
-  const stepState$ = state<DesktopFolderPickerStep>("closed");
-  const selectedConnectionState$ = state<string | null>(null);
-  const pathEditingState$ = state(false);
-  const pathDraftState$ = state("");
-  const browseState$ = state<WorkspaceDirectoryBrowseState>({ status: "idle" });
-  const resetBrowseSignal$ = resetSignal();
-
-  const finishPathEdit$ = command(({ set }) => {
-    set(pathEditingState$, false);
-    set(pathDraftState$, "");
+export function createDesktopFolderBrowserSignals() {
+  const selection$ = state<"closed" | "devices" | Directory>("closed");
+  const draft$ = state<string | null>(null);
+  const resetBrowse$ = resetSignal();
+  const directory$ = computed((get) => {
+    const selection = get(selection$);
+    return typeof selection === "string" ? null : selection;
   });
-  const browseDirectory$ = createBrowseDirectoryCommand(
-    browseState$,
-    resetBrowseSignal$,
-    finishPathEdit$,
-  );
-
-  const selectDevice$ = command(
-    async (
-      { set },
-      connectionId: string,
-      initialPath: string | null,
-      parentSignal: AbortSignal,
-    ): Promise<void> => {
-      set(selectedConnectionState$, connectionId);
-      set(finishPathEdit$);
-      set(stepState$, "folders");
-      await set(browseDirectory$, connectionId, initialPath, parentSignal);
-    },
-  );
+  const setStep$ = command(({ set }, step: "closed" | "devices") => {
+    set(resetBrowse$);
+    set(draft$, null);
+    set(selection$, step);
+  });
 
   return {
-    search$: computed((get) => {
-      return get(search$);
-    }),
-    setSearch$: command(({ set }, query: string) => {
-      set(search$, query);
-    }),
     step$: computed((get) => {
-      return get(stepState$);
+      const selection = get(selection$);
+      return typeof selection === "string" ? selection : "folders";
     }),
-    selectedConnectionId$: computed((get) => {
-      return get(selectedConnectionState$);
-    }),
+    directory$,
     pathEditing$: computed((get) => {
-      return get(pathEditingState$);
+      return get(draft$) !== null;
     }),
     pathDraft$: computed((get) => {
-      return get(pathDraftState$);
-    }),
-    browse$: computed((get) => {
-      return get(browseState$);
+      return get(draft$) ?? "";
     }),
     reset$: command(({ set }) => {
-      set(resetBrowseSignal$);
-      set(stepState$, "closed");
-      set(search$, "");
-      set(selectedConnectionState$, null);
-      set(finishPathEdit$);
-      set(browseState$, { status: "idle" });
+      set(setStep$, "closed");
     }),
-    setStep$: command(({ set }, nextStep: DesktopFolderPickerStep) => {
-      if (nextStep !== "folders") {
-        set(resetBrowseSignal$);
-        set(finishPathEdit$);
-      }
-      set(stepState$, nextStep);
-    }),
-    selectDevice$,
-    browseDirectory$,
-    startPathEdit$: command(({ get, set }, initialPath: string) => {
-      set(resetBrowseSignal$);
-      const current = get(browseState$);
-      if (current.status === "loading") {
-        set(browseState$, restoreLoadedOrIdle(current));
-      }
-      set(pathDraftState$, initialPath);
-      set(pathEditingState$, true);
+    setStep$,
+    browseDirectory$: command(
+      async (
+        { get, set },
+        deviceId: string,
+        path: string | null,
+        parent: AbortSignal,
+      ) => {
+        parent.throwIfAborted();
+        const signal = set(resetBrowse$, parent);
+        const current = get(directory$);
+        const listing = current?.deviceId === deviceId ? current.listing : null;
+        set(selection$, { deviceId, listing });
+        const outcome = await set(
+          browseNodeDirectories$,
+          deviceId,
+          path,
+          signal,
+        );
+        signal.throwIfAborted();
+        if (outcome.kind === "ok") {
+          set(draft$, null);
+          set(selection$, { deviceId, listing: outcome.value });
+        } else {
+          // A rejected path can be retried, or cancelled back to this directory.
+          set(selection$, {
+            deviceId,
+            listing,
+            failure: {
+              requestedPath: path,
+              code: mapNodeTunnelBrowseErrorCode(outcome),
+            },
+          });
+        }
+      },
+    ),
+    startPathEdit$: command(({ set }, initialPath: string) => {
+      set(resetBrowse$);
+      set(draft$, initialPath);
     }),
     cancelPathEdit$: command(({ get, set }) => {
-      set(finishPathEdit$);
-      const current = get(browseState$);
-      if (current.status === "error" && current.previous) {
-        set(browseState$, {
-          status: "loaded",
-          connectionId: current.connectionId,
-          listing: current.previous,
+      set(resetBrowse$);
+      set(draft$, null);
+      const current = get(directory$);
+      if (current?.failure && current.listing) {
+        set(selection$, {
+          deviceId: current.deviceId,
+          listing: current.listing,
         });
       }
     }),
-    setPathDraft$: command(({ set }, nextPath: string) => {
-      set(pathDraftState$, nextPath);
+    setPathDraft$: command(({ set }, path: string) => {
+      set(draft$, path);
     }),
   };
 }

@@ -863,7 +863,7 @@ export function feishuMessageHistoryUrl(
   return url;
 }
 
-export function parseFeishuMessageHistoryResponse(
+function parseFeishuMessageHistoryResponse(
   value: unknown,
   providerName: string,
 ): readonly FeishuHistoryMessage[] {

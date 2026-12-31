@@ -1,4 +1,5 @@
 import { toJSONSchema } from "zod";
+import { currentDeviceSchemas } from "../validators/device-id";
 import type { KotlinTypeBinding } from "./bindings";
 import { isJsonValue, isNever, scalarPredicate } from "./schema-shapes";
 import {
@@ -1175,6 +1176,12 @@ value class ${name}(val value: ${value}?)`);
       toJSONSchema(schemaToRender, {
         io: binding.direction,
         override: ({ zodSchema, jsonSchema }) => {
+          const current = currentDeviceSchemas.get(zodSchema);
+          if (current) {
+            const canonical = toJSONSchema(current, { io: binding.direction });
+            for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
+            Object.assign(jsonSchema, canonical);
+          }
           const shared = reusable.get(zodSchema);
           if (shared && !Object.is(zodSchema, schemaToRender)) {
             for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];

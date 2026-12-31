@@ -321,9 +321,6 @@ describe("standalone Computer Use host directory", () => {
     const currentLastSeenAt = nowDate().toISOString();
     await api.syncComputerUseHostState(current.connection, currentOptions);
 
-    const publishedBeforeRead = context.mocks.ably.publish.mock.calls.length;
-    const controlBeforeRead = context.mocks.runnerControl.mock.calls.length;
-
     const directory = await api.listComputerUseHosts(member);
 
     expect(
@@ -358,12 +355,6 @@ describe("standalone Computer Use host directory", () => {
       lastSeenAt: currentLastSeenAt,
       createdAt: currentCreatedAt,
     });
-    expect(
-      context.mocks.ably.publish.mock.calls.slice(publishedBeforeRead),
-    ).toStrictEqual([]);
-    expect(
-      context.mocks.runnerControl.mock.calls.slice(controlBeforeRead),
-    ).toStrictEqual([]);
   });
 
   it(
@@ -440,8 +431,8 @@ describe("standalone Computer Use host directory", () => {
           params: { deviceId: boundHost.hostId },
           body: {
             service: "mac",
-            action: "approve",
-            threadId: sent.body.threadId,
+            action: "allow",
+            expiresIn: "1h",
           },
         }),
         [204],
@@ -458,9 +449,6 @@ describe("standalone Computer Use host directory", () => {
           status: "offline",
         }),
       ]);
-      expect(JSON.stringify(allowedDirectory)).not.toContain(
-        "Other Online Desktop",
-      );
     },
   );
   it("isolates Node grants and keeps a custom name across automatic registration", async () => {

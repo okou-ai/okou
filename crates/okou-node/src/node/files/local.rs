@@ -204,9 +204,10 @@ fn require_no_acl(acl: rustix::io::Result<usize>) -> Result<()> {
     }
 }
 
-/// Preserve ordinary permissions, never setuid/setgid. Changing owners or
-/// silently discarding access rules could make a private file readable.
-fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat) -> Result<()> {
+fn check_stage_and_owner(
+    stage: BorrowedFd<'_>,
+    old: &rustix::fs::Stat,
+) -> Result<rustix::fs::Stat> {
     let new = fstat(stage).map_err(io::Error::from)?;
     if FileType::from_raw_mode(new.st_mode) != FileType::RegularFile
         || old.st_uid != new.st_uid
@@ -215,6 +216,60 @@ fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat)
     {
         return Err(Error::PermissionDenied);
     }
+    Ok(new)
+}
+
+fn apply_preserved_mode(
+    stage: BorrowedFd<'_>,
+    new: &rustix::fs::Stat,
+    old: &rustix::fs::Stat,
+) -> Result<()> {
+    let mode = Mode::from_raw_mode(old.st_mode & 0o777);
+    if Mode::from_raw_mode(new.st_mode) != mode {
+        fchmod(stage, mode).map_err(io::Error::from)?;
+        let updated = fstat(stage).map_err(io::Error::from)?;
+        if Mode::from_raw_mode(updated.st_mode) != mode {
+            return Err(Error::Unsupported);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn has_no_acl(file: BorrowedFd<'_>) -> bool {
+    use std::os::fd::AsRawFd;
+
+    let mut attrs = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        reserved: 0,
+        commonattr: libc::ATTR_CMN_EXTENDED_SECURITY,
+        volattr: 0,
+        dirattr: 0,
+        fileattr: 0,
+        forkattr: 0,
+    };
+    // getattrlist returns a byte count followed by an attrreference_t
+    // (offset, length). Request the full size so truncation cannot look empty.
+    let mut reply = [0_u32; 3];
+    let size = std::mem::size_of_val(&reply);
+    // SAFETY: the descriptor is borrowed and both pointers cover the supplied sizes.
+    let result = unsafe {
+        libc::fgetattrlist(
+            file.as_raw_fd(),
+            (&raw mut attrs).cast(),
+            reply.as_mut_ptr().cast(),
+            size,
+            libc::FSOPT_REPORT_FULLSIZE,
+        )
+    };
+    let [reported, _, length] = reply;
+    result == 0 && reported as usize == size && length == 0
+}
+
+/// Preserve ordinary permissions, never setuid/setgid. Changing owners or
+/// silently discarding access rules could make a private file readable.
+fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat) -> Result<()> {
+    let new = check_stage_and_owner(stage, old)?;
 
     #[cfg(any(target_os = "linux", target_os = "android"))]
     for acl in [
@@ -231,6 +286,11 @@ fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat)
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(target)?;
+        // COPYFILE_ACL also considers inherited entries on the stage. Leave
+        // either ACL and any inconclusive query to the original descriptor copy.
+        if has_no_acl(from.as_fd()) && has_no_acl(stage) {
+            return apply_preserved_mode(stage, &new, old);
+        }
         // SAFETY: both descriptors live for this call. fcopyfile accepts a null
         // state and COPYFILE_ACL copies neither data nor special mode bits.
         if unsafe {
@@ -245,15 +305,31 @@ fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &rustix::fs::Stat)
             return Err(io::Error::last_os_error().into());
         }
     }
-    let mode = Mode::from_raw_mode(old.st_mode & 0o777);
-    if Mode::from_raw_mode(new.st_mode) != mode {
-        fchmod(stage, mode).map_err(io::Error::from)?;
-        let updated = fstat(stage).map_err(io::Error::from)?;
-        if Mode::from_raw_mode(updated.st_mode) != mode {
-            return Err(Error::Unsupported);
+    apply_preserved_mode(stage, &new, old)
+}
+
+/// Apply access preservation against the inspected destination before `fsync()`
+/// on Linux tree overwrites so `fchmod` is flushed in the same journal commit.
+/// Final publication still rechecks the full `FileVersion` (including `ctime`)
+/// under `PUBLICATION`.
+#[cfg(target_os = "linux")]
+pub(super) fn preserve_access_for_tree(
+    target: &Path,
+    stage: BorrowedFd<'_>,
+    old: &rustix::fs::Stat,
+) -> Result<()> {
+    let new = check_stage_and_owner(stage, old)?;
+    match rustix::fs::lgetxattr_query(target, "system.posix_acl_access") {
+        Err(rustix::io::Errno::NOENT) => {
+            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
         }
+        other => require_no_acl(other)?,
     }
-    Ok(())
+    require_no_acl(rustix::fs::fgetxattr_query(
+        stage,
+        "system.posix_acl_access",
+    ))?;
+    apply_preserved_mode(stage, &new, old)
 }
 
 enum PublishTarget<'a> {
@@ -381,6 +457,31 @@ pub(super) fn publish_tree(
     publish_entry(Some(directory), source, file, target, publish_mode)
 }
 
+/// Publish a Linux tree overwrite whose stage has already had
+/// `preserve_access_for_tree` applied and synced before publication.
+#[cfg(target_os = "linux")]
+pub(super) fn publish_tree_prepared(
+    directory: BorrowedFd<'_>,
+    source: &Path,
+    target: &Path,
+    expected: &FileVersion,
+) -> Result<()> {
+    let name = target
+        .file_name()
+        .ok_or(Error::BadRequest("Expected a file name"))?;
+    let destination = Path::new(name);
+    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+    match statat(directory, destination, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(current)
+            if FileType::from_raw_mode(current.st_mode) == FileType::RegularFile
+                && &FileVersion::from(&current) == expected => {}
+        Err(e) if e != rustix::io::Errno::NOENT => return Err(e.into()),
+        _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
+    }
+    renameat(directory, source, directory, destination)?;
+    Ok(())
+}
+
 /// Update `mtime` in place on an existing non-hardlinked regular file once its
 /// bytes have been verified unchanged, preserving destination mode, owner, and ACLs.
 #[cfg(not(target_os = "android"))]
@@ -421,4 +522,56 @@ pub(super) fn update_tree_mtime(
     };
     drop(file);
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn overwrite_preserves_mode_and_acl_entries() {
+    use std::{os::unix::fs::PermissionsExt, process::Command};
+
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target");
+    let stage = dir.path().join("stage");
+    let entries = || {
+        let output = Command::new("/bin/ls")
+            .arg("-led")
+            .arg(&target)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    fs::write(&target, b"initial").unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o750)).unwrap();
+    for with_acl in [false, true] {
+        if with_acl {
+            for entry in ["everyone deny execute", "everyone allow readattr"] {
+                assert!(
+                    Command::new("/bin/chmod")
+                        .args(["+a", entry])
+                        .arg(&target)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+            }
+        }
+        let before = entries();
+        assert_eq!(!before.is_empty(), with_acl);
+        assert_eq!(
+            has_no_acl(fs::File::open(&target).unwrap().as_fd()),
+            !with_acl
+        );
+        let data = if with_acl { b"second" } else { b"first!" };
+        fs::write(&stage, data).unwrap();
+        publish(&stage, &target, WriteMode::Replace).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), data);
+        assert_eq!(target.metadata().unwrap().mode() & 0o777, 0o750);
+        assert_eq!(entries(), before);
+    }
 }

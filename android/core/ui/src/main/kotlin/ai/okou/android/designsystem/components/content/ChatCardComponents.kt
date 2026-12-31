@@ -1,6 +1,7 @@
 package ai.okou.android.designsystem.components.content
 
 import ai.okou.android.OkouTextStyles
+import ai.okou.android.chat.messageLineHeight
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 
 /**
  * The transcript card, iOS `ChatCardSurface` (`OkouSurfaceStyle` at the chat radius) on Material's
@@ -67,6 +69,7 @@ object ChatCardDefaults {
     val glyphGap = OkouSpace.ten
     val detailGap = OkouSpace.two
     val trailingGap = OkouSpace.md
+    val trailingIconInset = trailingGap - glyphGap
 
     /** iOS `ChatActionCard`: actions beside the information from 608 dp of content width. */
     val wideContentWidth = 608.dp
@@ -86,6 +89,36 @@ object ChatCardDefaults {
             disabledContentColor = tokens.cardForeground,
         )
     }
+
+    @Composable
+    fun detailLines(): Int =
+        if (LocalDensity.current.fontScale >= ChatCardAccessibilityFontScale) 2 else 1
+
+    @Composable
+    fun summaryHeight(): Dp =
+        with(LocalDensity.current) {
+            // Round each line up independently, as Compose does for its paragraph bounds.
+            fun line(style: TextStyle) = ceil(messageLineHeight(style).toPx()).toInt()
+            maxOf(
+                OkouControl.minimumTarget,
+                (OkouSpace.md.roundToPx() * 2 +
+                        line(titleStyle()) +
+                        detailGap.roundToPx() +
+                        line(detailStyle()) * detailLines())
+                    .toDp(),
+            )
+        }
+
+    @Composable
+    fun actionRowHeight(lines: Int = 1): Dp =
+        with(LocalDensity.current) {
+            maxOf(
+                OkouControl.minimumTarget,
+                (ceil(messageLineHeight(detailStyle()).toPx()).toInt() * lines +
+                        OkouSpace.sm.roundToPx() * 2)
+                    .toDp(),
+            )
+        }
 
     /** iOS Callout medium: a card's title. */
     @Composable
@@ -215,11 +248,14 @@ fun ChatCardSummary(
     media: (@Composable () -> Unit)? = null,
 ) {
     val lines = listOfNotNull(status, subtitle).filter { it.isNotEmpty() }
-    val accessibility = LocalDensity.current.fontScale >= ChatCardAccessibilityFontScale
+    val detailLines = ChatCardDefaults.detailLines()
     ChatCardSurface(modifier.fillMaxWidth(), onClick = onClick, enabled = enabled) {
         Row(
             Modifier.fillMaxWidth()
-                .heightIn(min = OkouControl.minimumTarget)
+                .then(
+                    if (wrapsDetails) Modifier.heightIn(min = OkouControl.minimumTarget)
+                    else Modifier.height(ChatCardDefaults.summaryHeight()),
+                )
                 .padding(ChatCardDefaults.contentPadding),
             horizontalArrangement = Arrangement.spacedBy(ChatCardDefaults.trailingGap),
             verticalAlignment = Alignment.CenterVertically,
@@ -231,23 +267,14 @@ fun ChatCardSummary(
                 titleMaxLines = 1,
                 leadingIcon = leadingIcon,
             ) {
-                when {
-                    wrapsDetails -> Text(lines.joinToString("\n"))
-                    accessibility ->
-                        Text(
-                            lines.joinToString("\n"),
-                            maxLines = 2,
-                            minLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    else ->
-                        Text(
-                            lines.joinToString(" · "),
-                            maxLines = 1,
-                            minLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                }
+                if (wrapsDetails) Text(lines.joinToString("\n"))
+                else
+                    Text(
+                        lines.joinToString(if (detailLines > 1) "\n" else " · "),
+                        maxLines = detailLines,
+                        minLines = detailLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
             }
             if (showsDisclosure) OkouRowChevron()
         }

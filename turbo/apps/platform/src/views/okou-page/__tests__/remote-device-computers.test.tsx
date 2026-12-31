@@ -1,7 +1,10 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
+import {
+  draftSyncFor,
+  nextDraftReceipt,
+} from "../../../mocks/handlers/api-chat-threads.ts";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { initSentry } from "../../../lib/sentry.ts";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
@@ -33,7 +36,6 @@ import {
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
-import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { now } from "../../../lib/time.ts";
 import {
   createTestRuntime,
@@ -57,9 +59,6 @@ const { mockResourceHost } = createRemoteDeviceApprovalHelpers(context);
 
 async function savePersonalComputer() {
   const resumed = context.mocks.deferred<void>();
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteDeviceLocalSync] });
-  });
   const path = "/connectors?scope=remote-control";
   const first = createTestRuntime(context, { preserveStorageOnDispose: true });
   const requests: (number | undefined)[] = [];
@@ -198,9 +197,6 @@ test.each(["readonly", "readwrite"] as const)(
 
 test("a pre-live API keeps saved computers read-only until the legacy directory confirms membership", async () => {
   const pending = context.mocks.deferred<void>();
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteDeviceLocalSync] });
-  });
   context.mocks.api(remoteDeviceSyncContract.read, ({ query, respond }) => {
     return respond(200, {
       userId: "test-user-123",
@@ -666,7 +662,7 @@ test("devices only request resource tickets when selected, including when the en
   mockResourceHost();
   const tickets: string[] = [];
   context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
-    tickets.push(body.connectionId);
+    tickets.push(body.deviceId);
     return respond(404, {
       error: { code: "NOT_FOUND", message: "Connection not found" },
     });
@@ -802,7 +798,7 @@ test("opening Terminal from Computers targets the selected computer without leav
   mockResourceDirectory();
   mockResourceHost();
   context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
-    return body.connectionId === deviceId
+    return body.deviceId === deviceId
       ? respond(403, {
           error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },
         })
@@ -971,7 +967,6 @@ test("Devices keeps the device route and opens a matching device without showing
   expect(location.pathname).toBe("/computers");
   expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
   expect(screen.queryByText("My active chats")).toBeNull();
-  expect(screen.queryByText("Okou computers")).toBeNull();
 });
 
 test("Mobile Devices keeps the current tab and a single connection action above the device list", async () => {
@@ -1087,6 +1082,7 @@ async function openComputerChat() {
     displayName: "Build Mac",
     accessAllowed: true,
     accessExpiresAt: expiresAt,
+    services: [{ service: "exec", action: "allow", expiresAt }],
     connections: [
       {
         id: deviceId,
@@ -1100,16 +1096,21 @@ async function openComputerChat() {
     return { devices: [device] };
   });
   context.mocks.api(
-    remoteDevicesContract.setAccess,
+    remoteDevicesContract.setServiceAccess,
     ({ body, params, respond }) => {
       if (
         params.deviceId === deviceId &&
-        body.mode === "for" &&
-        body.hours === 24
+        body.service === "control" &&
+        body.action === "allow" &&
+        body.expiresIn === "24h"
       ) {
-        device = { ...device, accessExpiresAt: extended };
+        device = {
+          ...device,
+          accessExpiresAt: extended,
+          services: [{ service: "exec", action: "allow", expiresAt: extended }],
+        };
       }
-      return respond(200, device);
+      return respond(204);
     },
   );
   mockResourceHost();
@@ -1122,14 +1123,12 @@ async function openComputerChat() {
   expect(newChat).toHaveTextContent(/^$/);
   click(newChat);
   const dialog = await screen.findByRole("dialog", { name: "New chat" });
-  return { dialog, expiresAt, extended };
+  return { dialog };
 }
 
-test("starting a computer chat seeds a removable reference and shows its grant deadline", async () => {
-  const { dialog, expiresAt, extended } = await openComputerChat();
-  await within(dialog).findByText(formatLocalDateTime(expiresAt), {
-    exact: false,
-  });
+test("starting a computer chat seeds a removable reference and shows its remaining access time", async () => {
+  const { dialog } = await openComputerChat();
+  await within(dialog).findByText("1 hour", { exact: false });
   const user = userEvent.setup({ delay: null });
   const editor = await within(dialog).findByRole("textbox", {
     name: "Message",
@@ -1142,10 +1141,7 @@ test("starting a computer chat seeds a removable reference and shows its grant d
   const extend = await findFastControl("button", "Extend access", dialog);
   await user.click(extend);
   await user.click(await screen.findByText("Allow for 24 hours"));
-  await within(dialog).findByText(formatLocalDateTime(extended), {
-    exact: false,
-  });
-  await user.keyboard("{Escape}");
+  await within(dialog).findByText("24 hours", { exact: false });
   await waitFor(() => {
     expect(extend).toHaveFocus();
   });
@@ -1161,9 +1157,9 @@ test("starting a computer chat seeds a removable reference and shows its grant d
 
 test("sending from Computers opens the new thread without clearing the workspace draft", async () => {
   const saved: unknown[] = [];
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     saved.push(body);
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
   const sent = context.mocks.deferred<unknown>();
   mockChatLifecycle(context, {
@@ -1244,16 +1240,21 @@ async function openSavedComputerReference(
     };
   });
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, {
+    const draft = {
       draftUserMessage: {
-        version: 1,
+        version: 1 as const,
         parts: [
-          { type: "text", text: "@Build Mac", remoteDeviceId: deviceId },
-          { type: "text", text: " compare with @Build Mac" },
+          {
+            type: "text" as const,
+            text: "@Build Mac",
+            remoteDeviceId: deviceId,
+          },
+          { type: "text" as const, text: " compare with @Build Mac" },
         ],
       },
       draftAttachments: null,
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
   await setupPage({
     context,

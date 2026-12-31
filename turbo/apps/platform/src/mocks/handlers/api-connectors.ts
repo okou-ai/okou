@@ -1,5 +1,10 @@
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { computerPage } from "../../__tests__/computer-directory-fixture.ts";
+import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
+import {
+  connectorSnapshot,
+  inspectAccounts,
+} from "./connector-sync-fixtures.ts";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import type {
   ConnectorAuthMethodId,
@@ -7,7 +12,6 @@ import type {
 } from "@okouai/api-contracts/contracts/connector-identity";
 import type {
   BuiltinConnectorExternalCodeSessionStartResponse,
-  BuiltinConnectorOauthDeviceAuthSessionPollResponse,
   BuiltinConnectorOauthDeviceAuthSessionStartResponse,
   BuiltinConnectorResponse,
   ScopeDiffResponse,
@@ -30,7 +34,6 @@ import {
   builtinConnectorManualGrantContract,
   builtinConnectorNoAuthGrantContract,
   builtinConnectorOauthDeviceAuthSessionContract,
-  builtinConnectorsMainContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import {
   connectorAccountsContract,
@@ -51,20 +54,6 @@ import {
 let mockConnectors: BuiltinConnectorResponse[] = [];
 const mockConnectorAccountDisplayNames = new Map<string, string | null>();
 const mockConnectorRequestedScopes = new Map<string, readonly string[]>();
-type MockOauthDeviceAuthSessionStartResponse = Omit<
-  Partial<BuiltinConnectorOauthDeviceAuthSessionStartResponse>,
-  "verificationUriComplete"
-> & {
-  readonly verificationUriComplete?: string | undefined;
-};
-
-let mockOauthDeviceAuthSessionStartResponse:
-  MockOauthDeviceAuthSessionStartResponse | undefined;
-let mockOauthDeviceAuthSessionPollResponses: BuiltinConnectorOauthDeviceAuthSessionPollResponse[] =
-  [];
-
-let mockExternalCodeSessionStartResponse:
-  Partial<BuiltinConnectorExternalCodeSessionStartResponse> | undefined;
 
 function createMockOauthDeviceAuthConnector(
   connectorSlug: ConnectorSlug,
@@ -176,7 +165,6 @@ export function resetMockConnectors(): void {
   mockConnectors = [];
   mockConnectorAccountDisplayNames.clear();
   mockConnectorRequestedScopes.clear();
-  resetMockOauthDeviceAuth();
 }
 
 function mockAccountForConnector(
@@ -200,6 +188,21 @@ function mockAccountForConnector(
     createdAt: connector.createdAt,
     updatedAt: connector.updatedAt,
   };
+}
+
+function mockAccountWithScopes(
+  connector: BuiltinConnectorResponse,
+): ConnectorAccountConnection {
+  const account = mockAccountForConnector(connector);
+  const definition = testConnectorCatalogDefinitions.find((candidate) => {
+    return candidate.connectorSlug === connector.slug;
+  });
+  return definition
+    ? {
+        ...account,
+        scopeMismatch: !mockConnectorHasRequestedScopes(definition, connector),
+      }
+    : account;
 }
 
 function mockAccountMatchesTarget(
@@ -259,12 +262,6 @@ function storeMockConnectorRequestedScopes(
       ...(requestedScopes ?? method.requestedScopes),
     ]);
   }
-}
-
-function resetMockOauthDeviceAuth(): void {
-  mockOauthDeviceAuthSessionStartResponse = undefined;
-  mockOauthDeviceAuthSessionPollResponses = [];
-  mockExternalCodeSessionStartResponse = undefined;
 }
 
 function mockPermissionDetail(
@@ -372,6 +369,20 @@ export function connectorCatalogConnectItem(
 }
 
 export const apiConnectorsHandlers = [
+  mockApi(connectorSyncContract.read, ({ respond }) => {
+    return respond(
+      200,
+      connectorSnapshot(mockConnectors.map(mockAccountForConnector)),
+    );
+  }),
+  mockApi(connectorAccountsContract.inspect, ({ body, respond }) => {
+    return respond(200, {
+      results: inspectAccounts(
+        mockConnectors.map(mockAccountWithScopes),
+        body.selections,
+      ),
+    });
+  }),
   mockApi(connectorPermissionsContract.get, ({ query, respond }) => {
     return respond(200, { target: query, grants: [] });
   }),
@@ -417,12 +428,6 @@ export const apiConnectorsHandlers = [
   mockApi(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [] });
   }),
-  mockApi(builtinConnectorsMainContract.list, ({ respond }) => {
-    return respond(200, {
-      connectors: mockConnectors,
-    });
-  }),
-
   mockApi(connectorCatalogContract.release, ({ respond }) => {
     return respond(200, {
       catalog: {
@@ -509,23 +514,11 @@ export const apiConnectorsHandlers = [
   }),
 
   mockApi(connectorAccountsContract.connections, ({ query, respond }) => {
-    const allAccounts = mockConnectors.map((connector) => {
-      const account = mockAccountForConnector(connector);
-      const definition = testConnectorCatalogDefinitions.find((candidate) => {
-        return candidate.connectorSlug === connector.slug;
-      });
-      return query.kind === "builtin" &&
-        query.includeScopeMismatch === "true" &&
-        definition
-        ? {
-            ...account,
-            scopeMismatch: !mockConnectorHasRequestedScopes(
-              definition,
-              connector,
-            ),
-          }
-        : account;
-    });
+    const allAccounts = mockConnectors.map(
+      query.kind === "builtin" && query.includeScopeMismatch === "true"
+        ? mockAccountWithScopes
+        : mockAccountForConnector,
+    );
     const accounts = allAccounts
       .filter((account) => {
         return mockAccountMatchesTarget(account, query);
@@ -598,15 +591,6 @@ export const apiConnectorsHandlers = [
     }
     mockConnectorAccountDisplayNames.set(account.id, body.displayName);
     return respond(200, { ...account, displayName: body.displayName });
-  }),
-
-  mockApi(connectorAccountsContract.setDefault, ({ params, body, respond }) => {
-    const account = findMockAccount(params.connectionId, body.target);
-    return account
-      ? respond(200, account)
-      : respond(404, {
-          error: { message: "Connector account not found", code: "NOT_FOUND" },
-        });
   }),
 
   mockApi(
@@ -685,22 +669,10 @@ export const apiConnectorsHandlers = [
   mockApi(
     builtinConnectorOauthDeviceAuthSessionContract.create,
     ({ params, respond }) => {
-      const response = {
-        ...defaultOauthDeviceAuthSessionStartResponse(params.connectorSlug),
-        ...mockOauthDeviceAuthSessionStartResponse,
-        connectorSlug:
-          mockOauthDeviceAuthSessionStartResponse?.connectorSlug ??
-          params.connectorSlug,
-      };
-      if (
-        mockOauthDeviceAuthSessionStartResponse &&
-        "verificationUriComplete" in mockOauthDeviceAuthSessionStartResponse &&
-        mockOauthDeviceAuthSessionStartResponse.verificationUriComplete ===
-          undefined
-      ) {
-        delete response.verificationUriComplete;
-      }
-      return respond(200, response);
+      return respond(
+        200,
+        defaultOauthDeviceAuthSessionStartResponse(params.connectorSlug),
+      );
     },
   ),
 
@@ -710,29 +682,18 @@ export const apiConnectorsHandlers = [
       const connector = createMockOauthDeviceAuthConnector(
         params.connectorSlug,
       );
-      const response =
-        mockOauthDeviceAuthSessionPollResponses.shift() ??
-        ({
-          status: "complete",
-          connectionId: connector.id,
-        } satisfies BuiltinConnectorOauthDeviceAuthSessionPollResponse);
-      if (response.status === "complete") {
-        upsertMockConnector({ ...connector, id: response.connectionId });
-      }
-      return respond(200, response);
+      upsertMockConnector(connector);
+      return respond(200, { status: "complete", connectionId: connector.id });
     },
   ),
 
   mockApi(
     builtinConnectorExternalCodeSessionContract.create,
     ({ params, respond }) => {
-      return respond(200, {
-        ...defaultExternalCodeSessionStartResponse(params.connectorSlug),
-        ...mockExternalCodeSessionStartResponse,
-        connectorSlug:
-          mockExternalCodeSessionStartResponse?.connectorSlug ??
-          params.connectorSlug,
-      });
+      return respond(
+        200,
+        defaultExternalCodeSessionStartResponse(params.connectorSlug),
+      );
     },
   ),
 

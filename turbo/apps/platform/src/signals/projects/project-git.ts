@@ -69,12 +69,12 @@ export type GitStatus = Infer<typeof statusSchema>;
 export type GitStatusError =
   "offline" | "failed" | "unsupported" | "notRepository" | "tooLarge";
 export interface Folder {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly path: string;
 }
 
-export function folderKey(project: Pick<Project, "connectionId" | "path">) {
-  return JSON.stringify([project.connectionId, project.path]);
+export function folderKey(project: Pick<Project, "deviceId" | "path">) {
+  return JSON.stringify([project.deviceId, project.path]);
 }
 
 function parseGitStatus(
@@ -142,7 +142,7 @@ function createLocalPanelSignals(folder: Folder) {
     }
     const acquired = await set(
       tryAcquireDedicatedControl$,
-      folder.connectionId,
+      folder.deviceId,
       signal,
     );
     signal.throwIfAborted();
@@ -200,11 +200,15 @@ function createLocalPanelSignals(folder: Folder) {
       return version + 1;
     });
   });
-  return { folder, status$, detail$, refresh$, connect$ };
+  const connected$ = computed((get) => {
+    const connection = get(connection$);
+    return connection !== null && typeof connection !== "string";
+  });
+  return { folder, status$, detail$, refresh$, connect$, connected$ };
 }
 
 interface GitWorkspace {
-  readonly projectsById$: Computed<Map<string, Project>>;
+  readonly selectedGitFolder$: Computed<Folder | null>;
   readonly hasLocalProjects$: Computed<boolean>;
   readonly visibleGitFolders$: Computed<Promise<Map<string, Folder>>>;
   readonly threadProjects$: Computed<Map<string, Project>>;
@@ -227,23 +231,13 @@ export const gitSummaries$ = computed((get) => {
   return get(summaries$);
 });
 const scheduled$ = state(false);
-const panelSignals$ = state<ReturnType<typeof createLocalPanelSignals> | null>(
-  null,
-);
-export const retryGitPanel$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const panel = get(panelSignals$);
-    if (panel) {
-      // Refresh a failed status read on a live lease. If the lease is gone,
-      // acquiring its replacement will trigger the read instead.
-      set(panel.refresh$);
-      await set(panel.connect$, signal);
-      signal.throwIfAborted();
-      await get(panel.status$);
-    }
-  },
-);
+
+// The selected node projects a stable folder from its connection and path.
+const panelSignals$ = computed((get) => {
+  const binding = get(boundWorkspace$);
+  const folder = binding && get(binding.workspace.selectedGitFolder$);
+  return folder ? createLocalPanelSignals(folder) : null;
+});
 export const gitPanelStatus$ = computed((get) => {
   const panel = get(panelSignals$);
   return panel ? get(panel.status$) : null;
@@ -272,7 +266,7 @@ const readSummary$ = command(
     const query = new URLSearchParams({ path: row.folder.path });
     const result = await set(
       requestNodeFs$,
-      row.folder.connectionId,
+      row.folder.deviceId,
       "/v1/fs/git/summary?" + query.toString(),
       signal,
     );
@@ -313,22 +307,15 @@ export const bindGitWorkspace$ = command(
   },
 );
 
+export const syncProjectFolders$ = command(({ get, set }) => {
+  if (get(gitProjectId$)) {
+    set(syncRoutePanel$);
+  }
+  set(syncVisibleGitFolders$);
+});
+
 export const syncVisibleGitFolders$ = command(({ get, set }) => {
   const binding = get(boundWorkspace$);
-  const projectId = get(gitProjectId$);
-  if (binding && projectId) {
-    const project = get(binding.workspace.projectsById$).get(projectId);
-    const reader = get(panelSignals$);
-    const key =
-      project?.connectionId &&
-      project.path &&
-      project.connectionId === get(panelSearchParams$).get("pnl_connectionId")
-        ? folderKey(project)
-        : null;
-    if (key !== (reader ? folderKey(reader.folder) : null)) {
-      set(syncRoutePanel$);
-    }
-  }
   if (
     !binding ||
     binding.signal.aborted ||
@@ -377,33 +364,18 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
   );
 });
 
-// A folder owns its FS lease independently of the device's running sessions.
+// A retry can start from the panel while a host notification is connecting.
+// The folder change cancels both, even when the panel stays open.
 const resetGit$ = resetSignal();
+const resetRetry$ = resetSignal();
 export const syncGitPanel$ = command(
-  async ({ get, set }, folder: Folder | null, parent: AbortSignal) => {
-    parent.throwIfAborted();
-    const current = get(panelSignals$);
-    if (!folder) {
-      if (current) {
-        set(resetGit$);
-      }
-      return;
-    }
-    if (current && folderKey(current.folder) === folderKey(folder)) {
-      return;
-    }
+  async ({ get, set }, parent: AbortSignal) => {
     const signal = set(resetGit$, parent);
-    const panel = createLocalPanelSignals(folder);
-    set(panelSignals$, panel);
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(panelSignals$) === panel) {
-          set(panelSignals$, null);
-        }
-      },
-      { once: true },
-    );
+    set(resetRetry$);
+    const panel = get(panelSignals$);
+    if (!panel) {
+      return;
+    }
     set(
       setAblyLoop$,
       {
@@ -414,6 +386,22 @@ export const syncGitPanel$ = command(
       signal,
     );
     await set(panel.connect$, signal);
+  },
+);
+
+export const retryGitPanel$ = command(
+  async ({ get, set }, parent: AbortSignal) => {
+    parent.throwIfAborted();
+    const panel = get(panelSignals$);
+    if (panel) {
+      set(panel.refresh$);
+      if (!get(panel.connected$)) {
+        const signal = set(resetRetry$, parent);
+        await set(panel.connect$, signal);
+        signal.throwIfAborted();
+      }
+      await get(panel.status$);
+    }
   },
 );
 

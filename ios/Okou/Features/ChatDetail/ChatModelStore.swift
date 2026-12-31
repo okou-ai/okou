@@ -31,10 +31,10 @@ final class ChatModelStore {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.revision == rhs.revision }
   }
 
-  let webURL: URL
   let service: ChatModelService
   let connectorAccess: ChatComposerAccess
   let connectorAuthorization: ChatConnectorService
+  private(set) weak var settingsConnectors: ComposerConnectorStore?
   let subscriptions: PersonalSubscriptionStore
   /// Views resolve it; `configuration` and the accessors below serve actions and tests.
   let snapshotValue: Computed<Snapshot>
@@ -56,14 +56,13 @@ final class ChatModelStore {
   private let didFail: @MainActor (Error) -> Void
 
   init(
-    client: APIClient, webURL: URL, resources: WorkspaceResources? = nil,
+    client: APIClient, resources: WorkspaceResources? = nil,
     readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
       try await Task.sleep(for: $0)
     },
     didFail: @escaping @MainActor (Error) -> Void
   ) {
     self.readRetrySleep = readRetrySleep
-    self.webURL = webURL
     let service = ChatModelService(client: client)
     self.service = service
     self.resources =
@@ -191,6 +190,15 @@ final class ChatModelStore {
     await load()
   }
 
+  func openSettingsConnectors() -> ComposerConnectorStore {
+    let settings = ComposerConnectorStore(
+      service: connectorAccess, authorizationService: connectorAuthorization,
+      graph: stateStore, includesRemote: false,
+      didFail: { [weak self] in self?.report($0) })
+    settingsConnectors = settings
+    return settings
+  }
+
   func report(_ failure: Error) {
     guard !closed else { return }
     didFail(failure)
@@ -202,6 +210,7 @@ final class ChatModelStore {
   }
   func close() {
     closed = true
+    settingsConnectors?.close()
     publication?.cancel()
     publication = nil
     confirm(nil)
@@ -312,7 +321,7 @@ final class ChatModelSelectionStore {
     let snapshot = models.snapshotValue
     connectors = ComposerConnectorStore(
       service: models.connectorAccess, authorizationService: models.connectorAuthorization,
-      webURL: models.webURL, graph: models.stateStore, threadID: threadID,
+      graph: models.stateStore, threadID: threadID,
       remoteDevices: models.remoteDevices,
       readRetrySleep: models.readRetrySleep,
       didFail: models.report)

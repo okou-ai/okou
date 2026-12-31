@@ -21,7 +21,7 @@ const NODE_TICKET_KID = "v1";
 const NODE_TICKET_KEY_INFO = `okou-node-ticket-ed25519-${NODE_TICKET_KID}`;
 const NODE_TICKET_TYPE = "okou-node-ticket";
 const NODE_TICKET_ISSUER = "okou-api";
-export const NODE_TICKET_TTL_SECONDS = 5 * 60;
+const NODE_TICKET_TTL_SECONDS = 5 * 60;
 // DER prefix of a PKCS#8 Ed25519 private key wrapping a 32-byte seed.
 const ED25519_PKCS8_PREFIX = Buffer.from(
   "302e020100300506032b657004220420",
@@ -156,13 +156,22 @@ export function signNodeTicket(
         readonly service: "network";
         readonly runId: string;
         readonly scope: readonly ["tcp"];
+        readonly directLoopback: true | undefined;
+      }
+    | {
+        readonly service: "control";
+        readonly runId: string;
+        readonly scope: readonly ["svc:fs" | "svc:exec"];
       }
     | {
         readonly service?: never;
         readonly runId: string;
         readonly epoch: string;
         readonly scope: readonly [
-          Exclude<ThreadNodeConnectRequest["target"], "svc:network">,
+          Extract<
+            ThreadNodeConnectRequest["target"],
+            "svc:agent" | "svc:agent:context"
+          >,
         ];
       }
   ),
@@ -207,7 +216,10 @@ export function signNodeTicket(
     ...(params.ownerSession ? { owner: true } : {}),
     bridge: params.bridge,
     eid: params.endpointId,
-    ...(params.service === "control" &&
+    directLoopback:
+      "directLoopback" in params ? params.directLoopback : undefined,
+    ...(!("runId" in params) &&
+    params.service === "control" &&
     params.scope.includes("svc:chrome") &&
     params.browserSessionId
       ? { chrome_run: params.browserSessionId }

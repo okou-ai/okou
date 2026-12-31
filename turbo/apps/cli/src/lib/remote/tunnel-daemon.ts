@@ -38,20 +38,20 @@ async function drainOutput(
 /** Runs one `okou remote exec` job through `svc:exec` on the node tunnel. */
 export async function handleTunnelExecRequest(
   tunnel: CliTunnel,
-  connectionId: string,
+  deviceId: string,
   req: Extract<DaemonRequest, { readonly type: "exec" }>,
   socket: Socket,
   newJobId: () => string,
 ): Promise<void> {
   const jobId = req.jobId ?? newJobId();
-  const paths = jobFilePaths(connectionId, jobId);
+  const paths = jobFilePaths(deviceId, jobId);
   ensurePrivateDir(paths.dir);
   writeFileSync(paths.stdout, "", { mode: 0o600 });
   writeFileSync(paths.stderr, "", { mode: 0o600 });
 
   let status: RemoteJobStatus = {
     jobId,
-    connectionId,
+    deviceId,
     pid: null,
     state: "running",
     exitCode: null,

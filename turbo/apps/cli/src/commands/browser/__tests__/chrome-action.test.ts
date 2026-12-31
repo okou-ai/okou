@@ -29,18 +29,18 @@ it("explains the plugin payload without connecting to Chrome", async () => {
 it.each([
   [
     "credential.read",
-    { connectionId: randomUUID(), profileId: randomUUID() },
+    { deviceId: randomUUID(), profileId: randomUUID() },
     "command.run",
   ],
   [
     "command.run",
-    { connectionId: randomUUID(), args: { query: "sensitive" } },
+    { deviceId: randomUUID(), args: { query: "sensitive" } },
     "profileId",
   ],
   [
     "command.run",
     {
-      connectionId: randomUUID(),
+      deviceId: randomUUID(),
       profileId: randomUUID(),
       args: { query: "sensitive" },
       output: "wrong",
@@ -72,7 +72,7 @@ it.each([
   "uses the selected Chrome profile for transfers and discovery (%s)",
   async (scenario) => {
     const run = randomUUID();
-    const connectionId = randomUUID();
+    const deviceId = randomUUID();
     const profileId = randomUUID();
     const nodeId = randomUUID();
     const download = randomUUID();
@@ -185,12 +185,12 @@ it.each([
         });
       }),
     );
-    const chrome = { connectionId, services: ["svc:chrome"] };
+    const chrome = { deviceId, services: ["svc:chrome"] };
     if (scenario === "upload") {
       const field = randomUUID();
       await writeFile(out, "notes");
       using _stdin = pluginInput("uploads.attach", {
-        connectionId,
+        deviceId,
         profileId,
         args: { field },
         file: out,
@@ -214,7 +214,7 @@ it.each([
     }
     if (scenario === "profile discovery") {
       using _stdin = pluginInput("capabilities.get", {
-        connectionId,
+        deviceId,
         profileId,
       });
       const catalog = await cli.runCli(["browser", "__plugin"]);
@@ -226,7 +226,7 @@ it.each([
         protocol: "agent-browser.plugin.v1",
         success: true,
         op: "capabilities.get",
-        connectionId,
+        deviceId,
         profileId,
         result: {
           usage: expect.arrayContaining([
@@ -241,13 +241,13 @@ it.each([
       return;
     }
     using _stdin = pluginInput("downloads.deliver", {
-      connectionId,
+      deviceId,
       profileId,
       args: { download },
       out,
     });
     const result = await cli.runCli(["browser", "__plugin"]);
-    const fs = { connectionId, services: ["svc:fs"] };
+    const fs = { deviceId, services: ["svc:fs"] };
     expect(issued, result.stderr).toEqual(
       scenario === "wrong reference" ? [chrome] : [chrome, fs],
     );
@@ -256,7 +256,7 @@ it.each([
       expect(result.code, result.stderr).toBe(0);
       expect(JSON.parse(result.stdout)).toMatchObject({
         success: true,
-        connectionId,
+        deviceId,
         profileId,
         op: "downloads.deliver",
         result: { path: out, size: 5 },

@@ -1,7 +1,6 @@
 import { now } from "../../../../lib/time";
 import { randomUUID } from "node:crypto";
 
-import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { expect } from "vitest";
 
 import { apiTestStripeCustomerId } from "../../../../__tests__/mocks";
@@ -9,7 +8,6 @@ import type { TestContext } from "../../../../__tests__/test-context";
 import { env, mockEnv } from "../../../../lib/env";
 import { createBddApi, type ApiTestUserOptions } from "./api-bdd";
 import { createConnectorBddApi } from "./api-bdd-connectors";
-import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import { createFirewallApi } from "./api-bdd-firewall";
 import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
@@ -33,11 +31,6 @@ export function createPublicFirewallFixture(
   const storageBucket = env("R2_USER_STORAGES_BUCKET_NAME");
   const runIds = new Set<string>();
   const executions = new Map<string, string>();
-  const deletedRuns = new Set<string>();
-  const queuedThreads = new Set<string>();
-  const scenarioCleanups: (() => Promise<void>)[] = [];
-  const builtinAccounts = new Map<ConnectorSlug, Set<string>>();
-  const builtinDeletionIntents = new Map<ConnectorSlug, Set<string>>();
   const customAccounts = new Map<string, Set<string>>();
   let restoreStorage: (() => void) | undefined;
 
@@ -52,14 +45,7 @@ export function createPublicFirewallFixture(
       }
     }
     for (const runId of runIds) {
-      const cancel = await runs.requestCancelRun(
-        actor,
-        runId,
-        deletedRuns.has(runId) ? [200, 400, 404] : [200, 404],
-      );
-      if (cancel.status === 404 && deletedRuns.has(runId)) {
-        continue;
-      }
+      const cancel = await runs.requestCancelRun(actor, runId, [200, 404]);
       const token = executions.get(runId);
       if (token && cancel.status === 200) {
         await createWebhookCallbackApi(context).requestAgentComplete(
@@ -76,46 +62,9 @@ export function createPublicFirewallFixture(
     mockEnv("R2_USER_STORAGES_BUCKET_NAME", storageBucket);
     restoreStorage?.();
     context.mocks.ably.publish.mockResolvedValue(undefined);
-    // Remove owned waiting inputs before cancellation frees Run capacity.
-    // Otherwise teardown can launch a new, unregistered Run after env reset.
-    for (const threadId of queuedThreads) {
-      await createChatFilesBddApi(context).deleteThread(actor, threadId);
-    }
     await cleanupRuns();
 
-    for (const cleanup of scenarioCleanups) {
-      await cleanup();
-    }
     const connectors = createConnectorBddApi(context);
-    for (const [slug, ownedIds] of builtinAccounts) {
-      const accounts = await connectors.listBuiltinConnectorAccounts(
-        actor,
-        slug,
-      );
-      for (const account of accounts) {
-        ownedIds.add(account.id);
-      }
-      const existingIds = new Set(
-        accounts.map((account) => {
-          return account.id;
-        }),
-      );
-      for (const connectionId of ownedIds) {
-        // A scenario delete may commit before its response is interrupted.
-        // Only an explicitly registered delete may be absent at teardown.
-        if (
-          builtinDeletionIntents.get(slug)?.has(connectionId) &&
-          !existingIds.has(connectionId)
-        ) {
-          continue;
-        }
-        await connectors.deleteBuiltinConnectorAccount(
-          actor,
-          slug,
-          connectionId,
-        );
-      }
-    }
     for (const [connectorId, ownedIds] of customAccounts) {
       const accounts = await connectors.listCustomConnectorAccounts(
         actor,
@@ -181,15 +130,6 @@ export function createPublicFirewallFixture(
     customerId,
     subscriptionId,
     run: owner.run,
-    registerCleanup(cleanup: () => Promise<void>): void {
-      scenarioCleanups.push(cleanup);
-    },
-    registerRunDeletion(runId: string): void {
-      deletedRuns.add(runId);
-    },
-    registerQueuedThread(threadId: string): void {
-      queuedThreads.add(threadId);
-    },
     async fund(fundingActor = actor, cashCredits?: 100_000) {
       if (fundingActor.orgId !== orgId) {
         throw new Error("Funding must belong to the owned organization");
@@ -287,19 +227,6 @@ export function createPublicFirewallFixture(
     },
     registerRun(runId: string): void {
       runIds.add(runId);
-    },
-    registerBuiltinConnector(slug: ConnectorSlug): Set<string> {
-      const accountIds = new Set<string>();
-      builtinAccounts.set(slug, accountIds);
-      return accountIds;
-    },
-    registerBuiltinConnectorDeletion(
-      slug: ConnectorSlug,
-      connectionId: string,
-    ): void {
-      const ids = builtinDeletionIntents.get(slug) ?? new Set<string>();
-      ids.add(connectionId);
-      builtinDeletionIntents.set(slug, ids);
     },
     registerCustomConnector(connectorId: string): Set<string> {
       const accountIds = new Set<string>();

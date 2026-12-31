@@ -122,7 +122,6 @@ function germanPhone(): string {
   return `+49${randomInt(100_000_000_000, 1_000_000_000_000)}`;
 }
 
-/** A real workspace member with the WhatsApp integration switch on. */
 async function whatsappMember(
   options: {
     readonly orgId?: string;

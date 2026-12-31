@@ -20,5 +20,3 @@ export const feishuEventsContract = c.router({
     summary: "Handle Feishu event callbacks",
   },
 });
-
-export type FeishuEventsContract = typeof feishuEventsContract;

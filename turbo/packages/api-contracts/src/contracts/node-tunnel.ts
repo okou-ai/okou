@@ -1,3 +1,4 @@
+import { deviceRequest } from "../validators/device-id";
 import {
   array,
   boolean,
@@ -120,12 +121,10 @@ export const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
   );
 
 const interactiveStream = object({
-  connectionId: uuid(),
+  deviceId: uuid(),
   sessionId: uuid(),
   operation: zEnum(["terminal", "desktop", "agent"]),
 }).strict();
-
-const pairingKeySchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 // The API derives the Thread, Run and assignment from the authenticated
 // dispatch. Service publication stays local to the endpoint.
@@ -150,7 +149,13 @@ export type ThreadNodeTransport = zInfer<
 // a caller-selected Run, a bridge challenge or a replacement endpoint.
 export const threadNodeConnectSchema = object({
   threadId: uuid(),
-  target: zEnum(["svc:agent:context", "svc:agent", "svc:network"]),
+  target: zEnum([
+    "svc:agent:context",
+    "svc:agent",
+    "svc:network",
+    "svc:fs",
+    "svc:exec",
+  ]),
 }).strict();
 
 export type ThreadNodeConnectRequest = zInfer<typeof threadNodeConnectSchema>;
@@ -215,7 +220,7 @@ export const nodeTunnelContract = initContract().router({
     method: "POST",
     path: "/api/node-tunnel/v3/authorize-stream",
     headers: authHeadersSchema,
-    body: interactiveStream,
+    body: deviceRequest(interactiveStream),
     responses: {
       200: object({ id: uuid(), ticket: string().min(1) }),
       ...tunnelErrors,
@@ -224,20 +229,6 @@ export const nodeTunnelContract = initContract().router({
     },
     summary:
       "Authorize one terminal, agent or desktop on an authenticated QUIC session",
-  },
-  pairStream: {
-    method: "POST",
-    path: "/api/node-tunnel/pair-stream",
-    headers: authHeadersSchema,
-    body: interactiveStream.extend({ transport: literal("iroh") }),
-    responses: {
-      200: object({ pairId: uuid(), pairingKey: pairingKeySchema }),
-      ...tunnelErrors,
-      409: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary:
-      "Retired iOS operation. Authenticated callers receive HOST_UNSUPPORTED",
   },
   connectV3: {
     method: "POST",
@@ -248,11 +239,13 @@ export const nodeTunnelContract = initContract().router({
       renewEndpoint: irohEndpointIdSchema.optional(),
     }),
     headers: authHeadersSchema,
-    body: object({
-      bridge: loopbackChallengeSchema.optional(),
-      connectionId: uuid(),
-      services: nodeTunnelServicesSchema,
-    }).strict(),
+    body: deviceRequest(
+      object({
+        bridge: loopbackChallengeSchema.optional(),
+        deviceId: uuid(),
+        services: nodeTunnelServicesSchema,
+      }).strict(),
+    ),
     responses: {
       200: nodeTunnelV3ConnectResponseSchema,
       400: apiErrorSchema,

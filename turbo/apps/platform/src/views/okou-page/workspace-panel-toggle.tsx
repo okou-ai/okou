@@ -1,19 +1,25 @@
-import { panelFullscreen$ } from "../../signals/chat-page/panel-tabs.ts";
+import { panelControls$ } from "../../signals/chat-page/panel-controls.ts";
 import { PanelTabs } from "./panel-tabs.tsx";
 import type { ComponentProps } from "react";
 import { PanelRight } from "lucide-react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { cn, PanelAction, PanelClose, ShortcutTooltipGroup } from "@okouai/ui";
+import {
+  cn,
+  PanelAction,
+  PanelClose,
+  PanelControlPortal,
+  ShortcutTooltipGroup,
+} from "@okouai/ui";
 import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import {
   chatPanelToggle$,
   toggleWorkspacePanel$,
 } from "../../signals/chat-page/workspace-panel-shortcut.ts";
-import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CHAT_HEADER_OPEN_CLASS } from "./chat-header-icon-button.tsx";
+import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 
 export function WorkspacePanelToggle({
   pressed,
@@ -31,7 +37,7 @@ export function WorkspacePanelToggle({
   const shortcut = shortcuts.toggleWorkspacePanel;
   return (
     <>
-      <PanelTabs menu />
+      {!pressed && <PanelTabs />}
       <ShortcutTooltipGroup
         items={[
           {
@@ -63,25 +69,32 @@ export function WorkspacePanelToggle({
   );
 }
 
-// Image previews also reuse the panel header inside a dismissible dialog.
-export function WorkspacePanelClose({
-  image,
-  ...props
-}: ComponentProps<typeof PanelClose> & { readonly image?: boolean }) {
+/** Each tool decides whether it can fill the window. The panel places the button. */
+export function WorkspacePanelFullscreen(
+  props: ComponentProps<typeof SidebarFullscreenAction>,
+) {
+  const controls = useGet(panelControls$);
+  const shortcuts = useGet(shortcuts$);
+  return (
+    <PanelControlPortal container={controls}>
+      <SidebarFullscreenAction
+        shortcut={shortcuts.togglePanelFullscreen}
+        {...props}
+      />
+    </PanelControlPortal>
+  );
+}
+
+export function WorkspacePanelClose(props: ComponentProps<typeof PanelClose>) {
   const action = useGet(chatPanelToggle$);
-  const preview = useGet(imagePreviewMode$);
-  const fullscreen = useGet(panelFullscreen$);
-  if (!action || (image && preview === "dialog")) {
+  if (!action) {
     return <PanelClose {...props} />;
   }
-  if (fullscreen) {
-    return <WorkspacePanelToggle pressed />;
-  }
-  // The workspace anchors the controls independently of each tool's header.
+  // PanelWindowControls sits over a tool's header until a tab row takes it.
   return (
     <span
       aria-hidden
-      className="w-17 shrink-0 group-has-[[data-panel-rail]]/panel-frame:w-5"
+      className="w-26 shrink-0 group-not-has-[[data-slot=panel-fullscreen]]/panel-frame:w-17 group-has-[[data-panel-tab-row]]/panel-frame:hidden"
     />
   );
 }

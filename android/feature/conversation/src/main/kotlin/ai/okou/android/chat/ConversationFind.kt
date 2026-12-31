@@ -97,8 +97,6 @@ class ConversationFindVisit(
     val restoreActionsFocus: Boolean,
     imageNames: Flow<Map<String, String>>? = null,
     val threadId: String = rows.firstOrNull()?.threadId.orEmpty(),
-    actionOrgId: String? = null,
-    actionUserId: String? = null,
     initialQuery: String = "",
     initialSelection: TextRange = TextRange(initialQuery.length),
     initialFirstVisibleItemIndex: Int = 0,
@@ -114,7 +112,6 @@ class ConversationFindVisit(
         rows: List<HistoryEvent>,
         val artifactCards: Boolean,
         val imageNames: Flow<Map<String, String>>?,
-        val actionContext: ConversationActionContext?,
     ) {
         val searchRows = ConversationFindRows(messages, rows)
     }
@@ -128,11 +125,6 @@ class ConversationFindVisit(
                     rows,
                     artifactCards,
                     imageNames,
-                    threadId
-                        .takeIf { it.isNotEmpty() }
-                        ?.let {
-                            ConversationActionContext(it, actionOrgId, actionUserId)
-                        },
                 ),
         )
     private var resultImageNames: Map<String, String>? = null
@@ -182,8 +174,6 @@ class ConversationFindVisit(
         rows: List<HistoryEvent>,
         artifactCards: Boolean,
         imageNames: Flow<Map<String, String>>?,
-        actionOrgId: String? = null,
-        actionUserId: String? = null,
     ) {
         if (snapshot != null) return
         snapshot =
@@ -192,11 +182,6 @@ class ConversationFindVisit(
                 rows,
                 artifactCards,
                 imageNames,
-                threadId
-                    .takeIf { it.isNotEmpty() }
-                    ?.let {
-                        ConversationActionContext(it, actionOrgId, actionUserId)
-                    },
             )
     }
 
@@ -246,7 +231,8 @@ class ConversationFindVisit(
         externalActions: ConversationExternalActions?,
     ) {
         val loaded = snapshotFlow { snapshot }.filterNotNull().first()
-        val actionContext = loaded.actionContext
+        val actionContext =
+            threadId.takeIf { it.isNotEmpty() }?.let { ConversationActionContext(it) }
         // A restored visit needs the transcript receipts before picking the visible previews.
         val optionsText = readOptions()
         val artifactParserKey = artifactParser?.cacheKey

@@ -274,25 +274,23 @@ function enrollRoute<T>(handler$: Command<Promise<T>, [AbortSignal]>) {
   );
 }
 
-// Both the path-based API and v3 call the connection ID "hostId" on the wire.
+// Both the path-based API and v3 call the device ID "hostId" on the wire.
 type ConnectionFields<T> = Omit<T, "hostId"> & {
-  readonly connectionId: string;
+  readonly deviceId: string;
 };
 
 function connectionFields<T extends { readonly hostId: string }>({
-  hostId: connectionId,
+  hostId: deviceId,
   ...fields
 }: T): ConnectionFields<T> {
-  return { ...fields, connectionId };
+  return { ...fields, deviceId };
 }
 
 function nodeConnectionMismatch(
   auth: HostRouteAuth,
-  connectionId: string,
+  deviceId: string,
 ): boolean {
-  return (
-    auth.kind === "node" && auth.identity.boundConnectionId !== connectionId
-  );
+  return auth.kind === "node" && auth.identity.boundDeviceId !== deviceId;
 }
 
 function hostBodyHandler<
@@ -320,7 +318,7 @@ function hostBodyHandler<
 ) {
   return command(async (ctx, auth: HostRouteAuth, signal: AbortSignal) => {
     const params = connectionFields(ctx.get(params$));
-    if (nodeConnectionMismatch(auth, params.connectionId)) {
+    if (nodeConnectionMismatch(auth, params.deviceId)) {
       return forbiddenHost;
     }
     const body = await ctx.get(body$);
@@ -332,7 +330,7 @@ function hostBodyHandler<
   });
 }
 
-// Installed clients put the connection ID in the path. The shared v3 routes
+// Installed clients put the device ID in the path. The shared v3 routes
 // carry it in the validated body, with exactly the same authority checks.
 function registrationHandlers<TBody, TResult>(
   params$: Computed<{ hostId: string }>,
@@ -350,7 +348,7 @@ function registrationHandlers<TBody, TResult>(
       hostBodyHandler(params$, body$, (ctx, { auth, params, body }, signal) => {
         return run(
           ctx,
-          { auth, body: { ...body, connectionId: params.connectionId } },
+          { auth, body: { ...body, deviceId: params.deviceId } },
           signal,
         );
       }),
@@ -364,7 +362,7 @@ function registrationHandlers<TBody, TResult>(
           return body.response;
         }
         const fields = connectionFields(body.data);
-        if (nodeConnectionMismatch(auth, fields.connectionId)) {
+        if (nodeConnectionMismatch(auth, fields.deviceId)) {
           return forbiddenHost;
         }
         return run(ctx, { auth, body: fields }, signal);
@@ -407,7 +405,7 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
     body: {
-      hostId: result.connectionId,
+      hostId: result.deviceId,
       hostCredential: result.hostCredential,
     },
   };
@@ -435,7 +433,7 @@ const hostRelay$ = command(
         userId: auth.identity.userId,
         orgId: auth.identity.orgId,
         ...(auth.kind === "node"
-          ? { connectionId: auth.identity.boundConnectionId }
+          ? { deviceId: auth.identity.boundDeviceId }
           : {}),
       },
       signal,
@@ -473,7 +471,7 @@ const register$ = command(
             {
               ...registration,
               hostKind,
-              connectionId: auth.identity.boundConnectionId,
+              deviceId: auth.identity.boundDeviceId,
               userId: auth.identity.userId,
               orgId: auth.identity.orgId,
               credentialHash: auth.identity.credentialHash,
@@ -513,14 +511,14 @@ const register$ = command(
     return {
       status: 200 as const,
       body: {
-        hostId: result.connectionId,
+        hostId: result.deviceId,
         endpointId: result.endpointId,
         rendezvous: false as const,
         v3Channel: computerUseHostRealtime({
           hostKind,
           userId: auth.identity.userId,
           orgId: auth.identity.orgId,
-          connectionId: result.connectionId,
+          deviceId: result.deviceId,
           endpointId: result.endpointId,
         }).channelName,
         ...relay,
@@ -570,7 +568,7 @@ const stateHandlers = registrationHandlers(
       status: 200 as const,
       body: {
         ok: true as const,
-        hostId: result.connectionId,
+        hostId: result.deviceId,
         ...relay,
       },
     };
@@ -697,7 +695,7 @@ const unregisterHandlers = registrationHandlers(
     }
     return {
       status: 200 as const,
-      body: { ok: true as const, hostId: result.connectionId },
+      body: { ok: true as const, hostId: result.deviceId },
     };
   },
 );
@@ -709,7 +707,7 @@ const revoke$ = hostBodyHandler(
     const result = await set(
       revokeNodeComputerUseHost$,
       {
-        connectionId: params.connectionId,
+        deviceId: params.deviceId,
         orgId: auth.identity.orgId,
         userId: auth.identity.userId,
         ...(auth.kind === "node"
@@ -724,7 +722,7 @@ const revoke$ = hostBodyHandler(
     }
     return {
       status: 200 as const,
-      body: { ok: true as const, hostId: result.connectionId },
+      body: { ok: true as const, hostId: result.deviceId },
     };
   },
 );
@@ -734,13 +732,13 @@ const hostWorkspaces$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "no-store");
     const params = connectionFields(get(workspacesParams$));
-    if (nodeConnectionMismatch(auth, params.connectionId)) {
+    if (nodeConnectionMismatch(auth, params.deviceId)) {
       return forbiddenHost;
     }
     const result = await set(
       listHostWorkspaceTargets$,
       {
-        connectionId: params.connectionId,
+        deviceId: params.deviceId,
         orgId: auth.identity.orgId,
         userId: auth.identity.userId,
       },
@@ -770,7 +768,7 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
     bodyResultOf(route),
     async ({ set }, { auth, params, body }, signal) => {
       const authority = {
-        connectionId: params.connectionId,
+        deviceId: params.deviceId,
         endpointId: body.endpointId,
         ...auth.identity,
       };

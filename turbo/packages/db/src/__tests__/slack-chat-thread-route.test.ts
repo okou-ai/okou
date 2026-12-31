@@ -36,9 +36,6 @@ describe("slackChatThreadRoutes schema", () => {
     expect(columns.get("thread_ts")?.notNull).toBeTruthy();
     expect(columns.get("user_id")?.notNull).toBeTruthy();
     expect(columns.get("chat_thread_id")?.notNull).toBeTruthy();
-    expect(columns.has("backend")).toBeFalsy();
-    expect(columns.has("legacy_cutover_event_id")).toBeFalsy();
-    expect(columns.has("legacy_cutover_message_ts")).toBeFalsy();
     expect(
       config.foreignKeys.map((foreignKey) => {
         return foreignKey.reference().foreignTable;

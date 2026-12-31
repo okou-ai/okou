@@ -1,4 +1,7 @@
-import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
+import {
+  WorkspacePanelClose,
+  WorkspacePanelFullscreen,
+} from "./workspace-panel-toggle.tsx";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
@@ -13,7 +16,6 @@ import {
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import type { ReactNode } from "react";
-import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import {
@@ -252,12 +254,11 @@ export function ArtifactSidebarContent({
         title={title}
         subtitle={subtitle}
         titleLink={titleLink}
-        image={kind === "image"}
         onBack={onBack}
         onClose={onClose}
         fullscreen={
           artifactSupportsFullscreen(kind, fullscreen) && (
-            <SidebarFullscreenAction
+            <WorkspacePanelFullscreen
               testId="artifact-sidebar-fullscreen-toggle"
               fullscreen={fullscreen}
               onToggleFullscreen={toggleFullscreen}
@@ -318,14 +319,12 @@ export function ArtifactSidebarContent({
 }
 
 export function PendingArtifactPanel({
-  image,
   attachmentId,
   onBack,
   onClose,
   fullscreenState,
   children,
 }: {
-  readonly image?: boolean;
   readonly attachmentId?: string;
   readonly onBack?: () => void;
   readonly onClose: () => void;
@@ -349,11 +348,10 @@ export function PendingArtifactPanel({
     >
       <ArtifactSidebarHeader
         title={title}
-        image={image}
         onBack={onBack}
         onClose={onClose}
         fullscreen={
-          <SidebarFullscreenAction
+          <WorkspacePanelFullscreen
             fullscreen={fullscreenState.active}
             onToggleFullscreen={fullscreenState.toggle}
           />
@@ -395,7 +393,6 @@ function ArtifactSidebarHeader({
   title,
   subtitle,
   titleLink,
-  image,
   fullscreen,
   openWindow,
   onBack,
@@ -405,7 +402,6 @@ function ArtifactSidebarHeader({
   readonly title: string;
   readonly subtitle?: string;
   readonly titleLink?: ArtifactTitleLink | null;
-  readonly image?: boolean;
   readonly fullscreen: ReactNode;
   readonly openWindow: ReactNode;
   readonly onBack?: () => void;
@@ -423,18 +419,21 @@ function ArtifactSidebarHeader({
           })}
         />
       )}
-      <PanelHeading>
+      <PanelHeading className="group-has-[[data-panel-tab-row]]/panel-frame:flex group-has-[[data-panel-tab-row]]/panel-frame:items-baseline group-has-[[data-panel-tab-row]]/panel-frame:gap-2">
         <PanelTitle>
           <ArtifactTitle title={title} link={titleLink ?? null} />
         </PanelTitle>
-        {subtitle && <PanelSubtitle>{subtitle}</PanelSubtitle>}
+        {subtitle && (
+          <PanelSubtitle className="group-has-[[data-panel-tab-row]]/panel-frame:mt-0">
+            {subtitle}
+          </PanelSubtitle>
+        )}
       </PanelHeading>
       <ArtifactPreviewActionGroup
         fullscreen={fullscreen}
         openWindow={openWindow}
         close={
           <WorkspacePanelClose
-            image={image}
             onClick={onClose}
             aria-label={t(($) => {
               return $.artifacts.actions.closeArtifact;

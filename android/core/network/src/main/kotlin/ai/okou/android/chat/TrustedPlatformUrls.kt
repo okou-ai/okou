@@ -10,7 +10,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 const val ElicitationPath = "/elicitation/"
 const val OptionsPath = "/options/"
-const val BankingAccessPath = "/banking/access"
 val chatThreadPath = Regex("^/chats/([^/]+)/?$")
 
 data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: String) {
@@ -60,7 +59,6 @@ object TrustedPlatformUrls {
     )
 
     private val serviceHostPattern = Regex("(^|-)(platform|app|www|api)\\.")
-    private val appHostPattern = Regex("(^|-)app\\.")
     private val serviceTargets = listOf("api", "www", "app", "platform")
 
     val relativePrefixes =
@@ -68,15 +66,10 @@ object TrustedPlatformUrls {
             "/actions/",
             "/chats/",
             "/connectors/",
-            "/mail/drafts/",
-            "/subscriptions/",
             "/browser/actions/",
-            "/browser/authorize/",
             "/browsers/",
-            "/remote/",
             ElicitationPath,
             OptionsPath,
-            "/computer-use/",
             "/agents/",
             "/?settings=billing&billingView=",
             "/artifacts/",
@@ -159,51 +152,13 @@ object TrustedPlatformUrls {
             (url.isHttps && url.port == 443 && isTrustedPlatformHostname(url.host))
     }
 
-    fun isTrustedAppOrigin(
-        value: String,
-        url: HttpUrl,
-        webOrigin: String = defaultWebOrigin,
-    ): Boolean {
-        if (value.startsWith("/") && !value.startsWith("//")) return true
-        if (
-            (url.scheme != "https" && url.scheme != "http") ||
-                url.username.isNotEmpty() ||
-                url.password.isNotEmpty()
-        ) {
-            return false
-        }
-        val urlKey = originKey(url)
-        val parsedWeb = webOrigin.toHttpUrlOrNull()
-        if (parsedWeb != null) {
-            if (urlKey == originKey(parsedWeb)) return true
-            val rewrittenApp =
-                serviceHostPattern.replaceFirst(parsedWeb.host.lowercase(Locale.ROOT), "$1app.")
-            if (
-                urlKey ==
-                    "${parsedWeb.scheme.lowercase(Locale.ROOT)}://$rewrittenApp:${parsedWeb.port}"
-            ) {
-                return true
-            }
-        }
-        val normalizedHost = url.host.lowercase(Locale.ROOT)
-        return url.isHttps &&
-            url.port == 443 &&
-            (normalizedHost == "app.okou.ai" ||
-                (normalizedHost.endsWith(".vm7.ai") &&
-                    appHostPattern.containsMatchIn(normalizedHost)))
-    }
-
     fun isProductionOrigin(webOrigin: String = defaultWebOrigin): Boolean {
         val host = webOrigin.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT) ?: return false
         return host == "okou.ai" || host.endsWith(".okou.ai")
     }
 
-    fun isTrustedPlatformRelativePath(value: String): Boolean {
-        if (!value.startsWith("/")) return false
-        val pathOnly = rawHttpPath(value) ?: return false
-        if (pathOnly == BankingAccessPath) return true
-        return relativePrefixes.any { value.startsWith(it) }
-    }
+    fun isTrustedPlatformRelativePath(value: String): Boolean =
+        relativePrefixes.any { value.startsWith(it) } && rawHttpPath(value) != null
 
     fun parseHttpUrl(value: String, relativeBase: HttpUrl? = null): ParsedHttpUrl? {
         val rawPath = rawHttpPath(value) ?: return null
@@ -259,7 +214,7 @@ fun HttpUrl.withFormQuerySpaces(): HttpUrl {
 }
 
 private val relativeUrlHints =
-    (TrustedPlatformUrls.relativePrefixes + BankingAccessPath).joinToString("|") {
+    TrustedPlatformUrls.relativePrefixes.joinToString("|") {
         Regex.escape(it)
     }
 private val urlHintRegex = Regex("[Hh][Tt][Tt][Pp][Ss]?://|[Ww][Ww][Ww]\\.|$relativeUrlHints")

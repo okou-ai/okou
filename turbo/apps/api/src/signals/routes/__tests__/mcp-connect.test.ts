@@ -59,7 +59,7 @@ test("exposes only the matching connect tools and keeps legacy grants isolated",
         { name: "remote_setup" },
         {
           name: "remote_enroll",
-          inputSchema: { properties: { connectionId: { type: "string" } } },
+          inputSchema: { properties: { deviceId: { type: "string" } } },
         },
         { name: "remote_list" },
         { name: "remote_request_access" },
@@ -138,25 +138,25 @@ async function enrollNode() {
     hosts.enroll({ headers: { authorization: `Bearer ${login}` }, body }),
     [200],
   );
-  const { hostId: connectionId, hostCredential } = enrolled.body;
+  const { hostId: deviceId, hostCredential } = enrolled.body;
   return {
     owner: { ...owner, orgId: owner.orgId },
     token,
-    connectionId,
+    deviceId,
     hostCredential,
     body,
   };
 }
 
 test("only the matching account and organization can verify a new host, until revocation", async () => {
-  const { owner, connectionId } = await enrollNode();
+  const { owner, deviceId } = await enrollNode();
   for (const actor of [
     bdd.user({ orgId: owner.orgId }),
     bdd.user({ userId: owner.userId }),
   ]) {
     const other = mcp.authorize(actor)({ scope });
     expect(
-      (await mcp.call(other, "remote_enroll", { connectionId })).isError,
+      (await mcp.call(other, "remote_enroll", { deviceId })).isError,
     ).toBeTruthy();
   }
   const token = mcp.authorize(owner)({ scope });
@@ -164,31 +164,26 @@ test("only the matching account and organization can verify a new host, until re
   await accept(
     devices.delete({
       headers: { authorization: "Bearer clerk-session" },
-      params: { deviceId: connectionId },
+      params: { deviceId },
     }),
     [204],
   );
   expect(
-    (await mcp.call(token, "remote_enroll", { connectionId })).isError,
+    (await mcp.call(token, "remote_enroll", { deviceId })).isError,
   ).toBeTruthy();
 });
 
 test("enrollment preserves service approvals and never suggests reinstalling a disconnected host", async () => {
-  const { token, connectionId, hostCredential, body } = await enrollNode();
+  const { token, deviceId, hostCredential, body } = await enrollNode();
   const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
     deviceNodeContract,
   );
-  expect(
-    (await mcp.call(token, "remote_enroll", { hostId: connectionId })).isError,
-  ).toBeTruthy();
-  const verified = await mcp.call(token, "remote_enroll", { connectionId });
+  const verified = await mcp.call(token, "remote_enroll", { deviceId });
   expect(verified.structuredContent).toMatchObject({
     status: "install_required",
-    connectionId,
-    install: expect.stringContaining(connectionId),
+    deviceId,
+    install: expect.stringContaining(deviceId),
   });
-  expect(verified.structuredContent).not.toHaveProperty("hostId");
-  expect(verified.structuredContent).not.toHaveProperty("deviceId");
   expect(JSON.stringify(verified)).not.toContain(hostCredential);
   const headers = { authorization: `Bearer ${hostCredential}` };
   const registered = await accept(
@@ -201,11 +196,11 @@ test("enrollment preserves service approvals and never suggests reinstalling a d
     }),
     [200],
   );
-  serveAblyPresence(context, registered.body.v3Channel, connectionId);
-  const online = await mcp.call(token, "remote_enroll", { connectionId });
+  serveAblyPresence(context, registered.body.v3Channel, deviceId);
+  const online = await mcp.call(token, "remote_enroll", { deviceId });
   expect(online.structuredContent).toMatchObject({
     status: "online",
-    connectionId,
+    deviceId,
   });
   expect(online.structuredContent).not.toHaveProperty("install");
   expect(
@@ -213,8 +208,8 @@ test("enrollment preserves service approvals and never suggests reinstalling a d
   ).toMatchObject({
     devices: [
       {
-        deviceId: connectionId,
-        connections: [{ id: connectionId }],
+        deviceId,
+        connections: [{ id: deviceId }],
         control: { action: "ask" },
         network: { action: "ask" },
       },
@@ -224,24 +219,23 @@ test("enrollment preserves service approvals and never suggests reinstalling a d
     nodes.unregister({
       headers,
       body: {
-        hostId: connectionId,
+        hostId: deviceId,
         endpointId: registered.body.endpointId,
       },
     }),
     [200],
   );
-  const offline = await mcp.call(token, "remote_enroll", { connectionId });
+  const offline = await mcp.call(token, "remote_enroll", { deviceId });
   expect(offline.structuredContent).toMatchObject({
     status: "offline",
-    connectionId,
+    deviceId,
   });
   expect(offline.structuredContent).not.toHaveProperty("install");
 });
 
 test("keeps Clerk identities out of standalone MCP tickets and renewals", async () => {
   setupOkouRelayEnv();
-  const { owner, token, connectionId, hostCredential, body } =
-    await enrollNode();
+  const { owner, token, deviceId, hostCredential, body } = await enrollNode();
   const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
     deviceNodeContract,
   );
@@ -253,18 +247,18 @@ test("keeps Clerk identities out of standalone MCP tickets and renewals", async 
     }),
     [200],
   );
-  serveAblyPresence(context, registered.body.v3Channel, connectionId);
+  serveAblyPresence(context, registered.body.v3Channel, deviceId);
   createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
   await accept(
     devices.setServiceAccess({
       headers: { authorization: "Bearer clerk-session" },
-      params: { deviceId: connectionId },
+      params: { deviceId },
       body: { service: "control", action: "allow", expiresIn: "1h" },
     }),
     [204],
   );
   const result = await mcp.call(token, "remote_connect", {
-    deviceId: connectionId,
+    deviceId,
     service: "control",
     challenge,
   });
@@ -291,8 +285,8 @@ test("keeps Clerk identities out of standalone MCP tickets and renewals", async 
       ).toString(),
     );
     expect(claims).toMatchObject({
-      sub: `${connectionId}:${expiresAt}`,
-      aud: connectionId,
+      sub: `${deviceId}:${expiresAt}`,
+      aud: deviceId,
       operations: ["exec"],
     });
     expect(JSON.stringify(claims)).not.toContain(owner.userId);
@@ -302,13 +296,13 @@ test("keeps Clerk identities out of standalone MCP tickets and renewals", async 
 
 test("enrollment rejects existing desktop connections and credential input", async () => {
   const owner = bdd.user();
-  const { hostId: connectionId } =
+  const { hostId: deviceId } =
     await createComputerUseBddApi(context).startComputerUseHost(owner);
   const token = mcp.authorize(owner)({ scope });
   for (const input of [
-    { connectionId },
+    { deviceId },
     { hostCredential: "unexpected" },
-    { connectionId: "Dev Box" },
+    { deviceId: "Dev Box" },
   ]) {
     expect(
       (await mcp.call(token, "remote_enroll", input)).isError,

@@ -3,9 +3,6 @@
     "close": "Close"
   },
   "activity": {
-    "context": {
-      "access": "Access"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -71,6 +68,7 @@
   },
   "appShell": {
     "closeMainTab": "Close tab",
+    "closeOtherTabs": "Close other tabs",
     "homeTab": "Home",
     "mainTabs": "Main tabs",
     "panelStart": {
@@ -105,6 +103,7 @@
         "blurComposer": "Blur composer",
         "changeIcon": "Change icon",
         "clearIcon": "Clear icon",
+        "closePanelTab": "Close current panel tab",
         "collapseProject": "Collapse Project",
         "expandProject": "Expand Project",
         "newChat": "New chat",
@@ -124,6 +123,7 @@
         "switchToPreviousPanel": "Previous panel",
         "switchToPreviousTab": "Previous tab",
         "togglePanel": "Toggle right panel",
+        "togglePanelFullscreen": "Toggle panel fullscreen",
         "togglePin": "Pin / unpin chat",
         "toggleSidebar": "Toggle sidebar"
       },
@@ -165,7 +165,7 @@
         "newProject": "New project",
         "open": "Show sidebar",
         "openInNewTab": "Open in a new tab",
-        "searchAgents": "Search agents",
+        "searchAgents": "Search sessions",
         "searchChats": "Search chats",
         "searchConnectors": "Search connectors",
         "skills": "Skills",
@@ -226,7 +226,6 @@
       "markdownExportFailed": "Export failed. Select an export option to try again.",
       "more": "More artifact actions",
       "nextImage": "Next image artifact",
-      "openInSidebar": "Open in sidebar",
       "openNewWindow": "Open in a new window",
       "openSplitView": "Open in split view",
       "previousImage": "Previous image artifact",
@@ -339,9 +338,19 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Check Drive",
+      "batchCount_one": "{{count}} file",
+      "batchCount_other": "{{count}} files",
+      "batchNotice": "This Google account will upload the originals to the linked folder. You can close this page after confirming. Return here if Google needs your approval.",
+      "batchProgress": "Uploaded {{done}} of {{total}}",
+      "batchQueued": "Queued",
+      "batchReview": "Google needs your approval",
+      "batchStopped": "Upload stopped. Check the folder in Drive before starting a new request.",
+      "batchUploading": "Uploading",
       "connect": "Connect Google Drive",
       "conversionUnconfirmed": "Google conversion could not be confirmed. Check Drive before retrying.",
       "largeFileAccess": "This file needs a separate Google Drive connection. Use the same Google account to upload it.",
+      "myDrive": "My Drive",
       "openDocs": "Open in Google Docs",
       "openDrive": "Open in Google Drive",
       "openSheets": "Open in Google Sheets",
@@ -355,6 +364,7 @@
       "upload": "Upload to Google Drive",
       "uploadDocs": "Upload to Google Docs",
       "uploadSheets": "Upload to Google Sheets",
+      "uploadTo": "Upload to",
       "viewIt": "View it"
     },
     "jsonPreview": {
@@ -1331,9 +1341,7 @@
       "title": "Action unavailable"
     },
     "agentSuggestions": {
-      "addReason": "Add a reason",
       "closeFeedback": "Close feedback",
-      "customDirection": "I’d like to…",
       "customDirectionDescription": "Ask a question or describe what you’d like to do.",
       "customPlaceholder": "What do you have in mind?",
       "dismiss": "Dismiss",
@@ -1341,9 +1349,7 @@
       "done": "Done",
       "doneRecorded": "Noted — this is already done",
       "editDraft": "Prepare a draft in the existing chat",
-      "editReason": "Edit reason",
       "feedbackPrompt": "How is this suggestion?",
-      "feedLabel": "Feed",
       "forYou": {
         "cover": {
           "change": "Change cover",
@@ -1367,7 +1373,6 @@
       "homeCard": {
         "completeDescription": "New suggestions from Okou will appear here.",
         "completeTitle": "All caught up",
-        "feedback": "Suggestion actions",
         "reflection": "How Okou sees you"
       },
       "label": "Suggestion",
@@ -1377,8 +1382,6 @@
       "lessRecorded": "You’ll see fewer suggestions like this.",
       "messageSent": "Message sent",
       "openChat": "Open chat",
-      "reasonLabel": "Add a reason (optional)",
-      "saveReason": "Save",
       "sending": "Sending…",
       "sendNew": "Send to a new chat",
       "sent": "Sent to a new chat",
@@ -1392,9 +1395,13 @@
     "approval": {
       "allow": "Allow",
       "approved": "Approved",
+      "backToChat": "Back to chat",
       "cancelled": "Cancelled",
       "changed": "Options changed. Review before approving.",
+      "checkStatus": "Check status",
       "completed": "Completed",
+      "connectAndAllow": "Connect and allow",
+      "deferred": "No files requested. You can reopen this link.",
       "denied": "Denied",
       "deny": "Deny",
       "details": "Details",
@@ -1406,12 +1413,16 @@
       "devicesOffline": "No access granted · Offline",
       "devicesPartial": "Allowed access to {{granted}} of {{total}} devices · Others offline",
       "expired": "Expired",
-      "failed": "Could not submit. Try again.",
+      "linkReview": "Review on Link",
       "loading": "Loading request…",
+      "notNow": "Not now",
       "queued": "Task queued",
+      "resetCredit": "Use 1 reset credit",
       "review": "Review",
+      "settings": "Open settings",
       "title": "Approval request",
-      "unavailable": "Unable to load this request."
+      "unavailable": "Unable to load this request.",
+      "uncertain": "Decision unconfirmed. Check the request status."
     },
     "attachments": {
       "attach": "Attach",
@@ -1794,7 +1805,6 @@
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",
       "selectedModelUnavailableToast": "The selected model is not available",
       "selectModel": "Select model",
-      "setAsDefault": "Set as default",
       "slashActions": {
         "actions": "Actions",
         "archive": "Archive chat",
@@ -1822,8 +1832,6 @@
         "hint": "Search actions and workflows…"
       },
       "temporarilySwitchTo": "Temporarily switch to",
-      "thisChatOnly": "This chat only",
-      "ultrafastTemporary": "Ultrafast can’t be set as default.",
       "useForFutureChats": "Use this for future chats",
       "useSuggestion": "Use this suggestion",
       "workflows": {
@@ -1845,12 +1853,6 @@
     "connectorConfirmation": {
       "description": "Review the account and permissions before continuing.",
       "title": "Connect account"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "Ask an admin to enable",
-        "openDetailAria": "Open {{connector}} details"
-      }
     },
     "documentTitle": "Chat",
     "elicitation": {
@@ -2388,7 +2390,7 @@
       "refreshDraft": "Refresh draft",
       "refreshStatus": "Refresh status",
       "reviewUnavailable": "This review is unavailable in this workspace.",
-      "sendingDescription": "Sending could not be confirmed. Check Outlook before trying again.",
+      "sendingDescription": "Sending could not be confirmed. Check {{provider}} before trying again.",
       "sentToast": "Email sent",
       "status": {
         "bounced": "Bounced",
@@ -2445,8 +2447,6 @@
       "allowFile": "Always allow this file",
       "allowRecipient": "Always allow for this recipient",
       "allowTool": "Always allow this tool",
-      "cancelled": "Cancelled",
-      "connectorDenyTitle": "Block this action in {{connectorName}}?",
       "denied": "Denied",
       "deny": "Deny",
       "operationTitle": "Allow this action in {{connectorName}}?",
@@ -2658,107 +2658,38 @@
       },
       "taskSettings": "{{task}} settings",
       "visualization": {
-        "allCharts": "All charts",
-        "back": "Back to chart options",
-        "categories": {
-          "all": "All",
-          "comparison": "Comparison",
-          "composition": "Composition",
-          "distribution": "Distribution",
-          "map": "Maps",
-          "metric": "Metrics",
-          "more": "More",
-          "relationship": "Relationships",
-          "trend": "Trends"
-        },
-        "chartCategories": "Chart categories",
         "charts": {
-          "3d-bar": "3D bar chart",
-          "3d-line": "3D line chart",
-          "3d-scatter": "3D scatter plot",
-          "3d-surface": "3D surface chart",
-          "animated-timeline": "Animated timeline",
           "area": "Area chart",
           "bar": "Bar chart",
           "bar-race": "Bar chart race",
           "box-plot": "Box plot",
           "bubble": "Bubble chart",
-          "bullet": "Bullet chart",
-          "calendar-heatmap": "Calendar heatmap",
           "candlestick": "Candlestick chart",
           "chord": "Chord diagram",
           "choropleth-map": "Choropleth map",
-          "comparison-funnel": "Comparison funnel",
-          "diverging-bar": "Diverging bar chart",
           "donut": "Donut chart",
-          "flowchart": "Flowchart",
           "funnel": "Funnel chart",
           "gantt": "Gantt chart",
           "gauge": "Gauge chart",
-          "geo-scatter": "Geographic scatter plot",
-          "grade-gauge": "Grade gauge",
-          "grouped-bar": "Grouped bar chart",
           "heatmap": "Heatmap",
           "histogram": "Histogram",
-          "horizontal-bar": "Horizontal bar chart",
-          "kpi-card": "KPI card",
-          "kpi-sparkline": "KPI card with sparkline",
           "line": "Line chart",
-          "liquid-fill": "Liquid fill gauge",
           "lollipop": "Lollipop chart",
           "nested-donut": "Nested donut chart",
           "network": "Network graph",
-          "parallel-coordinates": "Parallel coordinates",
-          "percent-stacked-bar": "100% stacked bar chart",
-          "pictorial-bar": "Pictorial bar chart",
           "pie": "Pie chart",
-          "polar-bar": "Polar bar chart",
-          "progress-ring": "Progress ring",
           "radar": "Radar chart",
-          "radial-tree": "Radial tree",
-          "ripple-scatter": "Ripple scatter plot",
           "rose": "Rose chart",
           "route-map": "Route map",
           "sankey": "Sankey diagram",
           "scatter": "Scatter plot",
-          "scatter-trendline": "Scatter plot with trendline",
-          "small-multiples": "Small multiples",
-          "smooth-line": "Smooth line chart",
-          "stacked-area": "Stacked area chart",
           "stacked-bar": "Stacked bar chart",
-          "step-line": "Step line chart",
-          "strip-plot": "Strip plot",
           "sunburst": "Sunburst chart",
-          "theme-river": "Theme river",
-          "threshold-line": "Threshold line chart",
-          "tree": "Tree diagram",
           "treemap": "Treemap",
           "waterfall": "Waterfall chart",
           "word-cloud": "Word cloud"
         },
-        "chooseAny": "Choose any",
-        "chooseCharts": "Choose charts",
-        "chooseOne": "Choose one",
-        "close": "Close",
-        "description": "Choose only if you have a preference.",
-        "done": "Done",
-        "featuredCharts": {
-          "bar": "Bar",
-          "donut": "Donut",
-          "line": "Line",
-          "scatter": "Scatter"
-        },
-        "libraryHint": "No charts are selected by default.",
-        "libraryResult": "Showing {{visible}} / {{total}} chart types · Preferences, never requirements",
         "messageCharts": "Charts",
-        "methodHint": "Choose one or more",
-        "methods": {
-          "data-charts": "Data charts",
-          "diagrams": "Diagrams",
-          "key-numbers": "Key numbers",
-          "maps": "Maps"
-        },
-        "more": "More",
         "noCharts": "No matching charts",
         "outputFormat": "Output format",
         "outputs": {
@@ -2768,15 +2699,7 @@
           "website": "Website"
         },
         "panelLabel": "Chart options",
-        "preferredCharts": "Preferred charts",
-        "recommendedForData": "Based on your data",
-        "recommendedFrom": "Recommended from {{filename}}",
-        "searchCharts": "Search charts",
-        "selectedCount_one": "{{count}} selected",
-        "selectedCount_other": "{{count}} selected",
-        "summary": "{{output}} · Methods {{methodCount}} · Charts {{chartCount}}",
-        "useWhenSuitable": "Use when suitable",
-        "visualMethods": "Visual methods"
+        "preferredCharts": "Preferred charts"
       },
       "workflows": {
         "browse": "Browse workflows",
@@ -3493,14 +3416,13 @@
     "noneShared": "No devices shared with you",
     "okou": "Okou Computers",
     "one": "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
-    "other": "Others",
     "others": "Other members",
     "plan": "Up to {{slots}} active Okou Computers",
     "purchase": "Run more tasks at the same time in this workspace. Billed monthly.",
     "quantity_one": "{{count}} Okou Computer",
     "quantity_other": "{{count}} Okou Computers",
     "queued": "Your task is queued and will start automatically when one is available.",
-    "reconnect": "Check that the device is awake, connected to the internet and running Okou.",
+    "reconnect": "Check that the device is awake, connected to the internet and running Okou. If the device is updating, it may take a few minutes to come back online.",
     "rule": "Each task uses one cloud computer until it finishes.",
     "scopeHint": "Only recent active chats appear here. Other tasks may still use a computer.",
     "settings": "Computers",
@@ -3563,7 +3485,6 @@
       "apply": "Apply",
       "cancel": "Cancel",
       "close": "Close",
-      "closeWindow": "Close window",
       "connect": "Connect",
       "connecting": "Connecting...",
       "create": "Create",
@@ -3584,6 +3505,7 @@
     "authorizationWindow": {
       "blocked": "Couldn’t open the authorization window. Allow pop-ups for this site and try again.",
       "description": "{{connector}} opens in a new window. Sign in and approve access to finish.",
+      "oauth": "OAuth",
       "open": "Open {{connector}}",
       "source": {
         "agent": "Requested by an agent",
@@ -3595,13 +3517,12 @@
     },
     "callback": {
       "connected": "{{connector}} connected",
-      "connectedAs": "Connected as {{username}}. Close this window and return to the original page to continue.",
-      "connectedDescription": "Your account has been connected. Close this window and return to the original page to continue.",
+      "connectedAs": "Connected as {{username}}.",
+      "connectedDescription": "Your account is connected.",
       "connecting": "Connecting {{connector}}…",
       "connectingDescription": "Please wait while we finish connecting your account.",
       "customConnectorLabel": "Custom connector",
       "documentTitle": "Connect {{connector}}",
-      "errorDescription": "{{error}} Close this window and try again.",
       "errorFallback": "An error occurred during connection.",
       "failed": "Connection failed",
       "failedTitle": "Couldn’t connect {{connector}}",
@@ -3619,8 +3540,7 @@
       "nativeErrorDescription": "{{error}} Return to Okou to try again.",
       "oauthConfirm": "Only continue if you requested this connection for {{workspace}} as {{user}}.",
       "oauthRecovery": "This link may have expired. Check that you’re using the account and workspace where you started.",
-      "oauthReturn": "Open the app where you started to finish connecting.",
-      "success": "Connected"
+      "oauthReturn": "Open the app where you started to finish connecting."
     },
     "card": {
       "connectAria": "Connect {{connector}}",
@@ -3924,8 +3844,10 @@
     "directed": {
       "connectDocumentTitle": "Connect {{connector}}",
       "connected": "{{connector}} connected",
-      "needsConnector": "{{assistantName}} needs {{connector}} to proceed",
-      "reconnecting": "Reconnecting..."
+      "reconnecting": "Reconnecting...",
+      "requestCancelled": "Connection request cancelled",
+      "requestCompleted": "Connection request completed",
+      "requestExpired": "Connection request expired"
     },
     "expiration": {
       "inDays_one": "Expires in {{count}} day",
@@ -4287,12 +4209,9 @@
       }
     },
     "redirect": {
-      "back": "Back to {{brandName}}",
       "errorDescription": "Return to {{brandName}} and try connecting again.",
-      "errorStatus": "Unable to start the connection",
       "errorTitle": "Couldn’t open {{connector}}",
       "mobileWarning": "The {{connector}} app may not support this OAuth link. Please complete this connection in the {{brandName}} web app on a computer.",
-      "preparing": "Preparing a secure connection",
       "redirectDescription": "You’ll continue on {{connector}} to authorize {{brandName}}.",
       "redirectTitle": "Redirecting to {{connector}}…"
     },
@@ -4878,11 +4797,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Install this agent to resume.",
     "alreadyInstalled": "Already installed?",
     "blocked": "Needs input",
+    "change": "Change",
     "check": "Check again",
     "choose": "Choose an agent for {{computer}}.",
     "confirm": "Stop {{name}} on this computer? This will interrupt any work in progress.",
+    "connectHint": "Connect a computer to run a coding agent on it.",
     "create": "New session",
     "cwd": "Working folder",
     "done": "Ready",
@@ -4891,6 +4813,7 @@
     "error": "Error",
     "format": "Use lowercase letters, digits, - or _. Start with a letter. Names like t1 are reserved.",
     "history": "Ended sessions",
+    "historyHint": "Choose a computer to see its past sessions.",
     "home": {
       "all": "View all",
       "explore": "Explore features",
@@ -4900,7 +4823,6 @@
       "noResults": "No matching sessions",
       "offline": "Offline",
       "pending": "Needs attention · {{n}}",
-      "retry": "Retry",
       "search": "Search sessions, computers, folders or tools",
       "syncing": "Syncing…",
       "title": "Agent sessions",
@@ -4910,17 +4832,26 @@
     "idle": "Idle",
     "install": "Install Codex, Claude Code or Antigravity on this computer.",
     "installAgent": "Install {{agent}}",
+    "installAnother": "Install another agent",
     "installButton": "Install",
     "installed": "Installed",
     "installFailed": "Installation failed",
     "installing": "Installing…",
+    "launchFailed": "Couldn’t open the session. Check the computer, session name and folder.",
     "name": "Session name",
+    "noHistory": "No previous sessions on this computer.",
+    "notResumable": "No saved session to restore.",
+    "pickComputer": "Choose where to run your agent.",
     "resume": "Resume {{name}}",
+    "resumeAction": "Resume",
+    "sessionHistory": "Session history",
     "setup": "Set up a coding agent",
     "start": "Start session",
     "title": "Agent",
     "unavailable": "Couldn’t open this session. Check the Agent menu before trying again.",
-    "working": "Working"
+    "working": "Working",
+    "workOnFiles": "Work on local files",
+    "workOnFilesHint": "Use Codex or Claude Code to review and edit files on your computer."
   },
   "markdown": {
     "tableExport": {
@@ -6029,7 +5960,6 @@
     "displayRemoved": "Display disconnected. Choose another display.",
     "displays": "Displays",
     "download": "Download",
-    "expired": "This session expired. Check device access and reconnect.",
     "frames": "Display updates",
     "history": "Download · 60 s",
     "input": "Remote input",
@@ -6074,7 +6004,6 @@
     "watching": "View only"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Revocation blocks new access across chats. Existing connections may stay open.",
     "accessOff": "Access off",
     "accessStillActive": "Access still active",
     "accessUntil": "until {{time}}",
@@ -6109,7 +6038,6 @@
     "localAgents": "Local agents",
     "mac": "Mac",
     "memory": "Memory",
-    "minutesLeft": "{{minutes}}m left",
     "moreOptions": "More options for {{name}}",
     "name": "Device name",
     "newDesktop": "New desktop",
@@ -6127,7 +6055,6 @@
     "renameDevice": "Rename device",
     "retry": "Retry",
     "revocationPending": "Revocation pending. Retry to confirm that the connections have closed.",
-    "revoke": "Revoke access",
     "save": "Save",
     "saveFailed": "Could not save the device change.",
     "serviceLabels": {
@@ -6288,6 +6215,7 @@
         "personal": "Personal",
         "workspace": "Workspace"
       },
+      "search": "Search settings",
       "sectionNavigation": "Settings section",
       "sections": {
         "billing": {
@@ -6453,16 +6381,25 @@
         "codex": {
           "connectedToast": "ChatGPT connected",
           "connectTitle": "Connect Codex",
-          "deviceCode": "Device code",
           "expired": "Codex connection session expired. Start again to retry.",
           "freePlanRejected": "Free ChatGPT plans cannot use Codex via {{brandName}}. Upgrade to Plus or Pro and try again.",
-          "instructions": "First copy the device code using the copy button, then open the approval page. Then paste the device code into OpenAI when prompted. Finally approve access and keep this dialog open while {{brandName}} finishes the connection.",
           "invalidTokenFormat": "Codex produced a login token format {{brandName}} does not recognize. Update Codex and try again.",
-          "openApproval": "Open approval page",
           "reconnectAction": "Reconnect ChatGPT",
           "reconnectTitle": "Re-connect Codex",
           "regionUnavailable": "This subscription is unavailable in your current region.",
           "signIn": "Sign in with ChatGPT"
+        },
+        "deviceCode": {
+          "instructions": "First copy the device code using the copy button, then open the approval page. Then paste the device code into {{provider}} when prompted. Finally approve access and keep this dialog open while {{brandName}} finishes the connection.",
+          "label": "Device code",
+          "openApproval": "Open approval page"
+        },
+        "grok": {
+          "connectedToast": "Grok connected",
+          "connectTitle": "Connect Grok",
+          "reconnectAction": "Reconnect Grok",
+          "reconnectTitle": "Reconnect Grok",
+          "signIn": "Sign in with Grok"
         },
         "planUsageNotice": "Tasks run on this plan count toward its usage limits and don’t use Okou credits.",
         "subscriptionScopeNotice": "Your subscription is used only to run your tasks on your Okou cloud computer.",
@@ -6500,6 +6437,7 @@
         "disconnectTitle": "Disconnect {{account}}?",
         "estimatedUsage": "Estimated until Codex reports usage.",
         "globalReset": "Global reset",
+        "grokTitle": "Grok",
         "loadError": "Couldn’t load your accounts.",
         "loadingAccounts": "Loading accounts…",
         "noAccounts": "No accounts connected.",
@@ -6632,7 +6570,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Carry a bright, subtle palette across every interface layer.",
+          "description": "Used across the app and the web terminal.",
           "options": {
             "berryBlush": "Berry blush",
             "blueHorizon": "Blue horizon",
@@ -6645,7 +6583,6 @@
           },
           "title": "Color theme"
         },
-        "description": "Choose how the interface looks.",
         "sectionTitle": "Appearance",
         "theme": {
           "dark": "Dark",
@@ -6662,7 +6599,7 @@
         },
         "description": "Choose defaults for new chats and how messages are sent.",
         "imagePreview": {
-          "description": "Changing the view in the image toolbar also updates this setting.",
+          "description": "Choose how images open when you click them in chat messages.",
           "dialog": "Dialog",
           "sidebar": "Sidebar",
           "title": "Image preview"
@@ -6753,6 +6690,7 @@
         "preparing": "Preparing hourly suggestions. You can turn this off at any time.",
         "title": "Suggestions"
       },
+      "regionTitle": "Language and time",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Press ⌘/Ctrl+Enter to send, Enter for new line",
@@ -6761,10 +6699,8 @@
         "title": "Send message with"
       },
       "timezone": {
-        "description": "Times shown to you and used for automation runs.",
         "rowDescription": "Okou uses this time zone during runs.",
         "rowTitle": "Time zone",
-        "sectionTitle": "Time zone",
         "zones": {
           "alaska": "Alaska Time (AKT)",
           "auckland": "New Zealand Time (NZST)",
@@ -7213,7 +7149,6 @@
       "myUsage": "My usage",
       "teamLoadError": "Could not load team usage.",
       "teamUsage": "Team usage",
-      "thread": "Thread",
       "unavailableThread": "Unavailable thread",
       "untitled": "(untitled)"
     },

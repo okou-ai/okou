@@ -1,11 +1,14 @@
 "use client";
 
-import * as React from "react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { cva } from "class-variance-authority";
 
 import { cn } from "../../lib/utils";
+import {
+  SelectionIndicator,
+  selectionScopeClassName,
+} from "./selection-indicator";
 
 type SegmentControlSize = "xs" | "sm" | "default" | "lg";
 
@@ -22,14 +25,14 @@ type SegmentControlSize = "xs" | "sm" | "default" | "lg";
  */
 type SegmentControlVariant = "default" | "plain";
 
-interface SegmentControlContextValue {
-  size: SegmentControlSize;
-  variant: SegmentControlVariant;
-}
-
-const SegmentControlContext = React.createContext<SegmentControlContextValue>({
-  size: "default",
-  variant: "default",
+/** The checked segment's look, drawn once by the indicator that slides to it. */
+const segmentControlIndicatorVariants = cva("rounded-md", {
+  variants: {
+    variant: {
+      default: "bg-segment-selected shadow-segment-selected",
+      plain: "bg-state-selected",
+    },
+  },
 });
 
 /**
@@ -43,7 +46,7 @@ const SegmentControlContext = React.createContext<SegmentControlContextValue>({
  * step under the selected segment in both themes.
  */
 const segmentControlVariants = cva(
-  "inline-flex items-center gap-0.5 rounded-lg",
+  "group/segment-control inline-flex items-center gap-0.5 rounded-lg",
   {
     variants: {
       size: {
@@ -76,35 +79,23 @@ const segmentControlVariants = cva(
  * hover rule stays scoped to the unselected segments for `plain` too, where
  * the selection is itself a state layer.
  */
-const segmentControlItemVariants = cva(
+// Segment padding runs one step tighter than the matching button size,
+// because the segment already sits inside the track's 2px inset -- that
+// puts the label the same optical distance from the outer edge as a
+// button of the same size. `xs` drops to `text-xs`: the h-7 track leaves a
+// 24px segment, where `text-sm`'s 20px line box would clear only 2px a
+// side against the 4px an h-7 button gives it.
+const SEGMENT_CONTROL_ITEM_CLASS = cn(
   "inline-flex h-full shrink-0 cursor-default items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap text-muted-foreground outline-none transition-colors select-none not-data-checked:hover:bg-state-hover not-data-checked:hover:text-foreground data-checked:text-foreground data-disabled:pointer-events-none data-disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
-  {
-    // Segment padding runs one step tighter than the matching button size,
-    // because the segment already sits inside the track's 2px inset -- that
-    // puts the label the same optical distance from the outer edge as a
-    // button of the same size. `xs` drops to `text-xs`: the h-7 track leaves a
-    // 24px segment, where `text-sm`'s 20px line box would clear only 2px a
-    // side against the 4px an h-7 button gives it.
-    variants: {
-      size: {
-        xs: "px-2 text-xs",
-        sm: "px-2.5 text-sm",
-        default: "px-3 text-sm",
-        lg: "px-5 text-sm",
-      },
-      variant: {
-        default:
-          "data-checked:bg-segment-selected data-checked:shadow-segment-selected",
-        // The selected layer reads on any surface and reverses in dark, so a
-        // trackless segment needs no raised fill -- and no shadow with it.
-        plain: "data-checked:bg-state-selected",
-      },
-    },
-    defaultVariants: {
-      size: "default",
-      variant: "default",
-    },
-  },
+  "group-data-[size=xs]/segment-control:px-2 group-data-[size=xs]/segment-control:text-xs",
+  "group-data-[size=sm]/segment-control:px-2.5 group-data-[size=sm]/segment-control:text-sm",
+  "group-data-[size=default]/segment-control:px-3 group-data-[size=default]/segment-control:text-sm",
+  "group-data-[size=lg]/segment-control:px-5 group-data-[size=lg]/segment-control:text-sm",
+  "group-data-[variant=default]/segment-control:data-checked:bg-segment-selected group-data-[variant=default]/segment-control:data-checked:shadow-segment-selected",
+  // The selected layer reads on any surface and reverses in dark, so a
+  // trackless segment needs no raised fill -- and no shadow with it.
+  "group-data-[variant=plain]/segment-control:data-checked:bg-state-selected",
+  "group-data-[indicator=true]/segment-control:data-checked:[anchor-name:--selection] group-data-[indicator=true]/segment-control:supports-[anchor-scope:--selection]:data-checked:bg-transparent group-data-[indicator=true]/segment-control:supports-[anchor-scope:--selection]:data-checked:shadow-none",
 );
 
 interface SegmentControlProps<Value> extends Omit<
@@ -114,22 +105,38 @@ interface SegmentControlProps<Value> extends Omit<
   className?: string;
   size?: SegmentControlSize;
   variant?: SegmentControlVariant;
+  /** Slide one selection between the segments instead of filling each one. */
+  indicator?: boolean;
 }
 
 function SegmentControl<Value>({
   className,
   size = "default",
   variant = "default",
+  indicator = false,
+  children,
   ...props
 }: SegmentControlProps<Value>) {
   return (
-    <SegmentControlContext value={{ size, variant }}>
-      <RadioGroupPrimitive
-        data-slot="segment-control"
-        className={cn(segmentControlVariants({ size, variant }), className)}
-        {...props}
-      />
-    </SegmentControlContext>
+    <RadioGroupPrimitive
+      data-slot="segment-control"
+      data-size={size}
+      data-variant={variant}
+      data-indicator={indicator ? "true" : "false"}
+      className={cn(
+        segmentControlVariants({ size, variant }),
+        indicator && selectionScopeClassName,
+        className,
+      )}
+      {...props}
+    >
+      {indicator && (
+        <SelectionIndicator
+          className={segmentControlIndicatorVariants({ variant })}
+        />
+      )}
+      {children}
+    </RadioGroupPrimitive>
   );
 }
 SegmentControl.displayName = "SegmentControl";
@@ -145,12 +152,10 @@ function SegmentControlItem<Value>({
   className,
   ...props
 }: SegmentControlItemProps<Value>) {
-  const { size, variant } = React.useContext(SegmentControlContext);
-
   return (
     <RadioPrimitive.Root
       data-slot="segment-control-item"
-      className={cn(segmentControlItemVariants({ size, variant }), className)}
+      className={cn(SEGMENT_CONTROL_ITEM_CLASS, className)}
       {...props}
     />
   );

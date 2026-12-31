@@ -14,13 +14,13 @@ export function discordAccountMessage(content: string): DiscordAccountMessage {
   return { content, components: [] };
 }
 
-export interface DiscordPickerOption {
+interface DiscordPickerOption {
   readonly label: string;
   readonly value: string;
   readonly description?: string;
 }
 
-export function discordAccountLabel(value: string): string {
+function discordAccountLabel(value: string): string {
   let label = "";
   for (const character of value) {
     if (label.length + character.length > 100) {

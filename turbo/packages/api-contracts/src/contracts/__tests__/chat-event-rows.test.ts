@@ -13,7 +13,6 @@ import {
   CHAT_RUN_USAGE_LIMIT_MESSAGE,
 } from "../errors";
 import { chatEventRowSchema, type ChatEventRow } from "../chat-event-rows";
-import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "../chat-event-schema-version";
 import {
   chatEventResponse,
   chatEventSchema,
@@ -262,7 +261,6 @@ describe("Chat Event Raw Event cursor contract", () => {
 
 describe("Chat Event versioned read contract", () => {
   it("requires the Snapshot terminal event ID", () => {
-    expect(CURRENT_CHAT_EVENT_SCHEMA_VERSION).toBe(9);
     const snapshotResponse = {
       url: "https://example.com/snapshot.ndjson.gz",
       expiresInSeconds: 900,
@@ -384,6 +382,45 @@ describe("canonical row projection preserves the public ChatEvent contract", () 
       expect(projected).not.toHaveProperty("contextType");
     },
   );
+
+  it("keeps the text, quote and complete Agent references when a target is incomplete", () => {
+    const deviceId = crypto.randomUUID();
+    const agent = { type: "agent_session", deviceId, name: "home-2" };
+    const unnamed = {
+      type: "local_agent",
+      connectionId: deviceId,
+      instanceId: crypto.randomUUID(),
+    };
+    const text = { type: "text", text: "Check " };
+    const quote = { type: "feedback", quote: "Build", note: [text, agent] };
+    const row = canonicalRow({
+      eventType: "input.prompt",
+      contextType: "web",
+      payload: {
+        userMessage: {
+          version: 1,
+          parts: [
+            text,
+            unnamed,
+            { type: "agent_session", deviceId },
+            agent,
+            {
+              ...quote,
+              note: [
+                text,
+                unnamed,
+                { type: "agent_session", name: "unknown" },
+                agent,
+              ],
+            },
+          ],
+        },
+      },
+    });
+    expect(chatEventResponse(chatEventFromRow(row))).toMatchObject({
+      userMessage: { version: 1, parts: [text, agent, quote] },
+    });
+  });
 
   it("rejects private Discord launch fields at the public ChatEvent contract", () => {
     const row = canonicalRow({

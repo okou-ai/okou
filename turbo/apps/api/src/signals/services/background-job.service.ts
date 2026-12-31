@@ -10,7 +10,7 @@ import { writeDb$ } from "../external/db";
 
 export const BACKGROUND_JOB_LEASE_MS = 60_000;
 
-export type BackgroundJob = typeof backgroundJobs.$inferSelect;
+type BackgroundJob = typeof backgroundJobs.$inferSelect;
 export type ClaimedBackgroundJob = BackgroundJob & {
   readonly leaseId: string;
   readonly leaseExpiresAt: Date;

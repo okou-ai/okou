@@ -99,7 +99,7 @@ export interface SlashWorkflowRange {
   readonly query: string;
 }
 
-export interface ComposerSlashWorkspaceSkill {
+interface ComposerSlashWorkspaceSkill {
   readonly workspaceId: string;
   readonly path: string;
   readonly scope: "workspace" | "personal";

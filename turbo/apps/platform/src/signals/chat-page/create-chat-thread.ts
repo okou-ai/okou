@@ -59,7 +59,6 @@ import {
 import { withQuotedMediaDocument } from "../../lib/media-quote.ts";
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 import { createSessionOutputStreamSignals } from "./session-output-stream.ts";
-import { createThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
 import type {
   SemanticChatGroups as GenericSemanticChatGroups,
@@ -188,7 +187,6 @@ import {
   subscribeChatThreadRealtime$,
 } from "./chat-thread-remote-signals.ts";
 import { createChatThreadSharingSignals } from "./chat-thread-sharing.ts";
-import { getChatThreadTitleParts } from "./chat-thread-title.ts";
 import { compareCreatedAt } from "./compare-created-at.ts";
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
 import { createChatMediaGalleries } from "./chat-media-gallery.ts";
@@ -324,20 +322,9 @@ function createThreadMetadata(threadMeta$: Computed<ThreadMeta | null>) {
   const threadTitle$ = computed((get): string | null => {
     return get(threadMeta$)?.title ?? null;
   });
-  const threadTitleParts$ = computed((get) => {
-    return getChatThreadTitleParts(get(threadTitle$));
-  });
-  const threadTitleEmoji$ = computed((get) => {
-    return get(threadTitleParts$).emoji;
-  });
-  const threadTitleText$ = computed((get) => {
-    return get(threadTitleParts$).text;
-  });
   return {
     threadExists$,
     threadTitle$,
-    threadTitleEmoji$,
-    threadTitleText$,
   };
 }
 
@@ -540,12 +527,11 @@ function renderChatGroups(
   });
 }
 
-function createRenderedChatGroups(
+function createSemanticChatGroups(
   semanticGroups$: ChatEventSignals["semanticGroups$"],
   runActive$: Computed<boolean>,
-  eventRenderResources$: Computed<ChatEventRenderResources>,
 ) {
-  const allSemanticChatGroups$ = computed((get): ChatEventGroup[] => {
+  return computed((get): ChatEventGroup[] => {
     // Storage has already reconciled optimistic and persisted rows by ID.
     // Keep the same turns as the status and follow-up projections.
     const { activeGroups, allGroups } = get(semanticGroups$);
@@ -564,19 +550,6 @@ function createRenderedChatGroups(
       get(runActive$),
     );
   });
-
-  // Full-transcript consumers keep access to resources already prepared by
-  // the window without creating resources for the rest of the transcript.
-  const allChatGroups$ = computed((get): ChatEventGroup[] => {
-    return renderChatGroups(
-      get(allSemanticChatGroups$),
-      get(eventRenderResources$),
-    );
-  });
-  return {
-    allSemanticChatGroups$,
-    allChatGroups$,
-  };
 }
 
 interface UserMessagePartRegistries {
@@ -1486,11 +1459,9 @@ interface ThinkingIndicatorSources {
 function createPagedEventProjections({
   chatEvents,
   thinkingSources,
-  eventRenderResources$,
 }: {
   chatEvents: ChatEventSignals;
   thinkingSources: ThinkingIndicatorSources;
-  eventRenderResources$: Computed<ChatEventRenderResources>;
 }) {
   const { chatEvents$, semanticGroups$, hasEvents$ } = chatEvents;
   const { serverRunState$, hasOptimisticUserMessage$ } = thinkingSources;
@@ -1515,10 +1486,9 @@ function createPagedEventProjections({
       ...thinkingSources,
       runActive$,
     }),
-    ...createRenderedChatGroups(
+    allSemanticChatGroups$: createSemanticChatGroups(
       semanticGroups$,
       runActive$,
-      eventRenderResources$,
     ),
   };
 }
@@ -1854,7 +1824,6 @@ function createChatThreadMessagePipeline({
       hasOptimisticUserMessage$: chatEvents.hasOptimisticUserMessage$,
       thinkingSummaries$: activity.thinkingSummaries$,
     },
-    eventRenderResources$: resources.eventRenderResources$,
   });
   const initialEventsReady$ = state(false);
   const initialEventsReadyView$ = computed((get): boolean => {
@@ -1920,11 +1889,10 @@ function createChatThreadMessagePipeline({
     scroll,
     resourceCatalog: effects.resourceCatalog,
     markThreadReadIfNeeded$: effects.markThreadReadIfNeeded$,
-    imageNavigation: createThreadImageNavigationSignals(
-      threadId,
-      projections.allChatGroups$,
-      renderWindow.groupForEvent$,
-    ),
+    imageGroupId$: command(({ set }, eventId: string) => {
+      // Queued inputs may predate the previous run's terminal event.
+      return set(renderWindow.groupForEvent$, eventId)?.beginEventId;
+    }),
     ...lifecycle,
     agentActivity,
     initialEventsReady$: initialEventsReadyView$,
@@ -1996,6 +1964,11 @@ function createEnsureThreadDraftCommand() {
           get(get(owner.persistence$).hasUnsavedChanges$)
         ) {
           continue;
+        }
+        for (const attachment of get(owner.draft.attachments$)) {
+          if (attachment.cancel$) {
+            set(attachment.cancel$);
+          }
         }
         next.delete(id);
       }
@@ -2538,7 +2511,7 @@ function createThreadSubmitMessageSignal({
       signal.throwIfAborted();
       const result = await set(
         prepareUserMessageFromDraft$,
-        draft,
+        submission.snapshot,
         submission.prompt,
         signal,
       );
@@ -2562,9 +2535,12 @@ function createThreadSubmitMessageSignal({
       if (!userMessage) {
         throw new Error("Failed to serialize user message");
       }
-      const suggestionDirection = get(draft.suggestionDirection$);
-      set(cancelDraftSync$);
-      set(draft.clear$);
+      const suggestionDirection = submission.snapshot.direction;
+      const clear = set(draft.matchesSnapshot$, submission.snapshot);
+      if (clear) {
+        set(cancelDraftSync$);
+        set(draft.clear$);
+      }
       const runOptions = runOptionsFromModelProviderSelection(
         modelSelection.selection,
       );
@@ -2592,7 +2568,10 @@ function createThreadSubmitMessageSignal({
         },
         signal,
       );
-      await Promise.all([sent, set(flushDraftClear$, sent, signal)]);
+      await Promise.all([
+        sent,
+        clear ? set(flushDraftClear$, sent, signal) : undefined,
+      ]);
       signal.throwIfAborted();
       if (action === "send") {
         L.debug("sendMessage$ POST accepted", { threadId });
@@ -2702,7 +2681,7 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
     assistantErrorRecoveryEventId$: events.assistantErrorRecoveryEventId$,
     retryAssistantError$: events.retryAssistantError$,
     resetCodexSubscriptionAndRetry$: events.resetCodexSubscriptionAndRetry$,
-    imageNavigation: events.imageNavigation,
+    imageGroupId$: events.imageGroupId$,
     cardInputReceipts$: events.cardInputReceipts$,
     cardArtifactDetails: events.cardArtifactDetails,
     hasEvents$: events.hasEvents$,

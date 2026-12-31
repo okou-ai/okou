@@ -474,7 +474,6 @@ function managedBrowser(initial: "active" | "suspended" = "active") {
   const tid = live.threadId;
   createChatRunFixtures(context).installRunChat({
     threadId: tid,
-    cloudBrowserEnabled: true,
     chatEvents: [
       assistantEvent({
         id: "research-browser",

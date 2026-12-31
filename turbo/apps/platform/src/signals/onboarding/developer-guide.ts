@@ -14,9 +14,11 @@ import { computers$ } from "../computer-signals.ts";
 import {
   catalogComputers$,
   catalogRows,
-  retryCatalog$,
+  refreshLocalAgents$,
+  verifyCatalog$,
 } from "../agent-catalog.ts";
-import { createAgentPanel } from "../remote-agent.ts";
+import { agentLauncher } from "../agent-launcher.ts";
+import { panelParams } from "../chat-page/panel-location.ts";
 import { isFreeBillingPlan$ } from "../okou-page/billing.ts";
 import { linkableSubscriptions$ } from "../okou-page/subscription-linking.ts";
 import { openAntigravitySignIn$ } from "../okou-page/settings/antigravity-device-auth.ts";
@@ -90,20 +92,16 @@ export const developerComputers$ = computed(async (get) => {
     if (device.sharedWithMe) {
       return [];
     }
-    const connections = device.connections.filter((c) => {
-      return c.kind !== "android";
+    const connection = device.connections.find((c) => {
+      return c.id === device.id && c.kind !== "android";
     });
-    const connection =
-      connections.find((c) => {
-        return c.supportsAgent && c.supportsTerminal;
-      }) ?? connections[0];
     return connection
       ? [{ id: device.id, name: device.displayName, connection }]
       : [];
   });
   return Promise.all(
     owned.map(async (computer) => {
-      const signals = computers.get(computer.connection.id);
+      const signals = computers.get(computer.id);
       const host = signals ? await get(signals.host$) : null;
       return {
         ...computer,
@@ -135,7 +133,6 @@ const start$ = state<"cloud" | "goals">("goals");
 interface DeveloperTarget {
   readonly computer: { readonly id: string; readonly name: string } | null;
   readonly session: {
-    readonly id: string;
     readonly name: string;
     readonly folder: string;
     readonly agent: AgentSession["agent"];
@@ -409,20 +406,11 @@ export const selectedDeveloperComputer$ = computed(async (get) => {
   );
 });
 
-const developerHost$ = computed(async (get) => {
-  const { computer } = get(target$);
-  const row = (await get(developerComputers$)).find((item) => {
-    return item.id === computer?.id;
-  });
-  return row?.connection.id;
-});
-
 /** Live sessions on the chosen computer, from the App's own agent catalog. */
-export const developerSessions$ = computed(async (get) => {
-  const hosts = get(catalogComputers$);
-  const id = await get(developerHost$);
-  const host = hosts.find((item) => {
-    return item.id === id;
+export const developerSessions$ = computed((get) => {
+  const { computer } = get(target$);
+  const host = get(catalogComputers$).find((item) => {
+    return item.id === computer?.id;
   });
   if (!host) {
     return { status: "subscribing" as const, rows: [] };
@@ -434,23 +422,19 @@ export const developerSessions$ = computed(async (get) => {
 
 export const retryDeveloperSessions$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const { status } = await get(developerSessions$);
-    signal.throwIfAborted();
-    const id = await get(developerHost$);
-    signal.throwIfAborted();
-    if (id) {
-      await set(retryCatalog$, id, status === "verify", signal);
+    const { computer } = get(target$);
+    if (computer && get(developerSessions$).status === "verify") {
+      await set(verifyCatalog$, computer.id, signal);
+    } else {
+      set(refreshLocalAgents$);
     }
   },
 );
 
-// Ask for a folder instead of assuming the home folder.
-export const sessionSetup = createAgentPanel(
-  "setup",
-  computed(() => {
-    return "";
-  }),
-);
+const startedSession$ = state<string | null>(null);
+const startedInGuide$ = command(({ set }, name: string) => {
+  set(startedSession$, name);
+});
 
 const typedName$ = state("");
 export const typedSessionName$ = computed((get) => {
@@ -462,35 +446,31 @@ export const typeSessionName$ = command(({ set }, name: string) => {
 /** The folder names the session unless the member types another name. */
 export const newSessionName$ = computed((get) => {
   const typed = get(typedName$).trim();
-  const taken = get(sessionSetup.view$).sessions.some((session) => {
+  const taken = get(agentLauncher.view$).sessions.some((session) => {
     return session.name === typed;
   });
   const valid =
-    /^(?!t\d+$)[a-z][\w-]{0,31}$/u.test(typed) && !/[A-Z]/u.test(typed);
+    /^(?!t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$)[a-z][a-z0-9_-]{0,31}$/u.test(typed);
   return {
-    name: typed || get(sessionSetup.defaultName$),
+    name: typed || get(agentLauncher.defaultName$),
     error: !typed || (valid && !taken) ? null : taken ? "taken" : "format",
   } as const;
 });
 
 /** A session started here is chosen as soon as the computer lists it. */
-export const selectedDeveloperSession$ = computed(async (get) => {
-  const { session } = get(target$);
-  const started = get(sessionSetup.view$).name;
-  const { rows } = await get(developerSessions$);
-  return rows.find((row) => {
-    return started ? row.name === started : row.instanceId === session?.id;
+export const selectedDeveloperSession$ = computed((get) => {
+  const name = get(startedSession$) ?? get(target$).session?.name;
+  return get(developerSessions$).rows.find((row) => {
+    return row.name === name;
   });
 });
 
 export const selectDeveloperSession$ = command(
   ({ get, set }, row: AgentSession) => {
-    set(sessionSetup.clearSelection$);
-    set(sessionSetup.close$);
+    set(startedSession$, null);
     set(target$, {
       ...get(target$),
       session: {
-        id: row.instanceId,
         name: row.name,
         folder: row.folderLabel,
         agent: row.agent,
@@ -508,27 +488,20 @@ export const continueWithDeveloperSession$ = command(
   },
 );
 
-const creatingSession$ = state(false);
-export const creatingDeveloperSession$ = computed((get) => {
-  return get(creatingSession$) && get(sessionSetup.view$).phase !== "ready";
-});
 export const createDeveloperSession$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const connectionId = await get(developerHost$);
-    signal.throwIfAborted();
-    if (connectionId) {
-      set(sessionSetup.clearSelection$);
+  ({ get, set }, signal: AbortSignal) => {
+    const { computer } = get(target$);
+    if (computer) {
       set(typedName$, "");
-      set(creatingSession$, true);
-      set(sessionSetup.reconnect$, connectionId, signal);
+      set(agentLauncher.show$, "new");
+      set(
+        agentLauncher.pick$,
+        { ...computer, opened$: startedInGuide$ },
+        signal,
+      );
     }
   },
 );
-export const closeDeveloperSessionSetup$ = command(({ set }) => {
-  set(creatingSession$, false);
-  set(sessionSetup.close$);
-  set(sessionSetup.clearSelection$);
-});
 
 export const chooseDeveloperApp$ = command(
   ({ set }, app: DeveloperApp | null) => {
@@ -556,22 +529,18 @@ export const markPromptCopied$ = command(({ set }) => {
 });
 
 /** The panel Home opens beside the new chat, or none for an app task. */
-export const developerPanel$ = computed(async (get) => {
+export const developerPanel$ = computed((get) => {
   const { goal } = get(developerGuide$);
-  const { session } = get(target$);
-  const connectionId = await get(developerHost$);
-  if (goal === "apps" || !connectionId) {
+  const { computer, session } = get(target$);
+  if (goal === "apps" || !computer) {
     return null;
   }
-  const params = new URLSearchParams({
-    pnl_type: "node",
-    pnl_connectionId: connectionId,
-  });
-  if (goal === "phone" && session) {
-    params.set("pnl_tool", "agent");
-    params.set("pnl_agentRef", session.id);
-  }
-  return params;
+  const device = { type: "node", deviceId: computer.id } as const;
+  return panelParams(
+    goal === "phone" && session
+      ? { ...device, tool: "agent", agentSession: session.name }
+      : device,
+  );
 });
 
 export const enterDeveloperGuide$ = command(
@@ -584,7 +553,12 @@ export const enterDeveloperGuide$ = command(
     set(task$, null);
     set(copied$, false);
     set(addDeveloperComputer$, null);
-    set(closeDeveloperSessionSetup$);
+    set(startedSession$, null);
+    // Home shows the same dialog, so it must not stay open after this page.
+    set(agentLauncher.show$, null);
+    signal.addEventListener("abort", () => {
+      set(agentLauncher.show$, null);
+    });
     const { stage } = get(developerGuide$);
     if (stage === "device" || stage === "sessions") {
       set(subscribeRemoteDeviceStatus$, signal);

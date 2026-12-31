@@ -158,8 +158,6 @@ export async function openBrowserChat(
     many?: boolean;
     direct?: boolean;
     workspaceMode?: boolean;
-    beforeStart?: () => void;
-    initialGrant?: boolean;
     onConnecting?: (url: string, socket: { open(): void }) => void;
     working?: boolean;
     completed?: boolean;
@@ -189,14 +187,12 @@ export async function openBrowserChat(
     }
     mockChatLifecycle(context, {
       threadId: RUN_THREAD_ID,
-      cloudBrowserEnabled: options.initialGrant ?? true,
       activeRunIds: options.working ? [runId] : [],
       chatEvents: events,
     });
   } else {
     createChatCapabilityHelpers(context).installCapabilityChat({
       events: completedConversation(reply),
-      cloudBrowserEnabled: options.initialGrant ?? true,
     });
   }
   if (options.mobile) {
@@ -206,7 +202,6 @@ export async function openBrowserChat(
     );
   }
   const browser = mockBrowserViewer(context, initial, holdResume, options);
-  options.beforeStart?.();
   await setupPage({
     context,
     path: options.direct

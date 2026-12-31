@@ -16,12 +16,9 @@ export interface OrgPlanCapabilities {
   readonly autoRechargeAllowed: boolean;
   readonly restrictedBuiltInModels: boolean;
   readonly workflowWebhookAutomationAllowed: boolean;
-  readonly audioLifetimeLimit: number | null;
-  readonly audioDailyRateLimit: number;
-  readonly audioDailyDurationSeconds: number;
 }
 
-export function orgPlanCapabilitySelection() {
+function orgPlanCapabilitySelection() {
   return {
     planKey: orgPlanEntitlements.planKey,
     status: orgPlanEntitlements.status,
@@ -33,9 +30,6 @@ export function orgPlanCapabilitySelection() {
     restrictedBuiltInModels: orgPlanEntitlements.restrictedBuiltInModels,
     workflowWebhookAutomationAllowed:
       orgPlanEntitlements.workflowWebhookTriggerAllowed,
-    audioLifetimeLimit: orgPlanEntitlements.audioLifetimeLimit,
-    audioDailyRateLimit: orgPlanEntitlements.audioDailyRateLimit,
-    audioDailyDurationSeconds: orgPlanEntitlements.audioDailyDurationSeconds,
   } as const;
 }
 

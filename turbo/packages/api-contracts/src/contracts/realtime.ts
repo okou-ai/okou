@@ -19,7 +19,6 @@ export {
   connectorChangedPayloadSchema,
   userPreferenceChangedPayloadSchema,
   type UserPreferenceKind,
-  userPreferenceKinds,
   foregroundChannelName,
   mailDraftChangedEvent,
 } from "../validators/realtime";
@@ -47,10 +46,10 @@ export function computerUseHostChannelScope(
 export function computerUseHostChannelName(
   userId: string,
   orgId: string,
-  connectionId: string,
+  deviceId: string,
   endpointId: string,
 ): string {
-  return `${computerUseHostChannelScope(userId, orgId)}:${connectionId}:${endpointId}`;
+  return `${computerUseHostChannelScope(userId, orgId)}:${deviceId}:${endpointId}`;
 }
 
 export type ConnectorChangedPayload = zInfer<
@@ -142,6 +141,3 @@ export const platformRealtimeTokenContract = c.router({
     summary: "Get Ably token for platform push notifications",
   },
 });
-
-export type PlatformRealtimeTokenContract =
-  typeof platformRealtimeTokenContract;

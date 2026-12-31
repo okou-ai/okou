@@ -21,7 +21,7 @@ credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
 
 The standalone node credential is bound to one connection. The server uses
-the connection ID for presence and relay credentials. The node cannot use
+the device ID for presence and relay credentials. The node cannot use
 that credential to retrieve Clerk user or organization IDs, list assigned
 workspace paths, or sync skills. A user session handles workspace sync.
 
@@ -38,15 +38,15 @@ no shell there, the user can run the commands locally.
    and code from `okou-node login`. They must approve with the same account
    and organization. Stop on denial, expiry or failure. The host credential
    stays on the computer.
-3. Pass only the `Connection ID` from the status output to `remote_enroll` as
-   `{"connectionId":"<uuid>"}`. After verifying ownership, the tool returns
+3. Pass only the `Device ID` from the status output to `remote_enroll` as
+   `{"deviceId":"<uuid>"}`. After verifying ownership, the tool returns
    `install` for a newly enrolled host. Run it once on the same computer.
 4. Check local status for a connected background service and repeat the
-   call with the same `connectionId` to verify `online`. A container may be online
+   call with the same `deviceId` to verify `online`. A container may be online
    only while the foreground process runs. For an offline existing host,
    check `okou-node doctor` before making changes.
 
-Match `connectionId` to `connections[].id` in `remote_list` to find the device.
+Match `deviceId` to `devices[].deviceId` in `remote_list` to find the device.
 Enrollment grants no Control or Network access. Follow the connection
 flow below to request those permissions.
 
@@ -428,9 +428,9 @@ data. It needs the Git objects for `fd376ec3b2`, `9d30f9b248` and `4a1a54badb`.
 export OKOU_NODE_BIN="$PWD/crates/target/release/okou-node"
 bench=crates/okou-node/scripts/benchmark-tree.py
 for sample in full small; do
-  python3 "$bench" --connection-id "$CONNECTION_ID" --sample "$sample" --repeats 3
+  python3 "$bench" --device-id "$DEVICE_ID" --sample "$sample" --repeats 3
 done
-python3 "$bench" --connection-id "$CONNECTION_ID" --sample archive --directions download --runs 4
+python3 "$bench" --device-id "$DEVICE_ID" --sample archive --directions download --runs 4
 ```
 
 Run once over direct UDP, then repeat on a relay-only test connection shaped
@@ -460,25 +460,22 @@ received minus literal data. Both exclude transport framing.
 
 ## Local agent tools
 
-Desktop and standalone releases build a pinned commit of
-[kantutani](https://github.com/okou-ai/kantutani) and verify the Herdr
-Core archive for each target with [the preparation script](scripts/prepare-agent-tools.py).
-Both workflows run it from the repository root so Cargo uses the same Rust
-toolchain that installed the target. Both sources are public. A failed fetch,
-build or checksum check stops packaging.
+Desktop and standalone releases use [the preparation script](scripts/prepare-agent-tools.py)
+to verify the Herdr Core archive for each target. For a local build set
+`OKOU_AGENT_TOOLS` to an absolute directory containing `herdr-core`, `LICENSE`
+and `THIRD-PARTY-NOTICES`. Both macOS apps sign the helper inside the app.
+Linux embeds these files in the standalone binary and installs them under the
+service user's `~/.local/share/okou/agent-tools`. Sandbox builds only need the
+guest tunnel client.
 
-For a local build set `OKOU_AGENT_TOOLS` to an absolute directory containing
-`kantutani`, `herdr-core`, `LICENSE`, `THIRD-PARTY-NOTICES`, and
-`kantutani-LICENSE`. Both macOS apps sign the helpers inside the app.
-Linux embeds the files in okou-node and installs them under the service
-user's `~/.local/share/okou/agent-tools`. Install and authenticate the
-desired coding CLI separately. The Agent tab passes `--interactive` to
-`kantutani start` and `kantutani resume`. This keeps the CLI's own hooks and
-approval prompts in place without adding any hooks. Reconnecting attaches
-to the running terminal. After a session ends, Resume opens the saved
-conversation by ID when available. Without a saved ID, choose a conversation
-in the native history picker (`codex resume` for Codex or `/resume` for
-Antigravity) from the session's working directory.
+Install and authenticate your coding CLI separately. The Agent tab launches
+its interactive TUI through Herdr Core JSON-RPC. Reconnecting attaches to the
+running terminal. A Core document keeps names, working directories, agent
+types and optional conversation IDs after terminal history expires. On the
+first start or resume after upgrading, the Node imports earlier interactive
+sessions belonging to the same Core. Resume opens a saved conversation by ID
+when available. Otherwise choose a conversation in the native history picker
+(`codex resume` for Codex or `/resume` for Antigravity).
 
 ## Updates
 
@@ -512,7 +509,7 @@ okou-node status --verbose # compare CLI and running versions
 ```
 
 Owners can also request an update from the Computers list or with
-`okou remote update <connection-id>` for an online managed service.
+`okou remote update <device-id>` for an online managed service.
 The node verifies the GitHub Actions release workflow's Sigstore provenance
 and platform checksum, then runs the candidate with `probe-update` and checks
 its version before replacing the executable.

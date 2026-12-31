@@ -44,10 +44,12 @@ function usesRegisteredSwitchesOnly(clientType: string | undefined) {
   );
 }
 
-// App 1.5.0, Android 0.235.0 and installed iOS builds gate the directory on
-// membership at startup and effective values after Lab changes. Keep both
-// responses pinned until the respective floors exclude those readers.
-function readsArtifactSwitch(clientType: string | undefined) {
+// App 1.5.0, Android 0.235.0 and installed iOS clients gate artifacts on
+// startup membership and Lab refresh. App 1.13.0, Android 0.242.0 and iOS
+// 0.155.0 still do this for computers. Connector readers also include App
+// 1.15.0 and the corresponding Android and iOS builds. Retire each key
+// from both responses once enforced floors exclude its last gated readers.
+function readsDirectorySwitches(clientType: string | undefined) {
   return (
     clientType === CLIENT_TYPE_APP ||
     clientType === CLIENT_TYPE_ANDROID ||
@@ -68,7 +70,13 @@ function featureSwitchResponseBody(params: {
       userId,
       overrides: switches,
     }),
-    ...(readsArtifactSwitch(clientType) ? { artifactLocalSync: true } : {}),
+    ...(readsDirectorySwitches(clientType)
+      ? {
+          artifactLocalSync: true,
+          remoteDeviceLocalSync: true,
+          connectorLocalSync: true,
+        }
+      : {}),
   };
   if (usesRegisteredSwitchesOnly(clientType)) {
     return { switches, effectiveSwitches };
@@ -95,7 +103,6 @@ function featureSwitchResponseBody(params: {
             // Lab refresh on iOS replaces the startup list. Remove together
             // with the matching enabled keys after the iOS floors advance.
             composerImageCategories: true,
-            composerVoiceOnly: true,
             presentationColorThemes: true,
           }
         : {}),
@@ -139,8 +146,12 @@ const enabledFeatureSwitchesResponse$ = command(
       return effective[key];
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
-    if (readsArtifactSwitch(clientType)) {
-      enabled.push("artifactLocalSync");
+    if (readsDirectorySwitches(clientType)) {
+      enabled.push(
+        "artifactLocalSync",
+        "remoteDeviceLocalSync",
+        "connectorLocalSync",
+      );
     }
     if (clientType === CLIENT_TYPE_APP) {
       // Old Web -> new API: open tabs interpret a missing key as disabled.
@@ -158,11 +169,7 @@ const enabledFeatureSwitchesResponse$ = command(
     // Web and iOS read membership at startup. Retire these entries once both
     // enforced floors exclude the last builds with gated composer controls.
     if (clientType === CLIENT_TYPE_APP || clientType === CLIENT_TYPE_IOS) {
-      enabled.push(
-        "composerImageCategories",
-        "composerVoiceOnly",
-        "presentationColorThemes",
-      );
+      enabled.push("composerImageCategories", "presentationColorThemes");
     }
     if (clientType !== CLIENT_TYPE_ANDROID && clientType !== CLIENT_TYPE_CLI) {
       // Surface: old app -> API. Pre-cleanup Web, iOS, and unidentified builds

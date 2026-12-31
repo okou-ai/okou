@@ -43,11 +43,5 @@ export function setMockFeatureSwitches(
         items: buildMockLabItems(typedOverrides),
       });
     }),
-    mockApi(featureSwitchesContract.get, ({ respond }) => {
-      return respond(200, {
-        switches: sanitized,
-        effectiveSwitches: evaluateMockFeatureStates(typedOverrides),
-      });
-    }),
   );
 }

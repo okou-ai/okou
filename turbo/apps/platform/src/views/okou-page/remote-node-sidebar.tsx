@@ -1,3 +1,4 @@
+import { useNodePanel } from "./use-node-panel.ts";
 import { Button, cn, PanelBody, PanelHeader } from "@okouai/ui";
 import type {
   RemoteDeviceConnection,
@@ -5,12 +6,12 @@ import type {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
-import { now } from "../../lib/time.ts";
+import { popOutMacAgent$ } from "../../signals/chat-page/panel-coordinator.ts";
+import { useClosePanel } from "./use-panel-actions.ts";
 import type { NodeTool } from "../../signals/panel-routes.ts";
 import { panelRouteParams$ } from "../../signals/route.ts";
 import {
-  nodePanel,
+  nodePanel$,
   panelDevice$,
   type RemotePanelTarget,
 } from "../../signals/remote-node.ts";
@@ -18,7 +19,6 @@ import { desktopHref } from "../../signals/remote-desktop.ts";
 import {
   thisMac$,
   canOpenViewer,
-  openMacAgent$,
   openMacViewer$,
 } from "../../signals/desktop-computer.ts";
 import { ProjectWorkspace } from "../projects/project-git.tsx";
@@ -27,63 +27,55 @@ import {
   DashboardSkeleton,
   SessionSurface,
   SystemUsage,
-  previewHeight,
 } from "./device-dashboard.tsx";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { AgentList, AgentPanel } from "./remote-agent.tsx";
 import { RemoteDesktop, RemotePanelActions } from "./remote-desktop.tsx";
-import { useDeviceHost } from "./remote-device-directory.tsx";
-import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import { RemoteTerminal } from "./remote-terminal.tsx";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 
-function usePopout(tab: NodeTool, connectionId: string, onClose: () => void) {
+function usePopout(tab: NodeTool, deviceId: string) {
+  const nodePanel = useNodePanel();
   // The destination must follow the selection, even before the host attaches.
   const params = useGet(panelRouteParams$);
   const session = useGet(nodePanel.terminal.sessionId$);
   const mac = useGet(thisMac$);
   const open = useSet(openMacViewer$);
-  const openAgent = useSet(openMacAgent$);
+  const openAgent = useClosePanel(popOutMacAgent$);
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
     if (
-      !canOpenViewer(mac, tab, connectionId) ||
+      !canOpenViewer(mac, tab, deviceId) ||
       (tab === "terminal" && session && !mac?.supportsTerminalSession)
     ) {
       return undefined;
     }
     return () => {
-      open(tab, connectionId, tab === "terminal" ? session : undefined);
+      open(tab, deviceId, tab === "terminal" ? session : undefined);
     };
   }
   if (tab === "agent") {
-    const instance = params.get("pnl_agentRef");
     const name = params.get("pnl_agentSession");
-    if (instance === null && name && mac?.supportsAgentViewer) {
+    if (name && mac?.supportsAgentViewer) {
       if (!mac.computersAvailable) {
         return undefined;
       }
-      return () => {
-        openAgent(connectionId, name);
-        onClose();
-      };
+      return openAgent;
     }
     const destination = new URLSearchParams({
       scope: "remote-control",
-      localAgent: connectionId,
+      localAgent: deviceId,
     });
-    if (instance !== null) {
-      destination.set("agentRef", instance);
-    } else if (name) {
+    if (name) {
       destination.set("session", name);
     }
     return "/connectors?" + destination.toString();
   }
   return tab === "desktop"
-    ? desktopHref(connectionId)
+    ? desktopHref(deviceId)
     : tab === "terminal"
       ? "/connectors?scope=remote-control&terminal=" +
-        encodeURIComponent(connectionId) +
+        encodeURIComponent(deviceId) +
         (session ? "&session=" + encodeURIComponent(session) : "")
       : undefined;
 }
@@ -95,6 +87,7 @@ interface NodeProps {
 }
 
 function EmptyTerminal() {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const shell = useGet(nodePanel.terminal.terminalView$);
   const create = useSet(nodePanel.newTerminal$);
@@ -125,56 +118,63 @@ function SessionViews({
   terminal,
   desktop,
 }: SessionProps) {
+  const nodePanel = useNodePanel();
   const disconnect = useSet(nodePanel.disconnect$);
-  const terminalOpen = useGet(nodePanel.terminalOpen$);
-  const desktopOpen = useGet(nodePanel.desktopOpen$);
+  const terminalOpen = useGet(nodePanel.terminal.opened$);
+  const desktopOpen = useGet(nodePanel.desktop.opened$);
   const home = tool === "dashboard";
   const phase = useGet(nodePanel.desktop.phase$);
   const shell = useGet(nodePanel.terminal.terminalView$);
-  const previewTerminal = !!shell.id && terminal;
   const previewDesktop =
-    desktopOpen && desktop && (phase === "watching" || phase === "controlling");
+    desktopOpen && (phase === "watching" || phase === "controlling");
   return (
     <div
       hidden={
-        home
-          ? !previewTerminal && !previewDesktop
-          : tool !== "terminal" && tool !== "desktop"
+        home ? !terminal && !desktop : tool !== "terminal" && tool !== "desktop"
       }
       className={cn(
-        "flex min-h-0",
-        home ? cn("shrink-0 gap-3 [&>div]:flex-1", previewHeight) : "flex-1",
+        "min-h-0",
+        home
+          ? cn("grid shrink-0 gap-3", terminal && desktop && "@lg:grid-cols-2")
+          : "flex flex-1",
       )}
     >
-      {terminal && terminalOpen && (
+      {terminal && (
         <SessionSurface
           kind="terminal"
-          visible={home ? !!previewTerminal : tool === "terminal"}
+          visible={home || tool === "terminal"}
           preview={home}
+          live={!!shell.id}
         >
           {tool === "terminal" && <EmptyTerminal />}
-          <RemoteTerminal
-            embedded
-            signals={nodePanel.terminal}
-            connectionId={id}
-            onClose={onClose}
-          />
+          {terminalOpen && (
+            <RemoteTerminal
+              embedded
+              preview={home}
+              signals={nodePanel.terminal}
+              deviceId={id}
+              onClose={onClose}
+            />
+          )}
         </SessionSurface>
       )}
-      {desktop && desktopOpen && (
+      {desktop && (
         <SessionSurface
           kind="desktop"
-          visible={home ? !!previewDesktop : tool === "desktop"}
+          visible={home || tool === "desktop"}
           preview={home}
+          live={previewDesktop}
         >
-          <RemoteDesktop
-            embedded
-            preview={home}
-            signals={nodePanel.desktop}
-            connectionId={id}
-            name={device.displayName}
-            onClose={disconnect}
-          />
+          {desktopOpen && (
+            <RemoteDesktop
+              embedded
+              preview={home}
+              signals={nodePanel.desktop}
+              deviceId={id}
+              name={device.displayName}
+              onClose={disconnect}
+            />
+          )}
         </SessionSurface>
       )}
     </div>
@@ -185,9 +185,10 @@ function useConfirmViewer(
   terminal?: boolean,
   desktop?: boolean,
 ) {
+  const nodePanel = useNodePanel();
   const mac = useGet(thisMac$);
-  const terminalOpen = useGet(nodePanel.terminalOpen$);
-  const desktopOpen = useGet(nodePanel.desktopOpen$);
+  const terminalOpen = useGet(nodePanel.terminal.opened$);
+  const desktopOpen = useGet(nodePanel.desktop.opened$);
   if (
     requested === "terminal" &&
     mac !== undefined &&
@@ -202,14 +203,9 @@ function useConfirmViewer(
 }
 
 function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
+  const nodePanel = useNodePanel();
   const id = connection.id;
-  const mac = useGet(thisMac$);
-  const { terminal, desktop } = getNodeCapabilities(
-    device,
-    connection,
-    now(),
-    mac,
-  );
+  const { terminal, desktop } = useGet(nodePanel.allowed$);
   const agent = !!connection.supportsAgent && !!connection.supportsTerminal;
   const supported = {
     terminal,
@@ -219,16 +215,14 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
     project: true,
   };
   const tool = supported[requested] ? requested : "dashboard";
-  const popout = usePopout(tool, id, onClose);
+  const popout = usePopout(tool, id);
   const select = useSet(nodePanel.select$);
-  const mount = useSet(nodePanel.mount$);
-  const shown = useSet(nodePanel.dashboardShown$);
 
   const loading = useGet(nodePanel.loading$);
   const home = tool === "dashboard";
   const confirm = useConfirmViewer(requested, terminal, desktop);
   return (
-    <div ref={mount} className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {home && loading && !confirm ? (
         <DashboardSkeleton />
       ) : (
@@ -241,12 +235,15 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
             desktop={desktop}
             agent={agent}
             popout={popout}
+            onDashboard={() => {
+              return select("dashboard");
+            }}
             onClose={onClose}
           />
           {confirm ? (
             <MacViewerPrompt
               action={confirm}
-              connectionId={id}
+              deviceId={id}
               onConfirm={() => {
                 return select(requested);
               }}
@@ -256,11 +253,11 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
             <PanelBody
               contentClassName={cn(
                 "flex flex-col",
-                home ? "gap-5 px-4 pb-5 @lg:px-6" : "h-full overflow-hidden",
+                home ? "gap-5 px-4 pb-5" : "h-full overflow-hidden",
               )}
             >
               {home && (
-                <div ref={shown} className="shrink-0">
+                <div className="shrink-0">
                   <SystemUsage
                     name={device.displayName}
                     supported={!!device.supportsResources}
@@ -277,7 +274,7 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
               />
               {home && agent && <AgentList />}
               {tool === "agent" && (
-                <AgentPanel panel={nodePanel.agent} connectionId={id} />
+                <AgentPanel panel={nodePanel.agent} deviceId={id} />
               )}
               {tool === "project" && <ProjectWorkspace />}
             </PanelBody>
@@ -297,11 +294,10 @@ export function RemoteNodeSidebar({
 }) {
   const { t } = useTranslation();
   const result = useLastLoadable(panelDevice$);
+  const panel = useGet(nodePanel$);
   const data = result.state === "hasData" ? result.data : undefined;
   const device = data?.device;
   const connection = data?.connection;
-  const host = useDeviceHost(connection);
-  const choose = useSet(nodePanel.switchDevice$);
   const title =
     device?.displayName ??
     t(($) => {
@@ -309,7 +305,7 @@ export function RemoteNodeSidebar({
     });
   return (
     <RemoteViewport sidebar label={title}>
-      {result.state === "loading" ? (
+      {result.state === "loading" || (connection && !data.offline && !panel) ? (
         <DashboardSkeleton />
       ) : !device ? (
         <>
@@ -323,18 +319,9 @@ export function RemoteNodeSidebar({
             })}
           </p>
         </>
-      ) : connection && host?.status !== "offline" ? (
+      ) : connection && !data.offline ? (
         <ConnectedNode
-          key={JSON.stringify([
-            connection.id,
-            device.ownerAccess,
-            deviceAccessAllowed(device, now(), "exec"),
-            deviceAccessAllowed(device, now(), "desktop"),
-            connection.supportsTerminal,
-            connection.supportsAgent,
-            connection.supportsRemoteDesktop,
-            device.supportsResources,
-          ])}
+          key={connection.id}
           device={device}
           connection={connection}
           requested={target.type}
@@ -355,26 +342,12 @@ export function RemoteNodeSidebar({
                     return $.remoteDevices.offline;
                   })}
                 </p>
-                <p>
+                <p className="text-balance">
                   {t(($) => {
                     return $.computers.reconnect;
                   })}
                 </p>
               </>
-            ) : device.connections.length ? (
-              device.connections.map((c) => {
-                return (
-                  <Button
-                    variant="outline"
-                    key={c.id}
-                    onClick={() => {
-                      return choose(device.id, c.id);
-                    }}
-                  >
-                    {c.displayName}
-                  </Button>
-                );
-              })
             ) : (
               <>
                 <p>

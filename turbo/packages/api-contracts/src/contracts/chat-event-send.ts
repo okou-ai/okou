@@ -1,3 +1,4 @@
+import { deviceRequest } from "../validators/device-id";
 import {
   boolean,
   discriminatedUnion,
@@ -19,7 +20,7 @@ import { apiErrorSchema } from "./errors";
 import {
   chatThreadEventIdSchema,
   chatThreadWorkspacePathSchema,
-  userMessageDocumentSchema,
+  messageSendDocumentSchema,
 } from "../validators/chat-threads";
 import { projectSchema } from "../validators/projects";
 
@@ -50,7 +51,7 @@ export const chatNormalSendBodyShape = {
    */
   model: selectedModelRequestSchema.nullable().optional(),
   runOptions: chatRunOptionsRequestSchema.optional(),
-  userMessage: userMessageDocumentSchema,
+  userMessage: messageSendDocumentSchema,
   computerUseHostId: uuid().nullable().optional(),
   cloudBrowserEnabled: boolean().optional(),
   hasTextContent: boolean(),
@@ -86,17 +87,19 @@ const firstInputDestinationSchema = discriminatedUnion("kind", [
     kind: literal("project"),
     projectId: uuid().toLowerCase(),
   }).strict(),
-  object({
-    kind: literal("new_project"),
-    projectId: uuid().toLowerCase(),
-    name: projectSchema.shape.name,
-    connectionId: uuid().toLowerCase().optional(),
-    path: chatThreadWorkspacePathSchema.optional(),
-  })
-    .strict()
-    .refine(({ connectionId, path }) => {
-      return (connectionId === undefined) === (path === undefined);
-    }, "Provide both connectionId and path, or neither"),
+  deviceRequest(
+    object({
+      kind: literal("new_project"),
+      projectId: uuid().toLowerCase(),
+      name: projectSchema.shape.name,
+      deviceId: uuid().toLowerCase().optional(),
+      path: chatThreadWorkspacePathSchema.optional(),
+    })
+      .strict()
+      .refine(({ deviceId, path }) => {
+        return (deviceId === undefined) === (path === undefined);
+      }, "Provide both deviceId and path, or neither"),
+  ),
 ]);
 export type ProjectFirstInputDestination = zInfer<
   typeof firstInputDestinationSchema
@@ -184,5 +187,4 @@ export const chatEventsContract = c.router({
   },
 });
 
-export type ChatEventsContract = typeof chatEventsContract;
 export type ChatEventSendBody = zInfer<typeof chatEventsContract.send.body>;

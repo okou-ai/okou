@@ -64,3 +64,13 @@ export const expandProject$ = command(
 export const collapseProject$ = command(({ get, set }, id: string) => {
   set(setProjectExpansion$, { ...get(expansion$), [id]: false });
 });
+
+export const forgetProjectExpansion$ = command(({ get, set }, id: string) => {
+  const previous = get(expansion$);
+  if (!Object.hasOwn(previous, id)) {
+    return;
+  }
+  const next = { ...previous };
+  delete next[id];
+  set(setProjectExpansion$, next);
+});

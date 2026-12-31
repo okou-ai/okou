@@ -206,7 +206,7 @@ test("Filtering an existing chat mention resets the active thread through IME an
 test("Same-named chats show their projects and insert only the chosen chat", async () => {
   const quic = {
     ...project("QUIC"),
-    connectionId: crypto.randomUUID(),
+    deviceId: crypto.randomUUID(),
     path: "/work/quic",
   };
   const coffee = project("☕ Coffee");

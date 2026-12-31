@@ -1,4 +1,4 @@
-import { boolean, literal, object, uuid, type infer as zInfer } from "zod";
+import { boolean, literal, object, uuid } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { integrationHeartbeatTypeSchema } from "./runners";
@@ -32,12 +32,3 @@ export const integrationsHeartbeatContract = c.router({
     summary: "Refresh typing indicator for an active external-channel run",
   },
 });
-
-export type IntegrationsHeartbeatContract =
-  typeof integrationsHeartbeatContract;
-export type IntegrationHeartbeatBody = zInfer<
-  typeof integrationHeartbeatBodySchema
->;
-export type IntegrationHeartbeatResponse = zInfer<
-  typeof integrationHeartbeatResponseSchema
->;

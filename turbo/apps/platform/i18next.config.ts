@@ -107,16 +107,12 @@ export default defineConfig({
       "onboarding.developer.answers.*",
       // Source-first onboarding indexes these by industry, source family, or
       // connector slug at runtime.
-      "onboarding.sourcesFirst.capabilities.items.*",
       "onboarding.sourcesFirst.industries.*",
       "onboarding.sourcesFirst.startingPrompt.*",
       "onboarding.sourcesFirst.outcomes.*",
       "onboarding.sourcesFirst.outputFormats.*",
       // Paid tool rows select copy by the shared tool catalog at runtime.
       "settings.paidTools.tools.*",
-      // Billing surveys label each contract-defined answer at runtime.
-      "billing.survey.creditsExhausted.answers.*",
-      "billing.survey.checkoutAbandoned.answers.*",
     ],
     primaryLanguage: "en-US",
     useTranslationNames: ["useTranslation"],

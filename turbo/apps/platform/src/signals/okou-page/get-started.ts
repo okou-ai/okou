@@ -14,13 +14,16 @@ import { accept } from "../../lib/accept.ts";
 import { resetSignal } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import { agentPhoneConnectDialogOpen$ } from "./agentphone.ts";
+import {
+  agentPhoneConnectDialogOpen$,
+  openAgentPhoneConnection$,
+} from "./agentphone.ts";
 import { ROUTES } from "../route-paths.ts";
 import { detachedNavigateTo$ } from "../route.ts";
 import { openSettingsDialogAt$ } from "./settings/settings-dialog.ts";
 import { reloadSlackOrg$ } from "./slack.ts";
 
-export type GetStartedQuestStatus = "todo" | "inReview" | "done";
+type GetStartedQuestStatus = "todo" | "inReview" | "done";
 export interface GetStartedQuest {
   readonly key: GetStartedQuestKey;
   readonly offersSlackAlternative?: boolean;
@@ -293,6 +296,16 @@ export const startQuestWorkflow$ = command(({ set }, prompt: string) => {
     searchParams: new URLSearchParams({ prompt }),
   });
 });
+
+export const connectPhoneFromQuest$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (get(questIntroKey$) === "imessage") {
+      set(closeQuestIntro$);
+    }
+    return set(openAgentPhoneConnection$, signal);
+  },
+);
 
 export const inviteFromQuest$ = command(
   async ({ set }, signal: AbortSignal) => {

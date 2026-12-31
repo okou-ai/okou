@@ -54,7 +54,10 @@ export function desktop(
   };
 }
 
-export function macComputer(initial: Partial<DesktopComputer> = {}) {
+export function macComputer(
+  initial: Partial<DesktopComputer> = {},
+  firstSnapshot: "immediate" | "manual" = "immediate",
+) {
   const mac: DesktopComputer = {
     name: "Local Mac",
     version: "1.2.3",
@@ -82,7 +85,9 @@ export function macComputer(initial: Partial<DesktopComputer> = {}) {
     subscribe: (change, _thread, settings) => {
       menus.add(settings);
       listeners.add(change);
-      change(mac);
+      if (firstSnapshot === "immediate") {
+        change(mac);
+      }
       if (pendingSettings) {
         pendingSettings = false;
         settings();

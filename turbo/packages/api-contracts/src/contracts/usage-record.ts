@@ -118,6 +118,5 @@ export const usageRecordContract = c.router({
   },
 });
 
-export type UsageRecordContract = typeof usageRecordContract;
 export type UsageRecordResponse = zInfer<typeof usageRecordResponseSchema>;
 export type UsageRecordRow = zInfer<typeof usageRecordRowSchema>;

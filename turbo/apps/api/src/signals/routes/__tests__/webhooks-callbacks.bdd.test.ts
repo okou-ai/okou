@@ -20,7 +20,6 @@ import {
   type ExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
-import { voiceIoQuotaContract } from "@okouai/api-contracts/contracts/voice-io-quota";
 import {
   webhookCompleteContract,
   webhookEventsContract,
@@ -55,7 +54,6 @@ import { runnersRoutes } from "../runners";
 import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { sharedThreadRoutes } from "../shared-threads";
-import { voiceIoQuotaRoutes } from "../voice-io-quota";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
@@ -122,7 +120,6 @@ function subscriptionInvoiceObject(args: {
   readonly priceId: string | null;
   readonly periodStart: number;
   readonly periodEnd: number;
-  readonly subscriptionMetadata?: Readonly<Record<string, string>>;
 }): Readonly<Record<string, unknown>> {
   return {
     id: args.id ?? stripeId("in"),
@@ -132,7 +129,7 @@ function subscriptionInvoiceObject(args: {
     parent: {
       subscription_details: {
         subscription: args.subscriptionId,
-        metadata: args.subscriptionMetadata ?? {},
+        metadata: {},
       },
     },
     lines: {
@@ -162,7 +159,6 @@ function stripeSubscriptionObject(args: {
   readonly periodEnd: number;
   readonly trialEnd?: number | null;
   readonly cancelAtPeriodEnd?: boolean;
-  readonly cancelAt?: number | null;
   readonly scheduleId?: string | null;
   readonly quantity?: number;
   readonly metadata?: Readonly<Record<string, string>>;
@@ -178,7 +174,7 @@ function stripeSubscriptionObject(args: {
     status: args.status ?? "active",
     customer: args.customerId,
     cancel_at_period_end: args.cancelAtPeriodEnd ?? false,
-    cancel_at: args.cancelAt ?? null,
+    cancel_at: null,
     schedule: args.scheduleId ?? null,
     trial_end: args.trialEnd ?? null,
     metadata: args.metadata ?? {},
@@ -226,10 +222,6 @@ describe("webhooks-callbacks.bdd", () => {
     context,
     routes: billingUsagePackCreditsRoutes,
   })(billingUsagePackCreditsContract);
-  const voiceIoQuotaApi = setupApp({
-    context,
-    routes: voiceIoQuotaRoutes,
-  })(voiceIoQuotaContract);
   const workflowAutomationsApi = setupApp({
     context,
     routes: workflowAutomationsRoutes,
@@ -344,15 +336,13 @@ describe("webhooks-callbacks.bdd", () => {
   }
 
   interface TrackedSandboxRun {
-    readonly actor: ApiTestUser;
     readonly runId: string;
     readonly sandboxToken: string;
     done: boolean;
   }
 
-  function createDirectRunnerForRunTests(
-    group = `vm0/whcb-${randomUUID().slice(0, 8)}`,
-  ) {
+  function createDirectRunnerForRunTests() {
+    const group = `vm0/whcb-${randomUUID().slice(0, 8)}`;
     const runnerId = randomUUID();
     const hostname = `runner-${runnerId}.okou.app`;
     const acceptedOrder: string[] = [];
@@ -523,10 +513,7 @@ describe("webhooks-callbacks.bdd", () => {
       };
     }
 
-    function trackExecution(
-      actor: ApiTestUser,
-      execution: ExecutionContext,
-    ): TrackedSandboxRun {
+    function trackExecution(execution: ExecutionContext): TrackedSandboxRun {
       const existing = tracked.find((entry) => {
         return entry.runId === execution.runId;
       });
@@ -534,7 +521,6 @@ describe("webhooks-callbacks.bdd", () => {
         return existing;
       }
       const entry: TrackedSandboxRun = {
-        actor,
         runId: execution.runId,
         sandboxToken: execution.sandboxToken,
         done: false,
@@ -561,10 +547,9 @@ describe("webhooks-callbacks.bdd", () => {
       if (!execution) {
         throw new Error(`Missing execution context for ${runId}`);
       }
-      const trackedEntry = trackExecution(actor, execution);
+      const trackedEntry = trackExecution(execution);
       return {
         threadId: sent.threadId,
-        clientEventId: sent.clientEventId,
         runId,
         execution,
         trackedEntry,
@@ -574,12 +559,11 @@ describe("webhooks-callbacks.bdd", () => {
     async function launchRunsParallel(
       actor: ApiTestUser,
       prompts: readonly string[],
-      model: string = CLAUDE_MODEL,
     ) {
       const before = acceptedOrder.length;
       const sentList = await Promise.all(
         prompts.map((prompt) => {
-          return sendChatInput(actor, { prompt, model });
+          return sendChatInput(actor, { prompt, model: CLAUDE_MODEL });
         }),
       );
       const newIds = acceptedOrder.slice(before);
@@ -593,10 +577,9 @@ describe("webhooks-callbacks.bdd", () => {
         if (!execution) {
           throw new Error(`Missing execution context for ${runId}`);
         }
-        const trackedEntry = trackExecution(actor, execution);
+        const trackedEntry = trackExecution(execution);
         return {
           threadId: sentList[index]?.threadId ?? "",
-          clientEventId: sentList[index]?.clientEventId ?? "",
           runId,
           execution,
           trackedEntry,
@@ -620,17 +603,6 @@ describe("webhooks-callbacks.bdd", () => {
     routeMocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
     const response = await accept(
       billingUsagePackCreditsApi.get({
-        headers: { authorization: "Bearer clerk-session" },
-      }),
-      [200],
-    );
-    return response.body;
-  }
-
-  async function readVoiceQuota(actor: ApiTestUser) {
-    routeMocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
-    const response = await accept(
-      voiceIoQuotaApi.get({
         headers: { authorization: "Bearer clerk-session" },
       }),
       [200],
@@ -2607,13 +2579,11 @@ describe("webhooks-callbacks.bdd", () => {
     const delivered = await webhooks.requestClerkWebhook("{}", {}, [200]);
     expect(delivered.body).toBe("OK");
 
-    const [billingStatus, voiceQuota, usagePackCredits, runModels] =
-      await Promise.all([
-        billing.readBillingStatus(admin),
-        readVoiceQuota(admin),
-        readUsagePackCredits(admin),
-        readRunModels(admin),
-      ]);
+    const [billingStatus, usagePackCredits, runModels] = await Promise.all([
+      billing.readBillingStatus(admin),
+      readUsagePackCredits(admin),
+      readRunModels(admin),
+    ]);
 
     expect(billingStatus).toMatchObject({
       tier: "limited-free-1",
@@ -2627,11 +2597,6 @@ describe("webhooks-callbacks.bdd", () => {
       restrictedBuiltInModels: true,
       workflowWebhookAutomationAllowed: false,
       concurrencyLimit: 2,
-    });
-    expect(voiceQuota).toMatchObject({
-      allowed: true,
-      count: 0,
-      limit: 10,
     });
     expect(usagePackCredits).toMatchObject({
       bonusCredits: 1000,
@@ -3360,12 +3325,10 @@ describe("webhooks-callbacks.bdd", () => {
       });
 
       signInWithProfile(member);
-      const [billingAfterTeamRes, voiceAfterTeam, queueAfterTeam] =
-        await Promise.all([
-          accept(billingStatusApi.get({ headers: SESSION_HEADERS }), [200]),
-          readVoiceQuota(member),
-          readRunQueue(member),
-        ]);
+      const [billingAfterTeamRes, queueAfterTeam] = await Promise.all([
+        accept(billingStatusApi.get({ headers: SESSION_HEADERS }), [200]),
+        readRunQueue(member),
+      ]);
       const billingAfterTeam = billingAfterTeamRes.body;
       expect(billingAfterTeam).toMatchObject({
         tier: "team",
@@ -3378,7 +3341,6 @@ describe("webhooks-callbacks.bdd", () => {
       expect(billingAfterTeam.creditGrants).toContainEqual(
         expect.objectContaining({ amount: 120_000 }),
       );
-      expect(voiceAfterTeam).toMatchObject({ allowed: true, limit: null });
       expect(runner.acceptedOrder).toHaveLength(4);
       const pickedRunId = runner.acceptedOrder[3];
       if (!pickedRunId) {
@@ -3388,7 +3350,7 @@ describe("webhooks-callbacks.bdd", () => {
       if (!pickedExec) {
         throw new Error("Missing execution context for picked run");
       }
-      const pickedTracked = runner.trackExecution(member, pickedExec);
+      const pickedTracked = runner.trackExecution(pickedExec);
       expect(queueAfterTeam.concurrency).toMatchObject({
         tier: "team",
         active: 4,
@@ -3498,10 +3460,7 @@ describe("webhooks-callbacks.bdd", () => {
           status: "canceled",
         }),
       );
-      const [billingAfterDelete, voiceAfterDelete] = await Promise.all([
-        readFastBilling(),
-        readVoiceQuota(member),
-      ]);
+      const billingAfterDelete = await readFastBilling();
       expect(billingAfterDelete).toMatchObject({
         tier: "limited-free-1",
         subscriptionStatus: "canceled",
@@ -3510,7 +3469,6 @@ describe("webhooks-callbacks.bdd", () => {
         canBuyConcurrency: false,
         concurrencyLimit: 2,
       });
-      expect(voiceAfterDelete).toMatchObject({ limit: 10 });
 
       const allRuns = [
         ...initialRuns.map((entry) => {
@@ -3722,7 +3680,7 @@ describe("webhooks-callbacks.bdd", () => {
       for (const runId of runner.acceptedOrder.slice(3)) {
         const exec = runner.acceptedByRunId.get(runId);
         if (exec) {
-          runner.trackExecution(member, exec);
+          runner.trackExecution(exec);
         }
       }
 
@@ -4048,7 +4006,7 @@ describe("webhooks-callbacks.bdd", () => {
       if (!peerPickedExec) {
         throw new Error("Missing execution context for peer queued run");
       }
-      runner.trackExecution(peer, peerPickedExec);
+      runner.trackExecution(peerPickedExec);
 
       const peerThreadId =
         peerPickedExec.platformEnvironment.OKOU_CHAT_THREAD_ID;

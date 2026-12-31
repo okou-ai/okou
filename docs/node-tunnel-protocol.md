@@ -72,7 +72,7 @@ or an abrupt disconnection still produces the generic close error. The
 browser's own handshake deadline and caller cancellation remain local.
 
 The resident node checks Host and Origin. It signs the newline-separated
-values `okou-loopback-v3`, local connection ID, browser challenge and fresh
+values `okou-loopback-v3`, local device ID, browser challenge and fresh
 node nonce with its registered iroh key. The existing connect request verifies
 the proof against the user's non-revoked host in the current organization.
 The browser waits for that nonce in the API response before sending credentials.
@@ -103,7 +103,7 @@ using `bufferedAmount`. These messages stay on the local machine.
 
 The host routes under `/api/node-tunnel/v3` serve both devices and Runs.
 A device sends its installation and runtime state to `register`. Its
-`connectionId` stays the same across restarts. For deployed clients, the
+`deviceId` stays the same across restarts. For deployed clients, the
 registration response and subsequent `state`, `realtime-token` and
 `unregister` requests carry that UUID as `hostId`. The device ticket's
 `aud` and the device's `welcome.nodeId` carry the same UUID.
@@ -122,10 +122,10 @@ credential.
 
 Registration returns a `v3Channel`. The host authenticates with the API to
 attach and publish presence. A standalone node uses
-`computer-use-node:<connectionId>:<endpointId>` and its connection ID as
+`computer-use-node:<deviceId>:<endpointId>` and its device ID as
 the Ably client ID. The server checks the owning account and organization
 before issuing credentials. For standalone nodes, both required identity fields
-in the v1 relay token contain `connection:<connectionId>`. Relay selection and
+in the v1 relay token contain `connection:<deviceId>`. Relay selection and
 scope checks still use the actual organization.
 
 Only a user session can list assigned workspace paths or sync personal and
@@ -187,13 +187,13 @@ throughout the session. A counter advances
 in the same statement as the corresponding revocation, so a rapid regrant
 cannot restore an old ticket. Removing a recipient retires the member ID,
 including for interactive sessions. Interactive access is independent of
-agent service grants. Sandbox streams require a live local publication.
+agent service grants. Sandbox Agent and Context streams require a live local publication.
 
 Interactive streams require `streamGrants: true`. The host advertises this
 only for a `web` viewer with a versioned owner Control ticket allowing
 Terminal or Desktop. Native viewers also identify as `web`. CLI, agent and
 Sandbox sessions cannot use interactive streams. The browser sends
-`connectionId`, `sessionId` and `operation` (`terminal` or `desktop`) to
+`deviceId`, `sessionId` and `operation` (`terminal` or `desktop`) to
 `POST /api/node-tunnel/v3/authorize-stream`. The API checks the signed-in
 user's access and organization reverification policy and audits the result.
 The private, no-store response contains an `id` and a signed `ticket`.
@@ -212,7 +212,8 @@ ID and routes. The caller must request `service=control` or
 with an explicit `operations` allowlist. The welcome advertises that service.
 Thread dials use `service=sandbox`. A Sandbox network ticket carries the same
 `svc:network` scope and `tcp` operation as a device, plus the Run binding.
-Agent and Context tickets name the authorized target directly.
+A Sandbox Control ticket carries `svc:control` and exactly one of `fs` or
+`exec`. Agent and Context tickets name the authorized target directly.
 
 For a new dial, native agents and verified loopback adapters can use registered
 direct addresses if the relay directory is unavailable. Browser WASM needs a
@@ -388,7 +389,7 @@ opening target streams. On failure the node sends `error` and closes the link.
   "version": 3,
   "endpointId": "<iroh endpoint ID>",
   "transportPath": "direct",
-  "nodeId": "<connection ID>",
+  "nodeId": "<device ID>",
   "kind": "desktop",
   "nodeVersion": "1.33.3",
   "services": ["svc:control"],
@@ -490,7 +491,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | Field            | Meaning                                                                   |
 | ---------------- | ------------------------------------------------------------------------- |
 | `iss`            | Always `okou-api`                                                         |
-| `aud`            | Device connection ID or Sandbox Thread ID                                 |
+| `aud`            | Device ID or Sandbox Thread ID                                            |
 | `sub`            | Authorized subject, suffixed with `:<access_exp>` for time-limited access |
 | `owner`          | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
 | `access_exp`     | Optional absolute grant deadline in Unix seconds                          |
@@ -502,8 +503,8 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `access_version` | Control and Network counters and optional sharing member ID               |
 | `operations`     | Required operation allowlist for a device service                         |
 
-- For standalone devices, the access subject is `<connectionId>` for the
-  account that enrolled the device and `<connectionId>:member:<memberId>` for
+- For standalone devices, the access subject is `<deviceId>` for the
+  account that enrolled the device and `<deviceId>:member:<memberId>` for
   a shared member. Other targets use `<orgId>:<userId>`. Interactive stream
   grants use the same subject with the `:owner` suffix as their session.
 - The signing key is derived by the API with HKDF-SHA256 from
@@ -538,11 +539,12 @@ The `forward` permission grants `tcp` access to any TCP port reachable from
 the device, including local, private network and public destinations. This also
 applies to existing grants once the device upgrades. The CLI listens only on
 `127.0.0.1`. For example, `okou remote pipe 8080 --remote-host printer.local
---remote-port 80 --connection-id <id> --reason "Preview printer status"`
+--remote-port 80 --device-id <id> --reason "Preview printer status"`
 asks the device to resolve `printer.local` and connect to port 80. The target
 uses an IPv4 address, a DNS name or a bracketed IPv6 address and a decimal
 port from 1 to 65535. Omitting the host keeps the original `127.0.0.1` target.
-Sandbox publications remain restricted to their registered targets.
+Sandbox Network tickets are limited to literal `127.0.0.1` and require a
+published port unless the ticket grants direct loopback access.
 
 Each target stream begins with a request such as
 `{"target":"svc:control","operation":"fs","reason":"Browse files"}`. Optional labels include
@@ -965,7 +967,7 @@ ownership.
 - `GET /v1/fs/search?workspace=&q=&limit=` → the result shape of the legacy
   `/files/search` endpoint. `workspace` is the workspace root path (absolute or
   `~` / `~/...`, expanded against the node's home directory; a chat thread
-  workspace is `{connectionId, path}`), so search works on nodes without a
+  workspace is `{deviceId, path}`), so search works on nodes without a
   workspace mapping. The only response fields are `items` (each with `path`
   and `kind`) and `truncated`. A limited result can be complete. The flag
   describes an incomplete scan and persists across queries on that index.
@@ -1057,9 +1059,17 @@ ownership.
   and live write access are available. Cancelling before commit discards
   the temporary file.
 
-Every successful change invalidates the host's search snapshots, including
-both paths of a rename, aliases and Android home. The next search rebuilds
-its index. Older scans cannot repopulate the cache after invalidation.
+Every committed change, including partial progress on a failed operation,
+invalidates affected search snapshots and directory windows. This covers
+both sides of a move, aliases, inherited ignore rules and Android home.
+The next affected search rebuilds its index. Older scans cannot repopulate
+the cache after invalidation.
+
+Native uploads may preserve windows for other directories and search
+snapshots that do not depend on the pinned destination directory. Android
+may preserve independent local folder selections. Unknown relationships
+require invalidation. Reuse never extends a window's lifetime or replaces
+live access and directory checks.
 
 Desktop nodes also expose read-only Git review under the same FS grant.
 `path` is the project's directory (absolute or `~` / `~/...`). File paths are
@@ -1084,8 +1094,9 @@ Reads time out after 10 seconds and reject output above 512 KiB or 1,000
 status entries. A 422 includes a reason such as `not_repository` or `too_large`.
 Older nodes can return 404 or 405. The client can keep showing the folder basename.
 
-The public CLI uses rsync over `svc:exec`. Native file and directory transfers
-use one upgraded stream (`okou-tree/1`).
+The public CLI uses rsync over `svc:exec` for devices. Thread transfers
+use the native `svc:fs` protocol with an exact destination path. Native file
+and directory transfers use one upgraded stream (`okou-tree/1`).
 
 #### Large-file compression
 
@@ -1118,18 +1129,21 @@ Derive a deterministic power-of-two block size from the basis length: start at
 to 4 MiB if needed so every basis has at most 65,536 blocks. A file signature
 encodes `[basis_size: u64][block_size: u32][block_count: u32]` (big-endian)
 followed by `block_count` entries of `[weak: u32][strong: 8 bytes]`, where
-`weak` is a 32-bit Adler-like rolling checksum and `strong` is the first 8
-bytes of SHA-256. The final block may be shorter than `block_size`. If opening
+`weak` is a 32-bit Adler-like rolling checksum and `strong` is the 64-bit
+XXH64 (seed 0, big-endian) block digest (reconstructed files and unchanged
+whole-file matches are still verified with a full 32-byte SHA-256 digest).
+The final block may be shorter than `block_size`. If opening
 the verified basis fails with permission denied, the receiver sends an empty
 zero-block signature (`basis_size = 0, block_size = 0, block_count = 0`) so
 the sender falls back to literal ops.
 
 Before each delta payload, the receiver sends one length-prefixed signature
 frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is
-`[raw_len: u32][wire]` (1 B to 2 MiB raw, Zstd-compressed when smaller; because
-`raw_len <= 2 MiB`, its first byte is always `0x00`), whereas a receiver failure
+`[raw_len: u32][wire]` (1 B to 2.5 MiB raw, Zstd-compressed when smaller; because
+`raw_len <= 2.5 MiB`, its first byte is always `0x00`), whereas a receiver failure
 sends the standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`,
-first byte `{`). Closing the stream during signature computation cancels the scan.
+first byte `{`) and an aborted reuse prefetch sends `"committed"` (first byte
+`"`). Closing the stream during signature computation cancels the scan.
 The sender rejects any non-empty signature whose `basis_size` violates the
 4 KiB or one-quarter cost gate.
 
@@ -1179,8 +1193,10 @@ the process soft file descriptor limit, reserving headroom for sockets and
 non-transfer services across every limit tier
 (`clamp(rlim_cur - max(floor(3 * rlim_cur / 8), 32), 16, 512)` — yielding `512`
 shared transfer slots at `>= 1,024` descriptors, `160` at `256`, and `80` at
-`128`). Each transfer caps its own local preparation and writeback bursts (`32`
-open directories and `32` concurrent staged publication descriptors), acquiring
+`128`). Each transfer caps its own local preparation and writeback bursts (`18`
+open directories and `56` concurrent staged publication descriptors on Linux;
+`32` open directories and `32` concurrent staged publication descriptors on
+non-Linux hosts), acquiring
 pool leases only for local filesystem phases and never across network I/O.
 During manifest inspection the receiver drops transient subdirectory scan
 handles on `"leave"` and between windows rather than retaining verification
@@ -1214,7 +1230,7 @@ limit during decompression, even for frames without a content size.
 
 Each array contains 1 to 256 entries. Continue without waiting for a reply
 while the last array contained exactly 256 entries, the window has fewer
-than 2,048 entries and the root directory is still open. A short array ends
+than 8,192 entries and the root directory is still open. A short array ends
 the window, including when the next entry would exceed the decoded size.
 Reject frames exceeding the frame or window entry limits before preparing
 them, and reject depth, name, or attribute errors during manifest preparation
@@ -1301,11 +1317,18 @@ file descriptor at a time.
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the
-sender can start writing one more length-prefixed pure-`copy` block (never
-writing ahead into a batch that requires a signature frame). The receiver can
-decode that block while publishing the
-previous one. Neither endpoint may discard the earlier outcome because the
-next block failed. At the last commit the sender can instead stream
+sender can start writing one more length-prefixed pure-`copy` block, and for a
+following packed (`<= 8 MiB`) `reuse` batch the receiver can send that next
+batch's signature frame (first byte `0x00`) before `"committed"` (first byte
+`"`) while publishing the current batch so the sender can encode and start
+writing the packed reuse payload while awaiting `"committed"` (streaming
+`> 8 MiB` reuse batches remain unpipelined). After sending the current commit,
+the sender can read one such packed batch and compute its source SHA-256
+digests while the receiver prepares signatures. The sender still rechecks
+the source versions before committing that batch. The receiver can decode
+or buffer the next block while publishing the previous one. Neither endpoint
+may discard the earlier outcome because the next block failed. At the last
+commit the sender can instead stream
 the entire following manifest window. Keep reading failures during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
@@ -1315,11 +1338,15 @@ up to two. A 164-directory receiver can use 48 while no other receiver
 needs the shared slots. Otherwise it also uses two. A second receiver
 can wait for local writeback to finish before opening directories.
 For each published file, flush the stage, set its modification time, sync it,
-and check the pinned parent; apply the source mode subject to creation defaults
+and check the pinned parent. Apply the source mode subject to creation defaults
 (umask or inherited permissions) before exclusive creation, retain existing
 access rules on version-checked replacement as in PUT, and leave skipped files
-untouched. Where available on Linux, create new buffered files
-as unnamed inodes in the destination directory and link them exclusively
+untouched. On Linux, grouped buffered writes can start writeback with
+`sync_file_range`. Each staged file must still pass `fsync` before the group
+starts publishing. This checks for write errors before replacement without
+requesting a mount-wide flush. It does not guarantee that a new directory
+entry survives power loss. Where available on Linux, create new buffered
+files as unnamed inodes in the destination directory and link them exclusively
 after sync. Other files use private named stages. Recheck each directory and
 its links on the sender before the commit that publishes or closes it, and
 finish any remaining open-ancestor links and directory times at the last commit,
@@ -1331,13 +1358,14 @@ Created directories and committed children can remain after interruption.
 The receiver also removes temporary owner access from new directories on
 failure or cancellation. It leaves existing directory permissions unchanged.
 A failed write of the next offer does not supersede the current receipt.
-A missing commit receipt leaves the sender uncertain. Never replay writes.
+A missing or malformed commit receipt leaves the sender uncertain. Never
+replay writes.
 The receiver knows the local result even if it cannot deliver the final
 receipt. An interruption before the root is complete still fails the transfer.
 Record one host activity result for the operation.
 
 The CLI comparison commands are hidden. Use `okou remote __fs upload <local> <remote>`
-or `okou remote __fs download <remote> <local>` with `--connection-id` and
+or `okou remote __fs download <remote> <local>` with `--device-id` and
 `--reason`. The file daemon requests only `svc:fs`.
 The local helper sends one newline-delimited
 `{"type":"tree","protocol":"okou-tree/1"}` message and requires a matching
@@ -1401,7 +1429,7 @@ Devices via `?since=`. A host is added on its first live session and
 removed on its last exit or revocation. Older hosts must upgrade to report
 this bit. Discovery never probes the whole device directory.
 
-The host shares its session monitor with the Agent service. The API can
+The Node starts one Core event stream for discovery and all viewers. The API can
 observe whether a computer has any live sessions and when that changes.
 Session names, folders, tools and per-session status travel inside the
 iroh Control connection. Registration ignores legacy tool advertisements.
@@ -1411,10 +1439,11 @@ computer using the same permissions and reverification as the Agent panel.
 It sends only `list`. Home, Devices, the sidebar and composer share the live
 rows in memory. Search is local. Hiding the page, leaving the account or
 losing the last session on a computer releases the corresponding streams.
-Opening a session uses a separate authorized stream on the same Control
-connection. It resolves the instance UUID from the panel's own list.
-The URL can correlate visits to the same instance but needs no session name
-or folder. Hosts without instance IDs still support the ordinary Agent panel.
+The dashboard and sidebar share a viewer selected by `pnl_deviceId` and
+`pnl_agentSession`. Selecting the same device and name keeps the current
+viewer. The selected name appears in the URL and in explicit chat mentions
+(`{type: "agent_session", deviceId, name}`). Folder paths stay on the device
+and in the encrypted catalog.
 
 #### Local Agent sessions
 
@@ -1442,25 +1471,30 @@ need to poll. Send `list` to check again after a manual installation.
 A final `agents` frame with `canInstall: true` allows a verified Web viewer
 to send `install` with an `agent` (`codex`, `claude` or `antigravity`).
 Older hosts omit this flag. CLI session access does not grant installation.
-The host runs one fixed installer at a time without a PTY or stdin.
+Independent streams may install concurrently. Each stream waits for its
+`installResult` before sending another request to install. The host runs
+the selected installer without a PTY or stdin.
 `installResult` contains `success` and the refreshed `agents` list.
 Disconnecting drops the running installer process group. The CLI handles
 authentication inside the session after the user starts it.
 
-A live session can include an immutable UUID in `instanceId`. For an exact
-selection, send it with `attach`. The host checks it against the active writer
-or under the native input lock before opening a writer. A stale reference
-cannot select a replacement session with the same name.
+A name identifies the current live session on a computer, including after
+a restart or name reuse. The host resolves the name to a local Core address
+on each attach. Addresses such as `t1` and `t1b` (the twentieth terminal)
+are reserved and remain local to the host.
 
-Send `start` (agent, name, cwd), `attach` (name, optional instanceId), or `resume` (name) to open a
-viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
-name, cols and rows, followed by the visible grid and live terminal output.
-Viewers of one session share a single native attachment. Use the current
-viewer id for `input` and `resize`. The host discards stale ids and queues
-accepted inputs in arrival order. Keystrokes from different viewers can
-interleave. Resizes apply to all viewers. Output and sizes use the terminal
-encoding. Disconnecting the last viewer releases the native input lease and
-leaves the underlying agent running. Only `stop` (name) requests termination.
+Send `start` (agent, name, cwd), `attach` (name), or
+`resume` (name) to open a viewer. Each authorized stream owns an independent
+Core attachment. A `snapshot` gives the fresh viewer id, name, cols, rows and
+initial byte count. On the Web the count is zero and Core paints the screen
+through live `output` frames. A CLI reader can consume the initial screen
+text by byte count and finish without waiting for live output.
+
+Use the current viewer id for `input` and `resize`. The Node discards stale
+ids and preserves input order within each stream. Keystrokes from different
+viewers can interleave. Core handles terminal resizing across attachments.
+Output and sizes use the terminal encoding. Disconnecting or detaching closes
+only that viewer's attachment. Only `stop` (name) requests termination.
 On `unavailable`, `detached`, or a lost reply, inspect the catalog before
 issuing any further mutation. Never replay keystrokes on reconnect.
 
@@ -1732,7 +1766,9 @@ rights on that instance's channel. Presence never grants tunnel access.
 `POST /api/node-tunnel/v3/connect?service=sandbox` accepts `threadId` and one
 service in `target`. Browser sessions can request only `svc:agent:context`.
 A different eligible Run owned by the same user and organization can request
-`svc:network` or an agent service. The API checks presence
+`svc:network` or an agent service. With peer services enabled and
+`computer-use:shell:write`, the calling Run can also request `svc:fs` or
+`svc:exec` and connect directly to the target's loopback ports. The API checks presence
 and rechecks the Run assignments before signing. Tickets last at most 60
 seconds and bind `aud` to the Thread ID, `runId` to the target Run, `eid` to
 its endpoint and `scope` to one service. They grant no device access.
@@ -1756,9 +1792,21 @@ no API requests. Both host types require attached Ably presence for a new
 session. During a transient disconnect, admitted sessions keep their existing
 limits and new connections are rejected until reattachment.
 
-A TCP session can open streams to any currently published loopback port.
+Control operations run as the ordinary Guest workload user for the lifetime
+of the target Run. They need no local publisher. Use the same `--thread-id`
+and `--reason` options on `okou remote exec`, `upload`, `download` and `pipe`.
+File transfers and commands use separate sessions. The CLI stops accepting
+new jobs on those sessions at ticket expiry and drains admitted jobs.
+A renewal cannot change the operation or the target Run. A client connecting to an older host must
+handle a rejected Control ticket without trying another target.
+
+A TCP session with the signed `directLoopback: true` claim can open a stream
+to any port at `127.0.0.1` during the Run. The host checks the literal host
+before any DNS lookup or connection. A renewal cannot add or remove that
+claim. Absent the claim, including on older hosts, access requires a published
+port.
 Each OPEN carries `target: "svc:network"`, `operation: "tcp"` and a canonical
-`address: "127.0.0.1:<port>"`. The host checks the local registry before
+`address: "127.0.0.1:<port>"`. For a publication-bound grant, the host checks the local registry before
 connecting and binds each stream to the publisher that owns its port.
 Closing a publishing socket withdraws its targets and cancels their streams.
 Other streams and the TCP session survive. Until ticket expiry, a new stream
@@ -1771,8 +1819,8 @@ grant with a stale epoch cannot start or renew a session. Network grants
 omit the epoch. Ably re-enters with the latest data after reconnect
 and never receives any port inventory.
 
-In the target Run, keep `okou remote publish --port 3000 --json` running.
-In the calling Run, use the returned Thread ID in
+For publication-bound access, keep `okou remote publish --port 3000 --json`
+running in the target Run. In the calling Run, use the target Thread ID in
 `okou remote pipe 4000 --thread-id <thread-id> --remote-port 3000 --reason "Preview"`.
 The CLI requests `svc:network` once and sends the destination port only
 when opening a stream. New TCP connections share the session.

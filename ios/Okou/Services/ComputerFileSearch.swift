@@ -32,7 +32,7 @@ enum ComputerFileSearch {
   static func search(_ project: ChatProject, query: String, devices: ChatRemoteDevices)
     async throws -> [Entry]
   {
-    guard let host = project.connectionId, let root = project.path, !root.isEmpty else { return [] }
+    guard let host = project.deviceId, let root = project.path, !root.isEmpty else { return [] }
     let request = try fileRequest(
       "search",
       items: [
@@ -54,7 +54,7 @@ enum ComputerFileSearch {
   private static func read(_ host: UUID, devices: ChatRemoteDevices, request: Data, limit: Int)
     async throws -> Data
   {
-    let data = try await devices.openFiles(connectionID: host)
+    let data = try await devices.openFiles(deviceID: host)
     try Task.checkCancellation()
     let offer = try ComputerOffer.parse(data, host: host)
     let version =

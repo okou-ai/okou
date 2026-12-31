@@ -58,7 +58,7 @@ function isTerminalRunStatus(status: string): boolean {
   );
 }
 
-export interface ChatEventRetentionStats {
+interface ChatEventRetentionStats {
   readonly cutoff: string;
   readonly scanLimit: number;
   readonly scanned: number;

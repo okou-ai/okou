@@ -423,7 +423,6 @@ const resolveConnectedSlackAgentRouteAdmission$ = command(
   async (
     { get, set },
     args: SlackAgentRouteArgs & {
-      readonly installation: SlackInstallation;
       readonly connection: SlackConnection;
       readonly orgId: string;
     },
@@ -634,7 +633,7 @@ const resolveSlackAgentRouteAdmission$ = command(
     }
     return await set(
       resolveConnectedSlackAgentRouteAdmission$,
-      { ...args, installation, connection, orgId },
+      { ...args, connection, orgId },
       signal,
     );
   },

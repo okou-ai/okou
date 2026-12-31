@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { test, expect, vi } from "vitest";
+import { setupSentryLogger } from "../../../lib/sentry.ts";
 import {
   click,
   setupPage,
@@ -30,6 +31,7 @@ import {
   completedConversation,
 } from "./chat-capability-test-helpers.ts";
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
   ATTACHMENT_THREAD_ID,
@@ -43,6 +45,38 @@ const context = testContext();
 
 vi.hoisted(() => {
   window.location.href = "https://app.okou.ai/";
+});
+
+test("denying microphone permission releases the Opus encoder before the next recording", async () => {
+  const closed = vi.fn<() => void>();
+  context.mocks.browser.voiceInput({
+    opus: true,
+    microphoneDenied: true,
+    onEncoderClose: closed,
+  });
+  await setupPage({ context, path: "/" });
+  click(await findEnabledControl("Voice input"));
+  await waitFor(() => {
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+  await expect(findEnabledControl("Voice input")).resolves.toBeEnabled();
+});
+
+test("stopping releases the microphone even when the last audio chunk cannot be stored", async () => {
+  context.mocks.sentry();
+  setupSentryLogger();
+  const stopped = vi.fn<() => void>();
+  context.mocks.browser.voiceInput({ rms: 0.2, onTrackStop: stopped });
+  await setupPage({ context, path: "/" });
+  click(await findEnabledControl("Voice input"));
+  const stop = await findEnabledControl("Send recording");
+  const failed = vi.fn<() => void>();
+  context.mocks.browser.failNextIndexedDbAdd(failed);
+  click(stop);
+  await waitFor(() => {
+    expect(failed).toHaveBeenCalledOnce();
+    expect(stopped).toHaveBeenCalledWith();
+  });
 });
 
 test("chat-capability-voice-draft-loading-001 the tray opens with the microphone, the first real PCM buffer enables Send recording and neither buffer is lost", async () => {
@@ -394,7 +428,115 @@ test("voice-draft-audio-015 sends the recorded worklet samples as a playable voi
   });
 });
 
-test("A voice message counts down its last minute in place of the clock", async () => {
+test.each(["interrupted", "expired"] as const)(
+  "a 14-minute recording sends in one message after an %s upload",
+  async (outcome) => {
+    const first = context.mocks.deferred<void>();
+    const resume = context.mocks.deferred<void>();
+    const submitted = context.mocks.deferred<unknown>();
+    const files = [crypto.randomUUID(), crypto.randomUUID()];
+    const positions = new Map<string, number>();
+    const lengths: number[] = [];
+    const denied =
+      outcome === "interrupted" ? context.mocks.deferred<void>() : undefined;
+    createChatCapabilityHelpers(context).installCapabilityChat({
+      events: completedConversation("Ready for continuous recording."),
+      onSend: (body) => {
+        submitted.resolve(body.userMessage);
+      },
+    });
+    mockPrivateUrlSequence(
+      context,
+      Object.fromEntries(
+        files.map((id) => {
+          return [id, [`https://private-files.example/${id}.ogg`]];
+        }),
+      ),
+    );
+    context.mocks.api(uploadsContract.voice, async ({ body, respond }) => {
+      if (!first.settled()) {
+        first.resolve();
+        await resume.promise;
+        if (outcome === "expired") {
+          return respond(409, {
+            error: {
+              code: "CONFLICT",
+              message: "Recording upload position changed",
+            },
+          });
+        }
+      }
+      const { recordingId, offset, packets, samples } = body;
+      expect(offset).toBe(positions.get(recordingId) ?? 0);
+      const end = offset + packets.length;
+      if (
+        denied &&
+        !denied.settled() &&
+        samples !== undefined &&
+        lengths.length === 1
+      ) {
+        denied.resolve();
+        return respond(403, {
+          error: { code: "FORBIDDEN", message: "Upload denied" },
+        });
+      }
+      positions.set(recordingId, end);
+      if (samples === undefined) {
+        return respond(200, { offset: end });
+      }
+      expect(end).toBe(Math.ceil((samples + 104) / 320));
+      lengths.push(samples);
+      return respond(200, {
+        offset: end,
+        fileId: files[lengths.length - 1]!,
+        size: end * 82,
+      });
+    });
+    context.mocks.browser.voiceInput({
+      opus: true,
+      rms: 0.2,
+      onPcmCapture(emit) {
+        emit(new Float32Array(80_000));
+        // Span more than one page of saved audio and cross a clip boundary
+        // inside a delivery. The final partial worklet buffer arrives on Send.
+        const chunk = new Float32Array(20 * 16_000);
+        for (let i = 0; i < 41; i++) {
+          emit(chunk);
+        }
+        emit(new Float32Array(15 * 16_000));
+      },
+      finalPcmSamples: new Float32Array(128),
+    });
+    mockNow(now() - 840_000, context.signal);
+    await setupPage({ context, path: RUN_PATH });
+    await screen.findByText("Ready for continuous recording.");
+    click(await findEnabledButton("Voice input"));
+    await first.promise;
+    await screen.findByText(/^14:0\d$/u);
+    click(await findEnabledButton("Send recording"));
+    await screen.findByText("Sending recording…");
+    resume.resolve();
+    if (denied) {
+      await denied.promise;
+      await screen.findByText("Your recording is saved.");
+      click(await findEnabledButton("Send recording"));
+    }
+    await expect(submitted.promise).resolves.toStrictEqual({
+      version: 1,
+      parts: [
+        {
+          type: "voice",
+          clips: files.map((fileId) => {
+            return { fileId };
+          }),
+        },
+      ],
+    });
+    expect(lengths).toStrictEqual([600 * 16_000, 240 * 16_000 + 128]);
+  },
+);
+
+test("A WAV voice message counts down its last minute in place of the clock", async () => {
   createChatCapabilityHelpers(context).installCapabilityChat({
     events: completedConversation("Ready for a long voice message."),
   });
@@ -512,6 +654,51 @@ test.each(["click", "shortcut"] as const)(
         },
       ]);
     });
+  },
+);
+
+test.each(["accepted", "rejected"] as const)(
+  "the voice bubble releases the composer before the send receipt (%s)",
+  async (outcome) => {
+    const receipt = context.mocks.deferred<void>();
+    createChatRunFixtures(context).installRunChat({
+      chatEvents: completedConversation("Ready for a recording."),
+      sendGate: receipt.promise,
+    });
+    if (outcome === "rejected") {
+      context.mocks.api(
+        chatEventsContract.send,
+        async ({ respond, withSignal }) => {
+          await withSignal(receipt.promise);
+          return respond(400, {
+            error: { code: "BAD_REQUEST", message: "Request rejected" },
+          });
+        },
+      );
+    }
+    context.mocks.browser.voiceInput({ rms: 0.2 });
+    mockVoiceUploads(["b0000000-0000-4000-a000-000000000626"]);
+    await setupPage({ context, path: RUN_PATH });
+    await screen.findByText("Ready for a recording.");
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    await fill(editor, "Listen to this.");
+    click(await findEnabledButton("Voice input"));
+    click(await findEnabledButton("Send recording"));
+    try {
+      await screen.findByText("Thinking...");
+      await findAction("button", "Play voice message");
+      expect(editor).toHaveTextContent(/^$/u);
+      expect(queryControl("Voice input")).toBeEnabled();
+      await fill(editor, "Next question");
+      expect(queryControl("Send")).toBeDisabled();
+    } finally {
+      receipt.resolve();
+    }
+    await findEnabledButton(
+      outcome === "rejected" ? "Retry sending message" : "Send",
+    );
+    expect(editor).toHaveTextContent("Next question");
+    expect(queryControl("Remove voice draft")).toBeUndefined();
   },
 );
 

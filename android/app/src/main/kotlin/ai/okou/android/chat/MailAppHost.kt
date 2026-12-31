@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.localFilePreviewKind
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.foundation.text.selection.SelectionState
@@ -22,7 +23,6 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 internal data class ConnectorMailProviderMark(val icon: ConnectorBrandIcon) : MailProviderMark
@@ -158,15 +158,11 @@ internal class ConversationLinkHost(
 }
 
 internal class ConversationMailReconnectHost(
-    internal val overlayAuthorization: ConversationConnectorAuthorization,
+    private val connector: ConnectorModel,
+    private val overlays: ConversationCardOverlaySlot,
 ) : MailReconnectHost {
-    override val occupiedByOtherOwner: Flow<Boolean> =
-        overlayAuthorization.owner
-            .map { it != null && it != ConversationAuthorizationOwner.MailDraft }
-            .distinctUntilChanged()
-
     override val events: Flow<MailReconnectHost.Event> =
-        overlayAuthorization.connector.uiState.map { state ->
+        connector.uiState.map { state ->
             val action = state.action
             if (action?.result == ConnectorResult.Authorized) {
                 MailReconnectHost.Event(
@@ -178,27 +174,28 @@ internal class ConversationMailReconnectHost(
             }
         }
 
-    override val isOccupiedByOtherOwner: Boolean
-        get() = !overlayAuthorization.isAvailableFor(ConversationAuthorizationOwner.MailDraft)
-
-    override val isOwnedByMail: Boolean
-        get() = overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.MailDraft)
-
     override val canDismiss: Boolean
-        get() = overlayAuthorization.canDismiss
+        get() = connector.uiState.value.action?.canDismissConversationPanel != false
 
-    override fun tryAcquire(slug: String): Boolean =
-        overlayAuthorization.tryAcquire(ConversationAuthorizationOwner.MailDraft, slug)
+    override fun tryAcquire(slug: String): Boolean {
+        if (!showOverlay()) return false
+        connector.dismissAction()
+        connector.setOpen(true, loadBrowse = false)
+        connector.select(ConnectorTarget.Builtin(slug))
+        return true
+    }
 
-    override fun showOverlay(): Boolean =
-        overlayAuthorization.overlays.showAuthorization(ConversationAuthorizationOwner.MailDraft)
+    override fun showOverlay(): Boolean = overlays.show(ConversationCardOverlay.MailAuthorization)
 
     override fun hideOverlay() {
-        overlayAuthorization.overlays.closeAuthorization(ConversationAuthorizationOwner.MailDraft)
+        overlays.close(ConversationCardOverlay.MailAuthorization)
     }
 
     override fun release() {
-        overlayAuthorization.release(ConversationAuthorizationOwner.MailDraft)
+        connector.setOpen(false)
+        connector.dismissAction()
+        connector.select(null)
+        hideOverlay()
     }
 }
 
@@ -213,9 +210,7 @@ internal fun MailReconnectAuthorizationHost(
         authorization,
         request.slug,
         request.connectionId,
-        close = {
-            if (model.closeReconnect(request.draftId)) model.refresh(request.draftId)
-        },
+        close = { model.dismissReconnectSheet(request.draftId) },
         presented = request.presented,
     )
 }

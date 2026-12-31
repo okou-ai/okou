@@ -1,4 +1,9 @@
 import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
+import {
+  DEFAULT_DRAFT_SYNC,
+  draftSyncFor,
+  nextDraftReceipt,
+} from "../../../mocks/handlers/api-chat-threads.ts";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -314,15 +319,24 @@ test("Returning from the slide count upgrade restores the unsent draft and previ
     });
   });
   let draftUserMessage: ComposerDraftRequest["draftUserMessage"] = null;
+  let draftSync: {
+    epoch: number;
+    revision: number;
+    ydoc: string;
+    signature: string;
+  } = { ...DEFAULT_DRAFT_SYNC };
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
     return respond(200, {
-      draftUserMessage: readStoredDraftMessage(draftUserMessage),
+      ...readStoredDraftMessage(draftUserMessage),
       draftAttachments: null,
+      sync: draftSync,
     });
   });
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     draftUserMessage = body.draftUserMessage;
-    return respond(204);
+    const receipt = nextDraftReceipt(body.sync, body.sent);
+    draftSync = receipt.sync;
+    return respond(200, receipt);
   });
   const checkoutUrl = "https://checkout.stripe.com/c/pay/presentation-test";
   let cancelUrl: URL | undefined;
@@ -407,13 +421,14 @@ test.each(["html", "pptx"] as const)(
     };
     const prompt = "Prepare the quarterly deck";
     context.mocks.api(composerDraftContract.get, ({ respond }) => {
-      return respond(200, {
+      const draft = {
         draftUserMessage: {
-          version: 1,
-          parts: [explicit, { type: "text", text: prompt }],
+          version: 1 as const,
+          parts: [explicit, { type: "text" as const, text: prompt }],
         },
         draftAttachments: null,
-      });
+      };
+      return respond(200, { ...draft, sync: draftSyncFor(draft) });
     });
     const submission = captureTemplateSubmission(context);
     await setupPage({ context, path: "/" });
@@ -453,10 +468,11 @@ test("A restored feedback template keeps its explicit format with a different me
     ],
   };
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, {
-      draftUserMessage: { version: 1, parts: [feedback] },
+    const draft = {
+      draftUserMessage: { version: 1 as const, parts: [feedback] },
       draftAttachments: null,
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
   const submission = captureTemplateSubmission(context);
   await setupPage({ context, path: "/" });

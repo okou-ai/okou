@@ -10,25 +10,47 @@ struct ChatApprovalCard: View {
   @State private var icon: ChatConnectorConfirmationIcon?
   @ScaledMetric(relativeTo: .body) private var side = OkouIconSize.inline
   @State private var view: ChatActionView?
+  @State private var catalogs: [String: ChatPermissionMetadata] = [:]
   @State private var selected: String?
   @State private var presented = false
   @State private var busy = false
   @State private var errorMessage: String?
 
+  private struct Decision {
+    let label: String
+    let icon: String
+    let tone: OkouApprovalStatusRow.Tone
+  }
+
+  private var decision: Decision? {
+    guard let view else { return nil }
+    switch view.status {
+    case "pending": return nil
+    case "approved":
+      return Decision(
+        label: String(localized: "Approved", table: "Approval"), icon: "circle-check",
+        tone: .success)
+    case "denied":
+      return Decision(label: String(localized: "Denied"), icon: "circle-x", tone: .muted)
+    case "expired":
+      return Decision(label: String(localized: "Expired"), icon: "hourglass", tone: .muted)
+    case "completed":
+      let label =
+        view.isConnectorAuthorization
+        ? String(localized: "Connected") : String(localized: "Completed", table: "Approval")
+      return Decision(label: label, icon: "circle-check", tone: .success)
+    default:
+      return Decision(
+        label: String(localized: "Cancelled", table: "Approval"), icon: "circle-x", tone: .muted)
+    }
+  }
+
   private var status: String {
     if let errorMessage { return errorMessage }
     guard let view else { return String(localized: "Loading request…") }
-    if view.continued { return String(localized: "Chat continued") }
-    switch view.status {
-    case "pending": return view.dialog.description
-    case "approved": return String(localized: "Approved")
-    case "denied": return String(localized: "Denied")
-    case "expired": return String(localized: "Expired")
-    case "completed":
-      return view.isConnectorAuthorization
-        ? String(localized: "Connected") : String(localized: "Completed")
-    default: return String(localized: "Cancelled")
-    }
+    guard let decision else { return view.dialog.description }
+    guard view.continued else { return decision.label }
+    return decision.label + " · " + String(localized: "Task queued", table: "Approval")
   }
 
   @ViewBuilder private var connectorMark: some View {
@@ -50,22 +72,16 @@ struct ChatApprovalCard: View {
           MailDraftCard(store: approvals.mailDraft(id), loadsState: loadsState)
         case .batch(let id):
           MailDraftBatchEntry(
-            action: ChatMailDraftBatchAction(batchID: id, url: url),
+            batchID: id,
             approvals: approvals, loadsState: loadsState)
         }
-      } else if let view, view.isConnectorAuthorization {
-        if view.status == "pending" {
-          Link(destination: url) {
-            ChatCardSummary(
-              title: String(localized: "Connect account"), icon: connectorMark,
-              subtitle: nil, status: String(localized: "Connect"))
-          }
-          .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
-        } else {
+      } else if let view, view.isConnectorAuthorization, view.status == "pending" {
+        Link(destination: url) {
           ChatCardSummary(
             title: String(localized: "Connect account"), icon: connectorMark,
-            subtitle: nil, status: status, showsDisclosure: false)
+            subtitle: view.dialog.details.first, status: String(localized: "Connect"))
         }
+        .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
       } else {
         reviewButton
       }
@@ -73,7 +89,7 @@ struct ChatApprovalCard: View {
     .task(id: loadsState) { if loadsState { await refresh() } }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active, loadsState, !busy,
-        view?.status == "pending"
+        view == nil || view?.status == "pending"
       {
         Task { await refresh(onReturn: true) }
       }
@@ -100,30 +116,46 @@ struct ChatApprovalCard: View {
           presented = true
         } label: {
           ChatCardSummary(
-            title: view?.dialog.title ?? String(localized: "Approval request"),
-            icon: "shield-check", subtitle: nil, status: status)
+            title: view?.dialog.title ?? String(localized: "Approval request", table: "Approval"),
+            icon: decision?.icon ?? "shield-check", subtitle: nil, status: status)
         }
         .buttonStyle(.plain)
       }
     }
     .sheet(isPresented: $presented) {
-      OkouApprovalSheet(title: String(localized: "Approval request")) {
+      OkouApprovalSheet(title: String(localized: "Approval request", table: "Approval")) {
+        if let errorMessage {
+          OkouApprovalStatusRow(message: errorMessage, icon: "circle-alert", tone: .destructive)
+        } else if view == nil {
+          Text(status)
+        }
         if let view {
           Section {
-            ChatCardHeader(title: view.dialog.title, icon: "shield-check") {
-              Text(view.dialog.description)
+            ApprovalHeader(view: view, catalogs: catalogs)
+            if let decision {
+              OkouApprovalStatusRow(
+                message: decision.label, icon: decision.icon, tone: decision.tone)
+              if view.continued {
+                OkouApprovalStatusRow(
+                  message: String(localized: "Task queued", table: "Approval"), icon: "clock")
+              }
             }
             ForEach(Array(view.dialog.details.enumerated()), id: \.offset) { _, value in
               Text(value)
             }
           }
           ForEach(Array((view.dialog.groups ?? []).enumerated()), id: \.offset) { _, group in
-            ApprovalDetailGroup(group: group)
+            ApprovalDetailGroup(
+              group: group, catalog: group.icon == "connector" ? catalogs[group.title] : nil)
           }
         }
-        if view?.status != "pending" || errorMessage != nil { Text(status) }
       } footer: {
-        if let view, view.status == "pending" {
+        if view == nil, errorMessage != nil {
+          Button(String(localized: "Check status")) {
+            errorMessage = nil
+            Task { await refresh() }
+          }
+        } else if let view, view.status == "pending" {
           if view.approval != nil {
             HStack(spacing: OkouSpace.sm) {
               if view.dialog.actions.contains(where: { $0.id == "deny" }) {
@@ -134,11 +166,19 @@ struct ChatApprovalCard: View {
             }
             .disabled(busy)
           } else {
-            Link("Review", destination: url)
+            Link(String(localized: "Review", table: "Approval"), destination: url)
           }
         }
       }
       .interactiveDismissDisabled(busy)
+      .task(id: view?.permissions.map(\.slug)) {
+        guard let view else { return }
+        for slug in Set(view.permissions.map(\.slug)) {
+          let catalog = try? await api.permissionMetadata(for: view, slug: slug)
+          guard !Task.isCancelled else { return }
+          catalogs[slug] = catalog
+        }
+      }
     }
   }
 
@@ -152,7 +192,9 @@ struct ChatApprovalCard: View {
         if busy {
           ProgressView()
         } else {
-          Text(allowLabel(duration))
+          Text(
+            view.isSubscriptionReset
+              ? String(localized: "Use 1 reset credit", table: "Approval") : allowLabel(duration))
         }
       }
       .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
@@ -187,10 +229,12 @@ struct ChatApprovalCard: View {
     do {
       let current = try await api.read()
       try Task.checkCancellation()
-      if onReturn && (busy || view?.status != "pending") { return }
+      if onReturn && (busy || (view != nil && view?.status != "pending")) { return }
       errorMessage = nil
       view = current
-      selected = nil
+      if let selected, current.approval?.durations?.contains(selected) != true {
+        self.selected = nil
+      }
       icon = nil
       if current.isConnectorAuthorization, current.status == "pending" {
         let mark = try? await api.confirmationIcon(for: current)
@@ -198,9 +242,9 @@ struct ChatApprovalCard: View {
       }
     } catch {
       guard !Task.isCancelled else { return }
-      if onReturn && (busy || view?.status != "pending") { return }
+      if onReturn && (busy || (view != nil && view?.status != "pending")) { return }
       view = nil
-      errorMessage = String(localized: "Unable to load this request.")
+      errorMessage = String(localized: "Unable to load this request.", table: "Approval")
     }
   }
 
@@ -218,9 +262,34 @@ struct ChatApprovalCard: View {
         if view?.status == "pending" {
           errorMessage =
             (error as? APIClientError)?.statusCode == 409
-            ? String(localized: "Options changed. Review before approving.")
-            : String(localized: "Could not submit. Try again.")
+            ? String(localized: "Options changed. Review before approving.", table: "Approval")
+            : String(
+              localized: "Decision unconfirmed. Check the request status.", table: "Approval")
         }
+      }
+    }
+  }
+}
+
+private struct ApprovalHeader: View {
+  let view: ChatActionView
+  let catalogs: [String: ChatPermissionMetadata]
+
+  var body: some View {
+    let permissions = view.permissions
+    if permissions.count == 1, let item = permissions.first,
+      view.dialog.groups?.contains(where: { $0.icon == "connector" }) != true,
+      let service = catalogs[item.slug],
+      let text = service.permissions.first(where: { $0.name == item.name })?.description
+    {
+      ChatCardHeader(title: service.label, icon: "shield-check") {
+        Text(text).foregroundStyle(OkouColor.foreground)
+        Text(view.dialog.title).font(.okou(.caption))
+        Text(view.dialog.description)
+      }
+    } else {
+      ChatCardHeader(title: view.dialog.title, icon: "shield-check") {
+        Text(view.dialog.description)
       }
     }
   }
@@ -228,10 +297,12 @@ struct ChatApprovalCard: View {
 
 private struct ApprovalDetailGroup: View {
   let group: ChatActionView.Dialog.DetailGroup
+  let catalog: ChatPermissionMetadata?
   @State private var expanded: Bool
   @State private var showAll = false
 
-  init(group: ChatActionView.Dialog.DetailGroup) {
+  init(group: ChatActionView.Dialog.DetailGroup, catalog: ChatPermissionMetadata?) {
+    self.catalog = catalog
     self.group = group
     _expanded = State(initialValue: group.previewCount > 0)
   }
@@ -242,7 +313,13 @@ private struct ApprovalDetailGroup: View {
       DisclosureGroup(isExpanded: $expanded) {
         let visible = group.items.prefix(showAll ? group.items.count : count)
         ForEach(Array(visible.enumerated()), id: \.offset) { _, item in
-          row(item.icon, item.label, item.description)
+          if item.description == nil,
+            let text = catalog?.permissions.first(where: { $0.name == item.label })?.description
+          {
+            row(item.icon, text, item.label)
+          } else {
+            row(item.icon, item.label, item.description)
+          }
         }
         if count < group.items.count {
           Button {
@@ -253,7 +330,7 @@ private struct ApprovalDetailGroup: View {
           .buttonStyle(.borderless)
         }
       } label: {
-        row(group.icon, group.title, group.description)
+        row(group.icon, catalog?.label ?? group.title, group.description)
       }
     }
   }

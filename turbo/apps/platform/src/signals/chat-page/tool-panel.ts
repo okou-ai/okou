@@ -1,6 +1,5 @@
 import { panelSearchParams$, navigatePanel$ } from "../route.ts";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
-import { artifactPreviewKind } from "../artifacts-page/artifact-location.ts";
 import { panelParams } from "./panel-location.ts";
 import { createArtifactFeedback } from "./chat-thread-feedback.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -73,7 +72,6 @@ export const openToolArtifact$ = command(
       panelParams({
         type: "artifact",
         artifactId: artifact.id,
-        previewKind: artifactPreviewKind(artifact),
         threadId: owner?.threadId || undefined,
         artifactSource:
           !owner?.threadId && get(workspaceModeEnabled$) ? "panel" : undefined,

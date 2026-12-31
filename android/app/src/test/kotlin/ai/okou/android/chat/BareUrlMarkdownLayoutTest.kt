@@ -28,9 +28,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     private fun recordLinks() = testLinkActions { link, _ -> openedLinks += link }
 
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
-    private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
-    private val actionContext =
-        ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
+    private val actionContext = ConversationActionContext(threadId)
 
     /** The card [name] is on: a picture or video is a tile that carries its name unseen. */
     private fun result(name: String) = hasText(name) or hasContentDescription("Preview $name")
@@ -42,10 +40,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     private fun waitForCard(label: String) = waitExists(clickableText(label), 5_000)
-
-    private fun assertUnavailableCards(count: Int) {
-        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(count)
-    }
 
     private fun assertNoText(vararg texts: String, substring: Boolean = false) {
         for (value in texts) compose
@@ -161,22 +155,17 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun imagesInHistoricalLinksOpenTheirOrdinaryWebDestination() {
+    fun linkedImagesOpenTheOuterWebAddressInParagraphsAndTables() {
+        val destination = "https://example.org/report?view=full"
         val imageRef = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png"
         val pngBytes = testPngBytes()
         val openedImages = mutableListOf<String>()
-        val paragraph =
-            """
-            [Approve ![Banner]($imageRef) now](/connectors/github/connect?threadId=$otherThreadId)
-
-            [![First]($imageRef)](/connectors/accounts/11111111-1111-4111-8111-111111111111/select)[![Second]($imageRef)](/connectors/permissions?connectorSlug=github&permission=read&orgId=other_org&userId=user_1)
-            """
-                .trimIndent()
+        val paragraph = "[Read ![Banner]($imageRef) now]($destination)"
         val table =
             """
             | Preview |
             | --- |
-            | [![Table banner]($imageRef)](/connectors/github/connect?threadId=$otherThreadId) |
+            | [![Table banner]($imageRef)]($destination) |
             """
                 .trimIndent()
         var source by mutableStateOf(paragraph)
@@ -210,21 +199,18 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     links = recordLinks(),
                     scrollable = true,
                 )
-                assertUnavailableCards(0)
-                assertDisplayed(partialText("Approve"), partialText("now"))
+                assertDisplayed(partialText("Read"), partialText("now"))
                 val bannerImage =
                     hasContentDescription("Banner", substring = true) and hasClickAction()
                 awaitMatch(bannerImage, 5_000).scrollAndClick()
                 onIdle { source = table }
                 val tableImage = hasContentDescription("Table banner") and hasClickAction()
                 waitExists(tableImage, 5_000)
-                assertUnavailableCards(0)
                 node(tableImage).clickAndExpect {
                     assertEquals(2, openedLinks.size)
                     openedLinks.forEach { link ->
                         val url = (link as ConversationLink.Web).url
-                        assertEquals("/connectors/github/connect", url.encodedPath)
-                        assertEquals("threadId=$otherThreadId", url.encodedQuery)
+                        assertEquals(destination, url.toString())
                     }
                     assertTrue(openedImages.isEmpty())
                 }

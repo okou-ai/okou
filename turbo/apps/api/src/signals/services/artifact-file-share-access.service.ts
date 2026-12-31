@@ -83,7 +83,7 @@ export function fileOrImageArtifactPredicate(fileId: string) {
   )!;
 }
 
-export const ACTIVE_FILE_ARTIFACT_COLUMNS = {
+const ACTIVE_FILE_ARTIFACT_COLUMNS = {
   id: artifacts.id,
   orgId: artifacts.orgId,
   authorUserId: artifacts.authorUserId,

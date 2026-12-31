@@ -24,6 +24,16 @@ use super::http::{self, Request, Response, ResponseBody};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+// Android addresses start with / or ~/, followed by an opaque mount ID.
+// Virtual home has no mount of its own and depends on every selection.
+fn mount_id(path: &std::path::Path) -> Option<&str> {
+    path.iter().nth(1)?.to_str()
+}
+
+pub(crate) fn in_mounts(path: &std::path::Path, mounts: &[String]) -> bool {
+    mount_id(path).is_some_and(|id| mounts.iter().any(|mount| id == mount))
+}
+
 pub(super) const FEATURES: &[&str] = &[
     "stat",
     "entries",
@@ -42,7 +52,10 @@ pub(super) const FEATURES: &[&str] = &[
 
 pub(super) fn supports_transfer(kind: super::context::NodeKind) -> bool {
     use super::context::NodeKind;
-    matches!(kind, NodeKind::Desktop | NodeKind::Standalone)
+    matches!(
+        kind,
+        NodeKind::Desktop | NodeKind::Standalone | NodeKind::Sandbox
+    )
 }
 
 #[derive(serde::Serialize)]
@@ -616,7 +629,7 @@ mod tests {
         assert!(check(&["fileVersion".into()]).is_err());
         assert!(check(&["tree".into()]).is_ok());
         assert!(!super::supports_transfer(NodeKind::Android));
-        assert!(!super::supports_transfer(NodeKind::Sandbox));
+        assert!(super::supports_transfer(NodeKind::Sandbox));
     }
 
     #[test]

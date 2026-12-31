@@ -9,7 +9,7 @@ import { testContext } from "../../test/cli-context";
 import { capturedRunToken } from "../../test/fixtures/captured-run-token";
 import { daemonKey } from "../../lib/remote/daemon";
 import {
-  connectionDir,
+  deviceDir,
   daemonSocketPath,
   ensurePrivateDir,
 } from "../../lib/remote/paths";
@@ -17,12 +17,7 @@ import {
 const cli = testContext();
 const id = "c0000000-0000-4000-8000-000000000002";
 const url = "https://api.okou.ai";
-const options = [
-  "--connection-id",
-  id.toUpperCase(),
-  "--reason",
-  " File    copy ",
-];
+const options = ["--device-id", id.toUpperCase(), "--reason", " File    copy "];
 
 function directory(access: Record<string, unknown>) {
   cli.use(
@@ -65,9 +60,9 @@ async function helpers(exit = 0) {
   vi.stubEnv("PATH", `${tmp}:${process.env.PATH}`);
   vi.stubEnv("OKOU_NODE_BIN", join(tmp, "okou-node"));
   const sockets = [];
-  for (const service of ["fs", "rsync"] as const) {
+  for (const service of ["fs", "rsync", "thread-fs"] as const) {
     const key = await daemonKey(id, service);
-    ensurePrivateDir(connectionDir(key));
+    ensurePrivateDir(deviceDir(key));
     const path = daemonSocketPath(key);
     const server = createServer((socket) => {
       socket.once("data", () => {
@@ -94,11 +89,73 @@ exit ${exit}
   return {
     fs: sockets[0],
     rsync: sockets[1],
+    thread: sockets[2],
     async calls() {
       return (await readFile(join(tmp, "calls"), "utf8")).trimEnd().split("\n");
     },
   };
 }
+
+it.each(["upload", "download"])(
+  "uses native file transfer for Thread %s without a device lookup",
+  async (direction) => {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      capturedRunToken(["computer-use:shell:write", "sandbox-node:publish"]),
+    );
+    const probe = await helpers();
+    const paths =
+      direction === "upload" ? ["local", "~/remote"] : ["~/remote", "local"];
+    const result = await cli.runCli([
+      "remote",
+      direction,
+      ...paths,
+      "--thread-id",
+      id.toUpperCase(),
+      "--reason",
+      "Copy",
+    ]);
+    expect(result.code).toBe(0);
+    expect(await probe.calls()).toEqual([
+      "okou-node",
+      "",
+      "",
+      "__fs",
+      "--",
+      probe.thread,
+      direction,
+      "local",
+      "~/remote",
+      "Copy",
+    ]);
+  },
+);
+
+it("rejects ambiguous targets and missing shell access before starting a peer operation", async () => {
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["sandbox-node:publish"]));
+  for (const args of [
+    ["exec", "pwd"],
+    ["upload", "input", "~/input"],
+    ["download", "~/output", "output"],
+  ]) {
+    const command = [
+      "remote",
+      ...args,
+      "--thread-id",
+      id,
+      "--reason",
+      "Inspect files",
+    ];
+    const ambiguous = await cli.runCli([...command, "--device-id", id]);
+    expect(ambiguous.code).toBe(1);
+    expect(ambiguous.stderr).toContain(
+      "Choose either --thread-id or --device-id",
+    );
+    const denied = await cli.runCli(command);
+    expect(denied.code).toBe(1);
+    expect(denied.stderr).toContain("computer-use:shell:write");
+  }
+});
 
 it("keeps the comparison command out of both help levels", async () => {
   const top = await cli.runCli(["--help"]);

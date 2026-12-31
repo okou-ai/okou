@@ -534,25 +534,32 @@ class WorkspaceSettingsModel(
         }
     }
 
-    fun visible(destination: SettingsDestination?, fromSettings: Boolean = false) {
+    fun visible(
+        destination: SettingsDestination?,
+        fromSettings: Boolean = false,
+        foreground: Boolean = true,
+    ) {
+        // A paused page and an exit both have no active destination. Retire the wait even
+        // when leaving a page that was already paused.
+        if (destination != SettingsDestination.ModelAccounts) accountsRead.cancel()
+        val active = destination.takeIf { foreground }
         val observeSwitches =
-            destination in switchVisibleDestinations ||
-                (destination == SettingsDestination.ModelAccounts && fromSettings)
-        if (visible == destination && settingsDebugObserved == observeSwitches) return
-        visible = destination
+            active in switchVisibleDestinations ||
+                (active == SettingsDestination.ModelAccounts && fromSettings)
+        if (visible == active && settingsDebugObserved == observeSwitches) return
+        visible = active
         settingsDebugObserved = observeSwitches
-        if (destination == null) {
+        if (active == null) {
             mutable.update { it.copy(actionFailures = emptyList()) }
         }
-        if (destination != null && destination != SettingsDestination.ModelAccounts)
-            accountAccess.dismiss()
-        if (destination != SettingsDestination.ModelAccounts) {
+        if (active != null && active != SettingsDestination.ModelAccounts) accountAccess.dismiss()
+        if (active != SettingsDestination.ModelAccounts) {
             clearAccountRefreshFailure()
             accountsRefreshAfterWrite = false
-            accountsRead.cancel()
+            if (destination == SettingsDestination.ModelAccounts) accountsRead.pause()
         }
-        creditBalance.visible(destination)
-        if (!restored && restore == null && destination == SettingsDestination.ModelAccounts) {
+        creditBalance.visible(active)
+        if (!restored && restore == null && active == SettingsDestination.ModelAccounts) {
             val job =
                 viewModelScope.launch(start = CoroutineStart.LAZY) {
                     try {
@@ -725,12 +732,8 @@ class WorkspaceSettingsModel(
     }
 
     private fun refreshAccounts(mode: AccountsRefreshMode = AccountsRefreshMode.Join) {
-        if (!canRead() || visible != SettingsDestination.ModelAccounts) {
-            if (mode == AccountsRefreshMode.Replace) accountsRead.cancel()
-            return
-        }
+        if (!canRead() || visible != SettingsDestination.ModelAccounts) return
         if (mutable.value.switching.isNotEmpty() || mutable.value.resetting.isNotEmpty()) {
-            if (mode == AccountsRefreshMode.Replace) accountsRead.cancel()
             accountsRefreshAfterWrite = true
             return
         }
@@ -745,7 +748,7 @@ class WorkspaceSettingsModel(
     private fun deferAccountsRefreshForWrite() {
         if (accountsRead.running) {
             accountsRefreshAfterWrite = true
-            accountsRead.cancel()
+            accountsRead.pause()
         }
     }
 

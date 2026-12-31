@@ -502,7 +502,7 @@ export function AuditEventDetail({
     summary.grants !== null || (event.details.permissions?.length ?? 0) > 0;
 
   return (
-    <div className="px-3 pb-4 pt-1 text-sm max-sm:px-2.5 sm:pl-14">
+    <div className="px-3 pb-4 pt-1 text-sm sm:pl-14">
       <dl className={DETAIL_GRID_CLASS}>
         {hasPermissions && (
           <DetailRow

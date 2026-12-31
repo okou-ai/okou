@@ -950,7 +950,6 @@ describe("chat event snapshots", () => {
     const connectors = createConnectorBddApi(context);
     const access = createChatConnectorAccessApi(context);
     const target = { kind: "builtin", connectorSlug: "gitlab" } as const;
-    await connectors.updateFeatureSwitches(owner, { connectorLocalSync: true });
     const account = await connectors.connectManualGrant(
       owner,
       "gitlab",
@@ -5552,18 +5551,26 @@ describe("Morning Brief dispatch", () => {
       const drafts = setupApp({ context, routes: chatThreadRoutes })(
         chatThreadDraftContract,
       );
+      const initialDraft = await accept(
+        drafts.readComposer({
+          headers,
+          params: { id: added.id },
+        }),
+        [200],
+      );
       await accept(
-        drafts.saveComposer({
+        drafts.syncComposer({
           headers,
           params: { id: added.id },
           body: {
+            sync: initialDraft.body.sync,
             draftUserMessage: {
               version: 1,
               parts: [{ type: "text", text: "Continue writing" }],
             },
           },
         }),
-        [204],
+        [200],
       );
       await chats.renameThread(actor, added.id, "Updated");
       await chats.requestSetThreadArchived(actor, added.id, true, [204]);
@@ -5957,7 +5964,6 @@ describe("Run credit budget and pending inputs", () => {
     fixture.api.acceptTelemetryIngest();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     fixture.chatCallbacks.disableVapid();
-    fixture.mockPiObjectStore();
     await fixture.api.configureRunnerGroup();
     let balance = 1000;
     if (plan !== "Free") {

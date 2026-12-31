@@ -10,7 +10,9 @@
     <string name="chat_approval_completed">Selesai</string>
     <string name="chat_approval_cancelled">Dibatalkan</string>
     <string name="chat_approval_unavailable">Permintaan tidak tersedia.</string>
-    <string name="chat_approval_failed">Gagal mengirim. Coba lagi.</string>
+    <string name="chat_approval_failed">Keputusan belum dikonfirmasi. Periksa status.</string>
+    <string name="chat_approval_check">Periksa status</string>
+    <string name="chat_approval_reset">Gunakan 1 kredit reset</string>
     <string name="chat_approval_changed">Opsi berubah. Tinjau kembali.</string>
     <string name="chat_approval_queued">Tugas dalam antrean</string>
     <string name="chat_approval_details">Detail</string>

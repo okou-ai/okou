@@ -87,7 +87,7 @@ export const changeArtifactFavorite$ = command(
   },
 );
 
-export interface ArtifactFavoriteTarget {
+interface ArtifactFavoriteTarget {
   readonly artifactId: string;
   readonly favorited: boolean;
 }

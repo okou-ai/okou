@@ -38,7 +38,6 @@ const ONBOARDING_GUARDED_PATHS = [
   ROUTES.workflowDetailVisualization,
   ROUTES.workflows,
   ROUTES.works,
-  "/firewall-allow/:id",
   "/chat/:id",
   "/preferences",
 ] as const;
@@ -61,7 +60,7 @@ function isOnboardingGuardedPath(
   });
 }
 
-export const redirectToConfiguredOnboarding$ = command(
+const redirectToConfiguredOnboarding$ = command(
   (
     { get, set },
     searchParams: URLSearchParams | undefined,

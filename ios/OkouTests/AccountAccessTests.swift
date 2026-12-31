@@ -18,7 +18,7 @@ final class AccountAccessTests: XCTestCase {
     let commands = ChatCommands(client: client, sync: ChatSync(client: client))
     let root = ComposerConnectorStore(
       service: ChatComposerAccess(client: client), authorizationService: commands.connectorActions,
-      webURL: server.http.baseURL, graph: makeTestWorkspaceGraph(), threadID: API.threadID,
+      graph: makeTestWorkspaceGraph(), threadID: API.threadID,
       includesRemote: false, didFail: { _ in })
     addTeardownBlock { @MainActor in root.close() }
     await root.refresh()
@@ -30,6 +30,137 @@ final class AccountAccessTests: XCTestCase {
   }
   private func accounts(_ root: Settings) throws -> ComposerConnectorAccountResources {
     try XCTUnwrap(root.openAccounts(try XCTUnwrap(root.connectors.first)))
+  }
+
+  private func directoryFixture(reset: Bool = false) -> ChatHTTPFixture {
+    ChatHTTPFixture.api { request in
+      let path = "/api/connector-sync"
+      let target = #"{"kind":"builtin","connectorSlug":"slack"}"#
+      if matchesChatRequest(
+        request, method: "GET", path: path,
+        query: ["accountsSince": "2", "permissionsSince": "2"])
+      {
+        let deletes = reset ? "[]" : #"["\#(API.accountID)"]"#
+        return ChatHTTPResponse(
+          body: """
+            {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+            "accounts":{"throughSeq":3,"reset":\(reset),"deletes":\(deletes),"upserts":[]},
+            "permissions":{"throughSeq":2,"reset":false,"deletes":[],"upserts":[]}}
+            """)
+      }
+      if matchesChatRequest(request, method: "GET", path: path)
+        || matchesChatRequest(
+          request, method: "GET", path: path,
+          query: ["accountsSince": "1", "permissionsSince": "1"])
+      {
+        let first = request.url?.query == nil
+        let seq = first ? 1 : 2
+        return ChatHTTPResponse(
+          body: """
+            {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+            "accounts":{"throughSeq":\(seq),"reset":\(first),"deletes":[],"upserts":[
+              {"id":"\(API.accountID)","connectorSlug":"slack","isDefault":true,"chatAccessAllowed":\(first),
+              "displayName":"\(first ? "Work" : "Renamed")","createdAt":"2026-01-01"}]},
+            "permissions":{"throughSeq":\(seq),"reset":\(first),"deletes":[],"upserts":[
+              {"id":"grant","connectorSlug":"slack","permission":"read","action":"\(first ? "allow" : "deny")"}]}}
+            """)
+      }
+      if matchesChatRequest(request, method: "GET", path: "/api/remotes/overview") {
+        return ChatHTTPResponse(body: #"{"cloudBrowserAvailable":false}"#)
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/connector-account-access",
+        query: ["directorySlugs": ""])
+      {
+        return ChatHTTPResponse(body: "[]")
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/connector-account-access",
+        query: ["directorySlugs": "slack"])
+      {
+        return ChatHTTPResponse(
+          body: #"[{"target":\#(target),"label":"Slack","hasPermissions":true,"accounts":[]}]"#)
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/connector-catalog/slack/permissions")
+      {
+        return ChatHTTPResponse(
+          body: """
+            {"permissions":{"connectorSlug":"slack","label":"Slack","permissions":[{"name":"read"},{"name":"write"}],
+            "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}
+            """)
+      }
+      let inspect = "/api/connector-accounts/inspect"
+      if matchesChatRequest(request, method: "POST", path: inspect)
+        || matchesChatRequest(
+          request, method: "POST", path: inspect, query: ["includeSetup": "true"])
+      {
+        return ChatHTTPResponse(
+          body: """
+            {"results":[{"kind":"available","connectionId":"\(API.accountID)","target":\(target),
+            "connectionStatus":"connected","authMethod":"api-token","setup":{"scopeMismatch":false}}]}
+            """)
+      }
+      throw URLError(.unsupportedURL)
+    }
+  }
+
+  func testOpenSettingsReflectsRemoteRevocationWithoutASelectedChat() async throws {
+    let workspace = directoryFixture().workspace()
+    addTeardownBlock { @MainActor in await workspace.close().value }
+    let root = workspace.modelStore.openSettingsConnectors()
+    await root.refresh()
+    let connector = try XCTUnwrap(root.connectors.first)
+    let accounts = try XCTUnwrap(root.openAccounts(connector, managesAccounts: true))
+    let original = try await accounts.store.get(accounts.page).value
+    XCTAssertEqual(original.policies.first?.enabled, true)
+    let sheet = try editor(root)
+    await sheet.apply(.deny("write"))
+    let before = try await sheet.store.get(sheet.page).value
+    XCTAssertEqual(before.policy(for: "read"), .allow)
+
+    await workspace.refresh([.connectorAccounts])
+
+    let after = try await sheet.store.get(sheet.page).value
+    XCTAssertEqual(after.policy(for: "read"), .deny)
+    XCTAssertEqual(after.draft.edits["write"]?.action, "deny")
+    let updated = try await accounts.store.get(accounts.page).value
+    XCTAssertEqual(updated.policies.first?.enabled, false)
+    XCTAssertEqual(updated.accounts.first?.displayName, "Renamed")
+  }
+
+  func testOpenAccountManagerReflectsRenameAndLastAccountDeletion() async throws {
+    try await checkOpenManager(reset: false)
+  }
+
+  func testOpenAccountManagerClearsAccountsOnDirectoryReset() async throws {
+    try await checkOpenManager(reset: true)
+  }
+
+  private func checkOpenManager(reset: Bool) async throws {
+    let workspace = directoryFixture(reset: reset).workspace()
+    addTeardownBlock { @MainActor in await workspace.close().value }
+    let thread = ChatThread(
+      id: API.threadID, title: "Work", createdAt: .now, updatedAt: .now, sortAt: .now)
+    workspace.list.insertCreated(thread)
+    workspace.selectedThreadID = thread.id
+    let root = try XCTUnwrap(workspace.selectedConversation?.modelSelection?.connectors)
+    await root.refresh()
+    let connector = try XCTUnwrap(root.connectors.first)
+    let manager = try XCTUnwrap(root.openAccounts(connector, managesAccounts: true))
+    let original = try await manager.store.get(manager.page).value
+    XCTAssertEqual(original.accounts.first?.displayName, "Work")
+
+    await workspace.refresh([.connectorAccounts])
+    let renamed = try await manager.store.get(manager.page).value
+    XCTAssertEqual(renamed.accounts.first?.displayName, "Renamed")
+    XCTAssertEqual(renamed.policies.first?.enabled, false)
+
+    await workspace.refresh([.connectorAccounts])
+    let empty = try await manager.store.get(manager.page).value
+    XCTAssertTrue(empty.accounts.isEmpty)
+    XCTAssertTrue(empty.policies.isEmpty)
+    XCTAssertNil(empty.nextCursor)
   }
 
   func testFilteredGrantChangesOnlyVisibleToolsForTheChosenDuration() async throws {

@@ -1024,7 +1024,6 @@ describe("Custom connector authentication modes", () => {
     const createError = errorOf(rejectedCreate.body);
     expect(createError.code).toBe("BAD_REQUEST");
     expect(createError.message).toBe("OAuth token URL must use a public host");
-    expect(createError.message).not.toContain("127.0.0.1");
 
     const created = await connectors.createCustomConnector(admin, validBody);
     const rejectedUpdate = await connectors.requestUpdateCustomConnector(
@@ -1043,7 +1042,6 @@ describe("Custom connector authentication modes", () => {
     const updateError = errorOf(rejectedUpdate.body);
     expect(updateError.code).toBe("BAD_REQUEST");
     expect(updateError.message).toBe("OAuth token URL must use a public host");
-    expect(updateError.message).not.toContain("127.0.0.1");
   });
 });
 

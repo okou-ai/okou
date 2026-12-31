@@ -510,4 +510,3 @@ export type BrowserUserActionPrepareFileUploadRequest = zInfer<
 export type BrowserUserActionResponse = zInfer<
   typeof browserUserActionResponseSchema
 >;
-export type BrowserUserActionsContract = typeof browserUserActionsContract;

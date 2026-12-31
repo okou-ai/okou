@@ -2,7 +2,6 @@ import {
   type SlackOrgStatus,
   integrationsSlackContract,
 } from "@okouai/api-contracts/contracts/integrations-slack";
-import { slackChannelsContract } from "@okouai/api-contracts/contracts/slack-channels";
 import { mockApi } from "../msw-contract.ts";
 
 let mockSlackOrgData: SlackOrgStatus = {
@@ -39,20 +38,5 @@ export const apiIntegrationsSlackOrgHandlers = [
       mockSlackOrgData = { ...mockSlackOrgData, isConnected: false };
     }
     return respond(200, { ok: true });
-  }),
-
-  // GET /api/slack/channels
-  mockApi(slackChannelsContract.list, ({ respond }) => {
-    if (!mockSlackOrgData.isInstalled) {
-      return respond(404, {
-        error: { message: "No Slack installation", code: "NOT_FOUND" },
-      });
-    }
-    return respond(200, {
-      channels: [
-        { id: "C-GENERAL", name: "general" },
-        { id: "C-ALERTS", name: "alerts" },
-      ],
-    });
   }),
 ];

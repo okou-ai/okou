@@ -1,11 +1,9 @@
-import { remoteDeviceLocalSyncEnabled$ } from "./external/feature-switch.ts";
 import { syncComputers$, syncedComputers$ } from "./owned-computers.ts";
 import { command, computed, state } from "ccstate";
 import type {
   RemoteDeviceConnection,
   RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { naturalCollator$ } from "./locale-formatters.ts";
@@ -17,16 +15,16 @@ const recentAccess$ = state<{ session: string; ids: string[] } | null>(null);
 
 // Local grants outrank this snapshot without comparing client and server clocks.
 export const recordComputerAccess$ = command(
-  ({ get, set }, session: string | null, connectionId: string) => {
+  ({ get, set }, session: string | null, deviceId: string) => {
     if (!session || get(authenticatedSessionKey$) !== session) {
       return;
     }
     const recent = get(recentAccess$);
     const previous = recent?.session === session ? recent.ids : [];
     const ids = previous.filter((id) => {
-      return id !== connectionId;
+      return id !== deviceId;
     });
-    ids.push(connectionId);
+    ids.push(deviceId);
     set(recentAccess$, { session, ids });
   },
 );
@@ -35,11 +33,11 @@ export const directoryRevision$ = computed((get) => {
   return get(revision$);
 });
 export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
-  set(syncComputers$);
   set(recentAccess$, null);
   set(revision$, (current) => {
     return current + 1;
   });
+  set(syncComputers$);
 });
 
 export const hasPersonalComputer$ = computed(async (get) => {
@@ -55,37 +53,22 @@ export const hasPersonalComputer$ = computed(async (get) => {
   return body.hasComputer;
 });
 
-export const remoteDeviceDirectory$ = computed(async (get) => {
-  const session = get(authenticatedSessionKey$);
-  get(directoryRevision$);
-  if (!session) {
-    return [];
-  }
-  if (get(remoteDeviceLocalSyncEnabled$)) {
-    const directory = await get(syncedComputers$);
-    if (directory) {
-      return directory;
-    }
-    // APIs predating the optional live projection only return the change page.
-  }
-  const { body } = await accept(
-    get(apiClient$)(remoteDevicesContract).list(),
-    [200],
-  );
-  return body.devices.map(readDirectoryItem);
+export const remoteDeviceDirectory$ = computed((get) => {
+  const read = get(syncedComputers$);
+  return read?.key === get(authenticatedSessionKey$)
+    ? read.result
+    : Promise.resolve([]);
 });
 
 export function terminalDevice(
   devices: readonly RemoteDirectoryDevice[] | undefined,
-  connectionId: string,
+  deviceId: string,
 ) {
   const device = devices?.find((item) => {
-    return item.connections.some((c) => {
-      return c.id === connectionId;
-    });
+    return item.id === deviceId;
   });
   const connection = device?.connections.find((c) => {
-    return c.id === connectionId;
+    return c.id === deviceId;
   });
   const terminal = !!connection?.supportsTerminal;
   const agent = terminal && !!connection?.supportsAgent;

@@ -18,6 +18,7 @@ import {
   type UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 
 import type { SetupPageAuth } from "../../../__tests__/page-helper.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -46,9 +47,7 @@ interface ContinuityWorkspaceOptions {
   readonly chatListRemoteGate?: Promise<void>;
   readonly drafts?: ReadonlyMap<string, ChatThreadDraft>;
   readonly beforeDraftResponse?: (threadId: string) => Promise<void>;
-  readonly beforeMetadataResponse?: (threadId: string) => Promise<void>;
   readonly chatEventRows?: readonly ChatEventRow[];
-  readonly chatEventPageSize?: number;
   readonly resolveAttachment?: (
     fileId: string,
   ) => "available" | "missing" | Promise<"available" | "missing">;
@@ -65,14 +64,7 @@ interface ContinuityWorkspace {
     readonly cachedChatThreadEvents: ReturnType<typeof cachedChatListEvents>;
   };
   readonly draftPatches: ContinuityDraftPatch[];
-  readonly eventRowQueries: ContinuityEventRowQuery[];
   readonly setChatEventRows: (rows: readonly ChatEventRow[]) => void;
-}
-
-interface ContinuityEventRowQuery {
-  readonly threadId: string;
-  readonly sinceSeqId: number;
-  readonly sinceEventId: string | null;
 }
 
 export function continuityThread(
@@ -115,7 +107,6 @@ export function continuityEventRow(
   options: {
     readonly payload?: ChatEventRow["payload"];
     readonly runId?: string;
-    readonly revokesEventId?: string;
   } = {},
 ): ChatEventRow {
   const threadSuffix = Number.parseInt(threadId.slice(-6), 10);
@@ -127,7 +118,7 @@ export function continuityEventRow(
     eventType,
     payload: options.payload ?? null,
     runId: options.runId ?? null,
-    revokesEventId: options.revokesEventId ?? null,
+    revokesEventId: null,
     contextType: mockChatEventRowContextType(eventType),
     contextId: null,
     runEventSequenceNumber: null,
@@ -146,15 +137,13 @@ export function continuityDraft(
   const inputParts = parts.filter((part) => {
     return part.type !== "model";
   });
-  return {
-    draftUserMessage:
-      inputParts.length > 0
-        ? readStoredDraftMessage({
-            version: 1,
-            parts: inputParts,
-          })
-        : null,
+  const stored = {
+    ...readStoredDraftMessage({ version: 1, parts: inputParts }),
     draftAttachments: attachments.length > 0 ? [...attachments] : null,
+  };
+  return {
+    ...stored,
+    sync: draftSyncFor(stored),
   };
 }
 
@@ -174,10 +163,13 @@ export function textContinuityDraft(
       contentType: attachment.contentType,
     });
   }
-  return {
-    draftUserMessage:
-      parts.length > 0 ? readStoredDraftMessage({ version: 1, parts }) : null,
+  const stored = {
+    ...readStoredDraftMessage({ version: 1, parts }),
     draftAttachments: attachments.length > 0 ? [...attachments] : null,
+  };
+  return {
+    ...stored,
+    sync: draftSyncFor(stored),
   };
 }
 
@@ -222,9 +214,33 @@ export function installContinuityWorkspace(
     }),
   );
   const drafts = new Map(options.drafts ?? []);
+  const draftSyncs = new Map<
+    string,
+    { epoch: number; revision: number; ydoc: string; signature: string }
+  >();
+  function syncForThread(threadId: string) {
+    const existing = draftSyncs.get(threadId);
+    if (existing) {
+      return existing;
+    }
+    const initial = drafts.has(threadId)
+      ? {
+          epoch: 0,
+          revision: 1,
+          ydoc: "seed-1",
+          signature: "1".padStart(64, "0"),
+        }
+      : {
+          epoch: 0,
+          revision: 0,
+          ydoc: "AAA=",
+          signature: "0".padStart(64, "0"),
+        };
+    draftSyncs.set(threadId, initial);
+    return initial;
+  }
   const draftPatches: ContinuityDraftPatch[] = [];
   let chatEventRows = [...(options.chatEventRows ?? [])];
-  const eventRowQueries: ContinuityEventRowQuery[] = [];
 
   if (options.chatEventRows !== undefined) {
     context.mocks.api(
@@ -237,11 +253,6 @@ export function installContinuityWorkspace(
                 lastEventId: query.sinceEventId,
                 lastSeqId: query.sinceSeqId,
               };
-        eventRowQueries.push({
-          threadId: params.threadId,
-          sinceSeqId: requestCursor.lastSeqId,
-          sinceEventId: requestCursor.lastEventId,
-        });
         const remainingRows = chatEventRows
           .filter((row) => {
             return (
@@ -252,10 +263,7 @@ export function installContinuityWorkspace(
           .sort((left, right) => {
             return left.seqId - right.seqId;
           });
-        const page = remainingRows.slice(
-          0,
-          options.chatEventPageSize ?? query.limit,
-        );
+        const page = remainingRows.slice(0, query.limit);
         const lastRow = page.at(-1);
         return respond(200, {
           rows: page,
@@ -268,46 +276,70 @@ export function installContinuityWorkspace(
     );
   }
 
-  context.mocks.api(
-    chatThreadMetadataContract.get,
-    async ({ params, respond }) => {
-      await options.beforeMetadataResponse?.(params.id);
-      const thread = threadById.get(params.id);
-      if (!thread) {
-        return respond(404, {
-          error: {
-            code: "CHAT_THREAD_NOT_FOUND",
-            message: "Chat thread not found",
-          },
-        });
-      }
-      return respond(200, {
-        id: thread.id,
-        title: thread.title,
-        selectedModel: thread.selectedModel,
-        modelSettings: thread.modelSettings ?? {},
-        serviceTier: thread.serviceTier,
-        pinnedAt: thread.pinnedAt,
-        archived: thread.archived,
-        hidden: thread.hidden,
-        muted: thread.muted ?? false,
-        workspace: thread.workspace ?? null,
-        computerUseHostId: thread.computerUseHostId,
-        cloudBrowserEnabled: thread.cloudBrowserEnabled ?? false,
+  context.mocks.api(chatThreadMetadataContract.get, ({ params, respond }) => {
+    const thread = threadById.get(params.id);
+    if (!thread) {
+      return respond(404, {
+        error: {
+          code: "CHAT_THREAD_NOT_FOUND",
+          message: "Chat thread not found",
+        },
       });
-    },
-  );
+    }
+    return respond(200, {
+      id: thread.id,
+      title: thread.title,
+      selectedModel: thread.selectedModel,
+      modelSettings: thread.modelSettings ?? {},
+      serviceTier: thread.serviceTier,
+      pinnedAt: thread.pinnedAt,
+      archived: thread.archived,
+      hidden: thread.hidden,
+      muted: thread.muted ?? false,
+      workspace: thread.workspace ?? null,
+      computerUseHostId: null,
+      cloudBrowserEnabled: true,
+    });
+  });
   context.mocks.api(
     chatThreadDraftContract.get,
     async ({ params, respond }) => {
       await options.beforeDraftResponse?.(params.id);
-      return respond(
-        200,
-        drafts.get(params.id) ?? {
-          draftUserMessage: null,
-          draftAttachments: null,
-        },
-      );
+      const stored = drafts.get(params.id) ?? {
+        draftUserMessage: null,
+        draftAttachments: null,
+      };
+      return respond(200, {
+        ...stored,
+        sync: stored.sync ?? syncForThread(params.id),
+      });
+    },
+  );
+  context.mocks.api(
+    chatThreadDraftContract.sync,
+    ({ body, params, respond }) => {
+      const patch: ContinuityDraftPatch = {
+        threadId: params.id,
+        draftUserMessage: body.draftUserMessage,
+        draftAttachments: body.draftAttachments ?? null,
+      };
+      draftPatches.push(patch);
+      const current = syncForThread(params.id);
+      const reset = body.sent === true;
+      const revision = Math.max(current.revision, body.sync?.revision ?? 0) + 1;
+      const next = {
+        epoch: reset ? current.epoch + 1 : current.epoch,
+        revision,
+        ydoc: reset ? "AAA=" : `rev-${revision}`,
+        signature: String(revision).padStart(64, "0"),
+      };
+      draftSyncs.set(params.id, next);
+      drafts.set(params.id, {
+        ...readStoredDraftMessage(patch.draftUserMessage),
+        draftAttachments: patch.draftAttachments,
+        sync: next,
+      });
+      return respond(200, { sync: next, refresh: false });
     },
   );
   context.mocks.api(
@@ -320,10 +352,7 @@ export function installContinuityWorkspace(
       };
       draftPatches.push(patch);
       drafts.set(params.id, {
-        draftUserMessage:
-          patch.draftUserMessage === null
-            ? null
-            : readStoredDraftMessage(patch.draftUserMessage),
+        ...readStoredDraftMessage(patch.draftUserMessage),
         draftAttachments: patch.draftAttachments,
       });
       return respond(204);
@@ -357,7 +386,6 @@ export function installContinuityWorkspace(
       ),
     },
     draftPatches,
-    eventRowQueries,
     setChatEventRows(rows) {
       chatEventRows = [...rows];
     },

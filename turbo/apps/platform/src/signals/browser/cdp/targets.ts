@@ -34,7 +34,7 @@ export function pageTarget(info: unknown): ViewerTarget | null {
   });
 }
 
-export type TargetResolution =
+type TargetResolution =
   | { readonly kind: "present" | "absent" }
   | {
       readonly kind: "window-error" | "inventory-error";

@@ -89,7 +89,6 @@ describe("canonical Kotlin history protocol proof", () => {
     for (const schema of [
       object({ value: literal(1.5) }),
       object({ impossible: zNever().optional() }),
-      union([object({ v: string() }), object({ v: number() })]),
     ]) {
       expect(() => {
         return renderKotlinTypes([

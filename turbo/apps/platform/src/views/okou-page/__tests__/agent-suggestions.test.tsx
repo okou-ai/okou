@@ -1,4 +1,5 @@
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { suggestionContextPart } from "@okouai/api-contracts/contracts/suggestion-context";
@@ -525,21 +526,22 @@ test("agent-suggestions-009 the destination composer combines the two drafts and
     ],
   });
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
-    return respond(200, {
+    const draft = {
       draftAttachments: [remote],
       draftUserMessage: {
-        version: 1,
+        version: 1 as const,
         parts: [
-          { type: "text", text: "Existing purchase" },
+          { type: "text" as const, text: "Existing purchase" },
           {
-            type: "file",
+            type: "file" as const,
             fileId: remote.id,
             filenameSnapshot: remote.filename,
             contentType: remote.contentType,
           },
         ],
       },
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
   context.mocks.api(feedContract.consume, ({ respond }) => {
     return respond(200, item);

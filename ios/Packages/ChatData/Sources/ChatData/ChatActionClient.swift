@@ -33,10 +33,16 @@ public struct ChatActionView: Sendable, Decodable {
     public let actions: [Option]
   }
 
+  struct Item: Sendable, Decodable {
+    let connectorSlug: String?
+    let permission: String?
+  }
+
   struct Request: Sendable, Decodable {
     struct Arguments: Sendable, Decodable {
       let draftId: UUID?
       let batchId: UUID?
+      let items: [Item]?
     }
     let actionType: String
     let arguments: Arguments?
@@ -65,10 +71,21 @@ public struct ChatActionView: Sendable, Decodable {
   public let status: String
   public let continued: Bool
 
+  public var permissions: [(slug: String, name: String)] {
+    guard request.actionType == "connector.permission", let items = request.arguments?.items
+    else { return [] }
+    return items.compactMap { item in
+      guard let slug = item.connectorSlug, let permission = item.permission else { return nil }
+      return (slug, permission)
+    }
+  }
+
   public var isConnectorAuthorization: Bool { request.actionType == "connector.authorize" }
 
+  public var isSubscriptionReset: Bool { request.actionType == "subscription.reset" }
+
   public var allowsInlineApproval: Bool {
-    approval != nil && dialog.reviewRequired == false
+    approval != nil && dialog.reviewRequired == false && dialog.groups?.isEmpty != false
   }
 
   public var approval: Dialog.Option? {
@@ -104,6 +121,16 @@ public struct ChatActionClient: Sendable {
       await client.request(
         "/api/chat/actions/\(id.uuidString.lowercased())",
         query: [URLQueryItem(name: "details", value: "grouped")], as: ChatActionView.self))
+  }
+
+  public func permissionMetadata(for view: ChatActionView, slug: String) async throws
+    -> ChatPermissionMetadata?
+  {
+    let current = try checked(view)
+    guard current.permissions.contains(where: { $0.slug == slug }),
+      slug.range(of: "^[a-z0-9][a-z0-9-]*$", options: .regularExpression) != nil
+    else { return nil }
+    return try await ChatPermissions(client: client).metadata(slug: slug)
   }
 
   public func confirmationIcon(for view: ChatActionView) async throws

@@ -1,7 +1,6 @@
-import { array, boolean, object, string, type infer as zInfer } from "zod";
+import { array, boolean, object, string, uuid } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
-import { remoteHostDefaultSchema } from "./chat-remote-access";
 import { computerUseHostSchema } from "./computer-use";
 import { apiErrorSchema } from "./errors";
 
@@ -17,6 +16,12 @@ export const computerUseHostBriefSchema = computerUseHostSchema
   })
   .extend({ hostName: string() });
 
+const remoteHostDefaultSchema = object({
+  connectionId: uuid(),
+  displayName: string(),
+  defaultEnabled: boolean(),
+}).strict();
+
 export const remotesOverviewSchema = object({
   // Computer Use is a resource list only; selection belongs to a thread.
   computerUseHosts: array(computerUseHostBriefSchema),
@@ -27,8 +32,6 @@ export const remotesOverviewSchema = object({
   sshHosts: array(remoteHostDefaultSchema),
   vncHosts: array(remoteHostDefaultSchema),
 });
-
-export type RemotesOverview = zInfer<typeof remotesOverviewSchema>;
 
 export const remotesContract = c.router({
   overview: {

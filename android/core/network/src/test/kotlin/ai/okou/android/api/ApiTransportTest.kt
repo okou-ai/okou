@@ -32,8 +32,8 @@ private interface PrimaryTransportTestService {
     @POST("/items/empty")
     suspend fun writeEmpty(@Header("Authorization") auth: String): Response<Unit>
 
-    @POST("/voice/transcribe")
-    suspend fun transcribe(
+    @POST("/items/upload")
+    suspend fun upload(
         @Header("Authorization") auth: String,
         @Body body: MultipartBody,
     ): Response<JsonObject>
@@ -192,7 +192,7 @@ class ApiTransportTest {
             server.enqueue(expired401())
             server.enqueue(MockResponse().setResponseCode(204))
             server.enqueue(expired401())
-            server.enqueueBody("""{"transcript":"hello"}""")
+            server.enqueueBody("""{"id":"doc"}""")
 
             val created = transport.write(service, success = 201) { createItem(it) }
             assertEquals("true", created["ok"]?.jsonPrimitive?.content)
@@ -202,35 +202,26 @@ class ApiTransportTest {
                     .setType(MultipartBody.FORM)
                     .addFormDataPart(
                         "file",
-                        "segment.wav",
-                        "RIFFaudio".toByteArray().toRequestBody("audio/wav".toMediaType()),
+                        "document.txt",
+                        "file contents".toByteArray().toRequestBody("text/plain".toMediaType()),
                     )
-                    .addFormDataPart("options", "{}")
                     .build()
-            val transcribed =
-                transport.sendWrite(
-                    service,
-                    success = 200,
-                    renewOnUnauthorized = false,
-                    allowNoContent = true,
-                ) {
-                    transcribe(it, multipart)
-                }
-            assertEquals("hello", transcribed.body()?.get("transcript")?.jsonPrimitive?.content)
+            val uploaded = transport.write(service) { upload(it, multipart) }
+            assertEquals("doc", uploaded["id"]?.jsonPrimitive?.content)
             assertEquals(listOf("initial", "initial", "initial"), renewals)
 
             assertEquals("Bearer initial", server.requireRequest().getHeader("Authorization"))
             assertEquals("Bearer renewed", server.requireRequest().getHeader("Authorization"))
             assertEquals("Bearer initial", server.requireRequest().getHeader("Authorization"))
             assertEquals("Bearer renewed", server.requireRequest().getHeader("Authorization"))
-            val firstVoice = server.requireRequest()
-            val retriedVoice = server.requireRequest()
-            assertEquals("Bearer initial", firstVoice.getHeader("Authorization"))
-            assertEquals("Bearer renewed", retriedVoice.getHeader("Authorization"))
-            val firstPayload = firstVoice.body.readUtf8()
-            val retriedPayload = retriedVoice.body.readUtf8()
-            assertTrue(firstPayload.contains("RIFFaudio"))
-            assertTrue(retriedPayload.contains("RIFFaudio"))
+            val firstUpload = server.requireRequest()
+            val retriedUpload = server.requireRequest()
+            assertEquals("Bearer initial", firstUpload.getHeader("Authorization"))
+            assertEquals("Bearer renewed", retriedUpload.getHeader("Authorization"))
+            val firstPayload = firstUpload.body.readUtf8()
+            val retriedPayload = retriedUpload.body.readUtf8()
+            assertTrue(firstPayload.contains("file contents"))
+            assertTrue(retriedPayload.contains("file contents"))
             assertEquals(firstPayload, retriedPayload)
         }
     }
@@ -393,23 +384,17 @@ class ApiTransportTest {
     }
 
     @Test
-    fun sendWriteSupportsOptionalNoContentAndBlocksAfterClose() = runTest {
+    fun sendWriteRejectsAnUnexpectedStatusAndBlocksAfterClose() = runTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(204))
             val transport = transportFor(server)
             try {
                 val service = transport.createService<PrimaryTransportTestService>()
-                val response =
-                    transport.sendWrite(
-                        service,
-                        success = 200,
-                        renewOnUnauthorized = false,
-                        allowNoContent = true,
-                    ) {
+                expectFailure<ApiFailure.IncompatibleResponse> {
+                    transport.sendWrite(service, success = 200, renewOnUnauthorized = false) {
                         createItem(it)
                     }
-                assertEquals(204, response.code())
-                assertNull(response.body())
+                }
                 transport.close()
                 val closedError = runCatching {
                     transport.read(service) { getItems(it) }

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -220,12 +221,29 @@ class BrowserSessionCardTest {
                 compose.waitUntilAtLeastOneExists(hasText(name, substring = true), 5_000)
             }
             val release = secondResumeRelease
-            withBrowserCard(api, changes = changes, images = images, release = release) {
+            withBrowserCard(
+                api,
+                changes = changes,
+                images = images,
+                release = release,
+                fontScale = 1.6f,
+                content = { model ->
+                    Column(Modifier.width(320.dp)) {
+                        BrowserSessionCard(defaultSessionUrl, BROWSER_TEST_THREAD, model)
+                        Spacer(Modifier.size(8.dp).testTag("after-preview"))
+                    }
+                },
+            ) {
                 compose.waitUntilAtLeastOneExists(hasText("Unsafe shot", substring = true), 5_000)
                 screenshotNodes().assertCountEquals(0)
                 assertEquals(0, recordedImages.size)
+                val next = compose.onNodeWithTag("after-preview")
+                val position = next.getUnclippedBoundsInRoot().top
+                val height = card().getUnclippedBoundsInRoot().height
                 emitShot("First shot", signedFirst)
                 compose.waitUntil(5_000) { screenshotNodes().fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(height, card().getUnclippedBoundsInRoot().height)
+                assertEquals(position, next.getUnclippedBoundsInRoot().top)
                 assertNull(recordedImages.single().getHeader("Authorization"))
                 assertNull(recordedImages[0].getHeader("Cookie"))
                 currentName.set("Rotated shot")
@@ -247,6 +265,8 @@ class BrowserSessionCardTest {
                 assertEquals("/shot-2.png?X-Amz-Signature=sig3", recordedImages[2].path)
                 emitShot("Cleared shot", null)
                 screenshotNodes().assertCountEquals(0)
+                assertEquals(height, card().getUnclippedBoundsInRoot().height)
+                assertEquals(position, next.getUnclippedBoundsInRoot().top)
                 // Closing workspace image/transfer owners during retirement must cancel cleanly.
                 images.close()
                 transfers.close()

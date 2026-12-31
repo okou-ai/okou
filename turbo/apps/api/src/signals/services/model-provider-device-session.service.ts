@@ -3,6 +3,7 @@ import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
 import {
   literal,
+  number,
   object,
   string,
   uuid,
@@ -26,6 +27,7 @@ const providers = {
     connectorType: "claude-code-oauth-token",
     source: "claude-code-device-auth",
   },
+  grok: { connectorType: "grok", source: "grok-device-auth" },
   codex: { connectorType: "codex-oauth-token", source: "codex-device-auth" },
   antigravity: {
     connectorType: "antigravity",
@@ -65,6 +67,13 @@ export const stateSchemas = {
     scope: literal("personal"),
     ...pkceFields,
   }),
+  grok: object({
+    ...accountFields,
+    type: literal("grok"),
+    clientId: string().min(1),
+    deviceCode: string().min(1),
+    interval: number().int().positive(),
+  }),
   codex: object({
     ...accountFields,
     type: literal("codex"),
@@ -86,7 +95,20 @@ function accountMutation(
   return state.mode === "add" ? { kind: "add" } : { kind: "replace-active" };
 }
 
-export function deviceAccount(session: DeviceSession, state: AccountSelection) {
+export function deviceAccount<P extends DeviceProvider>(
+  session: Omit<DeviceSession, "provider"> & { readonly provider: P },
+  state: AccountSelection,
+): {
+  orgId: string;
+  userId: string;
+  type: (typeof providers)[P]["connectorType"];
+  authSession: {
+    id: string;
+    userId: string;
+    source: (typeof providers)[P]["source"];
+  };
+  mode: PersonalProviderAccountMutation;
+} {
   const { id, orgId, userId, provider } = session;
   const { connectorType, source } = providers[provider];
   return {
@@ -98,12 +120,15 @@ export function deviceAccount(session: DeviceSession, state: AccountSelection) {
   };
 }
 
-export type DeviceAccount = ReturnType<typeof deviceAccount>;
+export type DeviceAccount = ReturnType<
+  typeof deviceAccount<Exclude<DeviceProvider, "grok">>
+>;
 
 export const sessionLabel = {
   antigravity: "Sign-in",
   "claude-code": "Claude Code device auth session",
   codex: "Codex device auth session",
+  grok: "Grok sign-in",
 } as const;
 
 function ownerWhere({ orgId, userId, provider }: DeviceOwner) {
@@ -267,7 +292,11 @@ export const createDeviceSession$ = command(
   async (
     { set },
     owner: DeviceOwner,
-    approval: { approvalUrl: string; encryptedProviderState: string } | null,
+    approval: {
+      approvalUrl: string;
+      encryptedProviderState: string;
+      expiresAt?: Date;
+    } | null,
     signal: AbortSignal,
   ) => {
     const { orgId, userId, provider } = owner;
@@ -291,7 +320,10 @@ export const createDeviceSession$ = command(
         ...(approval
           ? { status: "awaiting_user_approval" as const, ...approval }
           : { status: "initializing" as const }),
-        expiresAt: new Date(now.getTime() + deviceSessionTtlSeconds * 1000),
+        updatedAt: now,
+        expiresAt:
+          approval?.expiresAt ??
+          new Date(now.getTime() + deviceSessionTtlSeconds * 1000),
       })
       .returning({ id: sessions.id });
   },
@@ -337,6 +369,7 @@ export const loadPendingDeviceSession$ = command(
     const [row] = await db
       .select({
         status: sessions.status,
+        updatedAt: sessions.updatedAt,
         expiresAt: sessions.expiresAt,
         errorMessage: sessions.errorMessage,
         encryptedProviderState: sessions.encryptedProviderState,
@@ -360,7 +393,7 @@ export const loadPendingDeviceSession$ = command(
             message: "Sign-in expired. Start again.",
           } as const)
         : ({
-            status: "invalid_token",
+            status: "expired",
             message: `${sessionLabel[provider]} expired`,
           } as const);
     }
@@ -375,6 +408,7 @@ export const loadPendingDeviceSession$ = command(
             message: "Claude Code device auth session is not ready",
           } as const;
         }
+        case "grok":
         case "antigravity": {
           return {
             status: "session_ended",
@@ -395,13 +429,18 @@ export const loadPendingDeviceSession$ = command(
     return {
       status: "ready",
       session,
+      updatedAt: row.updatedAt,
       payload: decrypted ? safeJsonParse(decrypted) : undefined,
     } as const;
   },
 );
 
 export const claimDeviceSession$ = command(
-  async ({ set }, session: DeviceSession, signal: AbortSignal) => {
+  async (
+    { set },
+    session: DeviceSession & { readonly updatedAt?: Date },
+    signal: AbortSignal,
+  ) => {
     const claimed = await set(writeDb$)
       .update(sessions)
       .set({ status: "completing", updatedAt: nowDate() })
@@ -409,9 +448,38 @@ export const claimDeviceSession$ = command(
         and(
           sessionWhere(session),
           eq(sessions.status, "awaiting_user_approval"),
+          session.updatedAt
+            ? eq(sessions.updatedAt, session.updatedAt)
+            : undefined,
         ),
       );
     signal.throwIfAborted();
     return Boolean(claimed.rowCount);
+  },
+);
+
+// RFC 8628 polls can return pending after the token endpoint has been claimed.
+// A concurrent cancel or replacement must never be changed back to pending.
+export const resumeGrokPoll$ = command(
+  async (
+    { set },
+    session: DeviceSession,
+    slowerState: zInfer<typeof stateSchemas.grok> | undefined,
+    signal: AbortSignal,
+  ) => {
+    const encryptedProviderState = slowerState
+      ? await encryptDeviceState(session, slowerState)
+      : undefined;
+    signal.throwIfAborted();
+    const result = await set(writeDb$)
+      .update(sessions)
+      .set({
+        status: "awaiting_user_approval",
+        encryptedProviderState,
+        updatedAt: nowDate(),
+      })
+      .where(and(sessionWhere(session), eq(sessions.status, "completing")));
+    signal.throwIfAborted();
+    return Boolean(result.rowCount);
   },
 );

@@ -1,4 +1,4 @@
-"""Prepare pinned agent tools for standalone Okou Node and Desktop releases.
+"""Prepare pinned Herdr Core for standalone Okou Node and Desktop releases.
 
 Run from the repository root with one Rust target triple. CI supplies
 RUNNER_TEMP and GITHUB_ENV. Local builds can point OKOU_AGENT_TOOLS at
@@ -6,14 +6,12 @@ an already prepared directory instead.
 """
 import hashlib
 import os
-import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 from pathlib import Path
 
-KANTUTANI = "f7304ef3e69cc1ff5351afe87f879c095803d0fb"
 CORE = "0.1.23"
 DIGESTS = {
     "linux-x86_64": "c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d",
@@ -29,25 +27,6 @@ def prepare(target, output):
     expected = DIGESTS[platform]
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
-        repo = work / "kantutani"
-        subprocess.run(["git", "init", "--quiet", repo], check=True, timeout=30)
-        subprocess.run(
-            ["git", "fetch", "--no-tags", "--depth=1",
-             "https://github.com/okou-ai/kantutani.git", KANTUTANI],
-            cwd=repo, check=True, timeout=90,
-        )
-        subprocess.run(
-            ["git", "checkout", "--quiet", "--detach", KANTUTANI],
-            cwd=repo, check=True, timeout=30,
-        )
-        # Stay at the Okou root so rustup selects the toolchain that owns the target.
-        subprocess.run(
-            ["cargo", "build", "--manifest-path", repo / "Cargo.toml",
-             "--locked", "--release", "--target", target],
-            check=True, timeout=600,
-            env={k: os.environ[k] for k in ("PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME",
-                 "MACOSX_DEPLOYMENT_TARGET", "SDKROOT") if k in os.environ},
-        )
         core = work / "core.tar.gz"
         subprocess.run(
             ["curl", "-fsSL", f"https://releases.herdr.dev/core/{CORE}/herdr-core-{platform}.tar.gz",
@@ -58,8 +37,6 @@ def prepare(target, output):
         with tarfile.open(core) as archive:
             for name in ("herdr-core", "LICENSE", "THIRD-PARTY-NOTICES"):
                 archive.extract(name, output, filter="data")
-        shutil.copy2(repo / "target" / target / "release/kantutani", output / "kantutani")
-        shutil.copyfile(repo / "LICENSE", output / "kantutani-LICENSE")
 
 
 if __name__ == "__main__":

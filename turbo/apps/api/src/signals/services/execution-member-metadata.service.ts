@@ -6,12 +6,12 @@ export interface ExecutionMemberIdentity {
   readonly userId: string;
 }
 
-export interface ExecutionUserProfile {
+interface ExecutionUserProfile {
   readonly name: string | null;
   readonly email: string | null;
 }
 
-export interface ExecutionMemberPreferences {
+interface ExecutionMemberPreferences {
   readonly debugRunUntil: Date | null;
   readonly timezone: string | null;
   readonly selectedImageModel: string | null;

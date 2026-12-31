@@ -16,18 +16,9 @@ export {
   workspaceSkillScopeSchema,
   workspaceSummarySchema,
   type HostWorkspaceTarget,
-  type WorkspaceFileEntryKind,
-  type WorkspaceFileSearchItem,
   type WorkspaceFileSearchResponse,
-  type WorkspaceResponse,
   type WorkspaceSkill,
-  type WorkspaceSkillScope,
-  type WorkspaceSkillsResponse,
   type WorkspaceSummary,
-  type WorkspaceUpdateBody,
-  type WorkspaceUpsertBody,
-  type WorkspacesContract,
-  type WorkspacesListResponse,
 } from "./workspaces";
 export {
   chatResponseFeedbackContract,
@@ -47,7 +38,6 @@ export {
   instructionsContract,
   instructionsRequestSchema,
   instructionsResponseSchema,
-  type InstructionsContract,
   type InstructionsRequest,
   type InstructionsResponse,
 } from "./instructions";
@@ -58,7 +48,6 @@ export {
   googleDrivePickerConfigSchema,
   googleDrivePickerContract,
   type GoogleDrivePickerConfig,
-  type GoogleDrivePickerContract,
 } from "./google-drive-picker";
 export {
   ORG_OPENROUTER_PRESETS,
@@ -70,7 +59,6 @@ export {
   buildCommitShaSchema,
   buildInfoContract,
   buildInfoResponseSchema,
-  type BuildInfoContract,
   type BuildInfoResponse,
   type BuildInfoRouteResponse,
 } from "./build-info";
@@ -88,36 +76,22 @@ export {
   chatEventCompatibilityRole,
   chatEventContextTypeSchema,
   chatEventTypeSchema,
-  foldPendingChatQueueEvents,
-  foldRunnableChatQueueEvents,
-  foldChatRunStates,
-  foldLatestChatUsageByRunId,
   isChatEventContentTextType,
-  isChatEventUserMessageTextType,
   isChatInputEventType,
-  isPendingChatQueueEvent,
   isChatRunTerminalEventType,
   isValidChatEventRevocation,
   revokedChatEventIds,
   terminatedChatRunIds,
   type ChatEventCompatibilityRole,
   type ChatEventContextType,
-  type ChatEventRunLifecycle,
-  type ChatQueueFoldInput,
   type ChatEventType,
-  type ChatRunFoldState,
 } from "./chat-events";
 export {
   groupSemanticChatEvents,
-  isInterruptControlEvent,
-  isInterruptedAssistantCancellation,
-  isRecallControlEvent,
-  isUsageEvent,
   semanticChatEventsFromChatEvents,
   type SemanticChatEventGroup,
   type SemanticChatEventState,
   type SemanticChatGroups,
-  orderSemanticEventsByRunTurn,
 } from "./chat-event-semantics";
 export {
   ACTIONABLE_RUN_ERROR_SNIPPETS,
@@ -129,7 +103,6 @@ export {
   formatRunErrorForExternalSurface,
   isActionableRunError,
   isAgentExecutionTimeoutRunError,
-  isGenericRunErrorForDisplay,
   RUN_ERROR_GUIDANCE,
   type ApiErrorKey,
   type ApiErrorResponse,
@@ -149,18 +122,15 @@ export {
   // Inferred types
   type RunStatus,
   type RunResult,
-  type CancelRunResponse,
   runningTaskSchema,
   concurrencyInfoSchema,
   queueResponseSchema,
-  type RunningTask,
   type ConcurrencyInfo,
   type QueueResponse,
 } from "./runs";
 export {
   modelCatalogContract,
   modelCatalogResponseSchema,
-  type ModelCatalogContract,
   type ModelCatalogResponse,
 } from "./model-catalog";
 export {
@@ -177,7 +147,6 @@ export {
   v2ModelsResponseSchema,
   v2ModelSupportsTier,
   v2ModelTierSchema,
-  type ModelsV2Contract,
   type V2ModelAvailability,
   type V2ModelItem,
   type V2ModelPreference,
@@ -195,27 +164,14 @@ export {
   builtinTemplatesResponseSchema,
   builtinWebsiteTemplateItemSchema,
   builtinWorkflowTemplateItemSchema,
-  type BuiltinDocumentTemplateCategory,
   type BuiltinDocumentTemplateItem,
   type BuiltinIllustrationTemplateItem,
   type BuiltinPresentationTemplateItem,
-  type BuiltinTemplatesContract,
   type BuiltinTemplatesResponse,
   type BuiltinWebsiteTemplateItem,
   type BuiltinWorkflowTemplateItem,
 } from "./builtin-templates";
-export {
-  runModelsMainContract,
-  type RunModelsMainContract,
-} from "./run-models";
-export {
-  chatRemoteAccessContract,
-  remoteHostDefaultSchema,
-  threadRemoteHostAccessSchema,
-  type RemoteAccessProtocol,
-  type RemoteHostDefault,
-  type ThreadRemoteHostAccess,
-} from "./chat-remote-access";
+export { runModelsMainContract } from "./run-models";
 export { chatConnectorAccessContract } from "./chat-connector-access";
 export {
   connectorPermissionsContract,
@@ -228,7 +184,6 @@ export {
   userModelPreferenceContract,
   type UserModelPreferenceResponse,
   type UpdateUserModelPreferenceRequest,
-  type UserModelPreferenceContract,
 } from "./user-model-preference";
 export {
   MAX_FILE_SIZE_BYTES,
@@ -238,10 +193,7 @@ export {
   storageManifestFilesSchema,
   presignedUploadSchema,
 } from "./storages";
-export {
-  registryResourceDownloadContract,
-  type RegistryResourceDownloadContract,
-} from "./registry-resources";
+export { registryResourceDownloadContract } from "./registry-resources";
 export { emailInboundContract } from "./email";
 export * from "./browser-user-actions";
 export {
@@ -261,40 +213,19 @@ export {
   // Direct upload contracts (Webhook endpoints for sandbox)
   webhookStoragesPrepareContract,
   webhookStoragesCommitContract,
-  type WebhookWorkflowAutomationContract,
-  type WebhookEventsContract,
-  type WebhookFirewallAuthContract,
-  type WebhookCompleteContract,
-  type WebhookHeartbeatContract,
-  type WebhookStoragesPrepareContract,
-  type WebhookStoragesCommitContract,
   webhookUsageEventContract,
   webhookSubscriptionUsageContract,
-  type WebhookClerkContract,
-  type WebhookUsageEventContract,
-  type WebhookSubscriptionUsageContract,
   type WebhookSubscriptionUsageRequest,
   type WebhookSubscriptionUsageResponse,
-  type WebhookGithubContract,
-  type WebhookGmailContract,
-  type WebhookGoogleFormsContract,
-  type WebhookGoogleCalendarContract,
-  type WebhookGoogleWorkspaceEventsContract,
-  type WebhookStripeContract,
-  type WebhookBuiltInGenerationFalContract,
 } from "./webhooks";
 export {
   cliAuthDeviceContract,
   cliAuthTokenContract,
   cliAuthApproveContract,
-  type CliAuthDeviceContract,
-  type CliAuthTokenContract,
-  type CliAuthApproveContract,
 } from "./cli-auth";
-export { authContract, type AuthContract } from "./auth";
+export { authContract } from "./auth";
 export {
   userExportContract,
-  type UserExportContract,
   type UserExportJob,
   type UserExportStatusResponse,
 } from "./user-export";
@@ -303,15 +234,8 @@ export {
   emailUnsubscribeErrorSchema,
   emailUnsubscribeQuerySchema,
   emailUnsubscribeResponseSchema,
-  type EmailUnsubscribeContract,
-  type EmailUnsubscribeError,
-  type EmailUnsubscribeQuery,
-  type EmailUnsubscribeResponse,
 } from "./email-unsubscribe";
-export {
-  builtinConnectorsSlugCallbackContract,
-  type BuiltinConnectorsSlugCallbackContract,
-} from "./connectors-slug-callback";
+export { builtinConnectorsSlugCallbackContract } from "./connectors-slug-callback";
 export {
   cronCompactChatThreadSnapshotsContract,
   cronCleanupSandboxesContract,
@@ -337,17 +261,6 @@ export {
   cronCheckMailBouncesContract,
   cronProcessGmailSendQueueContract,
   cleanupResultSchema,
-  type CronCompactChatThreadSnapshotsContract,
-  type CronCleanupSandboxesContract,
-  type CronCleanupXResourceReadsContract,
-  type CronConnectorOauthStateCleanupContract,
-  type CronProcessUsageEventsContract,
-  type CronReconcileBillingEntitlementsContract,
-  type CronRenewGmailWatchesContract,
-  type CronRenewGoogleFormsWatchesContract,
-  type CronRenewGoogleCalendarWatchesContract,
-  type CronRenewGoogleWorkspaceEventSubscriptionsContract,
-  type CronTelegramCleanupContract,
 } from "./cron";
 export {
   orgResponseSchema,
@@ -379,7 +292,6 @@ export {
   type ModelProviderResponse,
   type ModelProviderListResponse,
   type UpsertModelProviderRequest,
-  type UpsertModelProviderResponse,
   type AvailableRunModel,
   type AvailableRunModelsResponse,
   type ModelProviderCredentialScope,
@@ -404,11 +316,8 @@ export {
   chatThreadMarkAllReadContract,
   chatThreadMetadataContract,
   chatThreadModelSelectionContract,
-  chatThreadConnectorSelectionContract,
-  chatThreadComputerUseHostContract,
   chatEventsContract,
   chatThreadEventsContract,
-  chatThreadArtifactsContract,
   chatSearchContract,
   chatThreadSnapshotProjectionSchema,
   chatThreadEventSchema,
@@ -426,23 +335,7 @@ export {
   resolvedAttachFileSchema,
   chatThreadArtifactFileSchema,
   chatThreadArtifactGoogleDriveSyncSchema,
-  chatThreadArtifactRunSchema,
   type GenerationTemplateRequest,
-  type PresentationGenerationTemplateRequest,
-  type WebsiteGenerationTemplateRequest,
-  type ChatThreadsContract,
-  type ChatThreadByIdContract,
-  type ChatThreadDraftContract,
-  type ChatThreadMarkReadContract,
-  type ChatThreadMarkUnreadContract,
-  type ChatThreadMarkAllReadContract,
-  type ChatThreadMetadataContract,
-  type ChatThreadModelSelectionContract,
-  type ChatThreadComputerUseHostContract,
-  type ChatEventsContract,
-  type ChatThreadEventsContract,
-  type ChatThreadArtifactsContract,
-  type ChatSearchContract,
   type ChatSearchResponse,
   type ChatSearchResult,
   type ChatSearchMessage,
@@ -453,23 +346,12 @@ export {
   type ChatThreadDraft,
   type ChatEvent,
   type ChatEventSendBody,
-  type ChatAutomationEvent,
-  type ChatInputEvent,
-  type ChatPromptEvent,
-  type ChatUserMessageEvent,
-  type ChatUsageEvent,
   type PersistedAttachment,
-  type AttachFile,
   type ResolvedAttachFile,
   type ChatThreadArtifactFile,
   type ChatThreadArtifactGoogleDriveSync,
-  type ChatThreadArtifactRun,
 } from "./chat-threads";
 export {
-  sandboxReuseResultSchema,
-  homeReuseResultSchema,
-  type SandboxReuseResult,
-  type HomeReuseResult,
   sandboxStartupPathSchema,
   type SandboxStartupPath,
 } from "./runner-primitives";
@@ -502,19 +384,14 @@ export {
   CONNECTOR_RUNTIME_SYNC_TARGETS_MAX,
   integrationHeartbeatTypeSchema,
   integrationHeartbeatConfigSchema,
-  type RunnersConnectorRuntimeSyncContract,
-  type RunnersBuiltinFirewallCatalogContract,
-  type RunnersHeartbeatContract,
   type ExecutionContext,
   type PreparedExecutionContext,
-  type NetworkPolicyRefresh,
   type ConnectorRuntimeTarget,
   type ConnectorRuntimeTargetRegistration,
   type ConnectorRuntimeCustomUnresolvedReason,
   type ConnectorRuntimeCustomAbsentReason,
   type ConnectorRuntimeSyncResult,
   type SecretConnectorMetadata,
-  type RunnerBuiltinFirewallCatalogResponse,
   type IntegrationHeartbeatType,
   type IntegrationHeartbeatConfig,
 } from "./runners";
@@ -522,9 +399,6 @@ export {
   integrationHeartbeatBodySchema,
   integrationHeartbeatResponseSchema,
   integrationsHeartbeatContract,
-  type IntegrationHeartbeatBody,
-  type IntegrationHeartbeatResponse,
-  type IntegrationsHeartbeatContract,
 } from "./integrations-heartbeat";
 
 export {
@@ -534,7 +408,6 @@ export {
   type BrowserSessionChangedPayload,
   type ConnectorChangedPayload,
   platformRealtimeTokenContract,
-  type PlatformRealtimeTokenContract,
 } from "./realtime";
 
 export { type TriggerSource } from "./logs";
@@ -567,7 +440,6 @@ export {
   builtinConnectorResponseSchema,
   builtinConnectorListResponseSchema,
   scopeDiffResponseSchema,
-  type ConnectorResponseConnectionStatus,
   type ScopeDiffResponse,
   type BuiltinConnectorResponse,
   type BuiltinConnectorListResponse,
@@ -653,7 +525,6 @@ export {
   type FeatureSwitchRolloutStageContract,
   type LabFeatureSwitchItem,
   type LabFeatureSwitchesResponse,
-  type UpdateFeatureSwitchesRequest,
 } from "./feature-switches";
 export {
   orgRoleSchema,
@@ -675,7 +546,6 @@ export {
   type InviteOrgMemberRequest,
   type RemoveOrgMemberRequest,
   type UpdateOrgMemberRoleRequest,
-  type RevokeInvitationRequest,
   type MembershipRequestAction,
   type OrgMessageResponse,
 } from "./org-members";
@@ -689,13 +559,9 @@ export {
   onboardingUserProfileSchema,
   onboardingStatusContract,
   onboardingStatusResponseSchema,
-  type OnboardingCompleteContract,
   type OnboardingRecommendation,
   type OnboardingRecommendationConnectorSlug,
-  type OnboardingRecommendationContract,
   type OnboardingRecommendationStatus,
-  type OnboardingUserProfile,
-  type OnboardingStatusContract,
   type OnboardingStatusResponse,
 } from "./onboarding";
 export {
@@ -705,9 +571,6 @@ export {
   SKILL_IMPORT_LIMITS,
   type SkillImportLimits,
   type SkillImportRequest,
-  type SkillImportSessionResponse,
-  type SkillImportSessionsContract,
-  type SkillImportSkillsContract,
 } from "./skill-import";
 export {
   composerDraftResponseSchema,
@@ -757,20 +620,16 @@ export {
   workflowsDetailContract,
   workflowVisibilityContract,
   workflowAutomationsContract,
-  type WorkflowVisibility,
   type WorkflowImportSource,
   type WorkflowFileEntry,
   type WorkflowFileMetadata,
-  type WorkflowAutomationKind,
   type WorkflowAutomationEventType,
   type WorkflowScheduleType,
   type GmailNewMessageEventConfig,
   type GmailLabelAppliedEventConfig,
   type GmailAutomationEventConfig,
-  type GoogleFormsFormReference,
   type GoogleFormsResponseSubmittedEventConfig,
   type GoogleFormsResponseSubmittedEventCreateConfig,
-  type GoogleFormsAutomationEventConfig,
   type GithubDeploymentStatusCreatedEventConfig,
   type GithubDeploymentState,
   type GithubIssueCommentCreatedEventConfig,
@@ -779,7 +638,6 @@ export {
   type GithubPullRequestReviewSubmittedEventConfig,
   type GithubWorkflowJobCompletedEventConfig,
   type GithubWorkflowRunCompletedEventConfig,
-  type GoogleCalendarEventCreatedEventConfig,
   type GoogleCalendarAutomationEventConfig,
   type WorkflowSchedule,
   type WorkflowAutomationSummary,
@@ -791,18 +649,11 @@ export {
   type WorkflowDetailResponse,
   type WorkflowCreateRequest,
   type WorkflowUpdateRequest,
-  type WorkflowCopyRequest,
-  type WorkflowRunResponse,
-  type WorkflowsCollectionContract,
-  type WorkflowsDetailContract,
-  type WorkflowVisibilityContract,
-  type WorkflowAutomationsContract,
 } from "./workflows";
 export {
   remotesContract,
   remotesOverviewSchema,
   computerUseHostBriefSchema,
-  type RemotesOverview,
 } from "./remotes";
 export {
   connectedConnectorsContract,
@@ -811,7 +662,6 @@ export {
   customConnectorBriefSchema,
   type ConnectedConnectors,
   type BuiltinConnectorBrief,
-  type CustomConnectorBrief,
 } from "./connected-connectors";
 export {
   builtinConnectorsMainContract,
@@ -819,11 +669,6 @@ export {
   builtinConnectorNoAuthGrantContract,
   builtinConnectorOauthDeviceAuthSessionContract,
   builtinConnectorsSearchContract,
-  type BuiltinConnectorsMainContract,
-  type BuiltinConnectorManualGrantContract,
-  type BuiltinConnectorNoAuthGrantContract,
-  type BuiltinConnectorOauthDeviceAuthSessionContract,
-  type BuiltinConnectorsSearchContract,
 } from "./connectors";
 export {
   CONNECTOR_CATALOG_MAX_RAW_BYTES,
@@ -832,26 +677,22 @@ export {
   type PublicConnectorCatalogAuthMethodDetail,
   type PublicConnectorCatalogAuthMethodSummary,
   type PublicConnectorCatalogDetail,
-  type PublicConnectorCatalogDetailResponse,
   type PublicConnectorCatalogDiscoveryResponse,
   type PublicConnectorCatalogItem,
   type PublicConnectorCatalogIcon,
   type PublicConnectorCatalogListResponse,
   type PublicConnectorCatalogManualField,
   type PublicConnectorCatalogPermissionDetail,
-  type PublicConnectorCatalogPermissionDetailResponse,
   type PublicConnectorCatalogPermissionSummary,
   type PublicConnectorCatalogStartOption,
   type PublicConnectorCatalogStatusItem,
   type PublicConnectorCatalogStatusResponse,
-  type ConnectorCatalogContract,
 } from "./connector-catalog";
 export {
   connectorCheckContract,
   connectorCheckDiagnosticResultSchema,
   connectorCheckPolicySchema,
   connectorCheckRequestSchema,
-  type ConnectorCheckContract,
   type ConnectorCheckDiagnosticResult,
   type ConnectorCheckPolicy,
   type ConnectorCheckRequest,
@@ -866,67 +707,33 @@ export {
   codexDeviceAuthScopeSchema,
   codexDeviceAuthContract,
   type CodexDeviceAuthScope,
-  type CodexDeviceAuthContract,
 } from "./codex-device-auth";
-export {
-  antigravityDeviceAuthContract,
-  type AntigravityDeviceAuthMode,
-} from "./antigravity-device-auth";
+export { antigravityDeviceAuthContract } from "./antigravity-device-auth";
 export {
   claudeCodeDeviceAuthScopeSchema,
   claudeCodeDeviceAuthContract,
   type ClaudeCodeDeviceAuthScope,
-  type ClaudeCodeDeviceAuthContract,
 } from "./claude-code-device-auth";
-export {
-  orgContract,
-  orgLeaveContract,
-  orgDeleteContract,
-  type OrgContract,
-  type OrgLeaveContract,
-  type OrgDeleteContract,
-} from "./org-routes";
-export {
-  orgLogoContract,
-  orgLogoResponseSchema,
-  type OrgLogoContract,
-  type OrgLogoResponse,
-} from "./org-logo";
+export { orgContract, orgLeaveContract, orgDeleteContract } from "./org-routes";
+export { orgLogoContract, orgLogoResponseSchema } from "./org-logo";
 export {
   orgMembersContract,
   orgInviteContract,
   orgMembershipRequestsContract,
-  type OrgMembersContract,
-  type OrgInviteContract,
-  type OrgMembershipRequestsContract,
 } from "./org-member-routes";
 export {
   runsCancelContract,
   runsQueueContract,
-  type RunsCancelContract,
-  type RunsQueueContract,
   type RunContextResponse,
 } from "./run-routes";
 export {
   personalModelProvidersMainContract,
   personalModelProvidersByTypeContract,
   personalModelProviderAccountsByIdContract,
-  type PersonalModelProvidersMainContract,
-  type PersonalModelProvidersByTypeContract,
-  type PersonalModelProviderAccountsByIdContract,
 } from "./personal-model-providers";
-export {
-  thirdPartySubscriptionsMainContract,
-  type ThirdPartySubscriptionsMainContract,
-} from "./third-party-subscriptions";
-export {
-  userPreferencesContract,
-  type UserPreferencesContract,
-} from "./user-preferences";
-export {
-  featureSwitchesContract,
-  type FeatureSwitchesContract,
-} from "./feature-switches";
+export { thirdPartySubscriptionsMainContract } from "./third-party-subscriptions";
+export { userPreferencesContract } from "./user-preferences";
+export { featureSwitchesContract } from "./feature-switches";
 export {
   customConnectorsContract,
   customConnectorByIdContract,
@@ -944,10 +751,6 @@ export {
   INTEGRATION_MANAGED_CUSTOM_CONNECTOR_PROVIDER_ADAPTERS,
   isIntegrationManagedCustomConnector,
   isIntegrationManagedCustomConnectorProviderAdapter,
-  type CustomConnectorsContract,
-  type CustomConnectorByIdContract,
-  type CustomConnectorValuesContract,
-  type CustomConnectorOAuth2Contract,
   type CustomConnectorResponse,
   type CustomConnectorAuthMode,
   type CustomConnectorOAuthProviderAdapter,
@@ -960,15 +763,12 @@ export {
 } from "./custom-connectors";
 export {
   integrationsSlackMessageContract,
-  type IntegrationsSlackMessageContract,
   type SendSlackMessageBody,
   type SendSlackMessageResponse,
   integrationsFeishuMessageContract,
-  type IntegrationsFeishuMessageContract,
   type SendFeishuMessageBody,
   type SendFeishuMessageResponse,
   integrationsFeishuDownloadFileContract,
-  type IntegrationsFeishuDownloadFileContract,
   type FeishuResourceType,
   integrationsFeishuUploadInitContract,
   type FeishuUploadInitBody,
@@ -978,27 +778,19 @@ export {
   type FeishuUploadCompleteResponse,
   FEISHU_FILE_UPLOAD_MAX_BYTES,
   integrationsTelegramMessageContract,
-  type IntegrationsTelegramMessageContract,
   type SendTelegramMessageBody,
   type SendTelegramMessageResponse,
   integrationsTeamsMessageContract,
-  type IntegrationsTeamsMessageContract,
   type SendTeamsMessageBody,
   type SendTeamsMessageResponse,
   integrationsPhoneMessageContract,
-  type IntegrationsPhoneMessageContract,
   type SendPhoneMessageBody,
   type SendPhoneMessageResponse,
   integrationsPhoneDownloadFileContract,
-  type IntegrationsPhoneDownloadFileContract,
   integrationsGithubDownloadFileContract,
-  type IntegrationsGithubDownloadFileContract,
   integrationsSlackDownloadFileContract,
-  type IntegrationsSlackDownloadFileContract,
   integrationsTeamsDownloadFileContract,
-  type IntegrationsTeamsDownloadFileContract,
   integrationsTelegramDownloadFileContract,
-  type IntegrationsTelegramDownloadFileContract,
   integrationsSlackUploadInitContract,
   type SlackUploadInitBody,
   type SlackUploadInitResponse,
@@ -1031,19 +823,15 @@ export {
   githubInstallationResponseSchema,
   githubIntegrationActionResponseSchema,
   integrationsGithubContract,
-  type GithubConnectSignature,
   type GithubConnectUserBody,
   type GithubInstallationNotFoundResponse,
   type GithubInstallationResponse,
-  type GithubIntegrationActionResponse,
-  type IntegrationsGithubContract,
 } from "./integrations-github";
 export {
   githubAppSetupCallbackQuerySchema,
   githubOauthContract,
   githubOauthInstallQuerySchema,
   type GithubAppSetupCallbackQuery,
-  type GithubOauthContract,
   type GithubOauthInstallQuery,
 } from "./github-oauth";
 export {
@@ -1055,27 +843,14 @@ export {
   billingInvoicesContract,
   billingDowngradeContract,
   billingRestoreContract,
-  type BillingStatusContract,
-  type BillingCheckoutCompletionContract,
-  type BillingConcurrencyCheckoutContract,
-  type BillingPortalContract,
-  type BillingAutoRechargeContract,
-  type BillingInvoicesContract,
-  type BillingDowngradeContract,
-  type BillingRestoreContract,
   // Inferred types
   type BillingStatusResponse,
   type AutoRechargeConfig,
-  type CheckoutResponse,
-  type ConcurrencyCheckoutRequest,
-  type PortalResponse,
   type BillingInvoice,
   type BillingInvoicesResponse,
-  type DowngradeResponse,
 } from "./billing";
 export {
   usageMembersContract,
-  type UsageMembersContract,
   // Inferred types
   type MemberUsage,
   type UsageMembersResponse,
@@ -1085,7 +860,6 @@ export {
   usageRecordKindSchema,
   usageRecordRangeSchema,
   usageRecordScopeSchema,
-  type UsageRecordContract,
   type UsageRecordKind,
   type UsageRecordRange,
   type UsageRecordResponse,
@@ -1104,37 +878,24 @@ export {
   type UsageSubscriptionTokenBucketModel,
   type UsageSubscriptionTokenGranularity,
   type UsageSubscriptionTokenModelSummary,
-  type UsageSubscriptionTokenTotals,
-  type UsageSubscriptionTokensContract,
   type UsageSubscriptionTokensResponse,
 } from "./usage-subscription-tokens";
 export {
   integrationsSlackContract,
   slackOrgStatusSchema,
-  type IntegrationsSlackContract,
   type SlackOrgStatus,
 } from "./integrations-slack";
-export {
-  slackConnectContract,
-  type SlackConnectContract,
-} from "./slack-connect";
-export {
-  slackCommandsContract,
-  type SlackCommandsContract,
-} from "./slack-commands";
-export { slackEventsContract, type SlackEventsContract } from "./slack-events";
+export { slackConnectContract } from "./slack-connect";
+export { slackCommandsContract } from "./slack-commands";
+export { slackEventsContract } from "./slack-events";
 export {
   teamsBotContract,
   teamsInboundActivitySchema,
   teamsBotIngressResponseSchema,
   type TeamsInboundActivity,
-  type TeamsBotIngressResponse,
-  type TeamsBotContract,
 } from "./teams-bot";
 export {
   teamsConnectContract,
-  type TeamsConnectBody,
-  type TeamsConnectResponse,
   type TeamsConnectStatus,
   type TeamsDisconnectResponse,
   type TeamsConnectContract,
@@ -1142,53 +903,32 @@ export {
 export {
   teamsBrowserConnectContract,
   teamsBrowserConnectQuerySchema,
-  type TeamsBrowserConnectContract,
-  type TeamsBrowserConnectQuery,
 } from "./teams-browser-connect";
 export {
   teamsOauthContract,
   teamsOauthCallbackQuerySchema,
   teamsOauthConnectQuerySchema,
-  type TeamsOauthCallbackQuery,
-  type TeamsOauthConnectQuery,
-  type TeamsOauthContract,
 } from "./teams-oauth";
-export {
-  slackInteractiveContract,
-  type SlackInteractiveContract,
-} from "./slack-interactive";
+export { slackInteractiveContract } from "./slack-interactive";
 export {
   slackOauthContract,
   slackOauthInstallQuerySchema,
   slackOauthConnectQuerySchema,
   slackOauthCallbackQuerySchema,
-  type SlackOauthContract,
   type SlackOauthInstallQuery,
-  type SlackOauthConnectQuery,
-  type SlackOauthCallbackQuery,
 } from "./slack-oauth";
-export {
-  slackChannelsContract,
-  slackChannelSchema,
-  type SlackChannelsContract,
-  type SlackChannel,
-} from "./slack-channels";
+export { slackChannelsContract, slackChannelSchema } from "./slack-channels";
 export {
   computerUseHostSchema,
   computerUseHostsContract,
   type ComputerUseHost,
   type ComputerUseHostListResponse,
-  type ComputerUseHostsContract,
 } from "./computer-use";
-export {
-  pushSubscriptionsContract,
-  type PushSubscriptionsContract,
-} from "./push-subscriptions";
+export { pushSubscriptionsContract } from "./push-subscriptions";
 export {
   imageIoGenerateContract,
   imageIoGenerateRequestSchema,
   imageIoGenerateResponseSchema,
-  type ImageIoGenerateContract,
   type ImageIoGenerateRequest,
   type ImageIoGenerateResponse,
 } from "./image-io-generate";
@@ -1197,7 +937,6 @@ export {
   mailDraftSchema,
   mailDraftStatusSchema,
   mailProviderSchema,
-  type MailContract,
   type MailDraft,
   type MailDraftStatus,
   type MailProvider,
@@ -1213,7 +952,6 @@ export {
   bankingBalancesResponseSchema,
   bankingTransactionsRequestSchema,
   bankingTransactionsResponseSchema,
-  type BankingContract,
   type BankingAccount,
   type BankingBalance,
   type BankingTransaction,
@@ -1230,39 +968,11 @@ export {
   builtInGenerationRealtimeSubscriptionSchema,
   builtInGenerationAcceptedResponseSchema,
   builtInGenerationResponseSchema,
-  type BuiltInGenerationContract,
-  type BuiltInGenerationType,
-  type BuiltInGenerationStatus,
   type BuiltInGenerationRealtimeSubscription,
   type BuiltInGenerationAcceptedResponse,
   type BuiltInGenerationResponse,
 } from "./built-in-generation";
-export {
-  voiceIoPolishSegmentsContract,
-  voiceIoPolishSegmentsRequestSchema,
-  voiceIoPolishResponseSchema,
-  VOICE_IO_POLISH_MAX_TEXT_CHARS,
-  type VoiceIoPolishSegmentsRequest,
-  type VoiceIoPolishSegmentsContract,
-  type VoiceIoPolishResponse,
-} from "./voice-io-polish";
-export {
-  voiceIoTranscribeContract,
-  voiceIoTranscribeSegmentResponseSchema,
-  type VoiceIoTranscribeContract,
-  type VoiceIoTranscribeSegmentResponse,
-} from "./voice-io-transcribe";
-export {
-  voiceIoQuotaContract,
-  audioInputQuotaResponseSchema,
-  type VoiceIoQuotaContract,
-  type AudioInputQuotaResponse,
-} from "./voice-io-quota";
-export {
-  uploadsContract,
-  type UploadsContract,
-  type UploadPrepareResponse,
-} from "./uploads";
+export { uploadsContract, type UploadPrepareResponse } from "./uploads";
 export {
   MAX_PRESENTATION_TEMPLATE_PAGE_BYTES,
   MAX_PRESENTATION_TEMPLATE_PAGES,
@@ -1276,7 +986,6 @@ export {
   REQUIRED_PRESENTATION_TEMPLATE_PACKAGE_FILES,
   presentationTemplatesContract,
   type PresentationTemplateSummary,
-  type PresentationTemplatesContract,
   type PublishPresentationTemplateBody,
 } from "./presentation-templates";
 export {
@@ -1289,9 +998,7 @@ export {
   type UserTemplateCatalogEntry,
   type UserTemplateDetail,
   type UserTemplateKind,
-  type UserTemplatePreviewAsset,
   type UserTemplateSummary,
-  type UserTemplatesContract,
   type UserTemplateVisibility,
 } from "./user-templates";
 export {
@@ -1304,11 +1011,9 @@ export {
   type HostedSitePrepareRequest,
   type HostedSitePrepareResponse,
   type HostedSiteCompleteResponse,
-  type HostContract,
 } from "./host";
 export {
   integrationsTelegramContract,
-  type IntegrationsTelegramContract,
   type TelegramBot,
   type TelegramBotStatus,
   type TelegramListResponse,
@@ -1318,9 +1023,7 @@ export {
   discordContextModeSchema,
   discordOrgStatusSchema,
   integrationsDiscordContract,
-  type DiscordContextMode,
   type DiscordOrgStatus,
-  type IntegrationsDiscordContract,
 } from "./integrations-discord";
 export {
   DISCORD_GATEWAY_TIMESTAMP_HEADER,
@@ -1332,15 +1035,10 @@ export {
   discordGatewaySigningPayload,
   discordGatewayContract,
   type DiscordGatewayEnvelope,
-  type DiscordGatewayReceipt,
-  type DiscordGatewayContract,
 } from "./discord-gateway";
 export {
   integrationsAgentPhoneContract,
-  type IntegrationsAgentPhoneContract,
-  type AgentPhoneConnectResponse,
   type AgentPhoneLinkStatusResponse,
-  type AgentPhoneStartLinkResponse,
 } from "./integrations-agentphone";
 export {
   sharedThreadsContract,
@@ -1377,7 +1075,6 @@ export {
 } from "./node-tunnel";
 export { androidPushRegistrationsContract } from "./android-push-registrations";
 export { androidNotificationsContract } from "./android-notifications";
-export { iosLiveActivitiesContract } from "./ios-live-activities";
 export { iosPushRegistrationsContract } from "./ios-push-registrations";
 export { iosNotificationsContract } from "./ios-notifications";
 export { runConnectorAccountsContract } from "./run-connector-accounts";
@@ -1399,7 +1096,6 @@ export {
   artifactUserShareEntrySchema,
   artifactVisibilityResponseSchema,
   artifactVisibilityValueSchema,
-  type AddArtifactShareBody,
   type ArtifactAccessKind,
   type ArtifactShareAccount,
   type ArtifactUserShareEntry,

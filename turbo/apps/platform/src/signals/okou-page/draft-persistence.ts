@@ -9,7 +9,7 @@ import {
   type EditorDocumentSnapshot,
 } from "./user-message-document-codec.ts";
 
-export interface DraftPersistencePayload {
+interface DraftPersistencePayload {
   readonly userMessage: UserMessageInputDocument | null;
   readonly attachments: PersistedAttachment[] | null;
 }

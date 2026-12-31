@@ -47,7 +47,7 @@ export type DiscordChatEventContext = Readonly<
   >
 >;
 
-export type WechatChatEventContext = Readonly<
+type WechatChatEventContext = Readonly<
   Omit<
     typeof chatWechatContext.$inferSelect,
     "id" | "chatThreadId" | "createdAt"

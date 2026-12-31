@@ -143,7 +143,7 @@ const GPT_5_6_LUNA_USAGE_PRICING = withFastPricing(
   2,
 );
 
-export const USAGE_PRICING: readonly (typeof usagePricing.$inferInsert)[] = [
+const USAGE_PRICING: readonly (typeof usagePricing.$inferInsert)[] = [
   // Model usage in the unified usage_event ledger.
   ...usageGroup("model", "claude-sonnet-4-6", [
     ["tokens.input", usd(3), 1_000_000],

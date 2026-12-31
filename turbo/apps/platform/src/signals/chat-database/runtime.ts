@@ -13,7 +13,6 @@ import type { IDBPDatabase } from "idb";
 
 import { fetchStartupResource } from "../../lib/resource-fetch.ts";
 import { now } from "../../lib/time.ts";
-import type { ApiClientFactory } from "../api-client.ts";
 import { createChatIdbOpener } from "../external/chat-idb-opener.ts";
 import {
   createIdbDiagnosticsStore,
@@ -50,6 +49,10 @@ import type {
 
 type ChatDatabaseContractClient<TContract extends ClientRouter> =
   InitClientReturn<TContract, InitClientArgs>;
+
+export type ChatDatabaseClientFactory = <T extends ClientRouter>(
+  contract: T,
+) => ChatDatabaseContractClient<T>;
 
 const CHAT_EVENT_ROWS_PAGE_LIMIT = 50;
 const THREAD_START_SEQ_ID = 0;
@@ -106,7 +109,7 @@ interface ChatEventBatchWrite {
 interface ChatDatabaseRuntimeOptions {
   readonly identity: ChatDatabaseIdentity;
   readonly onVersionChange: () => void;
-  readonly createContractClient: ApiClientFactory;
+  readonly createContractClient: ChatDatabaseClientFactory;
 }
 
 function dataKeyDiagnosticDetails(
@@ -182,7 +185,7 @@ export class ChatDatabaseRuntime {
     PendingChatEventSyncTarget
   >();
   private readonly onVersionChange: () => void;
-  private readonly createContractClient: ApiClientFactory;
+  private readonly createContractClient: ChatDatabaseClientFactory;
 
   constructor(
     options: ChatDatabaseRuntimeOptions,
@@ -237,13 +240,8 @@ export class ChatDatabaseRuntime {
     return row;
   }
 
-  async getIndexedDbDiagnostics(
-    signal: AbortSignal = this.rootSignal,
-  ): Promise<IndexedDbDiagnostics> {
-    const effectiveSignal =
-      signal === this.rootSignal
-        ? this.rootSignal
-        : AbortSignal.any([this.rootSignal, signal]);
+  async getIndexedDbDiagnostics(): Promise<IndexedDbDiagnostics> {
+    const effectiveSignal = this.rootSignal;
     effectiveSignal.throwIfAborted();
     return await this.runIndexedDbOperation(
       createIdbDiagnosticsStore,

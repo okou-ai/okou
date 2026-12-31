@@ -66,7 +66,6 @@ test("browser-frame-diagnostics-01 same-binding revalidation gates input and res
 
   createChatRunFixtures(context).installRunChat({
     threadId: browser.threadId,
-    cloudBrowserEnabled: true,
     chatEvents: [
       assistantEvent({
         id: "session-card",

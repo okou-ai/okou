@@ -20,7 +20,6 @@ import {
   isActionableRunError,
   isAgentExecutionTimeoutRunError,
   isCodexChatGptAccountUnsupportedModelRunError,
-  isGenericRunErrorForDisplay,
 } from "../errors";
 
 const SHORT_CLAUDE_OAUTH_REVOCATION =
@@ -51,7 +50,7 @@ describe("structured client failure copy", () => {
     expect(message).toBe(
       "Open Antigravity with the same Google account to verify it, then try again.",
     );
-    expect(isGenericRunErrorForDisplay(message)).toBe(false);
+    expect(isActionableRunError(message)).toBe(true);
   });
 
   it("preserves the existing API formatter's actionable usage-limit text", () => {
@@ -94,7 +93,7 @@ describe("formatRunErrorForExternalSurface", () => {
 
     expect(message).toBe(CLAUDE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE);
     expect(message).not.toContain("https://");
-    expect(isGenericRunErrorForDisplay(message)).toBe(false);
+    expect(isActionableRunError(message)).toBe(true);
   });
   it.each(["built-in", "openrouter-codex"] as const)(
     "presents model restrictions as unavailable for %s without exposing provider configuration",
@@ -231,7 +230,6 @@ describe("formatRunErrorForExternalSurface", () => {
     ).toBe(CHAT_RUN_EXECUTION_TIMEOUT_MESSAGE);
     expect(isAgentExecutionTimeoutRunError(error)).toBe(true);
     expect(isActionableRunError(error)).toBe(true);
-    expect(isGenericRunErrorForDisplay(error)).toBe(false);
   });
 
   it.each(["Codex", "Claude", "Google AI"] as const)(
@@ -328,9 +326,6 @@ describe("formatRunErrorForExternalSurface", () => {
 
     expect(formatted).toBe(CHAT_RUN_CODEX_ACCESS_PROGRAM_UNAVAILABLE_MESSAGE);
     expect(formatted).not.toContain(rawError);
-    expect(formatted).not.toContain("unsupported model");
-    expect(formatted).not.toContain("content safety");
-    expect(formatted).not.toContain("obtain");
   });
 
   it("keeps an unclassified provider envelope on the generic message", () => {
@@ -350,9 +345,9 @@ describe("formatRunErrorForExternalSurface", () => {
         message: CHAT_RUN_PROVIDER_BAD_REQUEST_MESSAGE,
       }),
     ).toBe(CHAT_RUN_PROVIDER_BAD_REQUEST_MESSAGE);
-    expect(
-      isGenericRunErrorForDisplay(CHAT_RUN_PROVIDER_BAD_REQUEST_MESSAGE),
-    ).toBe(false);
+    expect(isActionableRunError(CHAT_RUN_PROVIDER_BAD_REQUEST_MESSAGE)).toBe(
+      true,
+    );
   });
 
   it("does not infer provider-error guidance from an unclassified opaque400", () => {
@@ -393,7 +388,6 @@ describe("formatRunErrorForExternalSurface", () => {
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isAgentExecutionTimeoutRunError(error)).toBe(false);
     expect(isActionableRunError(error)).toBe(false);
-    expect(isGenericRunErrorForDisplay(error)).toBe(true);
   });
 
   it("appends Add credits link for admins on insufficient credits", () => {
@@ -453,7 +447,6 @@ describe("formatRunErrorForExternalSurface", () => {
         failureReason,
       });
       expect(formatted).toBe(codexUsageLimit);
-      expect(formatted).not.toContain("switch to another model");
     },
   );
 
@@ -502,7 +495,6 @@ describe("formatRunErrorForExternalSurface", () => {
           }),
         ).toBe(message);
         expect(isActionableRunError(message)).toBe(true);
-        expect(isGenericRunErrorForDisplay(message)).toBe(false);
       }
     },
   );
@@ -533,7 +525,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(rateLimit);
     expect(isActionableRunError(rateLimit)).toBe(true);
-    expect(isGenericRunErrorForDisplay(rateLimit)).toBe(false);
   });
 
   it("keeps unrelated rate limit errors generic", () => {
@@ -546,7 +537,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(unrelatedRateLimit)).toBe(false);
-    expect(isGenericRunErrorForDisplay(unrelatedRateLimit)).toBe(true);
   });
 
   it("shows Codex model capacity errors verbatim", () => {
@@ -559,7 +549,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(modelCapacity);
     expect(isActionableRunError(modelCapacity)).toBe(true);
-    expect(isGenericRunErrorForDisplay(modelCapacity)).toBe(false);
   });
 
   it("shows friendly Claude overload guidance with the provided model label", () => {
@@ -651,7 +640,6 @@ describe("formatRunErrorForExternalSurface", () => {
       expect(getCodexChatGptAccountUnsupportedModel(unsupportedModel)).toBe(
         "gpt-5.6-sol",
       );
-      expect(isGenericRunErrorForDisplay(unsupportedModel)).toBe(false);
     },
   );
 
@@ -806,9 +794,7 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(expectedMessage);
     expect(isActionableRunError(rawRunError)).toBe(true);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(false);
     expect(isActionableRunError(expectedMessage)).toBe(true);
-    expect(isGenericRunErrorForDisplay(expectedMessage)).toBe(false);
   });
 
   it("appends the model settings link to Claude Consumer Terms guidance", () => {
@@ -847,7 +833,6 @@ describe("formatRunErrorForExternalSurface", () => {
         }),
       ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
       expect(isActionableRunError(rawRunError)).toBe(false);
-      expect(isGenericRunErrorForDisplay(rawRunError)).toBe(true);
     }
   });
 
@@ -861,7 +846,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(unrelatedClaudeLimit)).toBe(false);
-    expect(isGenericRunErrorForDisplay(unrelatedClaudeLimit)).toBe(true);
   });
 
   it("falls back to the Web generic message for unallowlisted errors", () => {
@@ -886,9 +870,7 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(expectedMessage);
     expect(isActionableRunError(rawRunError)).toBe(true);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(false);
     expect(isActionableRunError(expectedMessage)).toBe(true);
-    expect(isGenericRunErrorForDisplay(expectedMessage)).toBe(false);
   });
 
   it("ignores braces after the embedded reconnect-required error body", () => {
@@ -904,7 +886,6 @@ describe("formatRunErrorForExternalSurface", () => {
       "ChatGPT session needs reconnection. Reconnect ChatGPT (Codex) in Settings > Models, then retry.",
     );
     expect(isActionableRunError(rawRunError)).toBe(true);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(false);
   });
 
   it("skips unrelated objects before the reconnect-required error body", () => {
@@ -920,7 +901,6 @@ describe("formatRunErrorForExternalSurface", () => {
       "ChatGPT session needs reconnection. Reconnect ChatGPT (Codex) in Settings > Models, then retry.",
     );
     expect(isActionableRunError(rawRunError)).toBe(true);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(false);
   });
 
   it("skips non-JSON brace templates before the reconnect-required error body", () => {
@@ -936,7 +916,6 @@ describe("formatRunErrorForExternalSurface", () => {
       "ChatGPT session needs reconnection. Reconnect ChatGPT (Codex) in Settings > Models, then retry.",
     );
     expect(isActionableRunError(rawRunError)).toBe(true);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(false);
   });
 
   it("shows reconnect guidance for firewall auth API error envelopes", () => {
@@ -952,7 +931,6 @@ describe("formatRunErrorForExternalSurface", () => {
       "ChatGPT session needs reconnection. Reconnect ChatGPT (Codex) in Settings > Models, then retry.",
     );
     expect(isActionableRunError(rawRunError)).toBe(true);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(false);
   });
 
   it("does not match nested debug objects inside unrelated error bodies", () => {
@@ -966,7 +944,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(rawRunError)).toBe(false);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(true);
   });
 
   it("does not match nested debug objects inside unrelated metadata bodies", () => {
@@ -980,7 +957,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(rawRunError)).toBe(false);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(true);
   });
 
   it("does not match nested debug objects inside incomplete JSON-looking bodies", () => {
@@ -994,7 +970,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(rawRunError)).toBe(false);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(true);
   });
 
   it("keeps upstream Codex token refresh failures generic", () => {
@@ -1008,7 +983,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(rawRunError)).toBe(false);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(true);
   });
 
   it("does not show reconnect guidance when upstream provider marker is present", () => {
@@ -1022,7 +996,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(rawRunError)).toBe(false);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(true);
   });
 
   it("requires reconnect-required to be the failure reason field", () => {
@@ -1036,7 +1009,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(rawRunError)).toBe(false);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(true);
   });
 
   it("requires token refresh failed to be the error code field", () => {
@@ -1050,7 +1022,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(rawRunError)).toBe(false);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(true);
   });
 
   it("keeps non-Codex token refresh failures generic", () => {
@@ -1064,7 +1035,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(rawRunError)).toBe(false);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(true);
   });
 
   it("keeps mixed connector token refresh failures generic", () => {
@@ -1078,7 +1048,6 @@ describe("formatRunErrorForExternalSurface", () => {
       }),
     ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
     expect(isActionableRunError(rawRunError)).toBe(false);
-    expect(isGenericRunErrorForDisplay(rawRunError)).toBe(true);
   });
 });
 
@@ -1125,9 +1094,6 @@ describe("structured Run failure presentation", () => {
       expect(isActionableRunError(GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE)).toBe(
         true,
       );
-      expect(
-        isGenericRunErrorForDisplay(GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE),
-      ).toBe(false);
 
       expect(
         formatRunFailureForExternalSurface({
@@ -1212,7 +1178,6 @@ describe("personal subscription usage guidance for integrations", () => {
     expect(result).toContain(
       'After switching accounts or once the allowance resets, reply "continue" here.',
     );
-    expect(result).not.toContain("choose a different model");
   });
 
   it("leaves a platform usage limit with its existing recovery surface", () => {

@@ -1,0 +1,376 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Approval request": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Anfrage" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Solicitud de aprobación" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Demande d’autorisation" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अनुमोदन अनुरोध" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Permintaan persetujuan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Richiesta di approvazione" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "承認リクエスト" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "승인 요청" }
+        },
+        "pt": {
+          "stringUnit": { "state": "translated", "value": "Pedido de aprovação" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "审批请求" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "審批請求" }
+        }
+      }
+    },
+    "Review": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Prüfen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Revisar" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Vérifier" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "समीक्षा" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tinjau" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Verifica" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "確認" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "검토" }
+        },
+        "pt": {
+          "stringUnit": { "state": "translated", "value": "Revisar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "核对" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "核對" }
+        }
+      }
+    },
+    "Approved": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Erlaubt" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Aprobada" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Autorisée" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "स्वीकृत" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Disetujui" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Approvata" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "許可済み" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "허용됨" }
+        },
+        "pt": {
+          "stringUnit": { "state": "translated", "value": "Aprovado" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已允许" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已允許" }
+        }
+      }
+    },
+    "Completed": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Abgeschlossen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Completada" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Terminée" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "पूर्ण" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Selesai" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Completata" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "完了" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "완료됨" }
+        },
+        "pt": {
+          "stringUnit": { "state": "translated", "value": "Concluído" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已完成" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已完成" }
+        }
+      }
+    },
+    "Cancelled": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Abgebrochen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Cancelada" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Annulée" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "रद्द" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Dibatalkan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Annullata" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "キャンセル済み" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "취소됨" }
+        },
+        "pt": {
+          "stringUnit": { "state": "translated", "value": "Cancelado" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已取消" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已取消" }
+        }
+      }
+    },
+    "Unable to load this request.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Anfrage nicht verfügbar." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Solicitud no disponible." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Demande indisponible." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अनुरोध उपलब्ध नहीं है।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Permintaan tidak tersedia." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Richiesta non disponibile." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "リクエストを読み込めません。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "요청을 불러올 수 없습니다." }
+        },
+        "pt": {
+          "stringUnit": { "state": "translated", "value": "Pedido indisponível." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "无法加载此请求。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "無法載入此請求。" }
+        }
+      }
+    },
+    "Decision unconfirmed. Check the request status.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Entscheidung unbestätigt. Prüfe den Status." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Decisión sin confirmar. Consulta el estado." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Décision non confirmée. Vérifiez le statut." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फ़ैसले की पुष्टि नहीं हुई। स्थिति देखें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Keputusan belum dikonfirmasi. Periksa status." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Decisione non confermata. Verifica lo stato." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "結果を確認できません。状態を確認してください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "결과가 확인되지 않았습니다. 상태를 확인하세요." }
+        },
+        "pt": {
+          "stringUnit": { "state": "translated", "value": "Decisão não confirmada. Verifique o status." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "暂时无法确认结果，请查看请求状态。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "目前無法確認結果，請查看請求狀態。" }
+        }
+      }
+    },
+    "Use 1 reset credit": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "1 Zurücksetzung nutzen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Usar 1 reinicio" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Utiliser 1 réinitialisation" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "1 रीसेट इस्तेमाल करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Gunakan 1 kredit reset" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Usa 1 credito di ripristino" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "リセットを1回使用" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "재설정 1회 사용" }
+        },
+        "pt": {
+          "stringUnit": { "state": "translated", "value": "Usar 1 redefinição" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "使用 1 次重置额度" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "使用 1 次重設額度" }
+        }
+      }
+    },
+    "Options changed. Review before approving.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Optionen geändert. Bitte erneut prüfen." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Las opciones han cambiado. Revísalas." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Options modifiées. Vérifiez-les." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "विकल्प बदल गए हैं। फिर से जाँचें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Opsi berubah. Tinjau kembali." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Opzioni modificate. Controlla di nuovo." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "選択肢が変更されました。再度確認してください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "옵션이 변경되었습니다. 다시 검토하세요." }
+        },
+        "pt": {
+          "stringUnit": { "state": "translated", "value": "As opções mudaram. Revise novamente." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "可选项已更新，请重新核对。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "選項已更新，請重新核對。" }
+        }
+      }
+    },
+    "Task queued": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Aufgabe eingereiht" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Tarea en cola" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Tâche en attente" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "कार्य कतार में है" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tugas dalam antrean" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Attività in coda" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "タスクをキューに追加しました" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "작업 대기 중" }
+        },
+        "pt": {
+          "stringUnit": { "state": "translated", "value": "Tarefa na fila" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "任务已排队" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "工作已排入佇列" }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

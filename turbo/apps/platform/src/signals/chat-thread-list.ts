@@ -278,12 +278,10 @@ export const currentChatThreadList$ = computed(
   },
 );
 
-export const chatThreads$ = computed(
-  async (get): Promise<EventDrivenChatThread[]> => {
-    const list = await get(currentChatThreadList$);
-    return get(list.threads$);
-  },
-);
+const chatThreads$ = computed(async (get): Promise<EventDrivenChatThread[]> => {
+  const list = await get(currentChatThreadList$);
+  return get(list.threads$);
+});
 
 export const currentChatThreadListIds$ = computed(
   async (get): Promise<readonly string[]> => {

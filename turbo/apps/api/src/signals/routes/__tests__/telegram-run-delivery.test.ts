@@ -156,9 +156,6 @@ async function linkedTelegram(
       headers: { authorization: `Bearer ${okouTokenFromExecution(execution)}` },
     };
   }
-  function threadArtifacts(threadId: string) {
-    return chat.requestListThreadArtifacts(phone.actor, threadId, [200]);
-  }
   function update(body: Record<string, unknown>) {
     return accept(
       setupApp({ context, routes: integrationsTelegramRoutes })(
@@ -176,7 +173,6 @@ async function linkedTelegram(
     telegramUser,
     messages,
     documents,
-    threadArtifacts,
     update,
     takeExecution,
     async startWeb() {
@@ -250,8 +246,6 @@ test(
         fileId: expect.stringMatching(/^[\da-f-]{36}$/u),
       }),
     ]);
-    const artifacts = await telegram.threadArtifacts(threadId);
-    expect(artifacts.body).toMatchObject({ runs: [] });
   },
 );
 
@@ -344,7 +338,7 @@ async function telegramUpload(rejectDocument: boolean) {
     }),
     [rejectDocument ? 400 : 200],
   );
-  return { telegram, run, prepared, response };
+  return { telegram, prepared, response };
 }
 
 test(
@@ -394,10 +388,10 @@ test(
 );
 
 test(
-  "integrations-telegram-upload-complete-004 leaves the thread unchanged after Telegram rejects a document",
+  "integrations-telegram-upload-complete-004 reports the Telegram error when document delivery fails",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const { telegram, run, response } = await telegramUpload(true);
+    const { telegram, response } = await telegramUpload(true);
     expect(response.body).toMatchObject({
       error: {
         code: "TELEGRAM_ERROR",
@@ -405,8 +399,6 @@ test(
       },
     });
     expect(telegram.documents).toHaveLength(1);
-    const artifacts = await telegram.threadArtifacts(run.threadId);
-    expect(artifacts.body).toMatchObject({ runs: [] });
   },
 );
 

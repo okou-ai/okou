@@ -22,12 +22,6 @@ import { resolveArtifactSitePreview$ } from "../services/hosted-site-preview.ser
 import { readArtifactChatReferences$ } from "../services/artifact-mention.service";
 import type { RouteEntry } from "../route-entry";
 
-// Installed iOS readers still decode the original page, including the nullable cursor.
-const listArtifactCatalogInner$ = command(({ get }) => {
-  get(queryOf(artifactCatalogContract.list));
-  return { status: 200 as const, body: { artifacts: [], nextCursor: null } };
-});
-
 const resolveLibraryPreviewsInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");
@@ -191,10 +185,6 @@ export const artifactCatalogRoutes: readonly RouteEntry[] = [
   {
     route: artifactLibraryPreviewsContract.resolve,
     handler: authRoute(catalogAuth, resolveLibraryPreviewsInner$),
-  },
-  {
-    route: artifactCatalogContract.list,
-    handler: authRoute(catalogAuth, listArtifactCatalogInner$),
   },
   {
     route: artifactCatalogContract.get,

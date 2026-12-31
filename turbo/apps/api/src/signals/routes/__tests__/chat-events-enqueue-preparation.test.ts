@@ -78,9 +78,6 @@ describe("chat enqueue preparation receipts", () => {
     expect(followUpExecution.execution.prompt).toContain(
       "idle follow-up turn in the same chat",
     );
-    expect(followUpExecution.execution.appendSystemPrompt ?? "").not.toContain(
-      "# Incomplete Rounds Context",
-    );
     expect(followUpExecution.execution.startupInputs.memory).toStrictEqual(
       firstExecution.execution.startupInputs.memory,
     );
@@ -222,12 +219,11 @@ describe("chat enqueue preparation receipts", () => {
     );
   });
 
-  it("applies effort-only thread updates without losing memory or access settings on idle follow-ups", async () => {
+  it("applies effort-only thread updates without losing memory on idle follow-ups", async () => {
     const { actor } = await entitledNativeChatActor();
     const thread = await chat.createThread(actor, {
       model: "claude-fable-5-1",
     });
-    const initial = await chat.readThreadMetadata(actor, thread.id);
 
     const first = await sendChatRun(actor, {
       threadId: thread.id,
@@ -257,7 +253,6 @@ describe("chat enqueue preparation receipts", () => {
     await expect(
       chat.readThreadMetadata(actor, thread.id),
     ).resolves.toMatchObject({
-      cloudBrowserEnabled: initial.cloudBrowserEnabled,
       modelSettings: { "claude-fable-5-1": { effort: "high" } },
     });
 

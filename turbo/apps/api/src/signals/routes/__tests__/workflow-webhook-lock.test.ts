@@ -10,8 +10,6 @@ import { describe, expect, it } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { chatThreadRoutes } from "../chat-threads";
-import { chatThreadCreateRoutes } from "../chat-threads-create";
-import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi } from "./helpers/api-bdd";
@@ -26,8 +24,6 @@ const routes = Object.freeze([
   ...workflowsRoutes,
   ...workflowAutomationsRoutes,
   ...chatThreadRoutes,
-  ...chatThreadCreateRoutes,
-  ...chatThreadDeleteRoutes,
 ]);
 const app = setupApp({ context, routes });
 const rethrowingApp = setupApp({ context, routes, rethrowErrors: true });

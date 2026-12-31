@@ -2,15 +2,20 @@
 
 use super::rules::{Rules, Source};
 use super::*;
-use ignore::gitignore::Gitignore;
+use crate::node::files::local::FileVersion;
+use ignore::gitignore::{Gitignore, GitignoreBuilder, gitconfig_excludes_path};
 use std::fs::{File, FileType};
 use std::io::{self, BufRead, BufReader, ErrorKind};
-use tokio::sync::Mutex;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::sync::OnceLock;
+use tokio::sync::{Mutex, MutexGuard};
 use walkdir::WalkDir;
 
 pub struct WorkspaceFileIndex {
     max_files: usize,
     cache: Mutex<Cache>,
+    #[cfg(test)]
+    scans: std::sync::atomic::AtomicUsize,
 }
 
 impl Default for WorkspaceFileIndex {
@@ -23,6 +28,8 @@ impl WorkspaceFileIndex {
     pub fn new(max_files: usize, max_cached: usize) -> Self {
         Self {
             max_files,
+            #[cfg(test)]
+            scans: Default::default(),
             cache: Mutex::new(Cache {
                 max_cached,
                 ..Cache::default()
@@ -30,41 +37,129 @@ impl WorkspaceFileIndex {
         }
     }
 
-    /// Called on the blocking worker that commits the upload.
+    #[cfg(test)]
+    pub(crate) fn scans(&self) -> usize {
+        self.scans.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub(crate) fn invalidate(&self) {
         self.cache.blocking_lock().invalidate();
     }
 
-    pub async fn search(self: &Arc<Self>, root: &Path, query: &str, limit: usize) -> SearchResult {
-        // Use the same path that passed the workspace access check. Lexically
-        // folding a parent component in HOME can cross a directory link.
+    pub(crate) fn invalidate_upload(&self, path: &Path, parent: (u64, u64)) {
+        // Direct writes need no path lookup. Only resolve the parent if
+        // another workspace could keep its index.
+        {
+            let mut cache = self.cache.blocking_lock();
+            cache.entries.retain(|root, _| !path.starts_with(root));
+            if cache.entries.is_empty() {
+                return;
+            }
+        }
+        let Some(destination) = path.parent().and_then(|dir| dir.canonicalize().ok()) else {
+            return self.invalidate();
+        };
+        let mut cache = self.cache.blocking_lock();
+        // Fence overlapping cold scans even for retained roots.
+        cache.sequence += 1;
+        let upload = cache.sequence;
+        let check = Arc::new(UploadCheck::default());
+        cache.entries.retain(|_, entry| {
+            // A refresh may have discovered new dependencies. Discard its
+            // expired snapshot too, or repeated uploads can keep it alive.
+            if entry.refreshing {
+                return false;
+            }
+            entry.min_scan = upload;
+            entry.pending_check = Some(check.clone());
+            entry
+                .snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.scope.as_ref())
+                .zip(entry.directory.as_ref())
+                .is_some_and(|(scope, directory)| {
+                    // A new descendant may contain matches, and a replacement
+                    // ancestor may supply rules even if the root inode is unchanged.
+                    !destination.starts_with(&directory.target)
+                        && !directory.target.starts_with(&destination)
+                        && !scope.directories.contains_key(&parent)
+                })
+        });
+    }
+
+    async fn checked_cache(
+        &self,
+        root: &Path,
+        directory: &WorkspaceDirectory,
+    ) -> io::Result<MutexGuard<'_, Cache>> {
+        let mut cache = self.cache.lock().await;
+        // Check only the workspace being reused. Consecutive PUTs replace
+        // the pending check, and retained workspaces share one Git config read.
+        if let Some(entry) = cache.entries.get(root)
+            && entry.directory.as_ref() == Some(directory)
+            && let Some(check) = entry.pending_check.clone()
+            && let Some(snapshot) = entry.snapshot.clone()
+        {
+            let upload = entry.min_scan;
+            drop(cache);
+            let valid = tokio::task::spawn_blocking(move || check.accepts(&snapshot)).await?;
+            cache = self.cache.lock().await;
+            cache.finish_check(root, upload, valid);
+        }
+        Ok(cache)
+    }
+
+    pub async fn search(
+        self: &Arc<Self>,
+        root: &Path,
+        query: &str,
+        limit: usize,
+    ) -> io::Result<SearchResult> {
+        let path = root.to_owned();
+        let Some(directory) = tokio::task::spawn_blocking(move || open_workspace(&path)).await??
+        else {
+            // An unresolved workspace cannot be walked or matched to a cached scan.
+            return Ok(SearchResult {
+                items: Vec::new(),
+                truncated: true,
+            });
+        };
         let limit = limit.clamp(1, 100);
-        let lookup = self.cache.lock().await.lookup(
+        let lookup = self.checked_cache(root, &directory).await?.lookup(
             root,
+            Some(&directory),
             Instant::now(),
             Some(&mut |scan_id| {
                 let index = self.clone();
                 let root = root.to_path_buf();
+                let target = directory.target.clone();
                 tokio::spawn(async move {
-                    index.rebuild(&root, scan_id).await;
+                    index.rebuild(&root, target, scan_id).await;
                 });
             }),
         );
         let snapshot = match lookup {
             Lookup::Hit(snapshot) => snapshot,
-            Lookup::Miss(scan_id) => self.rebuild(root, scan_id).await,
+            Lookup::Miss(scan_id) => self.rebuild(root, directory.target, scan_id).await,
         };
-        rank(
+        Ok(rank(
             &snapshot.items,
             snapshot.truncated,
             query,
             limit,
             &HashMap::new(),
-        )
+        ))
     }
 
-    async fn rebuild(&self, root: &Path, scan_id: u64) -> Arc<Snapshot> {
-        let snapshot = scan(root, self.max_files).await;
+    async fn rebuild(&self, root: &Path, target: PathBuf, scan_id: u64) -> Arc<Snapshot> {
+        let path = root.to_owned();
+        #[cfg(test)]
+        self.scans
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let max_files = self.max_files;
+        let snapshot = tokio::task::spawn_blocking(move || walk(&path, &target, max_files))
+            .await
+            .unwrap_or_else(|_| Arc::new(Snapshot::from_files(Vec::new(), true)));
         self.cache
             .lock()
             .await
@@ -73,11 +168,202 @@ impl WorkspaceFileIndex {
     }
 }
 
-async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
-    let root = root.to_path_buf();
-    tokio::task::spawn_blocking(move || scan_with_walker(&root, max_files))
-        .await
-        .unwrap_or_else(|_| Snapshot::from_files(Vec::new(), true))
+impl Cache {
+    fn finish_check(&mut self, root: &Path, upload: u64, valid: bool) {
+        // Another request may have checked or rebuilt the entry. If a PUT
+        // overtook our check, a still-unverified snapshot needs a fresh scan.
+        if let Some(entry) = self.entries.get_mut(root)
+            && entry.pending_check.is_some()
+        {
+            if valid && entry.min_scan == upload {
+                entry.pending_check = None;
+            } else {
+                self.entries.remove(root);
+            }
+        }
+    }
+}
+
+// Check live read access even on a hit. Resolve once for both the cache
+// comparison and the walk so they use the same chain of ancestor rules.
+fn open_workspace(root: &Path) -> io::Result<Option<WorkspaceDirectory>> {
+    let meta = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY)
+        .open(root)?
+        .metadata()?;
+    Ok(root.canonicalize().ok().map(|target| WorkspaceDirectory {
+        identity: (meta.dev(), meta.ino()),
+        target,
+    }))
+}
+
+// A PUT replaces a directory entry. Record the identities of directories
+// visited by the walk or consulted for rules, including ancestors. An alias
+// or a bind mount then matches the same pinned parent. Empty directories
+// don't count against the file limit, so bound this evidence separately.
+pub(super) struct Scope {
+    directories: HashMap<(u64, u64), DirectoryDependency>,
+    global: GlobalExcludes,
+}
+
+const GIT_EXCLUDE: &str = "info/exclude";
+
+impl Source {
+    // A cold walk can follow a Git pointer. Reuse requires a local Git directory.
+    fn entry_name(self) -> &'static str {
+        match self {
+            Self::Ignore => ".ignore",
+            Self::GitIgnore => ".gitignore",
+            Self::Exclude => ".git",
+        }
+    }
+}
+
+struct DirectoryDependency {
+    path: PathBuf,
+    version: FileVersion,
+    // Ancestors supply rules only. For a directory we listed, also track
+    // subdirectory creation on filesystems where timestamps can share a tick.
+    listing_links: Option<u64>,
+    check_names: bool,
+    // At most one file per source. Most directories have no rules.
+    rules: Box<[(Source, FileVersion)]>,
+}
+
+#[derive(Default)]
+pub(super) struct UploadCheck {
+    global: OnceLock<Option<GlobalExcludes>>,
+}
+
+impl UploadCheck {
+    fn accepts(&self, snapshot: &Snapshot) -> bool {
+        snapshot.scope.as_ref().is_some_and(|scope| {
+            self.global.get_or_init(GlobalExcludes::current).as_ref() == Some(&scope.global)
+                && scope
+                    .directories
+                    .iter()
+                    .all(|(&id, dir)| dir.still_valid(id))
+        })
+    }
+}
+
+impl DirectoryDependency {
+    fn still_valid(&self, id: (u64, u64)) -> bool {
+        let Ok(meta) = self.path.symlink_metadata() else {
+            return false;
+        };
+        if (meta.dev(), meta.ino()) != id {
+            return false;
+        }
+        // A new subtree can receive an upload through a bind mount. Neither
+        // its parent identity nor that alias was necessarily in the walk.
+        let unchanged = FileVersion::from(&meta) == self.version;
+        if let Some(links) = self.listing_links
+            && (!unchanged || links != meta.nlink())
+        {
+            return false;
+        }
+        // An in-place edit can expose a previously skipped subtree without
+        // changing its parent's metadata. Always verify files we read.
+        let check_names = !unchanged || self.check_names;
+        Source::PRECEDENCE.into_iter().all(|source| {
+            let previous = self.rules.iter().find(|(s, _)| *s == source).map(|r| r.1);
+            if !check_names && previous.is_none() {
+                return true;
+            }
+            let mut path = self.path.join(source.entry_name());
+            if source == Source::Exclude {
+                match path.symlink_metadata() {
+                    Ok(meta) if meta.is_dir() => path.push(GIT_EXCLUDE),
+                    Ok(_) => return false,
+                    Err(e) => return e.kind() == ErrorKind::NotFound && previous.is_none(),
+                }
+            }
+            match path.symlink_metadata() {
+                Ok(meta) => meta.is_file() && previous == Some(FileVersion::from(&meta)),
+                Err(e) => e.kind() == ErrorKind::NotFound && previous.is_none(),
+            }
+        })
+    }
+}
+
+struct Dependencies<'a> {
+    root: &'a Path,
+    directories: Option<HashMap<(u64, u64), DirectoryDependency>>,
+    path_bytes: usize,
+    started: i64,
+}
+
+impl Dependencies<'_> {
+    fn directory(
+        &mut self,
+        path: &Path,
+        meta: Option<std::fs::Metadata>,
+        has_git: bool,
+        rules: Vec<(Source, FileVersion)>,
+    ) {
+        let Some(directories) = &mut self.directories else {
+            return;
+        };
+        self.path_bytes += path.as_os_str().len();
+        match meta {
+            Some(meta) if directories.len() < 4096 && self.path_bytes <= 1024 * 1024 => {
+                let id = (meta.dev(), meta.ino());
+                let directory = DirectoryDependency {
+                    path: path.to_owned(),
+                    version: FileVersion::from(&meta),
+                    listing_links: path.starts_with(self.root).then_some(meta.nlink()),
+                    // Repository exclusions live below .git/info. Recent or
+                    // coarse timestamps can also hide a change to a rule link.
+                    check_names: has_git || meta.ctime_nsec() == 0 || meta.ctime() >= self.started,
+                    rules: rules.into_boxed_slice(),
+                };
+                if directories.insert(id, directory).is_some() {
+                    // One path cannot represent two different mount locations.
+                    self.directories = None;
+                }
+            }
+            _ => self.directories = None,
+        }
+    }
+}
+
+// A config sync can redirect core.excludesFile between the walk and a PUT.
+// A missing file is a known input. Other metadata errors prevent reuse.
+#[derive(PartialEq)]
+struct GlobalExcludes {
+    path: PathBuf,
+    version: Option<FileVersion>,
+}
+
+impl GlobalExcludes {
+    fn current() -> Option<Self> {
+        let path = gitconfig_excludes_path()?;
+        let version = match path.metadata() {
+            Ok(meta) if meta.is_file() => Some(FileVersion::from(&meta)),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            _ => return None,
+        };
+        Some(Self { path, version })
+    }
+}
+
+// Use the same resolved path for the matcher and the snapshot. Like
+// Gitignore::global, retain valid patterns even after a parse error.
+fn global_rules() -> (Gitignore, Option<GlobalExcludes>) {
+    let (Ok(cwd), Some(input)) = (std::env::current_dir(), GlobalExcludes::current()) else {
+        return (Gitignore::empty(), None);
+    };
+    if input.version.is_none() {
+        return (Gitignore::empty(), Some(input));
+    }
+    let mut builder = GitignoreBuilder::new(cwd);
+    let error = builder.add(&input.path);
+    match builder.build() {
+        Ok(rules) => (rules, error.is_none().then_some(input)),
+        Err(_) => (Gitignore::empty(), None),
+    }
 }
 
 enum RuleError {
@@ -93,17 +379,30 @@ impl From<io::Error> for RuleError {
 
 // A missing rule is normal. Once the entry exists, a broken link or a
 // failure opening the file makes the scan incomplete.
-fn rule_type(path: &Path) -> io::Result<Option<FileType>> {
+fn rule_type(path: &Path, deps: &mut Dependencies<'_>) -> io::Result<Option<FileType>> {
     match path.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Ok(meta) if meta.is_symlink() => Ok(Some(path.metadata()?.file_type())),
+        Ok(meta) if meta.is_symlink() => {
+            // The link target may be replaced through an unrelated path.
+            deps.directories = None;
+            Ok(Some(path.metadata()?.file_type()))
+        }
         result => result.map(|meta| Some(meta.file_type())),
     }
 }
 
-fn open_regular(path: &Path, kind: FileType) -> Result<BufReader<File>, RuleError> {
-    use std::os::unix::fs::OpenOptionsExt;
+struct RuleFile {
+    reader: BufReader<File>,
+    version: FileVersion,
+}
 
+impl RuleFile {
+    fn first_line(self) -> Result<Option<String>, RuleError> {
+        Ok(self.reader.lines().next().transpose()?)
+    }
+}
+
+fn open_regular(path: &Path, kind: FileType) -> Result<RuleFile, RuleError> {
     if kind.is_dir() {
         return Err(RuleError::Unreadable);
     }
@@ -116,55 +415,77 @@ fn open_regular(path: &Path, kind: FileType) -> Result<BufReader<File>, RuleErro
         .read(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(path)?;
-    if !file.metadata()?.is_file() {
+    let meta = file.metadata()?;
+    if !meta.is_file() {
         return Err(RuleError::Special);
     }
-    Ok(BufReader::new(file))
+    Ok(RuleFile {
+        reader: BufReader::new(file),
+        version: FileVersion::from(&meta),
+    })
 }
 
-fn open_rule(path: &Path) -> Result<Option<BufReader<File>>, RuleError> {
-    rule_type(path)?
+fn open_rule(path: &Path, deps: &mut Dependencies<'_>) -> Result<Option<RuleFile>, RuleError> {
+    rule_type(path, deps)?
         .map(|kind| open_regular(path, kind))
         .transpose()
 }
 
-fn git_exclude(dir: &Path) -> Result<Option<BufReader<File>>, RuleError> {
-    let git = dir.join(".git");
-    let Some(kind) = rule_type(&git)? else {
-        return Ok(None);
-    };
+fn git_exclude(
+    dir: &Path,
+    git: &Path,
+    kind: FileType,
+    deps: &mut Dependencies<'_>,
+) -> Result<Option<RuleFile>, RuleError> {
     if kind.is_dir() {
-        return open_rule(&git.join("info/exclude"));
+        return open_rule(&git.join(GIT_EXCLUDE), deps);
     }
 
+    deps.directories = None;
     // Each Git pointer is relative to its containing directory. A separate
     // gitdir owns its own exclusions unless a worktree names a common one.
-    let Some(line) = open_regular(&git, kind)?.lines().next().transpose()? else {
+    let Some(line) = open_regular(git, kind)?.first_line()? else {
         return Ok(None);
     };
     let Some(git_dir) = line.strip_prefix("gitdir: ") else {
         return Ok(None);
     };
     let git_dir = dir.join(git_dir);
-    let common = match open_rule(&git_dir.join("commondir"))? {
-        Some(marker) => {
-            let line = marker.lines().next().ok_or(RuleError::Unreadable)??;
-            git_dir.join(line)
-        }
+    let common = match open_rule(&git_dir.join("commondir"), deps)? {
+        Some(marker) => git_dir.join(marker.first_line()?.ok_or(RuleError::Unreadable)?),
         None => git_dir,
     };
-    open_rule(&common.join("info/exclude"))
+    open_rule(&common.join(GIT_EXCLUDE), deps)
 }
 
-fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool) -> bool {
-    for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
-        let result = match source {
-            Source::Ignore => open_rule(&dir.join(".ignore")),
-            Source::GitIgnore => open_rule(&dir.join(".gitignore")),
-            Source::Exclude => git_exclude(dir),
+fn add_rules(
+    dir: &Path,
+    rules: &mut Rules,
+    truncated: &mut bool,
+    deps: &mut Dependencies<'_>,
+) -> bool {
+    // Observe the directory before inspecting any of its rule paths.
+    let meta = deps.directories.as_ref().and_then(|_| dir.metadata().ok());
+    let mut has_git = false;
+    let mut versions = Vec::new();
+    for source in Source::PRECEDENCE {
+        let path = dir.join(source.entry_name());
+        let result = match rule_type(&path, deps) {
+            Ok(None) => continue,
+            Ok(Some(kind)) if source == Source::Exclude => {
+                has_git = true;
+                git_exclude(dir, &path, kind, deps)
+            }
+            Ok(Some(kind)) => open_regular(&path, kind).map(Some),
+            Err(_) => Err(RuleError::Unreadable),
         };
         match result {
-            Ok(Some(reader)) => rules.add(dir, source, reader, truncated),
+            Ok(Some(file)) => {
+                if deps.directories.is_some() {
+                    versions.push((source, file.version));
+                }
+                rules.add(dir, source, file.reader, truncated);
+            }
             Ok(None) => {}
             Err(RuleError::Special) => {
                 *truncated = true;
@@ -173,23 +494,27 @@ fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool) -> bool {
             Err(RuleError::Unreadable) => *truncated = true,
         }
     }
+    deps.directory(dir, meta, has_git, versions);
     true
 }
 
-fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
+fn walk(root: &Path, target: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut files = Vec::new();
     let mut truncated = false;
-    let Ok(target) = root.canonicalize() else {
-        return Snapshot::from_files(files, true);
-    };
     let mut rules = Rules::default();
+    let mut deps = Dependencies {
+        root: target,
+        directories: Some(HashMap::new()),
+        path_bytes: 0,
+        started: chrono::Utc::now().timestamp(),
+    };
     let parents: Vec<_> = target.ancestors().skip(1).collect();
     for dir in parents.into_iter().rev() {
-        if !add_rules(dir, &mut rules, &mut truncated) {
-            return Snapshot::from_files(files, true);
+        if !add_rules(dir, &mut rules, &mut truncated, &mut deps) {
+            return Arc::new(Snapshot::from_files(files, true));
         }
     }
-    let (global, _) = Gitignore::global();
+    let (global, input) = global_rules();
     // Match global rules against the original path relative to the CWD,
     // even when the workspace itself is a link.
     let linked = root != target;
@@ -206,7 +531,7 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
     };
     let mut before_dir = Vec::new();
     // Keep the walkdir 2 descriptor budget even in deeply nested workspaces.
-    let mut walker = WalkDir::new(&target).max_open(10).into_iter();
+    let mut walker = WalkDir::new(target).max_open(10).into_iter();
     while let Some(result) = walker.next() {
         let Ok(entry) = result else {
             truncated = true;
@@ -221,7 +546,7 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
         }
         let path = entry.path();
         let directory = entry.file_type().is_dir();
-        let Ok(relative) = path.strip_prefix(&target) else {
+        let Ok(relative) = path.strip_prefix(target) else {
             truncated = true;
             continue;
         };
@@ -239,7 +564,7 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
         }
         if directory {
             before_dir.push(rules.len());
-            if !add_rules(path, &mut rules, &mut truncated) {
+            if !add_rules(path, &mut rules, &mut truncated, &mut deps) {
                 walker.skip_current_dir();
             }
         } else if entry.file_type().is_file() {
@@ -254,12 +579,26 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
             }
         }
     }
-    Snapshot::from_files(files, truncated)
+    let mut snapshot = Snapshot::from_files(files, truncated);
+    if !truncated {
+        snapshot.scope = deps
+            .directories
+            .zip(input)
+            .map(|(directories, global)| Scope {
+                directories,
+                global,
+            });
+    }
+    Arc::new(snapshot)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
+        walk(root, &root.canonicalize().unwrap(), max_files)
+    }
 
     fn item(path: &str, kind: &'static str) -> SearchItem {
         SearchItem {
@@ -270,75 +609,318 @@ mod tests {
 
     #[tokio::test]
     async fn late_cold_scan_keeps_the_newer_workspace_snapshot() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let index = Arc::new(WorkspaceFileIndex::default());
         std::fs::write(root.join("old.txt"), "").unwrap();
 
         // Pause the first real scan at the publication boundary.
-        let Lookup::Miss(first) = index.cache.lock().await.lookup(root, Instant::now(), None)
+        let directory = open_workspace(root).unwrap().unwrap();
+        let Lookup::Miss(first) =
+            index
+                .cache
+                .lock()
+                .await
+                .lookup(root, Some(&directory), Instant::now(), None)
         else {
             panic!("expected a cold workspace");
         };
-        let old = scan(root, index.max_files).await;
+        let old = scan_with_walker(root, index.max_files);
         std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
-        let newer = index.search(root, "", 10).await;
+        let newer = index.search(root, "", 10).await.unwrap();
         assert_eq!(newer.items, [item("new.txt", "file")]);
 
         index.cache.lock().await.publish(root, first, old);
         // A cold rescan would see this additional file.
         std::fs::write(root.join("later.txt"), "").unwrap();
-        assert_eq!(index.search(root, "", 10).await, newer);
+        assert_eq!(index.search(root, "", 10).await.unwrap(), newer);
     }
 
     async fn begin_refresh(index: &Arc<WorkspaceFileIndex>, root: &Path) -> u64 {
         std::fs::write(root.join("old.txt"), "").unwrap();
-        index.search(root, "", 10).await;
-        let stale = Instant::now() + STALE_AFTER + Duration::from_secs(1);
+        index.search(root, "", 10).await.unwrap();
+        // Keep the entry stale for subsequent real searches as well.
+        let mut cache = index.cache.lock().await;
+        let entry = cache.entries.get_mut(root).unwrap();
+        Arc::get_mut(entry.snapshot.as_mut().unwrap())
+            .unwrap()
+            .built_at -= STALE_AFTER + Duration::from_secs(1);
         let mut refresh = None;
-        index
-            .cache
-            .lock()
-            .await
-            .lookup(root, stale, Some(&mut |id| refresh = Some(id)));
+        let directory = entry.directory.clone();
+        cache.lookup(
+            root,
+            directory.as_ref(),
+            Instant::now(),
+            Some(&mut |id| refresh = Some(id)),
+        );
         refresh.expect("expected a background refresh")
     }
 
-    #[tokio::test]
-    async fn refresh_cannot_publish_into_a_reinserted_workspace() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let other = tempfile::tempdir().unwrap();
-        let index = Arc::new(WorkspaceFileIndex::new(10, 1));
-        let first = begin_refresh(&index, root).await;
-        let old = scan(root, index.max_files).await;
-        std::fs::write(other.path().join("other.txt"), "").unwrap();
-        assert_eq!(
-            index.search(other.path(), "", 10).await.items,
-            [item("other.txt", "file")]
-        );
-        std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
-        let newer = index.search(root, "", 10).await;
-        assert_eq!(newer.items, [item("new.txt", "file")]);
+    async fn commit_upload(index: &Arc<WorkspaceFileIndex>, dir: &Path, name: &str, text: &str) {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        let meta = dir.metadata().unwrap();
+        let writer = index.clone();
+        tokio::task::spawn_blocking(move || {
+            writer.invalidate_upload(&path, (meta.dev(), meta.ino()))
+        })
+        .await
+        .unwrap();
+    }
 
-        index.cache.lock().await.publish(root, first, old);
-        std::fs::write(root.join("later.txt"), "").unwrap();
-        assert_eq!(index.search(root, "", 10).await, newer);
+    // A switched link models the same missing path evidence as a bind mount.
+    // The upload is published under the original parent before invalidation.
+    async fn upload_through_alias(index: &Arc<WorkspaceFileIndex>, target: &Path) {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let alias = tmp.path().join("alias");
+        symlink(target, &alias).unwrap();
+        let path = alias.join("note");
+        let parent = alias.metadata().unwrap();
+        fs::write(&path, "").unwrap();
+        let switch = tmp.path().join("switch");
+        symlink(tmp.path(), &switch).unwrap();
+        fs::rename(switch, alias).unwrap();
+        let writer = index.clone();
+        tokio::task::spawn_blocking(move || {
+            writer.invalidate_upload(&path, (parent.dev(), parent.ino()))
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn cold_search(root: &Path) -> SearchResult {
+        Arc::new(WorkspaceFileIndex::default())
+            .search(root, "note", 10)
+            .await
+            .unwrap()
     }
 
     #[tokio::test]
-    async fn a_refresh_can_publish_after_another_workspace_finishes() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn search_sees_a_new_subtree_when_the_upload_link_switches_after_publication() {
+        use std::fs;
+
+        let Some(tmp) = search_test_dir() else { return };
+        let project = tmp.path().join("project");
+        let other = tmp.path().join("other");
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::create_dir(&other).unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let search = async |root: &Path| index.search(root, "note", 10).await.unwrap();
+        assert!(search(&project).await.items.is_empty());
+        assert!(search(&other).await.items.is_empty());
+
+        let new = project.join("src/new");
+        fs::create_dir(&new).unwrap();
+        upload_through_alias(&index, &new).await;
+        let warm = search(&project).await;
+        assert_eq!(warm.items, [item("src/new/note", "file")]);
+        assert_eq!(warm, cold_search(&project).await);
+        let scans = index.scans();
+        assert!(search(&other).await.items.is_empty());
+        assert_eq!(index.scans(), scans);
+    }
+
+    #[tokio::test]
+    async fn warm_search_matches_a_cold_walk_after_rule_changes_and_aliased_uploads() {
+        use std::fs;
+
+        let Some(tmp) = search_test_dir() else { return };
+        let other = tmp.path().join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("note"), "").unwrap();
+        // Exercise each source above, at and below the search root.
+        for location in ["", "project", "project/src"] {
+            for name in [".ignore", ".gitignore", ".git/info/exclude"] {
+                let dir = tempfile::tempdir_in(tmp.path()).unwrap();
+                let root = dir.path().join("project");
+                let skipped = root.join("src/generated");
+                let rule = dir.path().join(location).join(name);
+                fs::create_dir_all(&skipped).unwrap();
+                fs::create_dir_all(rule.parent().unwrap()).unwrap();
+                fs::write(&rule, "generated/\n").unwrap();
+                let index = Arc::new(WorkspaceFileIndex::default());
+                let search = async |path: &Path| index.search(path, "note", 10).await.unwrap();
+                assert!(search(&root).await.items.is_empty());
+                let independent = search(&other).await;
+                assert_eq!(independent.items, [item("note", "file")]);
+                let check = async |expected: &[SearchItem]| {
+                    let warm = search(&root).await;
+                    assert!(!warm.truncated, "{rule:?}");
+                    assert_eq!(warm.items, expected, "{rule:?}");
+                    assert_eq!(warm, cold_search(&root).await, "{rule:?}");
+                    let before = index.scans();
+                    assert_eq!(search(&other).await, independent, "{rule:?}");
+                    assert_eq!(index.scans(), before, "{rule:?}");
+                };
+
+                let before = index.scans();
+                upload_through_alias(&index, &skipped).await;
+                check(&[]).await;
+                assert_eq!(index.scans(), before, "{rule:?}");
+
+                // An editor can change the rule without changing its parent directory.
+                fs::write(&rule, "").unwrap();
+                upload_through_alias(&index, &skipped).await;
+                let visible = [item("src/generated/note", "file")];
+                check(&visible).await;
+
+                // Restore the rule before a direct write, then remove it before
+                // another upload through the alias.
+                fs::write(&rule, "generated/\n").unwrap();
+                commit_upload(&index, &skipped, "note", "updated").await;
+                check(&[]).await;
+                fs::remove_file(&rule).unwrap();
+                upload_through_alias(&index, &skipped).await;
+                check(&visible).await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_late_global_check_cannot_clear_a_newer_upload() {
+        let Some(dir) = search_test_dir() else { return };
+        let other = tempfile::tempdir().unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let [a, b] = ["a", "b"].map(|name| dir.path().join(name));
+        for root in [&a, &b] {
+            std::fs::create_dir(root).unwrap();
+            index.search(root, "note", 10).await.unwrap();
+        }
+        commit_upload(&index, other.path(), "one", "").await;
+        let (first, check, old) = {
+            let cache = index.cache.lock().await;
+            let entry = &cache.entries[&a];
+            (
+                entry.min_scan,
+                entry.pending_check.clone().unwrap(),
+                entry.snapshot.clone().unwrap(),
+            )
+        };
+        let valid = check.accepts(&old);
+        assert!(valid);
+
+        // Pause A's check after reading Git config. A second PUT arrives
+        // before this search can use its result.
+        commit_upload(&index, other.path(), "two", "").await;
+        index.cache.lock().await.finish_check(&a, first, valid);
+        for root in [&a, &b] {
+            std::fs::write(root.join("note"), "").unwrap();
+        }
+        let note = [item("note", "file")];
+        assert_eq!(index.search(&a, "note", 10).await.unwrap().items, note);
+
+        // The second check cannot verify B. Its failure must not evict
+        // the fresh scan of A, which read its own rules after both PUTs.
+        std::os::unix::fs::symlink(a.join("note"), b.join(".ignore")).unwrap();
+        std::fs::write(a.join("other-note"), "").unwrap();
+        for root in [&b, &a] {
+            assert_eq!(index.search(root, "note", 10).await.unwrap().items, note);
+        }
+    }
+
+    #[tokio::test]
+    async fn unrelated_uploads_cannot_keep_an_expired_snapshot_alive() {
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let other = tempfile::tempdir().unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
         let refresh = begin_refresh(&index, root).await;
         std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
-        index.search(other.path(), "", 10).await;
-        index.rebuild(root, refresh).await;
+        let fresh = scan_with_walker(root, index.max_files);
+
+        // Each upload can land between a background scan and publication.
+        // If publication is fenced, the next search must get a fresh view.
+        commit_upload(&index, other.path(), "upload", "").await;
+        index.cache.lock().await.publish(root, refresh, fresh);
+        assert_eq!(
+            index.search(root, "", 10).await.unwrap().items,
+            [item("new.txt", "file")]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refresh_cannot_publish_after_an_upload_into_a_new_subdirectory() {
+        let Some(dir) = search_test_dir() else { return };
+        let root = dir.path();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let refresh = begin_refresh(&index, root).await;
+        // This directory was absent from the warm snapshot. Only the pending
+        // refresh has seen it.
+        let sub = root.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("note"), "").unwrap();
+        let old = scan_with_walker(root, index.max_files);
+        commit_upload(&index, &sub, ".ignore", "note").await;
+        index.cache.lock().await.publish(root, refresh, old);
+        assert_eq!(
+            index.search(root, "", 10).await.unwrap().items,
+            [item("old.txt", "file")]
+        );
+    }
+
+    #[tokio::test]
+    async fn refresh_cannot_publish_into_a_reinserted_workspace() {
+        let Some(dir) = search_test_dir() else { return };
+        let root = dir.path();
+        let other = tempfile::tempdir().unwrap();
+        let index = Arc::new(WorkspaceFileIndex::new(10, 1));
+        let first = begin_refresh(&index, root).await;
+        let old = scan_with_walker(root, index.max_files);
+        std::fs::write(other.path().join("other.txt"), "").unwrap();
+        assert_eq!(
+            index.search(other.path(), "", 10).await.unwrap().items,
+            [item("other.txt", "file")]
+        );
+        std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
+        let newer = index.search(root, "", 10).await.unwrap();
+        assert_eq!(newer.items, [item("new.txt", "file")]);
+
+        index.cache.lock().await.publish(root, first, old);
+        std::fs::write(root.join("later.txt"), "").unwrap();
+        assert_eq!(index.search(root, "", 10).await.unwrap(), newer);
+    }
+
+    #[tokio::test]
+    async fn replacing_a_workspace_reuses_its_slot_and_rejects_the_old_refresh() {
+        let Some(dir) = search_test_dir() else { return };
+        let root = dir.path().join("work");
+        std::fs::create_dir(&root).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let index = Arc::new(WorkspaceFileIndex::new(10, 2));
+        let warm = index.search(other.path(), "", 10).await.unwrap();
+        let refresh = begin_refresh(&index, &root).await;
+        let old = scan_with_walker(&root, index.max_files);
+
+        // The older independent entry would see this file if it lost its slot.
+        std::fs::write(other.path().join("later.txt"), "").unwrap();
+        std::fs::rename(&root, dir.path().join("old")).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("new.txt"), "").unwrap();
+        let current = index.search(&root, "", 10).await.unwrap();
+        assert_eq!(current.items, [item("new.txt", "file")]);
+        index.cache.lock().await.publish(&root, refresh, old);
+        assert_eq!(index.search(&root, "", 10).await.unwrap(), current);
+        assert_eq!(index.search(other.path(), "", 10).await.unwrap(), warm);
+    }
+
+    #[tokio::test]
+    async fn a_refresh_can_publish_after_another_workspace_finishes() {
+        let Some(dir) = search_test_dir() else { return };
+        let root = dir.path();
+        let other = tempfile::tempdir().unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let refresh = begin_refresh(&index, root).await;
+        std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
+        index.search(other.path(), "", 10).await.unwrap();
+        index
+            .rebuild(root, root.canonicalize().unwrap(), refresh)
+            .await;
         std::fs::write(root.join("later.txt"), "").unwrap();
         assert_eq!(
-            index.search(root, "", 10).await.items,
+            index.search(root, "", 10).await.unwrap().items,
             [item("new.txt", "file")]
         );
     }
@@ -388,7 +970,7 @@ mod tests {
     #[tokio::test]
     async fn searches_ignored_workspaces_and_non_utf8_names_consistently() {
         use std::os::unix::ffi::OsStrExt;
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         for (name, text) in [
             (".gitignore", "*.log"),
             ("out.log", ""),
@@ -406,7 +988,7 @@ mod tests {
         )
         .unwrap();
         let index = Arc::new(WorkspaceFileIndex::new(100, 5));
-        let result = index.search(dir.path(), "", 100).await;
+        let result = index.search(dir.path(), "", 100).await.unwrap();
         assert!(result.truncated);
         assert_eq!(
             result.items,
@@ -417,20 +999,23 @@ mod tests {
             ]
         );
         assert_eq!(
-            index.search(dir.path(), "中测", 10).await.items,
+            index.search(dir.path(), "中测", 10).await.unwrap().items,
             vec![item("中文测试.md", "file")]
         );
     }
 
     #[tokio::test]
     async fn search_follows_the_filesystem_parent_of_a_linked_home() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let actual = dir.path().join("actual");
         std::fs::create_dir_all(actual.join("nested")).unwrap();
         std::fs::write(actual.join("note"), "").unwrap();
         std::os::unix::fs::symlink(actual.join("nested"), dir.path().join("link")).unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
-        let result = index.search(&dir.path().join("link/.."), "note", 10).await;
+        let result = index
+            .search(&dir.path().join("link/.."), "note", 10)
+            .await
+            .unwrap();
         assert_eq!(result.items, [item("note", "file")]);
     }
 
@@ -438,7 +1023,7 @@ mod tests {
     async fn linked_workspaces_check_the_rules_used_by_the_walker() {
         use std::os::unix::fs::symlink;
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let project = dir.path().join("project");
         let src = project.join("src");
         std::fs::create_dir_all(&src).unwrap();
@@ -448,7 +1033,7 @@ mod tests {
         for (name, target, expected) in [("root", &project, "src/note"), ("nested", &src, "note")] {
             let link = dir.path().join(name);
             symlink(target, &link).unwrap();
-            let result = index.search(&link, "note", 10).await;
+            let result = index.search(&link, "note", 10).await.unwrap();
             assert_eq!(result.items, [item(expected, "file")]);
             assert!(result.truncated, "{name}: {result:?}");
         }
@@ -456,14 +1041,14 @@ mod tests {
         std::fs::create_dir(&clean).unwrap();
         let link = project.join("outside");
         symlink(clean, &link).unwrap();
-        assert!(!index.search(&link, "", 10).await.truncated);
+        assert!(!index.search(&link, "", 10).await.unwrap().truncated);
     }
 
     #[test]
     fn native_rules_preserve_walker_precedence_and_directory_scope() {
         use std::fs;
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path().join("project");
         for folder in [".git/info", "left", "right"] {
             fs::create_dir_all(root.join(folder)).unwrap();
@@ -517,7 +1102,7 @@ mod tests {
         use std::fs;
         use std::mem::MaybeUninit;
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let common = root.join(".common");
         let admin = common.join("worktrees/topic");
@@ -565,7 +1150,7 @@ mod tests {
     fn separate_git_directory_owns_exclusions_without_a_commondir_file() {
         use std::fs;
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let project = dir.path().join("project");
         let git = dir.path().join("private");
         fs::create_dir(&project).unwrap();
@@ -584,7 +1169,7 @@ mod tests {
     fn dangling_rule_link_keeps_matches_but_marks_the_scan_incomplete() {
         use std::os::unix::fs::symlink;
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         std::fs::write(root.join("note"), "").unwrap();
         assert!(!scan_with_walker(root, 10).truncated);
@@ -599,7 +1184,7 @@ mod tests {
         use std::fs;
         use std::os::unix::{fs::symlink, net::UnixListener};
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let common = dir.path().join(".git-common");
         let admin = common.join("worktrees/topic");
         let exclude = common.join("info/exclude");
@@ -621,7 +1206,7 @@ mod tests {
         for (rules, partial) in [(b"*.log\n".as_slice(), false), (b"\xff\n*.log\n", true)] {
             fs::write(&exclude, rules).unwrap();
             let index = Arc::new(WorkspaceFileIndex::default());
-            let result = index.search(&src, "", 10).await;
+            let result = index.search(&src, "", 10).await.unwrap();
             assert_eq!(result.items, [item("note", "file")]);
             assert_eq!(result.truncated, partial);
         }
@@ -632,7 +1217,7 @@ mod tests {
             fs::remove_file(&path).unwrap();
             symlink(&socket, &path).unwrap();
             let index = Arc::new(WorkspaceFileIndex::default());
-            let result = index.search(&project, "", 10).await;
+            let result = index.search(&project, "", 10).await.unwrap();
             assert!(
                 result.items.is_empty() && result.truncated,
                 "{path:?}: {result:?}"
@@ -644,7 +1229,7 @@ mod tests {
     async fn special_rule_files_skip_only_the_affected_subtree() {
         use std::os::unix::{fs::symlink, net::UnixListener};
 
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         let project = root.join("project");
         let src = project.join("src");
@@ -657,18 +1242,18 @@ mod tests {
         let _listener = UnixListener::bind(&socket).unwrap();
         symlink(&socket, project.join(".gitignore")).unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
-        let result = index.search(root, "", 10).await;
+        let result = index.search(root, "", 10).await.unwrap();
         assert_eq!(result.items, [item("visible", "file")]);
         assert!(result.truncated);
         for workspace in [&project, &src] {
-            let result = index.search(workspace, "", 10).await;
+            let result = index.search(workspace, "", 10).await.unwrap();
             assert!(result.items.is_empty() && result.truncated, "{result:?}");
         }
     }
 
     #[tokio::test]
     async fn incomplete_walk_survives_a_hit_but_a_full_page_can_be_complete() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         let root = dir.path();
         std::fs::write(root.join("first"), "").unwrap();
         assert!(!scan_with_walker(root, 1).truncated);
@@ -677,17 +1262,17 @@ mod tests {
 
         std::fs::write(root.join(".ignore"), b"\xff\nsecond\n").unwrap();
         let index = Arc::new(WorkspaceFileIndex::default());
-        let result = index.search(root, "", 10).await;
+        let result = index.search(root, "", 10).await.unwrap();
         assert_eq!(result.items, [item("first", "file")]);
         assert!(result.truncated);
         std::fs::remove_file(root.join(".ignore")).unwrap();
-        let cached = index.search(root, "second", 1).await;
+        let cached = index.search(root, "second", 1).await.unwrap();
         assert!(cached.items.is_empty() && cached.truncated);
     }
 
     #[tokio::test]
     async fn walker_skips_ignored_directories() {
-        let dir = tempfile::tempdir().unwrap();
+        let Some(dir) = search_test_dir() else { return };
         std::fs::create_dir_all(dir.path().join("node_modules/x")).unwrap();
         std::fs::create_dir_all(dir.path().join("src")).unwrap();
         std::fs::write(dir.path().join("node_modules/x/i.js"), "").unwrap();

@@ -111,34 +111,6 @@ fn execution_context_preserves_optional_first_run_context() {
 }
 
 #[test]
-fn execution_context_rejects_legacy_expanded_firewall_entry() {
-    let json = serde_json::json!({
-        "runId": "11111111-1111-4111-8111-111111111111",
-        "prompt": "hello",
-        "sandboxToken": "tok",
-        "firewallToken": "host-firewall",
-        "cliAgentType": "claude-code",
-        "debugRun": false,
-        "continueSession": false, "platformEnvironment": {},
-        "connectorRuntimeTargets": [],
-        "firewalls": [{
-            "name": "github",
-            "apis": [{
-                "base": "https://api.github.com",
-                "auth": {"headers": {}},
-                "permissions": [{
-                    "name": "issues-read",
-                    "rules": ["GET /repos/{owner}/{repo}/issues"]
-                }]
-            }]
-        }]
-    });
-
-    let result = serde_json::from_value::<ExecutionContext>(json);
-    assert!(result.is_err());
-}
-
-#[test]
 fn execution_context_rejects_unknown_firewall_kind() {
     let json = serde_json::json!({
         "runId": "11111111-1111-4111-8111-111111111111",

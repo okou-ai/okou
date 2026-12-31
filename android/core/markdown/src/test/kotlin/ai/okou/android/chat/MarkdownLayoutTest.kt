@@ -130,13 +130,16 @@ class MarkdownLayoutTest {
         assertEquals(0, cache.size())
     }
 
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun aPageStepReachesTheTableAboveATallImageWithoutIdleTime() {
+    private fun replyAboveChart(
+        prefix: String,
+        chartHeight: Dp,
+        keepNextPage: Boolean,
+    ): LazyListState {
         val blocks =
             markdownBlocks(
-                "| Region |\n| --- |\n| North |\n| South |\n\n![Chart](https://example.org/chart)",
+                "$prefix\n\n![Chart](https://example.org/chart)",
                 inlineImages = true,
+                foldSections = true,
             )
         val position = LazyListState()
         compose.setContent {
@@ -151,13 +154,18 @@ class MarkdownLayoutTest {
                             embeds =
                                 MarkdownEmbedSlots(
                                     renderImage = { _, _ ->
-                                        Spacer(Modifier.height(160.dp).fillMaxWidth())
+                                        Spacer(
+                                            Modifier.height(chartHeight)
+                                                .fillMaxWidth()
+                                                .testTag("chart"),
+                                        )
                                     },
                                 ),
                             measureFromEnd = {
                                 MarkdownDemand.Viewport(
                                     height,
                                     position.firstVisibleItemScrollOffset,
+                                    keepNextPage = keepNextPage,
                                 )
                             },
                         )
@@ -165,11 +173,76 @@ class MarkdownLayoutTest {
                 }
             }
         }
+        return position
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aPageStepReachesTheTableAboveATallImageWithoutIdleTime() {
+        val position =
+            replyAboveChart(
+                "| Region |\n| --- |\n| North |\n| South |",
+                160.dp,
+                keepNextPage = false,
+            )
         // A direct page step can consume the entire second screen before another measure.
         val page = compose.runOnIdle { position.layoutInfo.viewportSize.height }
         compose.runOnIdle { position.dispatchRawDelta(page.toFloat()) }
         compose.onNodeWithTag("conversation_table").assertIsDisplayed()
         compose.runOnIdle { assertEquals(page, position.firstVisibleItemScrollOffset) }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theOffscreenTableCanStayUnmountedUntilTheFirstPageStep() {
+        val table = "| Region |\n| --- |\n" + (1..8).joinToString("\n") { "| Area $it |" }
+        val position = replyAboveChart(table, 130.dp, keepNextPage = true)
+        val chart = compose.onNodeWithTag("chart")
+        val end = chart.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val cell = compose.onNodeWithText("Area 8")
+        cell.assertDoesNotExist()
+        val page = compose.runOnIdle { position.layoutInfo.viewportSize.height }
+        compose.runOnIdle { position.dispatchRawDelta(page.toFloat()) }
+        cell.assertIsDisplayed()
+        compose.runOnIdle { assertEquals(page, position.firstVisibleItemScrollOffset) }
+        assertEquals(end.top + 100.dp, chart.getUnclippedBoundsInRoot().top)
+        compose.runOnIdle { position.dispatchRawDelta(-page.toFloat()) }
+        assertEquals(end, chart.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aFoldedTableDoesNotReserveScrollSpaceAboveTheSummary() {
+        val table = "| Region |\n| --- |\n" + "| Hidden |\n".repeat(8)
+        val section = "<details><summary>Regions</summary>\n\n$table\n</details>"
+        val position = replyAboveChart(section, 118.dp, keepNextPage = true)
+        val (page, height) =
+            compose.runOnIdle {
+                with(position.layoutInfo) { viewportSize.height to visibleItemsInfo.single().size }
+            }
+        // The chart and summary together are shorter than two pages.
+        assertTrue(height < page * 2)
+        compose.runOnIdle { position.dispatchRawDelta(page.toFloat()) }
+        compose.onNodeWithText("Regions").assertIsDisplayed()
+        compose.onNodeWithTag("conversation_table").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(height - page, position.firstVisibleItemScrollOffset)
+            assertFalse(position.canScrollForward)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aShortPrefixStopsTheFirstPageAtTheRealStart() {
+        val position = replyAboveChart("Intro", 130.dp, keepNextPage = true)
+        val page = compose.runOnIdle { position.layoutInfo.viewportSize.height }
+        compose.runOnIdle { position.dispatchRawDelta(page.toFloat()) }
+        val intro = compose.onNodeWithText("Intro").assertIsDisplayed()
+        assertEquals(0.dp, intro.getUnclippedBoundsInRoot().top)
+        compose.runOnIdle {
+            assertTrue(position.firstVisibleItemScrollOffset in 1 until page)
+            assertFalse(position.canScrollForward)
+        }
     }
 
     @Test

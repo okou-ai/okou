@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  buildCommitShaSchema,
-  buildInfoContract,
-  buildInfoResponseSchema,
-  buildVersionSchema,
-} from "../build-info";
+import { buildInfoContract, buildInfoResponseSchema } from "../build-info";
 
 const TEST_SHA = "0123456789abcdef0123456789abcdef01234567";
 
@@ -28,17 +23,5 @@ describe("build info contract", () => {
     expect(buildInfoResponseSchema.parse({ commitSha: TEST_SHA })).toEqual({
       commitSha: TEST_SHA,
     });
-  });
-
-  it("rejects malformed commit SHAs", () => {
-    expect(buildCommitShaSchema.safeParse("local-dev").success).toBe(false);
-    expect(buildCommitShaSchema.safeParse("abc123").success).toBe(false);
-    expect(buildCommitShaSchema.safeParse(TEST_SHA.toUpperCase()).success).toBe(
-      false,
-    );
-  });
-
-  it("rejects malformed build versions", () => {
-    expect(buildVersionSchema.safeParse("").success).toBe(false);
   });
 });

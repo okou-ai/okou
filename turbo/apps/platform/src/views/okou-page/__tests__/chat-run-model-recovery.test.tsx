@@ -227,7 +227,7 @@ test.each(errors)(
         muted: false,
         workspace: null,
         computerUseHostId: null,
-        cloudBrowserEnabled: false,
+        cloudBrowserEnabled: true,
       });
     });
     await selectLuna(card);

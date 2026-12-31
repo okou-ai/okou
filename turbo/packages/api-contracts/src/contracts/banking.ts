@@ -242,6 +242,7 @@ export const bankingWorkspaceContract = c.router({
     method: "GET",
     path: "/api/banking/access-requests/current",
     headers: authHeadersSchema,
+    query: object({ actionId: uuid().optional() }),
     responses: {
       401: apiErrorSchema,
       403: apiErrorSchema,
@@ -309,8 +310,6 @@ export const bankingPublicContract = c.router({
   },
 });
 
-export type BankingContract = typeof bankingContract;
-export type BankingPublicContract = typeof bankingPublicContract;
 export type BankingAccount = zInfer<typeof bankingAccountSchema>;
 export type BankingBalance = zInfer<typeof bankingBalanceSchema>;
 export type BankingTransaction = zInfer<typeof bankingTransactionSchema>;
@@ -330,6 +329,3 @@ export type BankingTransactionsResponse = zInfer<
   typeof bankingTransactionsResponseSchema
 >;
 export type BankingGrantDuration = zInfer<typeof bankingGrantDurationSchema>;
-export type BankingConnectSessionResponse = zInfer<
-  typeof bankingConnectSessionResponseSchema
->;

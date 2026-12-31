@@ -12,14 +12,11 @@ import {
   customConnectorManagedStatusSchema,
 } from "@okouai/api-contracts/validators/custom-connectors";
 import type { CustomConnectorSlug } from "@okouai/api-contracts/contracts/custom-connectors";
-import { uuid } from "zod";
+import type { ChatAction } from "@okouai/api-contracts/contracts/chat-actions";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { pathname$ } from "../route.ts";
-import {
-  createCustomReconnectConnectorSignals,
-  customReconnectConnectorId,
-} from "./directed-custom-reconnect.ts";
+import { createCustomReconnectConnectorSignals } from "./directed-custom-reconnect.ts";
 import {
   resetBuiltinManualGrantForm$,
   connectBuiltinDirectly$,
@@ -41,10 +38,9 @@ import {
 } from "../okou-page/settings/custom-connectors.ts";
 import { createConnectorAccountListSignals } from "../okou-page/connector-accounts.ts";
 
-const directedConnectAccounts = createConnectorAccountListSignals({
-  includeBuiltinScopeMismatch: true,
-  refreshVersion$: builtinConnectorsReloadVersion$,
-});
+const directedConnectAccounts = createConnectorAccountListSignals(
+  builtinConnectorsReloadVersion$,
+);
 const directedConnectAccounts$ = directedConnectAccounts.accounts$;
 export const reloadDirectedConnectAccounts$ = directedConnectAccounts.reload$;
 
@@ -90,7 +86,10 @@ export const initializeDirectedConnectAccounts$ = command(
   },
 );
 
-type DirectedAction = { connectorSlug: string; connectionId?: string };
+type DirectedAction = Extract<
+  ChatAction,
+  { actionType: "connector.connect" }
+>["arguments"] & { threadId: string | null };
 const action$ = state<DirectedAction | null>(null);
 export const bindDirectedAction$ = command(
   ({ set }, action: DirectedAction, signal: AbortSignal) => {
@@ -107,26 +106,11 @@ export const bindDirectedAction$ = command(
 export const directedParams$ = computed((get) => {
   return get(action$);
 });
-function parseDirectedSlug<T>(
-  params: Partial<Record<string, string | string[]>> | null | undefined,
-  schema: {
-    safeParse: (
-      value: unknown,
-    ) => { success: true; data: T } | { success: false };
-  },
-): T | null {
-  const connectorSlug = params?.connectorSlug;
-  const parsed = schema.safeParse(
-    typeof connectorSlug === "string" ? connectorSlug.toLowerCase() : null,
+export const directedConnectSlug$ = computed((get): ConnectorSlug | null => {
+  const parsed = connectorSlugSchema.safeParse(
+    get(directedParams$)?.connectorSlug.toLowerCase(),
   );
   return parsed.success ? parsed.data : null;
-}
-
-/**
- * Connector slug extracted from `/connectors/:connectorSlug/connect` route params.
- */
-export const directedConnectSlug$ = computed((get): ConnectorSlug | null => {
-  return parseDirectedSlug(get(directedParams$), connectorSlugSchema);
 });
 
 /** The catalog entry of the connector the page is directed at. */
@@ -135,7 +119,10 @@ const directedConnectCatalogItem$ =
 
 export const directedConnectCustomSlug$ = computed(
   (get): CustomConnectorSlug | null => {
-    return parseDirectedSlug(get(directedParams$), customConnectorSlugSchema);
+    const parsed = customConnectorSlugSchema.safeParse(
+      get(directedParams$)?.connectorSlug.toLowerCase(),
+    );
+    return parsed.success ? parsed.data : null;
   },
 );
 
@@ -171,7 +158,6 @@ export const directedCustomConnector$ = computed(async (get) => {
 
 type DirectedConnectAccountTarget =
   | { readonly kind: "default" }
-  | { readonly kind: "invalid" }
   | { readonly kind: "exact"; readonly connectionId: string };
 
 export const directedConnectAccountTarget$ = computed(
@@ -180,28 +166,22 @@ export const directedConnectAccountTarget$ = computed(
     if (connectionId === undefined) {
       return { kind: "default" };
     }
-    const parsed = uuid().safeParse(connectionId);
-    return parsed.success
-      ? { kind: "exact", connectionId: parsed.data }
-      : { kind: "invalid" };
+    return { kind: "exact", connectionId: connectionId.toLowerCase() };
   },
 );
 
 export const directedCustomReconnect$ = computed((get) => {
   const selector = get(directedParams$)?.connectorSlug;
-  const customConnectorId = customReconnectConnectorId(
-    typeof selector === "string" ? selector : undefined,
-  );
   const target = get(directedConnectAccountTarget$);
-  if (!customConnectorId || target.kind !== "exact") {
+  if (!selector?.startsWith("custom:") || target.kind !== "exact") {
     return null;
   }
+  const customConnectorId = selector.slice("custom:".length).toLowerCase();
   const shared = createThreadConnectorSignals();
   const signals = createCustomReconnectConnectorSignals(
     {
-      kind: "custom-reconnect",
       customConnectorId,
-      connectionId: target.connectionId.toLowerCase(),
+      connectionId: target.connectionId,
       originalUrl: get(pathname$),
     },
     shared,
@@ -225,7 +205,7 @@ const directedConnectExactAccount$ = computed(
       [200, 404],
     );
     return result.status === 200 &&
-      result.body.id === target.connectionId.toLowerCase() &&
+      result.body.id === target.connectionId &&
       result.body.target.kind === "builtin" &&
       result.body.target.connectorSlug === connectorSlug
       ? result.body
@@ -243,7 +223,6 @@ export const directedConnector$ = computed(async (get) => {
   ]);
   if (
     !item ||
-    target.kind === "invalid" ||
     (target.kind === "exact" && !account) ||
     (page &&
       (!page.available ||

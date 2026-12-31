@@ -879,7 +879,7 @@ const collectLinear: OnboardingContextCollector = async (input, signal) => {
   }
   const viewer = record(data.viewer);
   const assigned = records(record(viewer?.assignedIssues)?.nodes);
-  const projects = records(record(data?.projects)?.nodes);
+  const projects = records(record(data.projects)?.nodes);
   const blocked = assigned.filter((issue) => {
     return /blocked/iu.test(stringValue(record(issue.state)?.name) ?? "");
   }).length;

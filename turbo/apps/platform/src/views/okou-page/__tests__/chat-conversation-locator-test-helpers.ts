@@ -3,7 +3,7 @@ import { vi } from "vitest";
 
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 
-export const VIEWPORT_HEIGHT = 600;
+const VIEWPORT_HEIGHT = 600;
 const ROW_HEIGHT = 240;
 const ANCHOR_SELECTOR = "[data-chat-scroll-anchor-event-id]";
 

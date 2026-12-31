@@ -125,17 +125,7 @@ private fun conversationLink(parsed: ParsedHttpUrl, trusted: Boolean): Conversat
     val url = parsed.url
     val threadId =
         chatThreadPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)?.takeIf(::isChatId)
-    if (
-        trusted &&
-            threadId != null &&
-            url.queryParameterNames.all {
-                it in setOf("eventId", "runId", "messageId", "highlight", "focus") ||
-                    it.startsWith("utm_")
-            } &&
-            (url.fragment.isNullOrEmpty() ||
-                url.fragment?.startsWith("run-") == true ||
-                url.fragment?.startsWith("event-") == true)
-    ) {
+    if (trusted && threadId != null) {
         val fragment = url.fragment.orEmpty()
         val isRun = fragment.startsWith("run-")
         val anchor =
@@ -395,31 +385,30 @@ private fun ConversationFormattedText(
         }
     val colors =
         remember(text) { text.getStringAnnotations(ConversationColorAnnotation, 0, text.length) }
-    val templateVariables =
-        remember(text) {
-            text.getStringAnnotations(ConversationTemplateVariableAnnotation, 0, text.length)
-        }
     val colorScheme = MaterialTheme.colorScheme
     val styledText =
-        remember(
-            text,
-            templateVariables,
-            colorScheme.tertiaryContainer,
-            colorScheme.onTertiaryContainer,
-        ) {
-            if (templateVariables.isEmpty()) {
+        remember(text, colorScheme.tertiaryContainer, colorScheme.onTertiaryContainer) {
+            val marks = text.getStringAnnotations(ConversationMarkAnnotation, 0, text.length)
+            val templateVariables =
+                text.getStringAnnotations(ConversationTemplateVariableAnnotation, 0, text.length)
+            if (marks.isEmpty() && templateVariables.isEmpty()) {
                 text
             } else {
-                val variableStyle =
-                    SpanStyle(
-                        color = colorScheme.onTertiaryContainer,
-                        background = colorScheme.tertiaryContainer,
-                        fontWeight = FontWeight.Medium,
-                    )
                 buildAnnotatedString {
                     append(text)
-                    for (range in templateVariables) {
-                        addStyle(variableStyle, range.start, range.end)
+                    val highlight = SpanStyle(background = colorScheme.tertiaryContainer)
+                    for (range in marks) {
+                        addStyle(highlight, range.start, range.end)
+                    }
+                    if (templateVariables.isNotEmpty()) {
+                        val variableStyle =
+                            highlight.copy(
+                                color = colorScheme.onTertiaryContainer,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        for (range in templateVariables) {
+                            addStyle(variableStyle, range.start, range.end)
+                        }
                     }
                 }
             }

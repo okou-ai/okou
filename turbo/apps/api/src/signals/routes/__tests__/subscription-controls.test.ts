@@ -203,17 +203,13 @@ describe("personal subscription controls", () => {
     const claude = first.find((entry) => {
       return entry.type === "claude-code-oauth-token";
     });
-    expect(claude).toMatchObject({ planType: "pro", subscriptionUsage: null });
-    const second = await listSubscriptions(member, true);
-    expect(second).toStrictEqual(first);
-    const unavailable = second.find((entry) => {
-      return entry.id === claude?.id;
-    });
-    expect(unavailable).toMatchObject({
-      type: "claude-code-oauth-token",
+    expect(claude).toMatchObject({
+      planType: "pro",
+      subscriptionUsage: null,
       needsReconnect: false,
     });
-    expect(unavailable?.subscriptionUsage ?? null).toBeNull();
+    const second = await listSubscriptions(member, true);
+    expect(second).toStrictEqual(first);
   });
 
   it("subscription-controls-007 rejects resets of foreign, logical-provider and disconnected IDs without changing the remaining account", async () => {

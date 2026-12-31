@@ -28,4 +28,3 @@ export const mcpOAuthContract = c.router({
     summary: "Get the Okou MCP OAuth client metadata document",
   },
 });
-export type McpOAuthContract = typeof mcpOAuthContract;

@@ -143,7 +143,7 @@ interface Confirmation {
     | { readonly customId: string; readonly storageVersion: number };
 }
 
-// The owning start route has already applied step-up and current method visibility.
+// The caller has already applied step-up and current method visibility.
 // The same conditional write admits one browser, without renewing the deadline.
 export const confirmConnectorAuthorization$ = command(
   async (

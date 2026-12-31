@@ -12,10 +12,12 @@ export const installedShortcutDefaults = {
   searchWorkspace: "mod+shift+f",
   toggleChatList: "mod+b",
   toggleWorkspacePanel: "mod+shift+b",
+  togglePanelFullscreen: "mod+alt+e",
   switchToPreviousTab: "mod+shift+[",
   switchToNextTab: "mod+shift+]",
-  switchToPreviousPanel: "",
-  switchToNextPanel: "",
+  switchToPreviousPanel: "mod+alt+[",
+  switchToNextPanel: "mod+alt+]",
+  closePanelTab: "mod+shift+w",
   showShortcuts: "shift+/",
   newChat: "mod+n",
   copyLink: "mod+l",
@@ -93,8 +95,23 @@ export function currentShortcutOverrides(overrides: ShortcutOverrides) {
     ) {
       current[tab] = null;
     }
-    if (current[panel] === null) {
-      delete current[panel];
+  }
+  // These keys were previously available for other actions. Never let a new
+  // default shadow a saved shortcut, or undo an explicit removal.
+  for (const action of [
+    "togglePanelFullscreen",
+    "switchToPreviousPanel",
+    "switchToNextPanel",
+    "closePanelTab",
+  ] as const) {
+    const binding = installedShortcutDefaults[action];
+    if (current[action] === binding) {
+      delete current[action];
+    } else if (
+      current[action] === undefined &&
+      shortcutConflict(action, binding, current)
+    ) {
+      current[action] = null;
     }
   }
   return current;

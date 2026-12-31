@@ -99,7 +99,7 @@ import {
   workspaceAction,
 } from "./google-approval-copy.ts";
 
-export type ElicitationActionCardVariant = "inline" | "standalone" | "question";
+type ElicitationActionCardVariant = "inline" | "standalone" | "question";
 
 const COMPACT_RADIO_OPTION_LIMIT = 5;
 const DEFAULT_QUESTION_MESSAGE =
@@ -1084,6 +1084,8 @@ function ConversationLink({ threadId }: { readonly threadId: string }) {
   return (
     <Link
       pathname={ROUTES.chat}
+      target="_blank"
+      rel="noopener noreferrer"
       options={{ pathParams: { threadId } }}
       className="shrink-0 text-xs font-medium text-link underline-offset-4 hover:text-link-hover hover:underline"
     >

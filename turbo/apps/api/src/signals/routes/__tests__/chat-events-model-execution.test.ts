@@ -6,7 +6,6 @@ import {
   type ChatRunOptionsRequest,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { boolean, literal, object as zObject } from "zod";
@@ -25,7 +24,6 @@ import { now } from "../../../lib/time";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { userModelPreferenceRoutes } from "../user-model-preference";
-import { userPreferencesRoutes } from "../user-preferences";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -65,10 +63,6 @@ const userModelPreferenceApi = setupApp({
   context,
   routes: userModelPreferenceRoutes,
 })(userModelPreferenceContract);
-const userPreferencesApi = setupApp({
-  context,
-  routes: userPreferencesRoutes,
-})(userPreferencesContract);
 const workflowAutomationsApi = setupApp({
   context,
   routes: workflowAutomationsRoutes,
@@ -458,7 +452,7 @@ describe("personal Codex subscription native execution", () => {
 
 describe("new chat event member defaults", () => {
   it(
-    "chat-events-member-defaults-002 (1/2) captures saved high effort and cloud browser true on the first thread and retains them on continuation",
+    "chat-events-member-defaults-002 (1/2) retains high effort on a thread after the member changes defaults",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
@@ -480,13 +474,6 @@ describe("new chat event member defaults", () => {
         }),
         [200],
       );
-      await accept(
-        userPreferencesApi.update({
-          headers,
-          body: { cloudBrowserEnabledByDefault: true },
-        }),
-        [200],
-      );
 
       const first = await sendPromptAndClaim(actor, runnerGroup, {
         prompt: "First turn with saved defaults",
@@ -497,7 +484,6 @@ describe("new chat event member defaults", () => {
       );
       expect(firstMetadata).toMatchObject({
         modelSettings: { "claude-fable-5-1": { effort: "high" } },
-        cloudBrowserEnabled: true,
       });
 
       await completeNativeRun({
@@ -521,13 +507,6 @@ describe("new chat event member defaults", () => {
         }),
         [200],
       );
-      await accept(
-        userPreferencesApi.update({
-          headers,
-          body: { cloudBrowserEnabledByDefault: false },
-        }),
-        [200],
-      );
 
       await sendPromptAndClaim(actor, runnerGroup, {
         threadId: first.threadId,
@@ -540,13 +519,12 @@ describe("new chat event member defaults", () => {
 
       expect(continuedMetadata).toMatchObject({
         modelSettings: { "claude-fable-5-1": { effort: "high" } },
-        cloudBrowserEnabled: true,
       });
     },
   );
 
   it(
-    "chat-events-member-defaults-001 uses empty model settings and enables cloud browser without a saved member preference",
+    "chat-events-member-defaults-001 uses empty model settings without a saved member preference",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = bdd.user();
@@ -588,13 +566,12 @@ describe("new chat event member defaults", () => {
 
       expect(metadata).toMatchObject({
         modelSettings: {},
-        cloudBrowserEnabled: true,
       });
     },
   );
 
   it(
-    "chat-events-member-defaults-002 (2/2) captures updated low effort and cloud browser false on a newly created thread",
+    "chat-events-member-defaults-002 (2/2) applies the updated low effort to a new thread",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
@@ -617,13 +594,6 @@ describe("new chat event member defaults", () => {
         [200],
       );
       await accept(
-        userPreferencesApi.update({
-          headers,
-          body: { cloudBrowserEnabledByDefault: true },
-        }),
-        [200],
-      );
-      await accept(
         userModelPreferenceApi.update({
           headers,
           body: {
@@ -634,13 +604,6 @@ describe("new chat event member defaults", () => {
               effort: "low",
             },
           },
-        }),
-        [200],
-      );
-      await accept(
-        userPreferencesApi.update({
-          headers,
-          body: { cloudBrowserEnabledByDefault: false },
         }),
         [200],
       );
@@ -655,7 +618,6 @@ describe("new chat event member defaults", () => {
 
       expect(nextMetadata).toMatchObject({
         modelSettings: { "claude-fable-5-1": { effort: "low" } },
-        cloudBrowserEnabled: true,
       });
     },
   );

@@ -50,18 +50,12 @@ export { BUILTIN_FIREWALL_CATALOG_MAX_BYTES } from "@okouai/connectors/connector
 export {
   CANONICAL_GUEST_HOME_DIR,
   CANONICAL_WORKING_DIR,
-  homeReuseResultSchema,
   OFFICIAL_RUNNER_TOKEN_PREFIX,
   RUNNER_HOSTNAME_MAX_LENGTH,
-  RUNNER_VERSION_MAX_LENGTH,
   runnerGroupSchema,
   runnerHeartbeatGenerationSchema,
   runnerHostnameSchema,
-  runnerVersionSchema,
-  sandboxReuseResultSchema,
   sandboxStartupPathSchema,
-  type HomeReuseResult,
-  type SandboxReuseResult,
   type SandboxStartupPath,
 } from "./runner-primitives";
 
@@ -724,8 +718,6 @@ const voiceInputSchema = object({
   transcribePrompt: string().min(1),
 });
 
-export type VoiceInput = zInfer<typeof voiceInputSchema>;
-
 /**
  * Complete execution context sent directly to the selected Runner.
  *
@@ -1126,12 +1118,6 @@ export const runnersHeartbeatContract = c.router({
     summary: "Report runner heartbeat with capacity and state",
   },
 });
-export type RunnersSteerContract = typeof runnersSteerContract;
-export type RunnersConnectorRuntimeSyncContract =
-  typeof runnersConnectorRuntimeSyncContract;
-export type RunnersHeartbeatContract = typeof runnersHeartbeatContract;
-export type RunnersBuiltinFirewallCatalogContract =
-  typeof runnersBuiltinFirewallCatalogContract;
 export type RunnerPreference = zInfer<typeof runnerPreferenceSchema>;
 export type ActiveReuseProducer = zInfer<typeof activeReuseProducerSchema>;
 export type HeldSandboxState = zInfer<typeof heldSandboxStateSchema>;
@@ -1142,23 +1128,13 @@ export type PreparedExecutionContext = zInfer<
 >;
 export type PiModelConfig = zInfer<typeof piModelConfigSchema>;
 export type PiModelConfigV2 = zInfer<typeof piModelConfigV2Schema>;
-export type PiModelConfigV3 = zInfer<typeof piModelConfigV3Schema>;
-export type PiModelConfigV5 = zInfer<typeof piModelConfigV5Schema>;
-export type PiModelCredentialBinding = zInfer<
-  typeof piModelCredentialBindingSchema
->;
-export type PiLaunchConfig = zInfer<typeof piLaunchConfigSchema>;
 export type PiResourceSnapshot = zInfer<typeof piResourceSnapshotSchema>;
 export type PiLaunchPayload = zInfer<typeof piLaunchPayloadSchema>;
-export type NetworkPolicyRefresh = zInfer<typeof networkPolicyRefreshSchema>;
 export type ConnectorRuntimeTarget = zInfer<
   typeof connectorRuntimeTargetSchema
 >;
 export type ConnectorRuntimeTargetRegistration = zInfer<
   typeof connectorRuntimeTargetRegistrationSchema
->;
-export type AgentRunConnectorDiagnosticRegistrationPayload = zInfer<
-  typeof agentRunConnectorDiagnosticRegistrationPayloadSchema
 >;
 export type ConnectorRuntimeCustomUnresolvedReason = zInfer<
   typeof connectorRuntimeCustomUnresolvedReasonSchema
@@ -1168,9 +1144,6 @@ export type ConnectorRuntimeCustomAbsentReason = zInfer<
 >;
 export type ConnectorRuntimeSyncResult = zInfer<
   typeof connectorRuntimeSyncResultSchema
->;
-export type RunnerBuiltinFirewallCatalogResponse = zInfer<
-  typeof runnerBuiltinFirewallCatalogResponseSchema
 >;
 export type SecretConnectorMetadata = zInfer<
   typeof secretConnectorMetadataSchema

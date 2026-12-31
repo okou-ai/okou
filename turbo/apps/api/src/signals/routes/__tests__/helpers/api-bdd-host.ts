@@ -35,8 +35,6 @@ type HostActor = ApiTestUser | BearerActor;
 
 type HostPrepareStatus = 200 | 400 | 401 | 402 | 403 | 409 | 500;
 type HostCompleteStatus = 200 | 400 | 401 | 402 | 403 | 404 | 409 | 500;
-type HostFilesStatus = 200 | 400 | 401 | 403 | 404 | 409 | 500;
-type HostDeploymentsStatus = 200 | 400 | 401 | 403 | 404 | 500;
 type HostDeleteStatus = 200 | 400 | 401 | 403 | 404 | 409 | 500;
 
 interface HostedSitesS3Capture {
@@ -330,22 +328,6 @@ export function createHostBddApi(context: TestContext) {
       return response.body;
     },
 
-    async requestHostedSiteFiles(
-      actor: ApiTestUser | null,
-      publicSlug: string,
-      statuses: readonly HostFilesStatus[],
-      version?: number,
-    ) {
-      return await accept(
-        hostClient().files({
-          headers: authenticate(context, actor),
-          params: { publicSlug },
-          query: version === undefined ? {} : { version },
-        }),
-        statuses,
-      );
-    },
-
     async readHostedSiteDeployments(
       actor: HostActor,
       site: string,
@@ -358,20 +340,6 @@ export function createHostBddApi(context: TestContext) {
         [200],
       );
       return response.body;
-    },
-
-    async requestHostedSiteDeployments(
-      actor: HostActor | null,
-      site: string,
-      statuses: readonly HostDeploymentsStatus[],
-    ) {
-      return await accept(
-        hostClient().deployments({
-          headers: authenticate(context, actor),
-          params: { site },
-        }),
-        statuses,
-      );
     },
 
     async deleteHostedSite(

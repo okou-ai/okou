@@ -1,5 +1,56 @@
 # Changelog
 
+## [1.59.0](https://github.com/okou-ai/okou/compare/okou-node-v1.58.7...okou-node-v1.59.0) (2026-12-31)
+
+
+### Features
+
+* connect active sandboxes for files, commands and loopback ports ([#61900](https://github.com/okou-ai/okou/issues/61900)) ([0ecd0d5](https://github.com/okou-ai/okou/commit/0ecd0d5f22663dc78edcaf688bbeb4afef0407c0))
+* manage local agents directly through herdr core ([#61881](https://github.com/okou-ai/okou/issues/61881)) ([08c3b6e](https://github.com/okou-ai/okou/commit/08c3b6e21aea0f4ba450cf374f91d7e94dbb0e71))
+
+## [1.58.7](https://github.com/okou-ai/okou/compare/okou-node-v1.58.6...okou-node-v1.58.7) (2026-12-31)
+
+
+### Performance Improvements
+
+* **okou-node:** overlap packed source hashing with tree signatures ([#61870](https://github.com/okou-ai/okou/issues/61870)) ([8380bf9](https://github.com/okou-ai/okou/commit/8380bf9b40b232032df759282a378b12e7cf7e7c))
+
+## [1.58.6](https://github.com/okou-ai/okou/compare/okou-node-v1.58.5...okou-node-v1.58.6) (2026-12-31)
+
+
+### Performance Improvements
+
+* **okou-node:** pipeline large file reads and reduce macos overwrite cpu ([#61861](https://github.com/okou-ai/okou/issues/61861)) ([2dab7a6](https://github.com/okou-ai/okou/commit/2dab7a6496aaee701ed585c019b99d8a1dfe70f2))
+
+## [1.58.5](https://github.com/okou-ai/okou/compare/okou-node-v1.58.4...okou-node-v1.58.5) (2026-12-31)
+
+
+### Refactoring
+
+* identify local agent sessions by device and name ([#61851](https://github.com/okou-ai/okou/issues/61851)) ([8c8c797](https://github.com/okou-ai/okou/commit/8c8c79759c0b9751524ccfa8c491043885cce801))
+* **okou-node:** give each local agent viewer its own core attachment ([#61858](https://github.com/okou-ai/okou/issues/61858)) ([0f2db25](https://github.com/okou-ai/okou/commit/0f2db25663df1523a4423aa9501d071f109e4e86))
+
+## [1.58.4](https://github.com/okou-ai/okou/compare/okou-node-v1.58.3...okou-node-v1.58.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **okou-node:** allow concurrent input to local agent sessions ([#61806](https://github.com/okou-ai/okou/issues/61806)) ([e31083d](https://github.com/okou-ai/okou/commit/e31083d891a88897d69ab2605bda97426f47cd7f))
+
+## [1.58.3](https://github.com/okou-ai/okou/compare/okou-node-v1.58.2...okou-node-v1.58.3) (2026-12-31)
+
+
+### Performance Improvements
+
+* **okou-node:** pipeline reuse batches and reduce bulk overwrite publish overhead on linux svc:fs ([#61771](https://github.com/okou-ai/okou/issues/61771)) ([84b661a](https://github.com/okou-ai/okou/commit/84b661a120e02b3d48075e069907ded322a8280c))
+
+## [1.58.2](https://github.com/okou-ai/okou/compare/okou-node-v1.58.1...okou-node-v1.58.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **okou-node:** preserve sandbox shutdown during tunnel handshakes ([#61662](https://github.com/okou-ai/okou/issues/61662)) ([4f47b46](https://github.com/okou-ai/okou/commit/4f47b464685ae418504137d1231018704e238f40))
+
 ## [1.58.1](https://github.com/okou-ai/okou/compare/okou-node-v1.58.0...okou-node-v1.58.1) (2026-12-31)
 
 

@@ -38,6 +38,10 @@ export function chatThreadEstimatesChangedEvent(threadId: string): string {
   return `chatThreadEstimatesChanged:${threadId}`;
 }
 
+export function chatActionChangedEvent(actionId: string): string {
+  return "chatActionChanged:" + actionId;
+}
+
 export function mailDraftChangedEvent(mailDraftId: string): string {
   return `mailDraftChanged:${mailDraftId}`;
 }
@@ -68,7 +72,7 @@ export const browserSessionChangedPayloadSchema = object({
  * Consumers subscribe and reload the corresponding resource when its key is
  * present in the payload's `kinds`.
  */
-export const userPreferenceKinds = [
+const userPreferenceKinds = [
   "defaultModel",
   "defaultImageModel",
   "cloudBrowserEnabledByDefault",

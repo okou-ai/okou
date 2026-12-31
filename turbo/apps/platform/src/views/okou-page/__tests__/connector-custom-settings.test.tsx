@@ -39,7 +39,7 @@ import {
 } from "./connector-page-test-helpers.ts";
 import { findButton } from "./chat-run-test-fixtures.ts";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { findAction } from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
@@ -86,6 +86,63 @@ test("connectors-custom-003 switching HTTP authentication preserves its draft be
   click(create);
   await screen.findByText("Guest data");
 });
+
+test("edits made during creation continue on the saved connector without creating it twice", async () => {
+  const first = customConnector({
+    displayName: "Guest data",
+    authMode: "none",
+    fields: [],
+    headerInjections: [],
+    queryInjections: [],
+  });
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const updated = context.mocks.deferred<{
+    id: string;
+    body: UpdateCustomConnectorBody;
+  }>();
+  mockCustomConnectorStory(context);
+  context.mocks.api(
+    customConnectorsContract.create,
+    async ({ withSignal, respond }) => {
+      started.resolve();
+      await withSignal(release.promise);
+      return respond(201, first);
+    },
+  );
+  context.mocks.api(
+    customConnectorByIdContract.update,
+    ({ params, body, respond }) => {
+      updated.resolve({ id: params.id, body });
+      return respond(200, { ...first, displayName: "Revised name" });
+    },
+  );
+  await setupPage({ context, path });
+  click(await findFastControl("button", "New custom connector"));
+  const form = await screen.findByRole("dialog");
+  const name = within(form).getByPlaceholderText("Acme API");
+  await fill(name, first.displayName);
+  await fill(
+    within(form).getByPlaceholderText("https://api.acme.com/v1/"),
+    "https://api.acme.test/v1/",
+  );
+  await chooseConnectorAuthentication(form, "No authentication");
+  click(await findFastControl("button", "Create", form));
+  await started.promise;
+  await fill(name, "Revised name");
+  release.resolve();
+  const save = await findFastControl("button", "Save");
+  expect(screen.getByPlaceholderText("Acme API")).toHaveValue("Revised name");
+  click(save);
+  await expect(updated.promise).resolves.toMatchObject({
+    id: first.id,
+    body: { displayName: "Revised name" },
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
 test("connectors-custom-011 renaming the connected API preserves its prefix until deletion", async () => {
   const api = customConnector({ displayName: "Acme API" });
   mockCustomConnectorStory(context, [
@@ -1034,7 +1091,11 @@ test.each([
     if (!back) {
       throw new Error("Missing connector directory link");
     }
-    click(back);
+    expect(back).toHaveAttribute("target", "_blank");
+    expect(back).toHaveAttribute("rel", "noopener noreferrer");
+    // The directory link keeps this tab open. A history change leaves it.
+    window.history.pushState(null, "", "/connectors");
+    window.dispatchEvent(new PopStateEvent("popstate"));
     await waitFor(() => {
       return expect(opened?.closed).toBeTruthy();
     });
@@ -1093,20 +1154,24 @@ test("Connected counts only connectors with a visible directory card", async () 
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors });
   });
-  context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
-    return respond(200, {
-      builtinConnectors: [],
-      customConnectors: connectors.map(({ id, slug, displayName }) => {
-        return {
-          id,
-          slug,
-          displayName,
-          permissionBundleRef: null,
-          integrationManaged: id === managed.id,
-        };
-      }),
-    });
-  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(
+        200,
+        connectors.map(({ id, displayName }) => {
+          return {
+            target: { kind: "custom" as const, customConnectorId: id },
+            label: displayName,
+            integrationManaged: id === managed.id,
+            icon: null,
+            hasPermissions: false,
+            accounts: [],
+          };
+        }),
+      );
+    },
+  );
   await setupPage({ context, path: "/connectors?scope=connected" });
   await screen.findByText(visible.displayName);
   expect(screen.getByTestId("connectors-scope-connected")).toHaveTextContent(
@@ -1246,7 +1311,7 @@ test("An exact custom reconnect landing page reconnects a managed feishu connect
   completions.set(attemptId, MANAGED_CONNECTION_ID);
   authWindow.close();
 
-  await expect(screen.findByText("Connected")).resolves.toBeInTheDocument();
+  await screen.findByRole("heading", { name: "Managed workspace connected" });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

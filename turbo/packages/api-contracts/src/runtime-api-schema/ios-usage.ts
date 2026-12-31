@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { scanIosConsumption } from "./ios-consumption";
-import { auditedUnreferencedRoutes, readIosSubmission } from "./ios-submission";
+import usage435 from "./ios-build-435-usage.json" with { type: "json" };
+import { readIosSubmission } from "./ios-submission";
 import { assertUniqueRuntimeApiRoutes } from "./schema";
 
 async function scanBuild(root: string, manifest: string) {
@@ -33,8 +34,13 @@ async function scanBuild(root: string, manifest: string) {
     throw new Error(`No Swift API references found at ${build.commit}.`);
   }
 
-  const audit = auditedUnreferencedRoutes(build);
-  if (audit) {
+  // Check the scanner against the release report without excluding any routes.
+  if (
+    build.commit === usage435.commit &&
+    build.version === usage435.version &&
+    build.build === usage435.build
+  ) {
+    const audit = usage435.unreferencedRoutes;
     const differences = [...new Set([...audit, ...unreferenced])].filter(
       (key) => {
         return audit.includes(key) !== unreferenced.has(key);

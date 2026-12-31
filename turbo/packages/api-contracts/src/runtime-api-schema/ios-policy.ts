@@ -5,6 +5,7 @@ import {
   iosCompatibilityPolicySchema,
 } from "../contracts/ios-client-compatibility";
 import { compareVersions, parseStableVersion } from "./gate";
+import usage435 from "./ios-build-435-usage.json" with { type: "json" };
 
 const availabilitySchema = strictObject({
   "app-store": iosBuildIdentitySchema
@@ -22,11 +23,75 @@ export function iosFloorAbove(floor: string | null, version: string): boolean {
   return compareVersions(minimum, target) > 0;
 }
 
+type Build = ReturnType<typeof iosBuildIdentitySchema.parse>;
+
+// Remove this audit with the 435 pin. Other unreferenced routes stay protected.
+export function retiredIosRoutes(build: Build): string[] {
+  if (
+    build.build !== usage435.build ||
+    build.version !== usage435.version ||
+    build.commit !== usage435.commit
+  )
+    return [];
+  return [
+    // Clients through 0.155.0 can still follow old approval links. They
+    // handle the router's 404. Wallet polls instead need 403 and stay bound.
+    "DELETE /api/chat-threads/:id/connector-selections",
+    "DELETE /api/chat-threads/:threadId/remote-access/:protocol/:connectionId",
+    "DELETE /api/ios-live-activities",
+    "GET /api/artifact-mention-candidates",
+    "GET /api/artifacts/catalog",
+    "GET /api/browser/authorization-requests/:requestToken",
+    "GET /api/chat-connector-overview",
+    "GET /api/chat-connector-overview/target",
+    "GET /api/chat-threads/:id/connector-selections",
+    "GET /api/chat-threads/:threadId/artifacts",
+    "GET /api/chat-threads/:threadId/connector-access",
+    "GET /api/chat-threads/:threadId/remote-access",
+    "GET /api/computer-use/authorization-requests/:requestToken",
+    "GET /api/computer-use/shell/authorizations/:id",
+    "GET /api/connector-account-access/defaults",
+    "GET /api/mcp-connectors/tools/form",
+    "GET /api/ssh/authorizations/:id",
+    "GET /api/vnc/authorizations/:id",
+    "GET /api/vnc/connections",
+    "POST /api/browser/authorization-requests/:requestToken/apply",
+    "POST /api/chat-threads/:id/computer-use-host",
+    "POST /api/chat-threads/:threadId/connector-account-approval",
+    "POST /api/chat-threads/:threadId/member-connector-account-approval",
+    "POST /api/chat-threads/:threadId/remote-connection-approval",
+    "POST /api/computer-use/authorization-requests/:requestToken/apply",
+    "POST /api/computer-use/shell/authorizations/:id/approve",
+    "POST /api/computer-use/shell/authorizations/:id/deny",
+    "POST /api/computer-use/shell/authorizations/:id/revoke",
+    "POST /api/connector-account-access/:connectionId/approve",
+    "POST /api/ios-live-activities",
+    "POST /api/ios-notifications/prefetch",
+    "POST /api/mcp-connectors/tools/answer",
+    "POST /api/node-tunnel/pair-stream",
+    "POST /api/remote-devices/batch-approval",
+    "POST /api/ssh/authorizations/:id/approve",
+    "POST /api/ssh/authorizations/:id/revoke",
+    "POST /api/vnc/authorizations/:id/approve",
+    "POST /api/vnc/authorizations/:id/revoke",
+    "PUT /api/chat-threads/:id/connector-selections",
+    "PUT /api/chat-threads/:threadId/connector-access/:connectionId",
+    "PUT /api/chat-threads/:threadId/connector-current",
+    "PUT /api/chat-threads/:threadId/remote-access/:protocol/:connectionId",
+    "PUT /api/connector-account-access/:connectionId/default-enabled",
+    "GET /api/voice-io/quota",
+    "POST /api/voice-io/transcribe/segment",
+    "POST /api/voice-io/polish/segments",
+  ].filter((route) => {
+    return usage435.unreferencedRoutes.includes(route);
+  });
+}
+
 export function iosGatePolicy(
   currentInput: unknown,
   baseInput: unknown,
   availabilityInput: unknown,
-  unusedRoutes?: readonly string[],
+  submissionInput?: unknown,
 ) {
   const current = iosCompatibilityPolicySchema.parse(currentInput);
   const base = iosCompatibilityPolicySchema.parse(baseInput);
@@ -64,11 +129,11 @@ export function iosGatePolicy(
   }
 
   return {
-    iosRetiredRoutes: retiredRoutesForBuild325(
+    iosRetiredRoutes: verifiedIosRetirements(
       current,
       base,
-      available["app-store"] !== undefined,
-      unusedRoutes,
+      available,
+      submissionInput,
     ),
     iosAppStoreFloor: {
       floor: store,
@@ -79,35 +144,21 @@ export function iosGatePolicy(
   };
 }
 
-// No App Store release preceded build 325. Remove these proofs with its audit.
-function retiredRoutesForBuild325(
+// The minimum must already be deployed before the pre-launch proof applies.
+function verifiedIosRetirements(
   current: IosCompatibilityPolicy,
   base: IosCompatibilityPolicy,
-  hasPublicRelease: boolean,
-  unusedRoutes?: readonly string[],
+  available: ReturnType<typeof availabilitySchema.parse>,
+  submission: unknown,
 ): string[] {
-  const beta = current.testFlightMinimumSupportedVersion;
   if (
-    !unusedRoutes ||
     current.appStoreMinimumSupportedVersion !== null ||
     base.appStoreMinimumSupportedVersion !== null ||
-    base.testFlightMinimumSupportedVersion !== beta
+    available["app-store"] ||
+    current.testFlightMinimumSupportedVersion !== "0.153.0" ||
+    base.testFlightMinimumSupportedVersion !== "0.153.0" ||
+    submission === undefined
   )
     return [];
-
-  // Build 325 predates this route. TestFlight 0.139.0 uses workspace search.
-  if (beta === "0.139.0" && !hasPublicRelease) {
-    return ["GET /api/chat-threads/:id/artifact-mention-candidates"];
-  }
-  if (beta !== "0.105.0") return [];
-  return [
-    "GET /api/remote-devices",
-    "POST /api/remote-devices",
-    "POST /api/chat-threads/:threadId/remote-device-approval",
-    "PUT /api/remote-devices/:deviceId/channels/:kind/:channelId",
-    "PUT /api/remote-devices/:deviceId/connections/:kind/:connectionId",
-    "GET /api/user-preferences",
-  ].filter((route) => {
-    return unusedRoutes.includes(route);
-  });
+  return retiredIosRoutes(iosBuildIdentitySchema.parse(submission));
 }

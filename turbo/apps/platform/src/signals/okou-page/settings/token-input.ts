@@ -1,6 +1,6 @@
 const TOKEN_WHITESPACE_RE = /\s+/g;
 
-export function sanitizeTokenInput(value: string): string {
+function sanitizeTokenInput(value: string): string {
   return value.replace(TOKEN_WHITESPACE_RE, "");
 }
 

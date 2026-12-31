@@ -1874,13 +1874,12 @@ function mockOutlook(
 
 async function connectOutlook(
   actor: ApiTestUser,
-  options: { readonly subject?: string; readonly email?: string } = {},
-): Promise<{ readonly connectionId: string; readonly token: string }> {
+): Promise<{ readonly token: string }> {
   mockEnv("MICROSOFT_OAUTH_CLIENT_ID", "outlook-test-client-id");
   mockEnv("MICROSOFT_OAUTH_CLIENT_SECRET", "outlook-test-client-secret");
   const token = `outlook-token-${randomUUID()}`;
-  const subject = options.subject ?? `outlook-${actor.userId}`;
-  const email = options.email ?? "outlook-sender@example.com";
+  const subject = `outlook-${actor.userId}`;
+  const email = "outlook-sender@example.com";
   server.use(
     http.post(
       "https://login.microsoftonline.com/common/oauth2/v2.0/token",
@@ -1915,7 +1914,7 @@ async function connectOutlook(
     },
   );
   expect(callback.body.status).toBe("success");
-  const completed = await accept(
+  await accept(
     accounts.oauthCompletion({
       headers: as(actor),
       params: { attemptId: started.oauthAttemptId },
@@ -1923,7 +1922,7 @@ async function connectOutlook(
     }),
     [200],
   );
-  return { connectionId: completed.body.connectionId, token };
+  return { token };
 }
 
 async function outlookMember() {
@@ -2435,14 +2434,13 @@ describe("Active chat Run Gmail drafts", () => {
       const runHeaders = { authorization: `Bearer ${run.token}` };
 
       unauthenticatedClerk();
-      const foreignThreadLink = await accept(
+      await accept(
         mail.linkDraft({
           headers: runHeaders,
           body: { threadId: otherThread.id, gmailDraftId: "r-draft-36" },
         }),
         [404],
       );
-      expect(foreignThreadLink.status).toBe(404);
       expect(draftReads).toStrictEqual([]);
 
       const linkedByRun = await accept(
@@ -2979,16 +2977,13 @@ describe("Active chat Run Gmail drafts", () => {
         );
       };
     }
-    const recorder = mockGmail(gmail.token, draftsMap, () => {
-      return HttpResponse.json({ id: "sent-message", threadId: "sent-thread" });
-    });
+    mockGmail(gmail.token, draftsMap);
     server.use(
       http.post(`${GMAIL}/drafts/send`, async ({ request }) => {
         if (request.headers.get("authorization") !== `Bearer ${gmail.token}`) {
           return HttpResponse.json({ error: { code: 401 } }, { status: 401 });
         }
         const body = (await request.json()) as { readonly id: string };
-        recorder.sends.push(body);
         sentOrder.push(body.id);
         sentDraftIds.add(body.id);
         return HttpResponse.json({

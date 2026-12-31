@@ -17,7 +17,7 @@ import { Check, Laptop, Smartphone } from "lucide-react";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
-import { nodePanel } from "../../signals/remote-node.ts";
+import { switchDevice$ } from "../../signals/remote-node.ts";
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import {
   matchesRemoteDevice,
@@ -35,7 +35,7 @@ function DeviceOption({
   const { t } = useTranslation();
   const connection = device.connections[0];
   const host = useDeviceHost(connection);
-  const select = useSet(nodePanel.switchDevice$);
+  const select = useSet(switchDevice$);
   const Icon = connection?.kind === "android" ? Smartphone : Laptop;
   const offline = host?.status === "offline";
   return (
@@ -50,10 +50,7 @@ function DeviceOption({
       )}
       onClick={() => {
         if (connection && !offline && !current) {
-          select(
-            device.id,
-            device.connections.length === 1 ? connection.id : undefined,
-          );
+          select(device.id);
         }
       }}
     >

@@ -33,9 +33,6 @@ import { androidUpgradeRequiredSchema } from "../contracts/android-client-compat
 import { androidUpdatesContract } from "../contracts/android-updates";
 import { androidPushRegistrationsContract } from "../contracts/android-push-registrations";
 import { androidNotificationsContract } from "../contracts/android-notifications";
-import { voiceIoQuotaContract } from "../contracts/voice-io-quota";
-import { voiceIoTranscribeContract } from "../contracts/voice-io-transcribe";
-import { voiceIoPolishSegmentsContract } from "../contracts/voice-io-polish";
 import { uploadsContract } from "../contracts/uploads";
 import { webFilesContract } from "../contracts/web-files";
 import {
@@ -1441,23 +1438,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: chatThreadRenameContract.rename,
   },
   {
-    name: "voiceQuota",
-    response: "VoiceQuota",
-    route: voiceIoQuotaContract.get,
-  },
-  {
-    name: "transcribeVoice",
-    request: "MultipartBody",
-    response: "VoiceTranscript",
-    route: voiceIoTranscribeContract.segment,
-  },
-  {
-    name: "polishVoice",
-    request: "PolishVoiceRequest",
-    response: "PolishedVoice",
-    route: voiceIoPolishSegmentsContract.post,
-  },
-  {
     name: "uploadVoicePackets",
     request: "VoicePacketRequest",
     response: "VoicePacketReceipt",
@@ -2134,13 +2114,23 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
           arguments: object({
             draftId: string().optional(),
             batchId: string().optional(),
+            items: array(
+              object({
+                connectorSlug: string().optional(),
+                permission: string().optional(),
+              }),
+            ).optional(),
           }).optional(),
         }),
-        dialog: chatActionsContract.get.responses[200].shape.dialog.extend({
-          actions: array(
-            object({ id: string(), durations: array(string()).optional() }),
-          ),
-        }),
+        // The native card opens the canonical review URL for Drive. Its
+        // generic dialog does not read the file list or Google form.
+        dialog: chatActionsContract.get.responses[200].shape.dialog
+          .omit({ driveUpload: true, driveProgress: true })
+          .extend({
+            actions: array(
+              object({ id: string(), durations: array(string()).optional() }),
+            ),
+          }),
       }),
   },
   {
@@ -2576,26 +2566,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "DeleteProjectRequest",
     schema: projectsContract.delete.body,
     direction: "input",
-  },
-  {
-    name: "VoiceQuota",
-    schema: voiceIoQuotaContract.get.responses[200],
-    direction: "output",
-  },
-  {
-    name: "VoiceTranscript",
-    schema: voiceIoTranscribeContract.segment.responses[200],
-    direction: "output",
-  },
-  {
-    name: "PolishVoiceRequest",
-    schema: voiceIoPolishSegmentsContract.post.body,
-    direction: "input",
-  },
-  {
-    name: "PolishedVoice",
-    schema: voiceIoPolishSegmentsContract.post.responses[200],
-    direction: "output",
   },
   {
     name: "VoicePacketRequest",

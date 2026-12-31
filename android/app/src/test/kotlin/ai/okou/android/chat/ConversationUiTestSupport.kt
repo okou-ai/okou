@@ -42,12 +42,8 @@ internal fun ComposeRuleFixture.checkTimestampRefresh(context: Context, mount: (
 internal abstract class ConversationLinkFixture {
     protected val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     protected val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
-    protected val deviceId = "11111111-1111-4111-8111-111111111111"
     protected val actionId = "22222222-2222-4222-8222-222222222222"
-    protected val accountId = "33333333-3333-4333-8333-333333333333"
-    protected val requestId = "44444444-4444-4444-8444-444444444444"
-    protected val actionContext =
-        ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
+    protected val actionContext = ConversationActionContext(threadId)
 
     protected fun markdownNodes(source: String): List<Node> {
         fun descend(parent: Node): Sequence<Node> =
@@ -67,8 +63,6 @@ internal abstract class ConversationLinkFixture {
 
     protected fun assertUnavailable(url: String) =
         assertEquals(url, ActionBlock.Unavailable(url), action(url))
-
-    protected fun assertUnavailable(urls: List<String>) = urls.forEach(::assertUnavailable)
 }
 
 internal val inResults = inTag("chat_search_results")

@@ -2,7 +2,11 @@ package ai.okou.android.web
 
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
+import ai.okou.android.R
 import ai.okou.android.api.generated.OrganizationRole
+import ai.okou.android.chat.ConversationApprovalSheetTag
+import ai.okou.android.chat.onApprovalText
+import ai.okou.android.chat.openApproval
 import androidx.compose.ui.test.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -18,8 +22,10 @@ class AuthenticatedWebRoutingApplication : SettingsTestApplication() {
     override fun onCreate() {
         workspaceRole = OrganizationRole.ADMIN
         workspaceComputerLimit = 5L
-        transport.interceptCommandPath("/api/remote-devices/directory") {
-            """{"devices":[]}""".toJsonResponse()
+        transport.interceptCommandPath("/api/remote-devices/sync", "GET") {
+            """{"userId":"user-a","orgId":"org-a","reset":true,"throughSeq":0,"more":false,
+               "deletes":[],"upserts":[],"live":{"owned":[],"shared":[]}}"""
+                .toJsonResponse()
         }
         transport.interceptCommandPath("/api/runs/queue") {
             """{"concurrency":{"tier":"team","limit":5,"active":1,"available":4,"memberUsage":[{"userId":"user-a","displayName":"You","active":1}]},"runningTasks":[]}"""
@@ -77,6 +83,92 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
         node(planCard).scrollAndClick()
         awaitMatch(hasText("Compare plans on Web") and hasAnyAncestor(isDialog())).performClick()
         assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace")
+    }
+
+    private val approvalId = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
+    private val approvalUrl = BuildConfig.WEB_ORIGIN.trimEnd('/') + "/actions/$approvalId"
+
+    private fun openApprovalChat() {
+        app.transport.historyReply = approvalUrl
+        app.transport.interceptCommandPath("/api/chat/actions/$approvalId", "GET") {
+            """{"schemaVersion":1,"actionId":"$approvalId","threadId":"$CHAT_PERSONAL",
+                "request":{"actionType":"gmail.trigger","arguments":{}},"status":"pending",
+                "continued":false,"dialog":{"title":"Review recurring Gmail automation",
+                "description":"Check this mailbox","actions":[],"details":[],"reviewRequired":true}}"""
+                .toJsonResponse()
+        }
+        awaitChatList()
+        text("Personal chat").performClick()
+        waitExists(hasText("Review recurring Gmail automation"))
+    }
+
+    private fun openApprovalReview(): SemanticsNodeInteraction {
+        compose.openApproval("chat-action-card")
+        return compose.onApprovalText("Review")
+    }
+
+    @Test
+    fun unavailableBrowserKeepsApprovalOpenWithOneConversationErrorAndAllowsRetry() {
+        app.inAppAuthWebSupported = false
+        openApprovalChat()
+        val review = openApprovalReview()
+        val error = conversationFeedback("Couldn’t open a browser.")
+        withCheckedActivities(app) {
+            review.performClick()
+            awaitMatch(error).assertIsDisplayed().assert(hasAnyAncestor(isPopup()))
+            review.assertIsEnabled()
+            advanceAndSettle(FEEDBACK_TIMEOUT_MILLIS)
+            node(error).assertDoesNotExist()
+        }
+        app.inAppAuthWebSupported = true
+        review.performClick()
+        assertAuthenticatedWebLaunched(approvalUrl.toHttpUrl(), "")
+        node(error).assertDoesNotExist()
+    }
+
+    @Test
+    fun workspaceSwitchFailureAppearsOverReviewAndKeepsItsDeadlineAfterClose() {
+        openApprovalChat()
+        val review = openApprovalReview()
+        val failure = conversationFeedback(str(R.string.auth_switch_workspace_failed))
+        tapUnavailableWorkspaceNotification()
+        awaitMatch(failure).assertIsDisplayed().assert(hasAnyAncestor(isPopup()))
+        review.assertIsEnabled()
+        advance(2_000)
+        desc("Close").performClick()
+        waitGone(hasTestTag(ConversationApprovalSheetTag))
+        node(failure).assertIsDisplayed().assert(!hasAnyAncestor(isPopup()))
+        advanceAndSettle(3_500)
+        node(failure).assertDoesNotExist()
+    }
+
+    @Test
+    fun closingReviewDoesNotReplayADismissedSyncFailure() {
+        openApprovalChat()
+        app.transport.historyRows = { httpStatusResponse(400) }
+        compose.runOnIdle {
+            checkNotNull(compose.activity.sessionModel().uiState.value.ready).history.retry()
+        }
+        val failure = conversationFeedback("Unable to update chats")
+        awaitMatch(failure).assertIsDisplayed()
+        openApprovalReview().assertIsEnabled()
+        awaitMatch(failure and hasAnyAncestor(isPopup())).assertIsDisplayed()
+        node(hasContentDescription("Dismiss") and inTag("conversation_feedback")).performClick()
+        waitGone(failure)
+        desc("Close").performClick()
+        waitGone(hasTestTag(ConversationApprovalSheetTag))
+        node(failure).assertDoesNotExist()
+    }
+
+    @Test
+    fun parameterizedActionLinkKeepsItsQueryWithoutBecomingANativeApproval() {
+        val url = "$approvalUrl?label=A%2BB&tag=one&tag=two"
+        app.transport.historyReply = "[Review in browser]($url)"
+        app.inAppAuthWebSupported = false
+        awaitChatList()
+        text("Personal chat").performClick()
+        awaitLabel("Review in browser").performFirstLinkClick()
+        assertCustomTabLaunched(url)
     }
 
     @Test

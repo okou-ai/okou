@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="authenticated_web_loading">ページを読み込んでいます…</string>
+    <string name="authenticated_web_load_failed">ページを読み込めませんでした</string>
+</resources>

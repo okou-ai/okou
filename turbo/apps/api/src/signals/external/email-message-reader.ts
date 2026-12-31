@@ -46,7 +46,7 @@ export class EmailMessageReadError extends Error {
   }
 }
 
-export interface EmailMessageReader {
+interface EmailMessageReader {
   readonly connectorSlug: "gmail" | "outlook-mail";
   readonly accessToken: string;
   readonly messageId: string;

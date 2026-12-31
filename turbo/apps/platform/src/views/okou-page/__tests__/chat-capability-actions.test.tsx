@@ -417,8 +417,7 @@ test("Copy and paste a structured chat message from the keyboard without flatten
       {
         id: "structured-prompt",
         role: "user",
-        // Older clients stored a flattened copy beside the structured message.
-        content: "Legacy flattened launch notes",
+        content: null,
         runId: LAUNCH_RUN_ID,
         seqId: 1,
         createdAt: "2026-11-20T07:00:00.000Z",
@@ -471,8 +470,6 @@ test("Copy and paste a structured chat message from the keyboard without flatten
   expect(plain).toMatch(
     /\n\nAttachments:\n- launch-plan\.pdf: http:\/\/localhost\/api\/web\/file-url\?file_id=file-launch-plan$/u,
   );
-  expect(plain).not.toContain("Legacy flattened launch notes");
-  expect(html).not.toContain("Legacy flattened launch notes");
   const exported = parseChatClipboardPayload(html);
   expect(exported.text).toContain("Tighten the launch plan");
   expect(exported.attachments).toMatchObject([
@@ -504,7 +501,6 @@ test("Copy and paste a structured chat message from the keyboard without flatten
   });
   expect(composer).toHaveTextContent("Tighten the launch plan");
   expect(card).toHaveTextContent("Use the revised forecast");
-  expect(card).not.toHaveTextContent("Legacy flattened launch notes");
   expect(card).toHaveTextContent("Launch deck");
 });
 

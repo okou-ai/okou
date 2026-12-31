@@ -42,7 +42,7 @@ final class ComputerViewerTests: XCTestCase {
     -> RemoteDeviceDirectory.DevicesElement
   {
     .init(
-      id: "computer", displayName: "Studio", accessAllowed: false, accessExpiresAt: nil,
+      id: host, displayName: "Studio", accessAllowed: false, accessExpiresAt: nil,
       connections: [
         .init(
           supportsTerminal: true, supportsRemoteDesktop: true, id: host,

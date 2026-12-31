@@ -10,6 +10,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
   getAction,
+  queryAction,
 } from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
@@ -56,16 +57,13 @@ test("Keyboard and Chat share the send key even on the web", async () => {
 
   click(getAction("button", "Chat", settings));
   await view.findByRole("heading", { name: "Chat" });
-  const enter = getAction("button", "Enter", settings);
+  const enter = getAction("radio", "Enter", settings);
   await waitFor(() => {
-    expect(getAction("button", "⌘ Enter", settings)).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(getAction("radio", "⌘ Enter", settings)).toBeChecked();
   });
   click(enter);
   await waitFor(() => {
-    expect(enter).toHaveAttribute("aria-pressed", "true");
+    expect(enter).toBeChecked();
   });
 
   click(getAction("button", "Keyboard", app));
@@ -142,7 +140,9 @@ test("installed Windows finds and resets only its modified shortcuts", async () 
       "CtrlN",
     );
   });
-  expect(getAction("button", "Reset all", settings)).toBeDisabled();
+  // Nothing is left to filter or reset, so both controls leave the toolbar.
+  expect(queryAction("button", "Reset all", settings)).toBeNull();
+  expect(queryAction("button", "Modified", settings)).toBeNull();
 });
 
 test("a pending shortcut reset still protects the profile after reopening Keyboard", async () => {
@@ -368,4 +368,27 @@ test("a saved panel toggle still works alongside a legacy binding", async () => 
   await expect(
     findAction("button", "Toggle right panel"),
   ).resolves.toHaveAttribute("aria-pressed", "true");
+});
+
+test("panel fullscreen shortcut defaults to Mod+Alt+E and can be remapped in Keyboard settings", async () => {
+  const settings = await openShortcuts(
+    true,
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
+  const view = within(settings);
+  const row = view.getByText("Toggle panel fullscreen").closest("button");
+  expect(row).toHaveTextContent("⌘⌥E");
+  click(row!);
+  const recorder = await screen.findByRole("textbox", {
+    name: "Press a new shortcut",
+  });
+  const user = userEvent.setup({ delay: null });
+  expect(recorder).toHaveFocus();
+  await user.keyboard("{Meta>}{Alt>}z{/Alt}{/Meta}");
+  click(getAction("button", "Save"));
+  await waitFor(() => {
+    expect(
+      view.getByText("Toggle panel fullscreen").closest("button"),
+    ).toHaveTextContent("⌘⌥Z");
+  });
 });

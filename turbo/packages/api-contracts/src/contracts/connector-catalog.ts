@@ -247,9 +247,6 @@ export type PublicConnectorCatalogDetail = zInfer<
 export type PublicConnectorCatalogListResponse = zInfer<
   typeof publicConnectorCatalogListResponseSchema
 >;
-export type PublicConnectorCatalogDetailResponse = zInfer<
-  typeof publicConnectorCatalogDetailResponseSchema
->;
 export type PublicConnectorCatalogStatusItem = zInfer<
   typeof publicConnectorCatalogStatusItemSchema
 >;
@@ -267,9 +264,6 @@ export type PublicConnectorCatalogDiscoveryResponse = zInfer<
 >;
 export type PublicConnectorCatalogPermissionDetail = zInfer<
   typeof publicConnectorCatalogPermissionDetailSchema
->;
-export type PublicConnectorCatalogPermissionDetailResponse = zInfer<
-  typeof publicConnectorCatalogPermissionDetailResponseSchema
 >;
 
 export const connectorCatalogContract = c.router({
@@ -400,5 +394,3 @@ export const connectorCatalogContract = c.router({
     summary: "Get public connector permission metadata",
   },
 });
-
-export type ConnectorCatalogContract = typeof connectorCatalogContract;

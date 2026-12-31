@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import kotlin.math.abs
@@ -82,7 +83,7 @@ class MarkdownScrollAhead(private val viewportHeight: Int) : NestedScrollConnect
         private set
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (abs(available.y) > viewportHeight / 2) {
+        if (abs(available.y) > dragBuffer(viewportHeight)) {
             advance = available.y.roundToInt()
             for (blocks in mounted) blocks.extendIfNeeded(advance)
         }
@@ -101,6 +102,9 @@ class MarkdownScrollAhead(private val viewportHeight: Int) : NestedScrollConnect
 
 val LocalMarkdownScrollAhead = compositionLocalOf<MarkdownScrollAhead?> { null }
 
+// Larger deltas request the blocks they need before the list consumes them.
+private fun dragBuffer(height: Int) = height / 4
+
 // All distances are measured from the end of the reply. A missing upper limit means
 // we need the true beginning, except for a pin which keeps the previous first index.
 private class BlockPlan(
@@ -109,11 +113,17 @@ private class BlockPlan(
     val measureThrough: Int? = null,
     val pinnedFirst: Int? = null,
     val prefetchThrough: Int = 0,
+    val maxPageGap: Int = 0,
 )
 
 // Snapshot the edges before the next measure mutates the cumulative heights. Drag
 // prediction, scroll observation and measurement must use the same boundaries.
-private class BlockWindow(private val first: Int, tops: List<Int>, private val skipped: Int) {
+private class BlockWindow(
+    private val first: Int,
+    tops: List<Int>,
+    private val skipped: Int,
+    private val pageGap: Int,
+) {
     private val top = tops.last()
     private val bottom = tops[skipped]
     private val beforeFirst = tops.getOrNull(tops.lastIndex - 1) ?: 0
@@ -138,9 +148,15 @@ private class BlockWindow(private val first: Int, tops: List<Int>, private val s
                 // its offset. Between gestures a direct page step can bypass pre-scroll.
                 val height = request.height
                 val reserve = height / 2
-                val required = if (request.keepNextPage) height else reserve
+                val buffer = if (pageGap == 0) reserve else dragBuffer(height)
+                val required = if (request.keepNextPage) maxOf(buffer, height - pageGap) else buffer
                 val visibleTop = request.offset + height
                 val target = visibleTop + height
+                // On the first drag, consume the prefetched blocks without immediately
+                // asking for another full page. Subsequent refills use the normal window.
+                val refill =
+                    if (pageGap > 0 && !request.keepNextPage && advance == 0) visibleTop + reserve
+                    else target
                 val below =
                     if (trailing == null) 0 else (request.offset - trailing).coerceAtLeast(0)
                 val end = below + minOf(0, advance)
@@ -150,15 +166,18 @@ private class BlockWindow(private val first: Int, tops: List<Int>, private val s
                         beforeFirst > target + height ||
                         below > afterLast + height + reserve,
                     skipThrough = end - height,
-                    measureThrough = target + maxOf(0, advance),
-                    prefetchThrough = target + reserve,
+                    measureThrough = refill + maxOf(0, advance),
+                    prefetchThrough = refill + reserve,
+                    maxPageGap =
+                        if (request.keepNextPage && advance == 0) height - dragBuffer(height)
+                        else 0,
                 )
             }
         }
 }
 
-// tops[n] is the exact height of the last n blocks. Only blocks below the window
-// need space. The reverse timeline anchors the bottom, so the prefix can disappear.
+// tops[n] is the exact height of the last n measured blocks. Never include the
+// space reserved for a direct page step in these offsets.
 private class BlockHeights {
     private var source: List<MarkdownBlock> = emptyList()
     private var media: Map<String, List<MarkdownMediaSpan>> = emptyMap()
@@ -231,6 +250,10 @@ internal class MeasuredBlocks : RemeasurementModifier {
     var placementPass by mutableIntStateOf(0)
     var first = 0
 
+    // Unplaced space above the first measured block. A top pin must keep it
+    // for one measure to preserve the same distance from the reply's top.
+    var pageGap = 0
+
     override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
         layout = remeasurement
     }
@@ -257,7 +280,7 @@ internal class MeasuredBlocks : RemeasurementModifier {
         skipped: Int,
         demand: () -> MarkdownDemand,
     ): MarkdownDemand? {
-        val window = BlockWindow(first, tops, skipped)
+        val window = BlockWindow(first, tops, skipped, pageGap)
         needsMore = { advance -> window.plan(demand(), trailing, advance).needsMeasure }
         // A jump can leave a larger-than-needed window until the next pass. Another
         // jump or an explicit expansion must still invalidate that pass.
@@ -272,6 +295,36 @@ internal class MeasuredBlocks : RemeasurementModifier {
 
 // Do not start image loads, previews or embedded actions speculatively.
 private fun MarkdownContent.hasNoEmbeds() = images.isEmpty() && cards.isEmpty() && actions.isEmpty()
+
+// A direct scroll can bypass pre-scroll. Reserve only space we can prove exists
+// above the measured blocks, without guessing line wraps or measuring table cells.
+private fun Density.coversPageGap(
+    blocks: List<MarkdownBlock>,
+    collapsedInto: IntArray?,
+    last: Int,
+    gap: Int,
+): Boolean {
+    // Each accepted block except the first has at least normal paragraph spacing.
+    // Stop at embeds, since a gallery continuation can emit no children at all.
+    val spacing = MarkdownBlockSpacing.roundToPx()
+    val rowPadding = MarkdownTableVerticalPadding.roundToPx() * 2
+    var remaining = gap
+    var index = last
+    while (index >= 0) {
+        // Folded blocks add neither row height nor spacing. Jump to their summary.
+        index = collapsedInto?.get(index) ?: index
+        when (val block = blocks[index]) {
+            is MarkdownBlock.Table -> remaining -= block.rows.size * rowPadding
+            is MarkdownBlock.Paragraph -> if (!block.content.hasNoEmbeds()) return false
+            is MarkdownBlock.Code -> Unit
+            else -> return false
+        }
+        if (index > 0) remaining -= spacing
+        if (remaining <= 0) return true
+        index--
+    }
+    return false
+}
 
 private fun MarkdownBlock.canPrefetch() =
     when (this) {
@@ -335,12 +388,13 @@ internal fun MarkdownLayout(
     modifier: Modifier,
     measureFromEnd: (() -> MarkdownDemand)?,
     embeds: MarkdownEmbedSlots,
-    content: @Composable (index: Int, block: MarkdownBlock, previous: MarkdownBlock?) -> Unit,
+    collapsedInto: IntArray?,
+    content: @Composable (index: Int, block: MarkdownBlock) -> Unit,
 ) {
     if (measureFromEnd == null) {
         Column(modifier) {
             blocks.forEachIndexed { index, block ->
-                content(index, block, blocks.getOrNull(index - 1))
+                if (collapsedInto == null || collapsedInto[index] == index) content(index, block)
             }
         }
         return
@@ -350,6 +404,7 @@ internal fun MarkdownLayout(
     // viewport changes which blocks we need, but their measured heights still apply.
     val heights =
         remember(
+            collapsedInto,
             LocalDensity.current,
             LocalLayoutDirection.current,
             style,
@@ -364,7 +419,7 @@ internal fun MarkdownLayout(
     // Keep horizontal offsets even if both the block and then its reply leave the list.
     val states = rememberPageStateHolder()
     val items =
-        remember(blocks, content, states) {
+        remember(blocks, content, states, collapsedInto) {
             object : LazyLayoutItemProvider {
                 override val itemCount = blocks.size
 
@@ -373,9 +428,8 @@ internal fun MarkdownLayout(
 
                 @Composable
                 override fun Item(index: Int, key: Any) {
-                    states.SaveableStateProvider(index) {
-                        content(index, blocks[index], blocks.getOrNull(index - 1))
-                    }
+                    if (collapsedInto != null && collapsedInto[index] != index) return
+                    states.SaveableStateProvider(index) { content(index, blocks[index]) }
                 }
             }
         }
@@ -401,7 +455,7 @@ internal fun MarkdownLayout(
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val placeables = mutableListOf<Placeable>()
         val plan = Snapshot.withoutReadObservation {
-            BlockWindow(measured.first, heights.tops, heights.skipped)
+            BlockWindow(measured.first, heights.tops, heights.skipped, measured.pageGap)
                 .plan(request, measured.trailing, advance)
         }
         val limit = plan.skipThrough
@@ -411,8 +465,28 @@ internal fun MarkdownLayout(
         var width = 0
         var measuredBelow = 0
         var hasTable = false
+        var pageGap = if (request == MarkdownDemand.Pinned) measured.pageGap else 0
+        var maxPageGap = plan.maxPageGap
         for (index in blocks.lastIndex - heights.skipped downTo (plan.pinnedFirst ?: 0)) {
-            if (plan.measureThrough != null && height >= plan.measureThrough) break
+            if (plan.measureThrough != null) {
+                val gap = plan.measureThrough - height
+                if (gap <= 0) break
+                if (gap <= maxPageGap) {
+                    if (coversPageGap(blocks, collapsedInto, index, gap)) {
+                        pageGap = gap
+                        break
+                    }
+                    // Scan at most once per measure. Near the start use the real heights.
+                    maxPageGap = 0
+                }
+            }
+            // Keep source indices for saved state, media paths and top pins. An omitted
+            // item has zero height and doesn't need a lazy composition.
+            if (collapsedInto != null && collapsedInto[index] != index) {
+                if (height < limit) heights.skipped++
+                tops.add(height)
+                continue
+            }
             // The first non-empty child also sets the frame marker for this parse.
             if (previous != null && height > 0 && height < limit) {
                 val cached = previous.height(index)
@@ -443,12 +517,14 @@ internal fun MarkdownLayout(
         }
         val skipped = heights.skipped
         measured.first = blocks.size - tops.lastIndex
+        measured.pageGap = pageGap
+        val rowHeight = height + pageGap
         val pending = measured.observeDemand(tops, skipped, demand)
         prefetch.update(
             blocks,
             measured.first,
             childConstraints,
-            plan.prefetchThrough - height,
+            plan.prefetchThrough - rowHeight,
             hasTable,
         )
         // A jump or new parse may have measured a distant tail to locate the beginning.
@@ -460,15 +536,15 @@ internal fun MarkdownLayout(
             else null
         // Report the measured ending even when the last frame was recycled or replaced.
         val lines: Map<AlignmentLine, Int> =
-            if (height > 0 && heights.endsInFrame) mapOf(ConversationFrameBottom to height)
+            if (height > 0 && heights.endsInFrame) mapOf(ConversationFrameBottom to rowHeight)
             else emptyMap()
-        layout(constraints.constrainWidth(width), constraints.constrainHeight(height), lines) {
+        layout(constraints.constrainWidth(width), constraints.constrainHeight(rowHeight), lines) {
             // The timeline queries ConversationFrameBottom before placement. If the window
             // shifts without changing size, Compose can stop there with stale screen bounds.
             // Invalidate only that preliminary placement. The final pass drops the observation.
             if (coordinates == null) measured.placementPass++
             else if (trimAfterPlacement != null) measured.trimPass = trimAfterPlacement
-            var top = 0
+            var top = pageGap
             for (index in placeables.indices.reversed()) {
                 val child = placeables[index]
                 child.placeRelative(0, top)

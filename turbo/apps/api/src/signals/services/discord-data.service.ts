@@ -248,7 +248,7 @@ export const readDiscordIngressSenderBindings$ = command(
   },
 );
 
-export type DiscordDmBindingResult =
+type DiscordDmBindingResult =
   | {
       readonly kind: "connected";
       readonly binding: DiscordVerifiedBinding;

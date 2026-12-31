@@ -27,6 +27,7 @@ type ShortcutLabelId =
   | "blurComposer"
   | "changeIcon"
   | "clearIcon"
+  | "closePanelTab"
   | "collapseProject"
   | "copyLink"
   | "expandProject"
@@ -51,6 +52,7 @@ type ShortcutLabelId =
   | "switchToNextPanel"
   | "switchToPreviousPanel"
   | "togglePanel"
+  | "togglePanelFullscreen"
   | "toggleSidebar"
   | "togglePin"
   | "unreadOnly"
@@ -81,10 +83,15 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
     key: "toggleWorkspacePanel",
     labelId: "togglePanel",
   },
+  {
+    key: "togglePanelFullscreen",
+    labelId: "togglePanelFullscreen",
+  },
   { key: "switchToPreviousTab", labelId: "switchToPreviousTab" },
   { key: "switchToNextTab", labelId: "switchToNextTab" },
   { key: "switchToPreviousPanel", labelId: "switchToPreviousPanel" },
   { key: "switchToNextPanel", labelId: "switchToNextPanel" },
+  { key: "closePanelTab", labelId: "closePanelTab" },
   {
     key: "newChat",
     labelId: "newChat",
@@ -311,8 +318,14 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     switchToPreviousPanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.switchToPreviousPanel;
     }),
+    closePanelTab: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.closePanelTab;
+    }),
     togglePanel: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
+    }),
+    togglePanelFullscreen: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.togglePanelFullscreen;
     }),
     toggleSidebar: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.toggleSidebar;
@@ -377,12 +390,16 @@ function localizeShortcutSections(
           ) {
             return context.canUseMainTabs;
           }
-          if (shortcut.labelId === "togglePanel") {
+          if (
+            shortcut.labelId === "togglePanel" ||
+            shortcut.labelId === "togglePanelFullscreen"
+          ) {
             return context.canTogglePanel;
           }
           if (
             shortcut.labelId === "switchToPreviousPanel" ||
-            shortcut.labelId === "switchToNextPanel"
+            shortcut.labelId === "switchToNextPanel" ||
+            shortcut.labelId === "closePanelTab"
           ) {
             return (
               context.workspaceMode &&

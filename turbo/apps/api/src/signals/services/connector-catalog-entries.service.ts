@@ -40,12 +40,12 @@ import { contextJsonRows } from "./context-rowset";
 import { FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF } from "./feishu-custom-connector-permissions";
 import type { ConnectorMember } from "./member-connector-selection";
 
-export interface ImmutableConnectorCatalogCapture {
+interface ImmutableConnectorCatalogCapture {
   readonly schemaVersion: number;
   readonly hash: string;
 }
 
-export interface ImmutableConnectorRuntimeSelection extends ConnectorRuntimeLookup {
+interface ImmutableConnectorRuntimeSelection extends ConnectorRuntimeLookup {
   readonly capturedCatalog: ImmutableConnectorCatalogCapture;
   readonly catalogIdentity: {
     readonly schemaVersion: number;
@@ -391,10 +391,6 @@ function materializeImmutableSelection(
   });
   return {
     ...materializeConnectorRuntimeLookup({
-      catalogIdentity: catalogIdentityFromCapture(
-        capturedCatalog,
-        capability.digest,
-      ),
       connectors: entries,
       catalogDetailForConnector: connectorRuntimeCatalogDetail,
       filteredMethodKeys: new Set(

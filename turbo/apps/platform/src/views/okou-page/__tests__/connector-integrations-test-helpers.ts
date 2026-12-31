@@ -133,19 +133,13 @@ export function mockFeishu(
   });
 }
 
-export function setupIntegrationsPage(
-  context: TestContext,
-  options: {
-    readonly feishu?: boolean;
-    readonly lark?: boolean;
-  } = {},
-): Promise<void> {
+export function setupIntegrationsPage(context: TestContext): Promise<void> {
   return setupPage({
     context,
     path: "/works",
     featureSwitches: {
-      [FeatureSwitchKey.FeishuIntegration]: options.feishu ?? false,
-      [FeatureSwitchKey.LarkIntegration]: options.lark ?? false,
+      [FeatureSwitchKey.FeishuIntegration]: false,
+      [FeatureSwitchKey.LarkIntegration]: false,
     },
   });
 }

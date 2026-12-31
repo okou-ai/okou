@@ -29,9 +29,7 @@ const internalReload$ = state(0);
 export const githubIntegrationData$ = computed(
   async (get): Promise<GithubIntegrationData> => {
     get(internalReload$);
-    const client = get(apiClient$)(integrationsGithubContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsGithubContract);
     const result = await accept(
       client.getInstallation({ headers: {} }),
       [200, 404],

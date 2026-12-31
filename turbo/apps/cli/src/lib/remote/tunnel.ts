@@ -107,7 +107,7 @@ export async function openThreadTunnel(
   const session = await dialService(
     dialV3 ?? dialGuestIrohV3(source.data),
     issued,
-    target,
+    target === "svc:fs" || target === "svc:exec" ? "svc:control" : target,
   );
 
   return manageTunnel(session, false, issued, issue);
@@ -115,7 +115,7 @@ export async function openThreadTunnel(
 
 export async function openCliTunnel(options: {
   readonly service: "control" | "network";
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly services: NodeTunnelService[];
   readonly log?: (message: string) => void;
   /** Custom native Tunnel v3 dialer (defaults to Guest socket or `okou-node iroh mux`). */
@@ -123,7 +123,7 @@ export async function openCliTunnel(options: {
 }): Promise<CliTunnel> {
   const started = Date.now();
   const body = {
-    connectionId: options.connectionId,
+    deviceId: options.deviceId,
     services: options.services,
   };
   const runId = uuid().safeParse(decodeSandboxTokenPayload()?.runId).data;
@@ -150,7 +150,7 @@ export async function openCliTunnel(options: {
       (Date.now() - started),
   );
   if (runId) {
-    await recordComputer(runId, options.connectionId);
+    await recordComputer(runId, options.deviceId);
   }
   return manageTunnel(
     session,

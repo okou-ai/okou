@@ -1,3 +1,4 @@
+import { DeviceCodePanel } from "./device-code-panel.tsx";
 import type { FormEvent, ReactElement } from "react";
 import {
   AppWindow,
@@ -88,9 +89,7 @@ import { MercuryDisclosure } from "./mercury-disclosure.tsx";
 // Connected status text helper
 // ---------------------------------------------------------------------------
 
-export function connectedStatusText(
-  item: PlatformConnectorCatalogStatusItem,
-): string {
+function connectedStatusText(item: PlatformConnectorCatalogStatusItem): string {
   const connectionStatus = builtinConnectorCurrentConnectionStatus(item);
   const reconnectReason = item.connection?.reconnectReason;
   if (
@@ -438,34 +437,15 @@ function OAuthDeviceAuthCodePanel({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground mac-window:select-text">
-        {t(($) => {
-          return $.connectors.connectDialog.device.description;
-        })}
-      </p>
-      <div className="rounded-lg border border-border bg-muted/30 p-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.connectors.connectDialog.device.verificationCode;
-              })}
-            </p>
-            <p
-              className="mt-1 break-all font-mono text-2xl font-semibold tracking-normal mac-window:select-all"
-              data-testid="connector-oauth-device-code"
-            >
-              {state.approval.userCode}
-            </p>
-          </div>
-          <CopyButton
-            type="button"
-            text={state.approval.userCode}
-            className="-m-1 p-1.5 hover:bg-state-hover"
-          />
-        </div>
-      </div>
+    <DeviceCodePanel
+      userCode={state.approval.userCode}
+      instructions={t(($) => {
+        return $.connectors.connectDialog.device.description;
+      })}
+      codeLabel={t(($) => {
+        return $.connectors.connectDialog.device.verificationCode;
+      })}
+    >
       {state.errorMessage && (
         <ErrorAlert compact message={state.errorMessage} />
       )}
@@ -480,12 +460,7 @@ function OAuthDeviceAuthCodePanel({
           return $.connectors.connectDialog.device.openPage;
         })}
       </Button>
-      <p className="text-xs text-muted-foreground" role="status">
-        {t(($) => {
-          return $.connectors.connectDialog.device.waiting;
-        })}
-      </p>
-    </div>
+    </DeviceCodePanel>
   );
 }
 
@@ -1157,7 +1132,6 @@ export function ConnectModal({
   accountLabel: suppliedLabel,
   accountOptions,
   accountMode,
-  reconnectAuthMethod: suppliedMethod,
 }: {
   item: PlatformConnectorCatalogStatusItem;
   onClose: () => void;
@@ -1166,7 +1140,6 @@ export function ConnectModal({
   accountLabel?: string;
   accountOptions: ConnectorAccountMutationOptions;
   accountMode?: ConnectorAccountConnectMode;
-  reconnectAuthMethod?: ConnectorAuthMethodId;
 }) {
   const { t } = useTranslation();
   const label = useConnectorAccountLabel();
@@ -1178,7 +1151,7 @@ export function ConnectModal({
   const scopeDiff$ = selected ? item.scopeDiff$ : undefined;
   const accountLabel =
     suppliedLabel ?? (selected ? label(selected) : undefined);
-  const reconnectAuthMethod = suppliedMethod ?? selected?.authMethod;
+  const reconnectAuthMethod = selected?.authMethod;
   const entries = getConnectEntries(item, accountMode, reconnectAuthMethod);
   const title =
     accountLabel && accountLabel !== item.label
@@ -1210,7 +1183,7 @@ export function ConnectModal({
     codeFlowIsActive(connectorExternalCodeState, selectedConnectorSlug);
 
   const cancel = () => {
-    cancelConnection(onClose);
+    cancelConnection(selectedConnectorSlug, onClose);
   };
 
   return (

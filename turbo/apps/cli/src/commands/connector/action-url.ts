@@ -6,7 +6,7 @@ export const CALLBACK_PROMPT_PLACEHOLDER =
   "SOMETHING_AGENT_WANT_TO_BE_CALLBACK";
 
 export const CALLBACK_PROMPT_MAX_LENGTH = 200;
-export const CALLBACK_PROMPT_GUIDANCE = `Keep callback prompts concise and within ${CALLBACK_PROMPT_MAX_LENGTH} characters. Do not include secrets.`;
+export const CALLBACK_PROMPT_GUIDANCE = `Web Chat uses the callback as the next user message. It describes the next step in the user's language and voice, up to ${CALLBACK_PROMPT_MAX_LENGTH} characters. It is visible in chat history.`;
 
 export function connectorActionCallbackAvailable(): boolean {
   return Boolean(getOkouChatThreadId()?.trim());
@@ -24,7 +24,7 @@ export function resolveActionCallback(
       callbackPrompt.trim() === "<next step>")
   ) {
     throw new Error(
-      "Web Chat actions require --callback-prompt. Describe the task and the next step after approval without including secrets.",
+      "Web Chat actions require --callback-prompt. The next user message describes what to do after approval and is visible in chat history.",
     );
   }
   if (callbackPrompt === undefined) {
@@ -37,7 +37,7 @@ export function resolveActionCallback(
   }
   if ([...normalizedPrompt].length > CALLBACK_PROMPT_MAX_LENGTH) {
     throw new Error(
-      `--callback-prompt is too long. ${CALLBACK_PROMPT_GUIDANCE}`,
+      `--callback-prompt is too long. Keep the next step concise and within ${CALLBACK_PROMPT_MAX_LENGTH} characters. Do not include secrets.`,
     );
   }
 
@@ -49,26 +49,21 @@ export function resolveActionCallback(
   return { threadId, prompt: normalizedPrompt };
 }
 
-/** A diagnostic never mints requests for an unselected list of connectors. */
-export function connectorSetupAction(
-  _origin: string,
-  selector: string,
-  _connectionId?: string,
-): { command: string; url?: undefined } | { command?: undefined; url: string } {
-  const callback = connectorActionCallbackAvailable()
-    ? ` --callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`
-    : "";
-  return { command: `okou connector search ${selector} --limit 1${callback}` };
-}
+type ConnectorSetup =
+  { command: string; url?: undefined } | { command?: undefined; url: string };
+
 export async function connectorSetupLink(
-  origin: string,
   selector: string,
   connectionId?: string,
   callbackPrompt?: string,
   approval?: ApprovalPresentation,
-) {
-  if (connectorActionCallbackAvailable() && callbackPrompt === undefined)
-    return connectorSetupAction(origin, selector, connectionId);
+): Promise<ConnectorSetup> {
+  // A diagnostic without a callback must not mint an approval.
+  if (connectorActionCallbackAvailable() && callbackPrompt === undefined) {
+    return {
+      command: `okou connector search ${selector} --limit 1 --callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`,
+    };
+  }
   const callback = resolveActionCallback(callbackPrompt);
   const url = await requestChatAction(
     {
@@ -80,9 +75,10 @@ export async function connectorSetupLink(
   );
   return { url };
 }
+
 export function printConnectorSetup(
   label: string,
-  action: ReturnType<typeof connectorSetupAction>,
+  action: ConnectorSetup,
 ): void {
   console.log(
     action.command

@@ -19,16 +19,22 @@ const listAccounts$ = command(async ({ get, set }, signal: AbortSignal) => {
 const listInner$ = command(async ({ set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
-    body: await set(listAccounts$, signal),
+    body: { modelProviders: (await set(listAccounts$, signal)).modelProviders },
   };
 });
 
 const listSubscriptionsInner$ = command(
-  async ({ set }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     const result = await set(listAccounts$, signal);
     return {
       status: 200 as const,
-      body: { subscriptions: result.modelProviders },
+      body: {
+        subscriptions: result.modelProviders,
+        ...(get(organizationAuthContext$).tokenType === "session" &&
+        result.grokAccounts.length > 0
+          ? { grokAccounts: result.grokAccounts }
+          : {}),
+      },
     };
   },
 );

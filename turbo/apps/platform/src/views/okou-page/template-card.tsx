@@ -126,7 +126,7 @@ export function TemplateCard({
 }
 
 /** Placeholder matching `TemplateCardFace` geometry while a catalog loads. */
-export function TemplateCardSkeleton({
+function TemplateCardSkeleton({
   ratio,
 }: {
   /** The frame's aspect ratio utility, such as `aspect-video`. */

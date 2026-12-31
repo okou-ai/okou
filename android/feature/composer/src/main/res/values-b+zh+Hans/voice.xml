@@ -13,6 +13,7 @@
     <string name="voice_release_draft">松手存为语音草稿</string>
     <string name="voice_release_send">松手发送语音</string>
     <string name="voice_save_draft">存为草稿</string>
+    <string name="voice_send_failed">语音消息发送失败。</string>
     <string name="voice_send_recording">发送录音</string>
     <string name="voice_time_left">还剩 %1$s</string>
     <string name="voice_time_recorded">已录 %1$s</string>

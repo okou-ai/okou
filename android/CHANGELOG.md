@@ -1,5 +1,153 @@
 # Changelog
 
+## [0.245.0](https://github.com/okou-ai/okou/compare/android-v0.244.1...android-v0.245.0) (2026-12-31)
+
+
+### Features
+
+* **android:** render highlights and underlines in chat markdown ([#61897](https://github.com/okou-ai/okou/issues/61897)) ([d75e0ab](https://github.com/okou-ai/okou/commit/d75e0ab0cee55b6dcb3eaab011abd9a2c988859e))
+
+
+### Bug Fixes
+
+* **android:** keep chat card heights stable across request states ([#61872](https://github.com/okou-ai/okou/issues/61872)) ([e8be8bc](https://github.com/okou-ai/okou/commit/e8be8bcd6e7c7ea6d3d335df76fd07ba29cfedf4))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.244.1](https://github.com/okou-ai/okou/compare/android-v0.244.0...android-v0.244.1) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.244.0](https://github.com/okou-ai/okou/compare/android-v0.243.2...android-v0.244.0) (2026-12-31)
+
+
+### Features
+
+* **android:** render collapsible details in chat replies ([#61574](https://github.com/okou-ai/okou/issues/61574)) ([13f93f5](https://github.com/okou-ai/okou/commit/13f93f5354ada25825345efbc622fdb1347cfb71))
+* connect personal grok accounts with oauth device code behind a feature switch ([#61793](https://github.com/okou-ai/okou/issues/61793)) ([58d06c4](https://github.com/okou-ai/okou/commit/58d06c4930808b5e17f67f1f769a9d280c829b93))
+
+
+### Bug Fixes
+
+* **android:** preserve settings read deadlines across pauses and writes ([#61850](https://github.com/okou-ai/okou/issues/61850)) ([01c0a5b](https://github.com/okou-ai/okou/commit/01c0a5be175eb3255dcbaf28ab842db991a0c707))
+* **android:** route external approval reviews through conversation links ([#61849](https://github.com/okou-ai/okou/issues/61849)) ([9a0046b](https://github.com/okou-ai/okou/commit/9a0046bbb1532fc979ade67bebb19963a32dd7eb))
+* clarify chat approval status and connector permissions across clients ([#61871](https://github.com/okou-ai/okou/issues/61871)) ([f60ccbf](https://github.com/okou-ai/okou/commit/f60ccbf1090771d357804a9c5a07c4094693f65c))
+* open chat links without retired approval routing rules ([#61873](https://github.com/okou-ai/okou/issues/61873)) ([3448363](https://github.com/okou-ai/okou/commit/344836325344fd9a236d563e6ef10ffb3f6d373c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.243.2](https://github.com/okou-ai/okou/compare/android-v0.243.1...android-v0.243.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **android:** bind account disconnect actions to the reviewed prompt ([#61846](https://github.com/okou-ai/okou/issues/61846)) ([fa0a248](https://github.com/okou-ai/okou/commit/fa0a24877abe54df61297f33decd2c1df307a01d))
+* **android:** preserve failed reply retry waits across short pauses ([#61845](https://github.com/okou-ai/okou/issues/61845)) ([fe30f4a](https://github.com/okou-ai/okou/commit/fe30f4af7c2dcd5ed059cc5f4b1282a126ebb124))
+* **app:** show device access and controls on local agent mentions ([#61815](https://github.com/okou-ai/okou/issues/61815)) ([ff9d980](https://github.com/okou-ai/okou/commit/ff9d980232942511d5a6c7ddc85cb77d98d38bd3))
+* **chat:** keep action links in new windows and route approvals through the server ([#61813](https://github.com/okou-ai/okou/issues/61813)) ([c150b77](https://github.com/okou-ai/okou/commit/c150b773ec8ee170b1e045b05048939ccdc2b4fe))
+
+
+### Refactoring
+
+* **android:** extract authorized workspace snapshot storage ([#61840](https://github.com/okou-ai/okou/issues/61840)) ([12f8dd5](https://github.com/okou-ai/okou/commit/12f8dd5169570e39bcf76f66a9d31ba7823bc46e))
+* identify local agent sessions by device and name ([#61851](https://github.com/okou-ai/okou/issues/61851)) ([8c8c797](https://github.com/okou-ai/okou/commit/8c8c79759c0b9751524ccfa8c491043885cce801))
+* retire composer voice dictation ([#61862](https://github.com/okou-ai/okou/issues/61862)) ([899e6c7](https://github.com/okou-ai/okou/commit/899e6c7ec46906c0e834594d104fa503d1c6cbd9))
+
+
+### Performance Improvements
+
+* **android:** move page slides off the layout path during chat entry ([#61786](https://github.com/okou-ai/okou/issues/61786)) ([2003117](https://github.com/okou-ai/okou/commit/2003117fee4d69d3a590ba6dbdd955b688c20547))
+* **android:** prepare settled chat rows with the history snapshot ([#61801](https://github.com/okou-ai/okou/issues/61801)) ([b1ae9e0](https://github.com/okou-ai/okou/commit/b1ae9e0e428ff17d7b9fc68fa27a731ea5de0c58))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.243.1](https://github.com/okou-ai/okou/compare/android-v0.243.0...android-v0.243.1) (2026-12-31)
+
+
+### Refactoring
+
+* **android:** move chat approval decisions and receipts into conversation ([#61842](https://github.com/okou-ai/okou/issues/61842)) ([d2086dd](https://github.com/okou-ai/okou/commit/d2086ddd931b2dde9b399e7883072191ea06ac7b))
+* **android:** move chrome profile picker requests into composer ([#61843](https://github.com/okou-ai/okou/issues/61843)) ([15d5c6b](https://github.com/okou-ai/okou/commit/15d5c6be3fb01e8c3d1f936a11e06e5cc72384e6))
+* **android:** move foreground subscriptions and reconnect state into core realtime ([#61839](https://github.com/okou-ai/okou/issues/61839)) ([c261893](https://github.com/okou-ai/okou/commit/c261893e33dad3fe2f2ceb6fdb1501284f71610e))
+
+## [0.243.0](https://github.com/okou-ai/okou/compare/android-v0.242.4...android-v0.243.0) (2026-12-31)
+
+
+### Features
+
+* **android:** hide the avatar dot for 24 hours after an app update ([#61803](https://github.com/okou-ai/okou/issues/61803)) ([547985f](https://github.com/okou-ai/okou/commit/547985fd025d2d00b54810b2fa20d2b2ea3f21aa))
+* review google workspace actions missing from official mcp tools ([#61810](https://github.com/okou-ai/okou/issues/61810)) ([4ab3a19](https://github.com/okou-ai/okou/commit/4ab3a19c0f374afcddc3c5a9f2825731c662e4ac))
+
+
+### Bug Fixes
+
+* **chat:** release voice composers on optimistic send ([#61794](https://github.com/okou-ai/okou/issues/61794)) ([d5ba074](https://github.com/okou-ai/okou/commit/d5ba074da61fe194733ec433ead7094b24999168))
+* close the retired device approval path and remove stale approval clients ([#61795](https://github.com/okou-ai/okou/issues/61795)) ([32ca78b](https://github.com/okou-ai/okou/commit/32ca78b87265bb639538d14666381d52c758339c))
+* scope platform actions and drafts to their owners ([#61144](https://github.com/okou-ai/okou/issues/61144)) ([6be973c](https://github.com/okou-ai/okou/commit/6be973c1bdbe56b74e27cf7cc641fb96a720b00b))
+
+
+### Refactoring
+
+* retire the built-in connector sync feature switch ([#61811](https://github.com/okou-ai/okou/issues/61811)) ([8d694bb](https://github.com/okou-ai/okou/commit/8d694bb63d65a36580516d3064a6f910cebabd1d))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.242.4](https://github.com/okou-ai/okou/compare/android-v0.242.3...android-v0.242.4) (2026-12-31)
+
+
+### CI
+
+* **android:** retry interrupted sdk command-line tools downloads ([#61792](https://github.com/okou-ai/okou/issues/61792)) ([27d3ebc](https://github.com/okou-ai/okou/commit/27d3ebc8031b4652654c5b992844dabcc2e16ec5))
+
+
+### Refactoring
+
+* retire the personal device sync feature switch ([#61796](https://github.com/okou-ai/okou/issues/61796)) ([96ea30a](https://github.com/okou-ai/okou/commit/96ea30ad8e96457e3e8025944427d1cb6e56209b))
+
+
+### Performance Improvements
+
+* **android:** defer offscreen reply blocks without shortening page steps ([#61789](https://github.com/okou-ai/okou/issues/61789)) ([2751905](https://github.com/okou-ai/okou/commit/27519054d94c0fdf6b7ba481a597c6ac7144003b))
+* **android:** skip idle list focus work when opening a chat ([#61785](https://github.com/okou-ai/okou/issues/61785)) ([f097888](https://github.com/okou-ai/okou/commit/f097888c1bf63803f1ce3346e30ea789480629a2))
+
+## [0.242.3](https://github.com/okou-ai/okou/compare/android-v0.242.2...android-v0.242.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **android:** keep the glide to latest steady as replies change ([#61538](https://github.com/okou-ai/okou/issues/61538)) ([34d5e53](https://github.com/okou-ai/okou/commit/34d5e532b01bee85e3b98684d0d6086e4c422bad))
+* show verified approval scope and decision receipts across chat clients ([#61772](https://github.com/okou-ai/okou/issues/61772)) ([42acb04](https://github.com/okou-ai/okou/commit/42acb0434cc15fb177bab3254b8b29422fae1859))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.242.2](https://github.com/okou-ai/okou/compare/android-v0.242.1...android-v0.242.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* keep personal artifact favorite reads on the local directory ([#61766](https://github.com/okou-ai/okou/issues/61766)) ([210d564](https://github.com/okou-ai/okou/commit/210d56460e30b8c7d164a9f87f7c4b46338ff53b))
+
+
+### Refactoring
+
+* **chat:** roll out media galleries and retire the feature switch ([#61182](https://github.com/okou-ai/okou/issues/61182)) ([35b4f98](https://github.com/okou-ai/okou/commit/35b4f98260e577dc490ff593c7a21dd7583213aa))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.242.1](https://github.com/okou-ai/okou/compare/android-v0.242.0...android-v0.242.1) (2026-12-31)
 
 

@@ -21,7 +21,6 @@ import {
   agentPhoneBddWebhookSecret,
   createBddIntegrationApi,
 } from "./api-bdd-integrations";
-import { sessionHistoryBlobBodyForKey } from "./api-bdd-session-history";
 import { installArtifactReferenceStorage } from "./artifact-reference-storage";
 import { integrationsPhoneUploadCompleteRoutes } from "../../integrations-phone-upload-complete";
 import { integrationsPhoneUploadInitRoutes } from "../../integrations-phone-upload-init";
@@ -492,13 +491,6 @@ export function createAgentPhoneBddApi(context: TestContext) {
       };
     },
 
-    /**
-     * Object-storage fake for AgentPhone chains: session-history blobs
-     * download with deterministic content (so persisted sessions resume
-     * end to end), registered upload objects appear in prefix listings
-     * (phone upload-complete), and every other command acks like the plain
-     * storage-write mock.
-     */
     acceptAgentPhoneObjectStorage(): {
       addArtifactObject(object: {
         readonly uploadId: string;
@@ -514,18 +506,6 @@ export function createAgentPhoneBddApi(context: TestContext) {
       context.mocks.s3.send.mockImplementation((...args: unknown[]) => {
         const input = commandInput(args[0]);
         const key = typeof input.Key === "string" ? input.Key : "";
-        if (key.startsWith("blobs/") && key.endsWith(".blob")) {
-          const body = sessionHistoryBlobBodyForKey(context, key);
-          return Promise.resolve({
-            Body: {
-              async *[Symbol.asyncIterator](): AsyncGenerator<Uint8Array> {
-                if (body) {
-                  yield body;
-                }
-              },
-            },
-          });
-        }
         const bucket = typeof input.Bucket === "string" ? input.Bucket : "";
         const prefix = typeof input.Prefix === "string" ? input.Prefix : "";
         if (args[0] instanceof HeadObjectCommand) {

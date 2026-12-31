@@ -1,12 +1,19 @@
+import { AgentEmpty } from "./agent-launcher.tsx";
 import {
-  openCatalogSession$,
-  sidebarAgents$,
+  sidebarAgentSessions$,
   pendingAgentHosts$,
-  retryCatalog$,
+  verifyCatalog$,
 } from "../../signals/agent-catalog.ts";
-import { AgentIcon, Status } from "./remote-agent.tsx";
+import type { AgentSessionSignals } from "../../signals/agent-device.ts";
+import { AgentIcon } from "./remote-agent.tsx";
+import { useAgentStatusLabel } from "./agent-status.tsx";
+import { AgentRowMenu } from "./agent-session-menu.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
-import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
+import {
+  SIDEBAR_INSET_CLASS,
+  SIDEBAR_ICON_SLOT_CLASS,
+  SIDEBAR_LINE_CLASS,
+} from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import type { ReactNode } from "react";
@@ -19,7 +26,14 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, cn, TooltipHint } from "@okouai/ui";
-import { Laptop, LockKeyholeOpen, RotateCw, Smartphone } from "lucide-react";
+import {
+  CircleAlert,
+  Laptop,
+  Loader2,
+  LockKeyholeOpen,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react";
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import { controlPolicy } from "../../signals/remote-devices.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -42,10 +56,8 @@ import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { now } from "../../lib/time.ts";
-import { directoryDeviceTabs$ } from "../../signals/chat-page/panel-tabs.ts";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSearchParams$ } from "../../signals/route.ts";
-import { artifactPreviewKind } from "../../signals/artifacts-page/artifact-location.ts";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
 import {
   displayCalendarDayFormat$,
@@ -243,16 +255,11 @@ function useDeviceGrant(
   };
 }
 
-function useOpenDevice() {
-  const tabs = useLastResolved(directoryDeviceTabs$);
+export function useOpenDevice() {
+  const signal = useViewSignal();
   const open = useSet(openDirectoryResource$);
   return (resource: DirectoryResource) => {
-    open(
-      resource,
-      resource.type === "node" && resource.connectionId
-        ? tabs?.get(resource.connectionId)
-        : undefined,
-    );
+    detach(open(resource, signal), Reason.DomCallback);
   };
 }
 
@@ -305,18 +312,12 @@ function DeviceRow({
       selected={
         !collapsed &&
         params.get("pnl_type") === "node" &&
-        (params.has("pnl_deviceId")
-          ? params.get("pnl_deviceId") === device.id
-          : device.connections.some((connection) => {
-              return connection.id === params.get("pnl_connectionId");
-            }))
+        params.get("pnl_deviceId") === device.id
       }
       onClick={() => {
         open({
           type: "node",
           deviceId: device.id,
-          connectionId:
-            device.connections.length === 1 ? paired?.id : undefined,
         });
       }}
     />
@@ -480,7 +481,6 @@ function ArtifactRow({
           type: artifact.kind === "shared-thread" ? "sharedThread" : "artifact",
           artifactId: artifact.id,
           artifactSource: entry.favoritedAt ? "favorite" : undefined,
-          previewKind: artifactPreviewKind(artifact),
         });
       }}
     />
@@ -544,7 +544,9 @@ function ArtifactRows() {
     const rows = groups.get(label) ?? [];
     rows.push(
       <ArtifactRow
-        open={open}
+        open={(resource) => {
+          detach(open(resource, page), Reason.DomCallback);
+        }}
         key={artifact.id}
         entry={entry}
         artifact={artifact}
@@ -586,86 +588,98 @@ function ArtifactRows() {
   );
 }
 
+function AgentRow({ session }: { readonly session: AgentSessionSignals }) {
+  const row = useGet(session.row$);
+  const selected = useGet(session.selected$);
+  const open = useSet(session.open$);
+  const statusLabel = useAgentStatusLabel();
+  const details = [statusLabel(row.state), row.computer, row.folderLabel]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <DirectoryRow
+      icon={<AgentIcon agent={row.agent} />}
+      title={row.name}
+      description={details}
+      actions={<AgentRowMenu session={session} />}
+      selected={selected}
+      onClick={open}
+    />
+  );
+}
+
 function AgentRows() {
   const { t } = useTranslation();
-  const rows = useGet(sidebarAgents$);
+  const sessions = useGet(sidebarAgentSessions$);
   const pending = useGet(pendingAgentHosts$);
-  const open = useSet(openCatalogSession$);
-  const retry = useSet(retryCatalog$);
+  const verify = useSet(verifyCatalog$);
   const signal = useViewSignal();
-  const params = useGet(panelSearchParams$);
-  const collapsed = useGet(panelCollapsed$);
-  const term = useGet(directorySearch$);
-  if (!rows.length && !pending.length && !term) {
-    return (
-      <p
-        role="status"
-        className="px-3 py-6 text-center text-sm text-muted-foreground"
-      >
-        {t(($) => {
-          return $.localAgent.empty;
-        })}
-      </p>
-    );
+  if (!sessions.length && !pending.length) {
+    return <AgentEmpty />;
   }
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
       <DirectoryScroll>
-        {rows.map((row) => {
-          const details = [row.computer, row.folderLabel]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <DirectoryRow
-              key={row.key}
-              icon={<AgentIcon agent={row.agent} />}
-              title={row.name}
-              description={details}
-              subtitle={
-                <span className="flex items-center gap-1.5">
-                  <Status session={row} />
-                  <span className="truncate">{details}</span>
-                </span>
-              }
-              selected={
-                !collapsed &&
-                params.get("pnl_type") === "node" &&
-                params.get("pnl_tool") === "agent" &&
-                params.get("pnl_connectionId") === row.host &&
-                params.get("pnl_agentRef") === row.instanceId
-              }
-              onClick={() => {
-                open(row);
-              }}
-            />
-          );
+        {sessions.map((session) => {
+          return <AgentRow key={session.key} session={session} />;
         })}
         {pending.map(({ id, name, reading }) => {
-          const verify = reading === "verify";
-          return (
-            <Button
-              key={id}
-              variant="quiet"
-              size="sm"
-              className="w-full justify-start font-normal"
-              disabled={reading === "subscribing"}
-              onClick={() => {
-                detach(retry(id, verify, signal), Reason.DomCallback);
-              }}
-            >
-              <RotateCw />
-              <span className="truncate">{name}</span>{" "}
-              <span className="ml-auto text-xs text-muted-foreground">
-                {t(($) => {
-                  if (verify) {
+          if (reading === "verify") {
+            return (
+              <Button
+                key={id}
+                variant="quiet"
+                size="sm"
+                className="w-full justify-start gap-0 pl-0 pr-2 font-normal"
+                onClick={() => {
+                  detach(verify(id, signal), Reason.DomCallback);
+                }}
+              >
+                <span className={SIDEBAR_ICON_SLOT_CLASS}>
+                  <ShieldCheck aria-hidden />
+                </span>
+                <span className="truncate">{name}</span>
+                <span className="ml-auto pl-2 text-xs">
+                  {t(($) => {
                     return $.localAgent.home.verify;
-                  }
-                  return reading === "subscribing"
+                  })}
+                </span>
+              </Button>
+            );
+          }
+          const syncing = reading === "subscribing";
+          return (
+            <p
+              key={id}
+              role="status"
+              aria-busy={syncing}
+              className={cn(
+                SIDEBAR_LINE_CLASS,
+                "flex shrink-0 pr-2 text-sm text-nav-copy-muted pointer-coarse:h-11",
+              )}
+            >
+              <span className={SIDEBAR_ICON_SLOT_CLASS}>
+                {syncing ? (
+                  <Loader2
+                    size={16}
+                    className="motion-safe:animate-spin"
+                    aria-hidden
+                  />
+                ) : (
+                  <CircleAlert size={16} aria-hidden />
+                )}
+              </span>
+              <span className="truncate">{name}</span>
+              <span className={syncing ? "sr-only" : "ml-auto pl-2 text-xs"}>
+                {t(($) => {
+                  return syncing
                     ? $.localAgent.home.syncing
-                    : $.localAgent.home.retry;
+                    : reading === "offline"
+                      ? $.localAgent.home.offline
+                      : $.localAgent.home.failed;
                 })}
               </span>
-            </Button>
+            </p>
           );
         })}
       </DirectoryScroll>
@@ -680,7 +694,7 @@ export function WorkspaceDirectory({
 }) {
   const session = useGet(authenticatedSessionKey$);
   if (section === "agents") {
-    return <AgentRows key={session} />;
+    return <AgentRows />;
   }
   if (section === "connectors") {
     return <ConnectorRows />;
@@ -690,7 +704,7 @@ export function WorkspaceDirectory({
       <>
         <DeviceRows key={session} />
         <div className={cn(SIDEBAR_INSET_CLASS, "flex justify-end py-2")}>
-          <RemoteGuideButton variant="neutral" />
+          <RemoteGuideButton />
         </div>
         <RemoteAccessDialogs directoryFocusId="workspace-directory-search" />
       </>

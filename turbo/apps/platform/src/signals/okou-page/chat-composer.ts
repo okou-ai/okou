@@ -33,7 +33,7 @@ export interface ComposerImagePreview {
   readonly attachment: ComposerTemplateAttachment;
 }
 
-export interface ComposerHolidayWebsitePreview {
+interface ComposerHolidayWebsitePreview {
   readonly title: string;
   readonly previewUrl: string;
   readonly previewImageUrl: string;

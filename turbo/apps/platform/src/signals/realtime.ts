@@ -115,6 +115,7 @@ type RealtimeChannelScope =
 
 interface RealtimeSession {
   readonly channels: Record<RealtimeChannelScope, RealtimeSubscriptionChannel>;
+  readonly presence: ReturnType<typeof createPresenceSubscriptions>;
   readonly owner: AbortSignal;
 }
 
@@ -613,6 +614,61 @@ function createSessionOutputSubscriptionChannel(
   };
 }
 
+interface PresenceTarget {
+  readonly channelName: string;
+  readonly clientId: string;
+}
+
+function createPresenceSubscriptions({ ably }: ConnectedRealtimeClient) {
+  return async (
+    { channelName, clientId }: PresenceTarget,
+    publish: (online: boolean) => void,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    const channel = ably.channels.get(channelName);
+    // Read the synchronized local set, including all connections for this
+    // client. A leave from a replaced connection need not mean offline.
+    let revision = 0;
+    let online: boolean | undefined;
+    const read = async () => {
+      const current = ++revision;
+      const members = await channel.presence.get({ clientId });
+      const present = members.length > 0;
+      if (!signal.aborted && current === revision && online !== present) {
+        online = present;
+        publish(present);
+      }
+    };
+    const refresh: () => void = onDomEventFn<void>(read);
+    let subscribed = false;
+    let ready = false;
+    const unsubscribe = () => {
+      signal.removeEventListener("abort", unsubscribe);
+      if (!subscribed) {
+        return;
+      }
+      subscribed = false;
+      channel.presence.unsubscribe(refresh);
+    };
+    signal.addEventListener("abort", unsubscribe, { once: true });
+    using _cleanup = {
+      [Symbol.dispose]() {
+        if (!ready) {
+          unsubscribe();
+        }
+      },
+    };
+    await channel.presence.subscribe(refresh);
+    subscribed = true;
+    signal.throwIfAborted();
+    await read();
+    signal.throwIfAborted();
+    createRecoverableChannel(ably, channel).watchRecovery(refresh, signal);
+    ready = true;
+  };
+}
+
 interface ConnectedRealtimeChannels {
   readonly credential: RealtimeChannel;
   readonly member: RealtimeChannel;
@@ -963,7 +1019,11 @@ const initializeRealtime$ = command(
       user: createRecoverableChannel(connected.ably, connected.channels.user),
       org: createRealtimeSubscriptionChannel(connected.channels.org),
     };
-    const session = { channels, owner: signal };
+    const session = {
+      channels,
+      owner: signal,
+      presence: createPresenceSubscriptions(connected),
+    };
 
     const pendingSubscriptions = get(pendingAblySubscriptions$);
     if (pendingSubscriptions.length > 0) {
@@ -1175,6 +1235,47 @@ export const waitAblyInvalidationLoopUntil$ = command(
       AbortSignal.any([signal, owner]),
     );
     signal.throwIfAborted();
+  },
+);
+
+interface SetAblyPresenceLoopArgs extends PresenceTarget {
+  readonly loopCommand$: Command<void, [boolean | undefined, AbortSignal]>;
+}
+
+const subscribePresence$ = command(
+  async ({ set }, args: SetAblyPresenceLoopArgs, parent: AbortSignal) => {
+    let subscribed = false;
+    using _setup = {
+      [Symbol.dispose]() {
+        // Unknown is distinct from an empty, synchronized presence set.
+        if (!subscribed && !parent.aborted) {
+          set(args.loopCommand$, undefined, parent);
+        }
+      },
+    };
+    const { presence, owner } = await set(realtimeSession$, parent);
+    const signal = AbortSignal.any([parent, owner]);
+    signal.throwIfAborted();
+    await presence(
+      args,
+      (online) => {
+        set(args.loopCommand$, online, signal);
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    subscribed = true;
+  },
+);
+
+/** Observe one client's initial membership, changes and recovery until abort. */
+export const setAblyPresenceLoop$ = command(
+  ({ set }, args: SetAblyPresenceLoopArgs, signal: AbortSignal) => {
+    detach(
+      set(subscribePresence$, args, signal),
+      Reason.Daemon,
+      "ably presence",
+    );
   },
 );
 

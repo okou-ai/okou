@@ -2,66 +2,29 @@ import { command, computed, state } from "ccstate";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
-  agentChannel,
-  type AgentCatalog,
-} from "@okouai/core/node-tunnel/agent";
+  createAgentDeviceSignals,
+  type AgentDeviceSignals,
+  type AgentComputer,
+  type AgentSessionRow,
+  type AgentSessionSignals,
+  type PendingAgentHost,
+} from "./agent-device.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
-import { openBrowserStream$ } from "./open-browser-stream.ts";
-import { folderBasename } from "./projects/project-path.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { onDomEventFn, resetSignal, detach, Reason } from "./utils.ts";
 import { reverify$ } from "./reverification.ts";
-import { navigatePanel$ } from "./route.ts";
+import { navigatePanel$, panelSearchParams$ } from "./route.ts";
+import { panelParams } from "./chat-page/panel-location.ts";
 
-type AgentSummary = {
-  instanceId: string;
-  name: string;
-  agent: AgentCatalog["agents"][number];
-  state: string;
-  folderLabel: string;
-};
-type Host = {
-  id: string;
-  name: string;
-  reading: readonly AgentSummary[] | "subscribing" | "disconnected" | "verify";
-};
-type HostRow = AgentSummary & {
-  host: string;
-  computer: string;
-  key: string;
-};
 type Directory = {
   owner: string;
   signal: AbortSignal;
 };
 const directory$ = state<Directory | null>(null);
-const cursor$ = state<number | undefined>(undefined);
-const computers$ = state<ReadonlyMap<string, Computer>>(new Map());
+const computers$ = state<ReadonlyMap<string, AgentDeviceSignals>>(new Map());
 const refreshSignal$ = resetSignal();
-
-function createComputer(id: string, name: string) {
-  const host$ = state<Host>({ id, name, reading: "subscribing" });
-  return {
-    id,
-    host$: computed((get) => {
-      return get(host$);
-    }),
-    rename$: command(({ set }, name: string) => {
-      set(host$, (previous) => {
-        return previous.name === name ? previous : { ...previous, name };
-      });
-    }),
-    publish$: command(({ set }, reading: Host["reading"]) => {
-      set(host$, (previous) => {
-        return { ...previous, reading };
-      });
-    }),
-    reset$: resetSignal(),
-  };
-}
-type Computer = ReturnType<typeof createComputer>;
 
 const priority = Object.freeze(["blocked", "error", "working", "done", "idle"]);
 const lockedOrder$ = state<readonly string[]>([]);
@@ -91,7 +54,7 @@ export const holdCatalogOrder$ = command(
 );
 
 export function rankSessions(
-  rows: readonly HostRow[],
+  rows: readonly AgentSessionRow[],
   held: readonly string[],
 ) {
   const order = new Map(
@@ -99,7 +62,7 @@ export function rankSessions(
       return [key, i];
     }),
   );
-  const rank = (row: HostRow) => {
+  const rank = (row: AgentSessionRow) => {
     const n = priority.indexOf(row.state);
     return n === -1 ? priority.length : n;
   };
@@ -119,25 +82,23 @@ export const catalogComputers$ = computed((get) => {
   });
 });
 
-export const pendingAgentHosts$ = computed((get) => {
-  if (get(sidebarQuery$).trim()) {
-    return [];
-  }
-  return get(catalogComputers$).filter((host) => {
-    return typeof host.reading === "string";
-  });
-});
+export const pendingAgentHosts$ = computed(
+  (get): readonly PendingAgentHost[] => {
+    if (
+      get(directory$)?.owner !== get(authenticatedSessionKey$) ||
+      get(sidebarQuery$).trim()
+    ) {
+      return [];
+    }
+    return [...get(computers$).values()].flatMap((computer) => {
+      const pending = get(computer.pending$);
+      return pending ? [pending] : [];
+    });
+  },
+);
 
-export function catalogRows(h: Host) {
-  const sessions = typeof h.reading === "string" ? [] : h.reading;
-  return sessions.map((s) => {
-    return {
-      ...s,
-      host: h.id,
-      computer: h.name,
-      key: h.id + "/" + s.instanceId,
-    };
-  });
+export function catalogRows(host: AgentComputer) {
+  return typeof host.reading === "string" ? [] : host.reading;
 }
 
 export const localAgents$ = computed((get) => {
@@ -150,18 +111,17 @@ export const agentNames = Object.freeze({
   antigravity: "Antigravity",
 });
 
-export function agentSearchText(row: HostRow) {
+export function agentSearchText(row: AgentSessionRow) {
   return [row.name, row.computer, row.folderLabel, agentNames[row.agent]]
     .join("\n")
     .toLowerCase();
 }
 
-function matchesAgent(row: HostRow, search: string) {
+function matchesAgent(row: AgentSessionRow, search: string) {
   return agentSearchText(row).includes(search);
 }
 
-// Search decrypted fields in memory. Never include a session or folder
-// name in the workspace URL, browser history or an API request.
+// Search text and decrypted folder labels stay in memory.
 const sidebarQuery$ = state("");
 export const agentSearch$ = computed((get) => {
   return get(sidebarQuery$);
@@ -170,11 +130,30 @@ export const searchAgents$ = command(({ set }, value: string) => {
   set(sidebarQuery$, value);
 });
 
-export const sidebarAgents$ = computed((get) => {
-  const term = get(sidebarQuery$).trim().toLowerCase();
-  return get(localAgents$).filter((row) => {
-    return !term || matchesAgent(row, term);
-  });
+export const sidebarAgentSessions$ = computed(
+  (get): readonly AgentSessionSignals[] => {
+    if (get(directory$)?.owner !== get(authenticatedSessionKey$)) {
+      return [];
+    }
+    const term = get(sidebarQuery$).trim().toLowerCase();
+    const sessions = [...get(computers$).values()].flatMap((computer) => {
+      return get(computer.sessions$);
+    });
+    if (!term) {
+      return sessions;
+    }
+    return sessions.filter((session) => {
+      return matchesAgent(get(session.row$), term);
+    });
+  },
+);
+
+export const hasSidebarAgentContent$ = computed((get) => {
+  return (
+    get(sidebarAgentSessions$).length > 0 ||
+    get(pendingAgentHosts$).length > 0 ||
+    get(sidebarQuery$).trim().length > 0
+  );
 });
 
 export const homeCatalog$ = computed((get) => {
@@ -216,196 +195,92 @@ export type HomeDirectory = NonNullable<
   Awaited<ReturnType<typeof homeCatalog$.read>>
 >;
 
-export const openCatalogSession$ = command(({ set }, row: HostRow) => {
-  set(
-    navigatePanel$,
-    new URLSearchParams({
-      pnl_type: "node",
-      pnl_tool: "agent",
-      pnl_connectionId: row.host,
-      pnl_agentRef: row.instanceId,
-    }),
-  );
-});
+export const openCatalogSession$ = command(
+  ({ get, set }, row: Pick<AgentSessionRow, "deviceId" | "name">) => {
+    const current = get(panelSearchParams$);
+    set(
+      navigatePanel$,
+      panelParams({
+        type: "node",
+        deviceId: row.deviceId,
+        threadId: current.get("pnl_threadId") ?? undefined,
+        tool: "agent",
+        agentSession: row.name,
+      }),
+    );
+  },
+);
 
 export function catalogHosts(device: RemoteDirectoryDevice) {
   if (device.sharedWithMe) {
     return [];
   }
-  return device.connections
-    .filter((c) => {
-      return c.supportsTerminal && c.supportsAgent;
-    })
-    .map((c) => {
-      return {
-        id: c.id,
-        name:
-          device.connections.length > 1 ? c.displayName : device.displayName,
-      };
-    });
+  const connection = device.connections.find((c) => {
+    return c.id === device.id && c.supportsTerminal && c.supportsAgent;
+  });
+  return connection
+    ? [{ id: device.id, name: device.displayName, connection }]
+    : [];
 }
 
-// One list subscription per active computer, sharing the regular Control
-// connection with the panel. Only the panel ever requests an attachment.
-const readComputer$ = command(
-  async ({ set }, computer: Computer, signal: AbortSignal) => {
-    set(computer.publish$, "subscribing");
-    let failure: "disconnected" | "verify" = "disconnected";
-    using _subscription = {
-      [Symbol.dispose]() {
-        if (!signal.aborted) {
-          set(computer.publish$, failure);
-        }
-      },
-    };
-    const response = await set(
-      openBrowserStream$,
-      computer.id,
-      "agentList",
-      signal,
-    );
-    if (response.status !== 200) {
-      if (
-        response.status === 403 &&
-        response.body.error.code === "REVERIFICATION_REQUIRED"
-      ) {
-        failure = "verify";
-      }
-      return;
-    }
-    const { stream, close } = response.body;
-    using _stream = { [Symbol.dispose]: close };
-    signal.throwIfAborted();
-    signal.addEventListener("abort", close, { once: true });
-    const channel = agentChannel(stream);
-    await channel.send({ type: "list" });
-    signal.throwIfAborted();
-    let rows: AgentSummary[] = [];
-    while (!signal.aborted) {
-      const frame = await channel.receive();
-      signal.throwIfAborted();
-      if (frame.type === "agents") {
-        rows = frame.sessions.flatMap(
-          ({ name, agent, state, cwd, instanceId }) => {
-            if (state === "ended" || !instanceId) {
-              return [];
-            }
-            return [
-              {
-                name,
-                agent,
-                state,
-                instanceId,
-                folderLabel: folderBasename(cwd),
-              },
-            ];
-          },
-        );
-      } else if (frame.type === "agentStatus") {
-        rows = rows.map((row) => {
-          return row.name === frame.name ? { ...row, state: frame.state } : row;
-        });
-      } else {
-        throw new Error("Unexpected Agent list response");
-      }
-      set(computer.publish$, rows);
-    }
-  },
-);
-
-const startComputer$ = command(({ get, set }, computer: Computer) => {
-  const directory = get(directory$);
-  if (directory) {
-    const signal = set(computer.reset$, directory.signal);
-    detach(
-      set(readComputer$, computer, signal),
-      Reason.Daemon,
-      "Agent sessions",
-    );
-  }
-});
-
+// Endpoint rotation need not advance the durable device cursor. Read the
+// indexed subset with Agents on directory notifications, then diff locally.
 const syncAgentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
   const directory = get(directory$);
   if (!directory) {
     return;
   }
   const client = get(apiClient$)(remoteDevicesContract);
-  let since = get(cursor$);
-  const changes = new Map<string, string | null>();
-  let reset = false;
-  for (;;) {
-    const response = await accept(
-      client.agentHosts({
-        query: { since },
-        fetchOptions: { signal },
-      }),
-      [200, 401, 403],
-      signal,
-      { showErrorToast: false },
-    );
-    signal.throwIfAborted();
-    if (response.status !== 200) {
-      set(clearComputers$);
-      return;
-    }
-    const page = response.body;
-    if (page.reset) {
-      changes.clear();
-      reset = true;
-    }
-    for (const id of page.deletes) {
-      changes.set(id, null);
-    }
-    for (const row of page.upserts) {
-      changes.set(row.id, row.displayName);
-    }
-    since = page.throughSeq;
-    if (!page.more) {
-      break;
-    }
-  }
+  const response = await accept(
+    client.agentHosts({ query: {}, fetchOptions: { signal } }),
+    [200, 401, 403],
+    signal,
+    { showErrorToast: false },
+  );
+  signal.throwIfAborted();
   if (get(authenticatedSessionKey$) !== directory.owner) {
     return;
   }
-  const next = new Map(get(computers$));
-  if (reset) {
-    for (const id of next.keys()) {
-      if (!changes.has(id)) {
-        changes.set(id, null);
-      }
-    }
+  if (response.status !== 200) {
+    set(clearComputers$);
+    return;
   }
-  for (const [id, name] of changes) {
-    const previous = next.get(id);
-    if (previous && name !== null) {
-      set(previous.rename$, name);
-      continue;
-    }
-    if (previous) {
-      set(previous.reset$);
+  const snapshot = new Map(
+    response.body.upserts.map((row) => {
+      return [row.id, row];
+    }),
+  );
+  const current = get(computers$);
+  const next = new Map(current);
+  for (const [id, device] of next) {
+    const row = snapshot.get(id);
+    if (row && device.matches(row.presence)) {
+      set(device.reconcile$, row.displayName, directory.signal);
+      snapshot.delete(id);
+    } else {
+      set(device.cleanup$);
       next.delete(id);
     }
-    if (name !== null) {
-      const computer = createComputer(id, name);
-      next.set(id, computer);
-      set(startComputer$, computer);
-    }
   }
-  set(computers$, next);
-  set(cursor$, since);
+  for (const row of snapshot.values()) {
+    const device = createAgentDeviceSignals(row);
+    next.set(row.id, device);
+    set(device.setup$, directory.signal);
+  }
+  if (snapshot.size > 0 || current.size !== next.size) {
+    set(computers$, next);
+  }
 });
 
 const clearComputers$ = command(({ get, set }) => {
   set(refreshSignal$);
   for (const computer of get(computers$).values()) {
-    set(computer.reset$);
+    set(computer.cleanup$);
   }
   set(computers$, new Map());
-  set(cursor$, undefined);
 });
 
-const refreshLocalAgents$ = command(({ get, set }) => {
+export const refreshLocalAgents$ = command(({ get, set }) => {
   const directory = get(directory$);
   if (!directory || document.hidden) {
     return;
@@ -429,6 +304,8 @@ export const setupLocalAgent$ = command(({ get, set }, signal: AbortSignal) => {
     onDomEventFn(() => {
       if (document.hidden) {
         set(clearComputers$);
+      } else {
+        set(refreshLocalAgents$);
       }
     }),
     { signal },
@@ -461,7 +338,7 @@ export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
     },
     signal,
   );
-  // Both topics advance the same device cursor. Reconcile only once.
+  // Both topics invalidate the same snapshot. Reconcile only once.
   set(
     setAblyInvalidationLoop$,
     {
@@ -474,15 +351,15 @@ export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
   );
 });
 
-export const retryCatalog$ = command(
-  async ({ get, set }, host: string, verify: boolean, signal: AbortSignal) => {
-    if (verify && !(await set(reverify$, signal))) {
+export const verifyCatalog$ = command(
+  async ({ get, set }, host: string, signal: AbortSignal) => {
+    if (!(await set(reverify$, signal))) {
       return;
     }
     signal.throwIfAborted();
     const computer = get(computers$).get(host);
     if (computer) {
-      set(startComputer$, computer);
+      set(computer.verified$);
     }
   },
 );

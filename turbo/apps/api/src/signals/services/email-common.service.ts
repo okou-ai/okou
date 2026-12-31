@@ -35,7 +35,7 @@ const USER_CACHE_TTL_MS = 900_000;
 export const CREDIT_LOW_BALANCE_EMAIL_SUBJECT =
   "Your credit balance is running low";
 
-export interface EmailAttachment {
+interface EmailAttachment {
   readonly filename: string;
   readonly contentType: string;
   readonly path: string;
@@ -90,7 +90,6 @@ export type EmailTemplate =
       readonly props: {
         readonly downloadUrl: string;
         readonly expiresAt: string;
-        readonly unsubscribeUrl?: string;
       };
     }
   | {
@@ -107,7 +106,6 @@ export type EmailTemplate =
 export interface OutboundEmail {
   readonly id?: string;
   readonly to: string | readonly string[];
-  readonly cc?: string | readonly string[];
   readonly subject: string;
   readonly replyTo?: string;
   readonly headers?: Readonly<Record<string, string>>;
@@ -117,7 +115,6 @@ export interface OutboundEmail {
 interface ProviderEnvelope {
   readonly from: string;
   readonly to: string | readonly string[];
-  readonly cc?: string | readonly string[];
   readonly subject: string;
   readonly replyTo?: string;
   readonly headers?: Readonly<Record<string, string>>;
@@ -174,11 +171,11 @@ function getFromDomain(): string {
   return domain;
 }
 
-export function buildFromAddress(): string {
+function buildFromAddress(): string {
   return `${BRAND_PRESENTATION.assistantName} <okou@${getFromDomain()}>`;
 }
 
-export function buildTeamFromAddress(): string {
+function buildTeamFromAddress(): string {
   return `${BRAND_PRESENTATION.brandName} Team <support@${getFromDomain()}>`;
 }
 
@@ -280,7 +277,6 @@ function buildProviderRequest(email: OutboundEmail): ProviderRequest {
   const envelope: ProviderEnvelope = {
     from: fromAddressForTemplate(email.template),
     to: email.to,
-    ...(email.cc === undefined ? {} : { cc: email.cc }),
     subject: email.subject,
     ...(email.replyTo === undefined ? {} : { replyTo: email.replyTo }),
     ...(email.headers === undefined ? {} : { headers: email.headers }),
@@ -398,11 +394,6 @@ function buildResendPayload(request: ProviderRequest) {
     subject: request.subject,
     ...content,
     ...(request.attachments ? { attachments: [...request.attachments] } : {}),
-    ...(request.cc === undefined
-      ? {}
-      : {
-          cc: typeof request.cc === "string" ? request.cc : [...request.cc],
-        }),
     ...(request.replyTo === undefined ? {} : { replyTo: request.replyTo }),
     ...(request.headers === undefined
       ? {}

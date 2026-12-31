@@ -1680,9 +1680,10 @@ test("integration-oauth-callback-004 the signed-in Slack callback completes the 
       session: { token: "marina-session" },
     },
   });
+  await screen.findByRole("heading", { name: "Connecting Slack…" });
   await expect(
-    screen.findByText("Finishing the secure connection"),
-  ).resolves.toBeInTheDocument();
+    findFastControl("link", "Return to Okou"),
+  ).resolves.toHaveAttribute("href", "/");
   release.resolve();
   await waitFor(() => {
     return expect(browser.calls).toContain(destination);

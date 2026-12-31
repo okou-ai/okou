@@ -1,7 +1,7 @@
-//! One kantutani writer per local session. Each authorized stream gets its
-//! own subscription and input id, even when joining an existing writer.
+//! Each viewer owns a Core attachment. The Node broadcasts catalog changes.
+mod core;
 pub(crate) mod presence;
-use super::{Event, Session, View, output, read_json, write_json};
+use super::{output, read_json, resize_pty, spawn_pty, write_json};
 use crate::node::{
     agent_tools,
     context::NodeContext,
@@ -11,28 +11,23 @@ use crate::node::{
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
-    collections::BTreeMap,
-    io,
+    fs::File,
+    io::{self, Read, Write},
     path::PathBuf,
     process::{Command, Stdio},
-    sync::{Arc, Weak},
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite},
-    sync::{Mutex, OnceCell, broadcast, watch},
-    task::JoinHandle,
+    io::{AsyncRead, AsyncWrite, Interest, unix::AsyncFd},
+    sync::{Notify, broadcast},
     time::timeout,
-};
-use tokio_util::{
-    codec::{FramedRead, LinesCodec},
-    task::AbortOnDropHandle,
 };
 use uuid::Uuid;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Agent {
     Codex,
@@ -40,11 +35,11 @@ enum Agent {
     Antigravity,
 }
 impl Agent {
-    fn program(&self) -> &'static str {
+    fn binary(self) -> &'static str {
         match self {
             Self::Codex => "codex",
             Self::Claude => "claude",
-            Self::Antigravity => "antigravity",
+            Self::Antigravity => "agy",
         }
     }
 }
@@ -68,8 +63,6 @@ enum Request {
     },
     Attach {
         name: String,
-        #[serde(rename = "instanceId")]
-        instance_id: Option<Uuid>,
     },
     Resume {
         name: String,
@@ -96,43 +89,61 @@ struct Tools {
 }
 
 impl Tools {
-    fn command(&self, action: &str) -> Command {
-        let mut cmd = self.helper("kantutani");
-        cmd.arg(action);
-        cmd
-    }
-
-    fn helper(&self, name: &str) -> Command {
-        let mut cmd = Command::new(self.dir.join(name));
-        self.environment(&mut cmd);
-        cmd.env("KANTUTANI_HC", self.dir.join("herdr-core"));
-        cmd
-    }
-
-    fn environment(&self, cmd: &mut Command) {
+    fn core(&self) -> Command {
+        let mut cmd = Command::new(self.dir.join("herdr-core"));
         if let Some(vars) = &self.shell.vars {
             cmd.envs(vars);
-            // The node caches its login environment. Find freshly installed CLIs
-            // without restarting it or overriding an existing PATH preference.
-            if let (Some(home), Some(path)) = (vars.get("HOME"), vars.get("PATH"))
-                && home.starts_with('/')
-                && !home.contains(':')
-            {
-                let bin = format!("{home}/.local/bin");
-                if !path.split(':').any(|dir| dir == bin) {
-                    cmd.env("PATH", format!("{path}:{bin}"));
-                }
-            }
         }
+        cmd.env("PATH", self.agent_path());
+        cmd
     }
 
-    async fn install(&self, agent: Agent, agents: &Agents) -> io::Result<bool> {
-        let _guard = agents
-            .install
-            .try_lock()
-            .map_err(|_| io::ErrorKind::WouldBlock)?;
-        let installed = self.installed().await?;
-        if installed.iter().any(|id| id == agent.program()) {
+    fn variable(&self, key: &str) -> Option<String> {
+        self.shell
+            .vars
+            .as_ref()
+            .and_then(|vars| vars.get(key).cloned())
+            .or_else(|| std::env::var(key).ok())
+    }
+
+    // Discover newly installed CLIs without replacing a user's PATH preference.
+    fn agent_path(&self) -> String {
+        let mut path = self.variable("PATH").unwrap_or_default();
+        if let Some(home) = self.variable("HOME")
+            && home.starts_with('/')
+            && !home.contains(':')
+        {
+            let bin = format!("{home}/.local/bin");
+            if !path.split(':').any(|dir| dir == bin) {
+                if !path.is_empty() {
+                    path.push(':');
+                }
+                path.push_str(&bin);
+            }
+        }
+        path
+    }
+
+    fn executable(&self, agent: Agent) -> Option<PathBuf> {
+        use std::os::unix::fs::PermissionsExt;
+        std::env::split_paths(&self.agent_path())
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join(agent.binary()))
+            .find(|path| {
+                path.metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            })
+    }
+
+    fn installed(&self) -> Vec<Agent> {
+        [Agent::Codex, Agent::Claude, Agent::Antigravity]
+            .into_iter()
+            .filter(|&agent| self.executable(agent).is_some())
+            .collect()
+    }
+
+    async fn install(&self, agent: Agent) -> io::Result<bool> {
+        if self.executable(agent).is_some() {
             return Ok(true);
         }
         let url = match agent {
@@ -167,127 +178,26 @@ impl Tools {
             ManagedProcessGroup::spawn(cmd, SessionSetup::NewSession, DropPolicy::KillGroup)?;
         Ok(group.wait().await?.success())
     }
+}
 
-    async fn installed(&self) -> io::Result<Vec<Value>> {
-        let installed = run(self.command("agents")).await?;
-        Ok(rows(&installed)?
-            .iter()
-            .filter(|agent| agent["executable"].is_string())
-            .map(|agent| agent["agent"].clone())
-            .collect())
-    }
-
-    // Use the same private store and environment as the pinned kantutani
-    // executable. The helper verifies terminal ownership in its list call.
-    fn store(&self, name: &str) -> io::Result<PathBuf> {
-        if name.is_empty()
-            || name.len() > 32
-            || !name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
-        {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let read = |key: &str| {
-            self.shell
-                .vars
-                .as_ref()
-                .and_then(|vars| vars.get(key))
-                .map(PathBuf::from)
-                .or_else(|| std::env::var_os(key).map(PathBuf::from))
-        };
-        let root = if let Some(p) = read("KANTUTANI_HOME") {
-            p
-        } else if let Some(p) = read("XDG_STATE_HOME") {
-            p.join("kantutani")
-        } else {
-            read("HOME")
-                .ok_or(io::ErrorKind::NotFound)?
-                .join(".local/state/kantutani")
-        };
-        if !root.is_absolute() {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(root.join(name))
-    }
-
-    fn instance(&self, row: &Entry) -> io::Result<Uuid> {
-        #[derive(Deserialize)]
-        struct Identity {
-            instance: Uuid,
-            address: String,
-        }
-        let path = self.store(row.name.as_str().ok_or(io::ErrorKind::InvalidData)?)?;
-        let stored: Identity =
-            serde_json::from_reader(std::fs::File::open(path.join("session.json"))?)?;
-        if Some(&stored.address) != row.address.as_ref() {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(stored.instance)
-    }
-
-    async fn target(&self, name: &str) -> io::Result<(Uuid, String)> {
-        let row = self
-            .sessions()
-            .await?
-            .into_iter()
-            .find(|r| r.state != "ended" && r.name == name)
-            .ok_or(io::ErrorKind::NotFound)?;
-        let instance = row.instance_id.ok_or(io::ErrorKind::InvalidData)?;
-        let address = row
-            .address
-            .filter(|a| {
-                a.strip_prefix('t')
-                    .is_some_and(|s| s.parse::<u64>().is_ok())
-            })
-            .ok_or(io::ErrorKind::InvalidData)?;
-        Ok((instance, address))
-    }
-
-    async fn sessions(&self) -> io::Result<Vec<Entry>> {
-        let list = run(self.command("list")).await?;
-        Ok(rows(&list)?
-            .iter()
-            .map(|s| {
-                let state = if s["state"] != "live" {
-                    "ended"
-                } else {
-                    s["status"]
-                        .get("state")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown")
-                };
-                let mut row = Entry {
-                    instance_id: None,
-                    address: s["address"].as_str().map(str::to_owned),
-                    name: s["name"].clone(),
-                    agent: s["agent"].clone(),
-                    cwd: s["cwd"].clone(),
-                    state: state.to_owned(),
-                    // Interactive Codex and Antigravity can open native history without an ID.
-                    resumable: s["native_id"].is_string()
-                        || matches!(s["agent"].as_str(), Some("codex" | "antigravity")),
-                };
-                // A session can exit or be replaced between list and the store read.
-                // Only publish an exact link when both refer to the same terminal.
-                if state != "ended" {
-                    row.instance_id = self.instance(&row).ok();
-                }
-                row
-            })
-            .collect())
-    }
+// Herdr Core 0.1.23 uses base 30 after a nonzero decimal digit.
+fn local_address(value: &str) -> bool {
+    let Some(id) = value.strip_prefix('t') else {
+        return false;
+    };
+    id.starts_with(|c: char| matches!(c, '1'..='9'))
+        && id
+            .bytes()
+            .all(|c| b"0123456789bcdfghjkmnpqrstvwxyz".contains(&c))
 }
 
 #[derive(Clone, PartialEq, Serialize)]
 struct Entry {
-    #[serde(rename = "instanceId", skip_serializing_if = "Option::is_none")]
-    instance_id: Option<Uuid>,
     #[serde(skip)]
     address: Option<String>,
-    name: Value,
-    agent: Value,
-    cwd: Value,
+    name: String,
+    agent: Agent,
+    cwd: PathBuf,
     state: String,
     resumable: bool,
 }
@@ -295,7 +205,7 @@ struct Entry {
 #[derive(Default)]
 struct Catalog {
     can_install: bool,
-    agents: Vec<Value>,
+    agents: Vec<Agent>,
     sessions: Vec<Entry>,
 }
 
@@ -308,7 +218,7 @@ enum CatalogFrame<'a> {
     Agents {
         #[serde(rename = "canInstall")]
         can_install: bool,
-        agents: &'a [Value],
+        agents: &'a [Agent],
         sessions: &'a [Entry],
     },
 }
@@ -346,10 +256,10 @@ impl Catalog {
     async fn apply(
         &mut self,
         change: &Change,
-        tools: &Tools,
         out: &mut (impl AsyncWrite + Unpin),
     ) -> io::Result<()> {
         match change {
+            Change::Stopped => Err(io::ErrorKind::BrokenPipe.into()),
             Change::Status { address, state } => {
                 let Some(entry) = self
                     .sessions
@@ -368,8 +278,7 @@ impl Catalog {
                 )
                 .await
             }
-            Change::Reload(cell) => {
-                let sessions = cell.get_or_try_init(|| tools.sessions()).await?;
+            Change::Reload(sessions) => {
                 if self.sessions == *sessions {
                     return Ok(());
                 }
@@ -380,268 +289,173 @@ impl Catalog {
     }
 }
 
-fn rows(data: &Value) -> io::Result<&Vec<Value>> {
-    data.as_array().ok_or(io::ErrorKind::InvalidData.into())
+pub(in crate::node) struct Events {
+    changes: broadcast::Sender<Arc<Change>>,
+    subscribed: Notify,
 }
 
-async fn run(mut cmd: Command) -> io::Result<Value> {
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut group =
-        ManagedProcessGroup::spawn(cmd, SessionSetup::NewSession, DropPolicy::KillGroup)?;
-    timeout(Duration::from_secs(20), async {
-        let mut bytes = Vec::new();
-        let mut stdout = group.take_stdout().ok_or(io::ErrorKind::BrokenPipe)?;
-        let len = (&mut stdout)
-            .take(4_194_305)
-            .read_to_end(&mut bytes)
-            .await?;
-        if len > 4_194_304 || !group.wait().await?.success() {
-            return Err(io::Error::other("Agent command failed"));
+impl Default for Events {
+    fn default() -> Self {
+        Self {
+            changes: broadcast::channel(32).0,
+            subscribed: Notify::new(),
         }
-        Ok(serde_json::from_slice(&bytes)?)
-    })
-    .await?
+    }
 }
 
-// Core addresses stay local. Only kantutani can establish session identity.
-// Share a single read for structural changes, never launch a CLI for status.
+impl Events {
+    fn subscribe(&self) -> broadcast::Receiver<Arc<Change>> {
+        let changes = self.changes.subscribe();
+        self.subscribed.notify_waiters();
+        changes
+    }
+}
+
 enum Change {
+    Stopped,
     Status { address: String, state: String },
-    Reload(OnceCell<Vec<Entry>>),
+    Reload(Vec<Entry>),
 }
 
-impl Change {
-    fn parse(event: &Value) -> Option<Self> {
-        let params = &event["params"];
-        if event.get("terminals").is_some()
-            || event["method"] == "missed"
-            || matches!(
-                params["type"].as_str(),
-                Some("created" | "finished" | "lost" | "restarted" | "removed" | "labels")
-            )
-        {
-            return Some(Self::Reload(OnceCell::new()));
-        }
-        if params["type"] != "status" {
-            return None;
-        }
-        Some(Self::Status {
-            address: params["terminal"].as_str()?.to_owned(),
-            state: params
-                .pointer("/data/status/state")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown")
-                .to_owned(),
+struct Viewer {
+    id: Uuid,
+    master: AsyncFd<File>,
+    attachment: ManagedProcessGroup,
+    drain_on_close: bool,
+    address: String,
+}
+
+impl Tools {
+    fn attach(&self, address: String) -> io::Result<Viewer> {
+        let mut cmd = self.core();
+        cmd.args(["attach", &address, "--history", "0"]);
+        let (master, attachment) = spawn_pty(
+            cmd,
+            vt100::Parser::DEFAULT_COLS,
+            vt100::Parser::DEFAULT_ROWS,
+        )?;
+        Ok(Viewer {
+            id: Uuid::new_v4(),
+            master,
+            attachment,
+            drain_on_close: false,
+            address,
         })
     }
 }
 
-struct Monitor {
-    changes: broadcast::WeakSender<Arc<Change>>,
-    task: AbortOnDropHandle<()>,
-}
-
-impl Monitor {
-    fn start(tools: &Tools) -> io::Result<Self> {
-        let mut cmd = tools.helper("herdr-core");
-        cmd.args(["events", "--json"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut group =
-            ManagedProcessGroup::spawn(cmd, SessionSetup::NewSession, DropPolicy::KillGroup)?;
-        let stdout = group.take_stdout().ok_or(io::ErrorKind::BrokenPipe)?;
-        let mut lines = FramedRead::new(stdout, LinesCodec::new_with_max_length(32 * 1024 * 1024));
-        let (tx, _) = broadcast::channel(32);
-        let changes = tx.downgrade();
-        let task = tokio::spawn(async move {
-            let _group = group;
-            while let Some(Ok(line)) = lines.next().await {
-                let Ok(event) = serde_json::from_str::<Value>(&line) else {
-                    break;
-                };
-                if let Some(change) = Change::parse(&event) {
-                    let _ = tx.send(Arc::new(change));
-                }
-            }
-        });
-        Ok(Self {
-            changes,
-            task: AbortOnDropHandle::new(task),
-        })
-    }
-}
-
-// This id stays inside the host. A stream must still present its own fresh
-// snapshot id before it can enqueue bytes or resize the shared attachment.
-const SHARED_WRITER: Uuid = Uuid::nil();
-
-struct Writer {
-    instance: Uuid,
-    session: Weak<Session>,
-    task: JoinHandle<()>,
-}
-
-#[derive(Default)]
-pub(super) struct Agents {
-    install: Mutex<()>,
-    writers: Mutex<BTreeMap<String, Writer>>,
-    monitor: std::sync::Mutex<Weak<Monitor>>,
-}
-
-impl Agents {
-    fn subscribe(&self, tools: &Tools) -> io::Result<Arc<Monitor>> {
-        let mut slot = self.monitor.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(monitor) = slot.upgrade()
-            && !monitor.task.is_finished()
-        {
-            return Ok(monitor);
-        }
-        let monitor = Arc::new(Monitor::start(tools)?);
-        *slot = Arc::downgrade(&monitor);
-        Ok(monitor)
-    }
-
-    async fn attach(
+impl Viewer {
+    async fn snapshot(
         &self,
         tools: &Tools,
+        client: &Client,
         name: &str,
-        expected: Option<Uuid>,
-    ) -> io::Result<Arc<Session>> {
-        let mut writers = self.writers.lock().await;
-        writers.retain(|_, w| !w.task.is_finished());
-        if let Some(writer) = writers.get_mut(name) {
-            if let Some(session) = writer.session.upgrade()
-                && !session.stop.is_cancelled()
-            {
-                if expected.is_some_and(|id| id != writer.instance) {
-                    return Err(io::ErrorKind::NotFound.into());
-                }
-                return Ok(session);
-            }
-            // A concurrent last detach may still be releasing input.lock.
-            (&mut writer.task).await?;
-        }
-        // Both entry points resolve the same immutable instance while holding
-        // kantutani's input lease. Never resolve the name again at spawn.
-        use std::os::unix::fs::OpenOptionsExt;
-        let lease = std::fs::File::options()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .open(tools.store(name)?.join("input.lock"))?;
-        lease.try_lock().map_err(io::Error::other)?;
-        let (instance, address) = tools.target(name).await?;
-        if expected.is_some_and(|id| id != instance) {
-            return Err(io::ErrorKind::NotFound.into());
-        }
-        let mut cmd = tools.helper("herdr-core");
-        cmd.args(["attach", &address, "--history", "0"]);
-        let (session, task) =
-            Session::spawn(cmd, SHARED_WRITER, watch::channel(()).0, None, move || {
-                drop(lease)
-            })?;
-        let session = Arc::new(session);
-        writers.insert(
-            name.to_owned(),
-            Writer {
-                instance,
-                session: Arc::downgrade(&session),
-                task,
-            },
-        );
-        Ok(session)
+        out: &mut (impl AsyncWrite + Unpin),
+    ) -> io::Result<()> {
+        // Core repaints the browser directly. A one-shot CLI read stops at
+        // the byte boundary, before the interactive attach finishes probing.
+        let screen = match client {
+            Client::Web => String::new(),
+            Client::Cli => tools.read(&self.address).await?,
+        };
+        write_json(
+            out,
+            &json!({
+                "type":"snapshot", "id":self.id, "name":name, "bytes":screen.len(),
+                "cols":vt100::Parser::DEFAULT_COLS, "rows":vt100::Parser::DEFAULT_ROWS,
+            }),
+        )
+        .await?;
+        output(out, screen.as_bytes()).await
     }
 
-    async fn stop(&self, tools: &Tools, name: &str) -> io::Result<()> {
-        let mut writers = self.writers.lock().await;
-        if let Some(writer) = writers.get_mut(name) {
-            if let Some(session) = writer.session.upgrade() {
-                session.stop.cancel();
+    async fn write(
+        &self,
+        mut data: &[u8],
+        buffer: &mut [u8],
+        out: &mut (impl AsyncWrite + Unpin),
+    ) -> io::Result<()> {
+        while !data.is_empty() {
+            // A paste can fill both PTY buffers. Keep draining output while
+            // the helper is waiting for room to finish its own write.
+            let n = tokio::select! {
+                biased;
+                n = self.master.async_io(Interest::WRITABLE, |mut fd| fd.write(data)) => n?,
+                bytes = read_output(Some(self), buffer) => {
+                    let bytes = bytes?;
+                    if bytes.is_empty() {
+                        return Err(io::ErrorKind::BrokenPipe.into());
+                    }
+                    output(out, bytes).await?;
+                    continue;
+                }
+            };
+            if n == 0 {
+                return Err(io::ErrorKind::WriteZero.into());
             }
-            (&mut writer.task).await?;
-            writers.remove(name);
+            data = data.get(n..).ok_or(io::ErrorKind::InvalidData)?;
         }
-        let mut cmd = tools.command("stop");
-        cmd.arg("--").arg(name);
-        run(cmd).await?;
+        Ok(())
+    }
+
+    // A one-shot client closes immediately after inputQueued. Put Core's
+    // documented detach key behind the accepted bytes and drain the PTY so
+    // the helper can deliver them before its process group is dropped.
+    async fn detach(mut self, buffer: &mut [u8]) -> io::Result<()> {
+        self.write(b"\x1c", buffer, &mut tokio::io::sink()).await?;
+        while !read_output(Some(&self), buffer).await?.is_empty() {}
+        self.attachment.wait().await?;
         Ok(())
     }
 }
 
-struct Viewer {
-    session: Arc<Session>,
-    name: String,
-    view: View,
-}
-
-async fn snapshot(
-    out: &mut (impl AsyncWrite + Unpin),
-    session: Arc<Session>,
-    name: String,
-) -> io::Result<Viewer> {
-    let id = Uuid::new_v4();
-    let (view, bytes, cols, rows, _) = session.snapshot(id, SHARED_WRITER);
-    write_json(
-        out,
-        &json!({"type":"snapshot","name":name,"id":id,"bytes":bytes.len(),"cols":cols,"rows":rows}),
-    )
-    .await?;
-    output(out, &bytes).await?;
-    Ok(Viewer {
-        session,
-        name,
-        view,
-    })
-}
-
-async fn next_event(viewer: &mut Option<Viewer>) -> Option<Event> {
-    let Some(current) = viewer else {
+async fn read_output<'a>(viewer: Option<&Viewer>, buf: &'a mut [u8]) -> io::Result<&'a [u8]> {
+    let Some(viewer) = viewer else {
         return std::future::pending().await;
     };
-    current.view.next().await
+    match viewer
+        .master
+        .async_io(Interest::READABLE, |mut fd| fd.read(buf))
+        .await
+    {
+        // Linux signals the last PTY slave closing with EIO.
+        Err(err) if err.raw_os_error() == Some(libc::EIO) => Ok(&[]),
+        result => buf
+            .get(..result?)
+            .ok_or_else(|| io::ErrorKind::InvalidData.into()),
+    }
 }
 
 async fn change_session(
     tools: &Tools,
     directories: &crate::directories::DirectoryBrowser,
-    agents: &Agents,
     request: Request,
-) -> io::Result<Option<(String, Arc<Session>)>> {
-    let (name, mut cmd) = match request {
+) -> io::Result<Option<(String, Viewer)>> {
+    let (name, address) = match request {
         Request::Start { name, agent, cwd } => {
             let dir = directories
                 .resolve_path(&cwd)
+                .filter(|path| path.is_dir())
                 .ok_or(io::ErrorKind::InvalidInput)?;
-            let mut cmd = tools.command("start");
-            cmd.arg(agent.program())
-                .arg("--interactive")
-                .arg("--cwd")
-                .arg(dir)
-                .arg("--name");
-            (name, cmd)
+            let address = tools.launch(&name, Some((agent, dir))).await?;
+            (name, address)
         }
         Request::Resume { name } => {
-            let mut cmd = tools.command("resume");
-            cmd.args(["--interactive", "--"]);
-            (name, cmd)
+            let address = tools.launch(&name, None).await?;
+            (name, address)
         }
-        Request::Attach { name, instance_id } => {
-            let session = agents.attach(tools, &name, instance_id).await?;
-            return Ok(Some((name, session)));
+        Request::Attach { name } => {
+            let address = tools.target(&name).await?;
+            (name, address)
         }
         Request::Stop { name } => {
-            agents.stop(tools, &name).await?;
+            tools.stop(&name).await?;
             return Ok(None);
         }
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
-    cmd.arg(&name);
-    run(cmd).await?;
-    let session = agents.attach(tools, &name, None).await?;
-    Ok(Some((name, session)))
+    let viewer = tools.attach(address)?;
+    Ok(Some((name, viewer)))
 }
 
 pub(in crate::node) async fn serve(
@@ -657,24 +471,20 @@ pub(in crate::node) async fn serve(
         dir: agent_tools::tools().ok_or(io::ErrorKind::Unsupported)?,
         shell: ctx.shell_env().await,
     };
-    serve_tools(io, tools, &ctx.directories, &ctx.terminals.agents, client).await
+    serve_tools(io, &tools, &ctx.directories, &ctx.agent_events, client).await
 }
 
 async fn serve_tools(
     io: impl AsyncRead + AsyncWrite + Unpin,
-    tools: Tools,
+    tools: &Tools,
     directories: &crate::directories::DirectoryBrowser,
-    agents: &Agents,
+    events: &Events,
     client: Client,
 ) -> io::Result<()> {
     let (mut reader, mut out) = tokio::io::split(io);
     let mut viewer: Option<Viewer> = None;
-    let monitor = agents.subscribe(&tools)?;
-    let mut changes = monitor
-        .changes
-        .upgrade()
-        .ok_or(io::ErrorKind::BrokenPipe)?
-        .subscribe();
+    let mut changes = events.subscribe();
+    let mut buffer = [0u8; 8192];
     let mut catalog = Catalog {
         can_install: matches!(client, Client::Web),
         ..Catalog::default()
@@ -688,9 +498,20 @@ async fn serve_tools(
         tokio::pin!(request);
         let action = loop {
             tokio::select! {
-                request = &mut request => break request?,
+                request = &mut request => match request {
+                    Ok(action) => break action,
+                    Err(error) => {
+                        if error.kind() == io::ErrorKind::UnexpectedEof
+                            && let Some(current) = viewer.take()
+                            && current.drain_on_close
+                        {
+                            timeout(Duration::from_secs(5), current.detach(&mut buffer)).await??;
+                        }
+                        return Err(error);
+                    }
+                },
                 Some(result) = install.next() => {
-                    catalog.agents = tools.installed().await?;
+                    catalog.agents = tools.installed();
                     write_json(&mut out, &json!({
                         "type": "installResult", "success": matches!(result, Ok(true)),
                         "agents": catalog.agents,
@@ -698,48 +519,35 @@ async fn serve_tools(
                 }
                 changed = changes.recv(), if watching => {
                     match changed {
-                        Ok(change) => catalog.apply(&change, &tools, &mut out).await?,
+                        Ok(change) => catalog.apply(&change, &mut out).await?,
                         Err(broadcast::error::RecvError::Lagged(_)) => {
-                            changes = changes.resubscribe();
+                            changes = events.subscribe();
                             catalog.sessions = tools.sessions().await?;
                             catalog.send(&mut out).await?;
                         }
                         Err(broadcast::error::RecvError::Closed) => return Err(io::ErrorKind::BrokenPipe.into()),
                     }
                 }
-                event = next_event(&mut viewer) => match event {
-                    Some(Event::Output { bytes, alternate }) => {
-                        if !alternate && viewer.as_ref().is_some_and(|v| v.view.needs_primary)
-                            && let Some(v) = viewer.take() {
-                            viewer = Some(snapshot(&mut out, v.session, v.name).await?);
-                        } else {
-                            output(&mut out, &bytes).await?;
-                        }
-                    }
-                    Some(Event::Size(cols, rows)) => write_json(&mut out, &json!({"type":"size","cols":cols,"rows":rows})).await?,
-                    Some(Event::Control(_)) => {}
-                    None => {
+                read = read_output(viewer.as_ref(), &mut buffer) => match read? {
+                    [] => {
                         viewer = None;
                         write_json(&mut out, &json!({"type":"detached"})).await?;
                     }
+                    bytes => output(&mut out, bytes).await?,
                 }
             }
         };
         match action {
             Request::Input { id, data, ack } => {
-                if let Some(current) = &viewer
-                    && current.view.id == id
+                if let Some(current) = &mut viewer
+                    && current.id == id
                 {
-                    // All viewers feed the same FIFO, without a control handoff.
                     timeout(
                         Duration::from_secs(5),
-                        current
-                            .session
-                            .input
-                            .send((SHARED_WRITER, data.into_bytes())),
+                        current.write(data.as_bytes(), &mut buffer, &mut out),
                     )
-                    .await?
-                    .map_err(|_| io::ErrorKind::BrokenPipe)?;
+                    .await??;
+                    current.drain_on_close |= ack;
                     if ack {
                         write_json(&mut out, &json!({"type":"inputQueued","accepted":true}))
                             .await?;
@@ -748,33 +556,36 @@ async fn serve_tools(
             }
             Request::Resize { id, cols, rows } => {
                 if let Some(current) = &viewer
-                    && current.view.id == id
+                    && current.id == id
                 {
-                    current.session.resize(SHARED_WRITER, cols, rows);
+                    let (cols, rows) = resize_pty(&current.master, cols, rows)?;
+                    write_json(&mut out, &json!({"type":"size","cols":cols,"rows":rows})).await?;
                 }
             }
             Request::Install { agent } => {
                 if !catalog.can_install {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
+                // An installResult has no request id. Other streams run independently.
                 if !install.is_empty() {
                     return Err(io::ErrorKind::InvalidInput.into());
                 }
-                install.push(tools.install(agent, agents));
+                install.push(tools.install(agent));
             }
             Request::List => {
                 watching = true;
-                changes = changes.resubscribe();
-                catalog.agents = tools.installed().await?;
+                changes = events.subscribe();
+                catalog.agents = tools.installed();
                 catalog.sessions = tools.sessions().await?;
                 catalog.send(&mut out).await?;
             }
             other => {
                 let attach = matches!(other, Request::Attach { .. });
                 viewer = None;
-                match change_session(&tools, directories, agents, other).await {
-                    Ok(Some((name, session))) => {
-                        viewer = Some(snapshot(&mut out, session, name).await?);
+                match change_session(tools, directories, other).await {
+                    Ok(Some((name, next))) => {
+                        next.snapshot(tools, &client, &name, &mut out).await?;
+                        viewer = Some(next);
                     }
                     Ok(None) => write_json(&mut out, &json!({"type":"stopped"})).await?,
                     Err(err) => {
@@ -783,7 +594,7 @@ async fn serve_tools(
                     }
                 }
                 if !attach || viewer.is_none() {
-                    changes = changes.resubscribe();
+                    changes = events.subscribe();
                     catalog.sessions = tools.sessions().await?;
                     catalog.send(&mut out).await?;
                 }
@@ -796,8 +607,9 @@ async fn serve_tools(
 mod tests {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde_json::Value;
     use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::Path};
-    use tokio::io::{AsyncWriteExt, DuplexStream};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
     fn executable(path: &Path, script: &str) {
         fs::write(path, script).unwrap();
@@ -827,20 +639,39 @@ mod tests {
         }
     }
 
+    fn live(name: &str, address: &str, state: &str) -> Value {
+        json!({
+            "name": name, "address":address, "agent":"codex","cwd":"/project",
+            "state":"live","keep":false,"status":{"state":state},
+            "argv":["/bin/codex","--no-daemon"],"labels":{"okou":name,"agent":"codex"}
+        })
+    }
+
     fn install_tools(home: &Path) -> Tools {
+        nix::unistd::mkfifo(&home.join("events"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        fs::write(home.join("rows"), "[]").unwrap();
+        fs::write(home.join("history"), "{}").unwrap();
         executable(
             &home.join("herdr-core"),
-            "#!/bin/sh\nexec /bin/cat \"$HOME/events\"\n",
-        );
-        nix::unistd::mkfifo(&home.join("events"), nix::sys::stat::Mode::S_IRWXU).unwrap();
-        executable(
-            &home.join("kantutani"),
             r#"#!/bin/sh
-if [ "$1" = agents ] && command -v claude >/dev/null; then
-  echo '[{"agent":"claude","executable":"claude"}]'
-else
-  echo '[]'
-fi
+case "$1" in
+    events) exec /bin/cat "$HOME/events" ;;
+    attach) export PATH=/bin:/usr/bin; exec "$HOME/attach" "$2" ;;
+    connect) ;;
+    *) exit 1 ;;
+esac
+id=0
+while IFS= read -r request; do
+    id=$((id + 1))
+    printf '{"jsonrpc":"2.0","id":%s,"result":' "$id"
+    case "$request" in
+        *'"method":"doc.get"'*) printf '{"version":1,"value":%s}' "$(/bin/cat "$HOME/history")" ;;
+        *'"method":"terminal.list"'*) printf '{"terminals":%s}' "$(/bin/cat "$HOME/rows")" ;;
+        *'"method":"terminal.get"'*) /bin/cat "$HOME/get" ;;
+        *) exit 1 ;;
+    esac
+    echo '}'
+done
 "#,
         );
         // Isolate PATH so the fixture cannot download a real installer.
@@ -862,13 +693,8 @@ fi
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
         let tools = install_tools(dir);
-        executable(
-            &dir.join("kantutani"),
-            "#!/bin/sh\n/bin/cat \"$HOME/rows\"\n",
-        );
         let rows = dir.join("rows");
-        fs::write(&rows, r#"[{"state":"finished"}]"#).unwrap();
-        let agents = Agents::default();
+        let agents = Events::default();
         let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
         let observe = presence::observe_tools(&agents, &tools, |value| send.send(value).unwrap());
         let verify = async {
@@ -878,7 +704,7 @@ fi
                 .open(dir.join("events"))
                 .await
                 .unwrap();
-            fs::write(&rows, r#"[{"state":"live","status":{"state":"idle"}}]"#).unwrap();
+            fs::write(&rows, json!([live("one", "t1", "idle")]).to_string()).unwrap();
             events
                 .write_all(b"{\"params\":{\"type\":\"created\"}}\n")
                 .await
@@ -894,6 +720,51 @@ fi
         };
         tokio::select! {
             result = observe => panic!("monitor stopped: {result:?}"),
+            result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_subscribers_can_reconnect_after_core_exits() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let tools = install_tools(home);
+        fs::write(
+            home.join("rows"),
+            json!([live("one", "t1", "unknown")]).to_string(),
+        )
+        .unwrap();
+        let directories = crate::directories::DirectoryBrowser::new(home.to_owned());
+        let events = Events::default();
+        let verify = async {
+            for state in ["working", "idle"] {
+                let mut writer = fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(home.join("events"))
+                    .unwrap();
+                let (mut client, server) = tokio::io::duplex(65536);
+                let watch = async move {
+                    write_json(&mut client, &json!({"type":"list"}))
+                        .await
+                        .unwrap();
+                    receive(&mut client, "agents").await;
+                    let event = json!({"params":{"type":"status","terminal":"t1","data":{"status":{"state":state}}}});
+                    writeln!(writer, "{event}").unwrap();
+                    assert_eq!(receive(&mut client, "agentStatus").await["state"], state);
+                    // A Core restart closes the event pipe without a final event.
+                    drop(writer);
+                    assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
+                };
+                let (result, ()) = tokio::join!(
+                    serve_tools(server, &tools, &directories, &events, Client::Web),
+                    watch
+                );
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+            }
+        };
+        tokio::select! {
+            result = presence::observe_tools(&events, &tools, |_| {}) => panic!("monitor stopped: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
@@ -929,7 +800,7 @@ CLI
         )
         .unwrap();
         let directories = crate::directories::DirectoryBrowser::new(home.to_owned());
-        let agents = Agents::default();
+        let agents = Events::default();
         let (mut client, server) = tokio::io::duplex(65536);
         let verify = async {
             write_json(&mut client, &json!({"type":"list"}))
@@ -959,9 +830,49 @@ CLI
             }
         };
         tokio::select! {
-            result = serve_tools(server, tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
+            result = serve_tools(server, &tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
+    }
+
+    #[tokio::test]
+    async fn web_viewers_can_run_installers_concurrently() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let tools = install_tools(home);
+        // Neither installer can finish unless both run at the same time.
+        nix::unistd::mkfifo(&home.join("pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        executable(
+            &home.join("curl"),
+            r#"#!/bin/sh
+for url do :; done
+case "$url" in
+  https://claude.ai/install.sh) echo 'echo ready > "$HOME/pipe"' ;;
+  https://chatgpt.com/codex/install.sh) echo 'read -r msg < "$HOME/pipe" && test "$msg" = ready' ;;
+  *) exit 22 ;;
+esac
+"#,
+        );
+        let directories = crate::directories::DirectoryBrowser::new(home.to_owned());
+        let events = Events::default();
+        let install = async |agent: &str| {
+            let (mut client, server) = tokio::io::duplex(65536);
+            let verify = async {
+                write_json(&mut client, &json!({"type":"install","agent":agent}))
+                    .await
+                    .unwrap();
+                assert_eq!(receive(&mut client, "installResult").await["success"], true);
+            };
+            tokio::select! {
+                result = serve_tools(server, &tools, &directories, &events, Client::Web) => panic!("stream exited: {result:?}"),
+                () = verify => {}
+            }
+        };
+        timeout(Duration::from_secs(5), async {
+            tokio::join!(install("claude"), install("codex"));
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -969,103 +880,56 @@ CLI
         let temp = tempfile::tempdir().unwrap();
         let tools = install_tools(temp.path());
         let directories = crate::directories::DirectoryBrowser::new(temp.path().to_owned());
-        let agents = Agents::default();
+        let agents = Events::default();
         let (mut client, server) = tokio::io::duplex(65536);
         write_json(&mut client, &json!({"type":"install","agent":"codex"}))
             .await
             .unwrap();
-        let err = serve_tools(server, tools, &directories, &agents, Client::Cli)
+        let err = serve_tools(server, &tools, &directories, &agents, Client::Cli)
             .await
             .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
     }
 
     #[tokio::test]
-    async fn exact_attach_does_not_follow_a_reused_name() {
+    async fn resolve_live_names_to_local_core_addresses() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        let root = dir.join("sessions");
-        fs::create_dir_all(root.join("fix-login")).unwrap();
-        let tools = Tools {
-            dir: dir.to_owned(),
-            shell: Arc::new(ShellEnv {
-                program: "/bin/sh".into(),
-                vars: Some([("KANTUTANI_HOME".to_owned(), root.display().to_string())].into()),
-            }),
-        };
-        executable(
-            &dir.join("kantutani"),
-            r#"#!/bin/sh
-test "$1" = list || exit 1
-echo '[{"name":"fix-login","agent":"codex","cwd":"/code/site","state":"live","address":"t7"}]'
-"#,
-        );
-        let old = Uuid::new_v4();
-        let current = Uuid::new_v4();
-        let record = root.join("fix-login/session.json");
-        fs::write(
-            &record,
-            json!({"instance":current,"address":"t7"}).to_string(),
-        )
-        .unwrap();
-        let agents = Agents::default();
-        assert!(matches!(agents.attach(&tools,"fix-login",Some(old)).await,
-            Err(error) if error.kind()==io::ErrorKind::NotFound));
-        assert_eq!(
-            tools.target("fix-login").await.unwrap(),
-            (current, "t7".to_string())
-        );
-        // A replacement between the list and the record read must fail closed.
-        fs::write(
-            &record,
-            json!({"instance":current,"address":"t8"}).to_string(),
-        )
-        .unwrap();
-        assert!(tools.target("fix-login").await.is_err());
+        let tools = install_tools(dir);
+        let mut row = live("fix-login", "t1b", "idle");
+        row["labels"] = json!({"agent":"codex","kantutani":Uuid::new_v4()});
+        fs::write(dir.join("get"), row.to_string()).unwrap();
+        assert_eq!(tools.target("fix-login").await.unwrap(), "t1b");
+        assert!(tools.target("absent").await.is_err());
+        for invalid in ["t", "t0", "t1a", "t1l", "box/t7", "--help", "name"] {
+            assert!(!local_address(invalid));
+        }
     }
 
     #[tokio::test]
     async fn large_catalog_keeps_history_and_the_live_session_in_order() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
+        let tools = install_tools(dir);
+        executable(&dir.join("codex"), "#!/bin/sh\nexit 0\n");
         let history = (0..500).map(|i| {
             json!({
-                "name":format!("build-{i}"), "state":"finished", "agent":"claude",
-                "cwd":"/Users/dev/项目/一个很长的工作目录/remote-agent", "native_id": "saved"
+                "name":format!("build-{i:03}"), "agent":"claude",
+                "cwd":"/Users/dev/项目/一个很长的工作目录/remote-agent", "native_id": Uuid::new_v4()
             })
         });
-        let live = json!({"name":"live", "agent":"codex", "cwd":"/project", "state":"live", "status":{"state":"idle"}});
-        let picker = json!({"name":"pick", "agent":"codex", "cwd":"/project", "state":"finished"});
-        let agy =
-            json!({"name":"agy", "agent":"antigravity", "cwd":"/project", "state":"finished"});
-        let rows: Vec<_> = history.chain([picker, agy, live]).collect();
-        fs::write(dir.join("sessions"), serde_json::to_vec(&rows).unwrap()).unwrap();
-        executable(
-            &dir.join("kantutani"),
-            r#"#!/bin/sh
-case "$1" in
-    agents) echo '[{"agent":"codex","executable":"/bin/codex"}]' ;;
-    list) cat "$(dirname "$0")/sessions" ;;
-    *) exit 1 ;;
-esac"#,
-        );
-        executable(
-            &dir.join("herdr-core"),
-            "#!/bin/sh\nexec cat \"$KANTUTANI_HC.events\"\n",
-        );
-        nix::unistd::mkfifo(
-            &dir.join("herdr-core.events"),
-            nix::sys::stat::Mode::S_IRWXU,
-        )
-        .unwrap();
-        let agents = Agents::default();
-        let tools = Tools {
-            dir: dir.to_owned(),
-            shell: Arc::new(ShellEnv {
-                program: "/bin/sh".into(),
-                vars: None,
-            }),
-        };
+        let picker = json!({"name":"pick", "agent":"codex", "cwd":"/project"});
+        let agy = json!({"name":"select", "agent":"antigravity", "cwd":"/project"});
+        let rows: Vec<_> = history
+            .chain([picker, agy, live("work", "t3", "idle")])
+            .collect();
+        let mut records = json!({});
+        for item in &rows {
+            records[item["name"].as_str().unwrap()] = item.clone();
+        }
+        fs::write(dir.join("history"), records.to_string()).unwrap();
+        fs::write(dir.join("rows"), json!([rows.last().unwrap()]).to_string()).unwrap();
+        let agents = Events::default();
         let directories = crate::directories::DirectoryBrowser::new(dir.to_owned());
         let (mut client, server) = tokio::io::duplex(65536);
         let verify = async {
@@ -1093,7 +957,7 @@ esac"#,
             assert_eq!(sessions[502]["state"], "idle");
         };
         tokio::select! {
-            result = serve_tools(server, tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
+            result = serve_tools(server, &tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
@@ -1102,46 +966,28 @@ esac"#,
     async fn switching_viewers_rejects_stale_keyboard_input() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        executable(
-            &dir.join("kantutani"),
-            r#"#!/bin/sh
-case "$1" in
-    agents) echo '[{"agent":"claude","executable":"/bin/claude"}]' ;;
-    list) echo '[{"address":"t1","name":"one","agent":"claude","cwd":"/","state":"live","status":{"state":"blocked"}}]' ;;
-    *) exit 1 ;;
-esac"#,
-        );
-        fs::create_dir(dir.join("one")).unwrap();
-        fs::write(
-            dir.join("one/session.json"),
-            json!({"instance":Uuid::new_v4(),"address":"t1"}).to_string(),
-        )
-        .unwrap();
-        let fifo = dir.join("herdr-core.events");
-        nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let tools = install_tools(dir);
+        let session = live("one", "t1", "blocked");
+        fs::write(dir.join("rows"), json!([session]).to_string()).unwrap();
+        fs::write(dir.join("get"), session.to_string()).unwrap();
         let mut events = fs::OpenOptions::new()
             .read(true)
             .write(true)
-            .open(fifo)
+            .open(dir.join("events"))
             .unwrap();
         executable(
-            &dir.join("herdr-core"),
+            &dir.join("attach"),
             r#"#!/bin/sh
-if [ "$1" = attach ]; then
-    stty -echo; echo "attached $2"; read -r line; echo "received $line"; read -r more
-    exit
-fi
-exec cat "$KANTUTANI_HC.events"
+stty -echo; echo "attached $1"; read -r line
+stty raw -echo; echo "received $line"
+dd bs=1 count=1 of=/dev/null 2>/dev/null
+dd if=/dev/zero bs=4096 count=16 2>/dev/null
+head -c 49151 >/dev/null
+echo paste-done
+read -r more
 "#,
         );
-        let agents = Agents::default();
-        let tools = Tools {
-            dir: dir.to_owned(),
-            shell: Arc::new(ShellEnv {
-                program: "/bin/sh".into(),
-                vars: Some([("KANTUTANI_HOME".to_owned(), dir.display().to_string())].into()),
-            }),
-        };
+        let agents = Events::default();
         let directories = crate::directories::DirectoryBrowser::new(dir.to_owned());
         let (mut client, server) = tokio::io::duplex(65536);
         let verify = async {
@@ -1151,15 +997,14 @@ exec cat "$KANTUTANI_HC.events"
             let list = receive(&mut client, "agents").await;
             assert_eq!(list["sessions"][0]["state"], "blocked");
             assert!(list["sessions"][0].get("address").is_none());
-            let instance = list["sessions"][0]["instanceId"].as_str().unwrap();
-            let attach = json!({"type":"attach","name":"one","instanceId":instance});
+            let attach = json!({"type":"attach","name":"one"});
             write_json(&mut client, &attach).await.unwrap();
             let first = receive(&mut client, "snapshot").await;
             displayed(&mut client, "attached t1").await;
             write_json(&mut client, &attach).await.unwrap();
             let next = receive(&mut client, "snapshot").await;
             displayed(&mut client, "attached t1").await;
-            for (view, data) in [(first, "stale\n"), (next, "fresh\n")] {
+            for (view, data) in [(&first, "stale\n"), (&next, "fresh\n")] {
                 write_json(
                     &mut client,
                     &json!({"type":"input","id":view["id"],"data":data}),
@@ -1169,6 +1014,15 @@ exec cat "$KANTUTANI_HC.events"
             }
             let screen = displayed(&mut client, "received fresh").await;
             assert!(screen.contains("received fresh"), "{screen}");
+
+            // The helper fills its output before reading the rest of the paste.
+            write_json(
+                &mut client,
+                &json!({"type":"input","id":next["id"],"data":"x".repeat(49152)}),
+            )
+            .await
+            .unwrap();
+            displayed(&mut client, "paste-done").await;
 
             // A redundant list on attach or status would return the old blocked state.
             for (terminal, state) in [("other", "done"), ("t1", "blocked"), ("t1", "done")] {
@@ -1185,7 +1039,8 @@ exec cat "$KANTUTANI_HC.events"
             );
         };
         tokio::select! {
-            result = serve_tools(server, tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
+            result = presence::observe_tools(&agents, &tools, |_| {}) => panic!("monitor exited: {result:?}"),
+            result = serve_tools(server, &tools, &directories, &agents, Client::Web) => panic!("stream exited: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
@@ -1209,7 +1064,7 @@ exec cat "$KANTUTANI_HC.events"
 
     #[cfg(bundled_agent_tools)]
     #[tokio::test]
-    async fn two_viewers_share_output_input_and_status_without_requesting_refresh() {
+    async fn web_and_cli_viewers_share_input_output_and_status_across_independent_hosts() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
         let dir = PathBuf::from(env!("OKOU_AGENT_TOOLS"));
@@ -1232,7 +1087,7 @@ done
             ("PATH".into(), format!("{}:/usr/bin:/bin", home.display())),
             ("HC_SESSION".into(), "two-viewers".into()),
             (
-                "KANTUTANI_HOME".into(),
+                "XDG_STATE_HOME".into(),
                 home.join("data").to_string_lossy().into_owned(),
             ),
         ]);
@@ -1241,21 +1096,16 @@ done
             vars: Some(vars.clone()),
         });
         let directories = crate::directories::DirectoryBrowser::new(home.to_owned());
-        let agents = Agents::default();
-        let serve_client = |stream| {
-            serve_tools(
-                stream,
-                Tools {
-                    dir: dir.clone(),
-                    shell: shell.clone(),
-                },
-                &directories,
-                &agents,
-                Client::Web,
-            )
+        let agents = Events::default();
+        let tools = Tools {
+            dir: dir.clone(),
+            shell: shell.clone(),
         };
+        let serve_client = |stream| serve_tools(stream, &tools, &directories, &agents, Client::Web);
         let (mut a, server_a) = tokio::io::duplex(65536);
         let (mut b, server_b) = tokio::io::duplex(65536);
+        let (mut peer, peer_stream) = tokio::io::duplex(65536);
+        let peer_host = Events::default();
         let (left, detached) = tokio::sync::oneshot::channel();
         let verify = async {
             write_json(&mut a, &json!({"type":"list"})).await.unwrap();
@@ -1268,20 +1118,18 @@ done
             .unwrap();
             let first = receive(&mut a, "snapshot").await;
             displayed(&mut a, "shared-ready").await;
-            // Devices opened by name. Home must join this same live instance.
-            let tools = Tools {
-                dir: dir.clone(),
-                shell: shell.clone(),
-            };
-            let (instance, _) = tools.target("pair").await.unwrap();
-            let exact = agents.attach(&tools, "pair", Some(instance)).await.unwrap();
-            assert!(
-                matches!(agents.attach(&tools,"pair",Some(Uuid::new_v4())).await,
-                Err(error) if error.kind()==io::ErrorKind::NotFound)
-            );
-            drop(exact);
+            // A separate Node can attach to the same Core terminal by name.
+            write_json(&mut peer, &json!({"type":"attach","name":"pair"}))
+                .await
+                .unwrap();
+            let external = receive(&mut peer, "snapshot").await;
+            let initial = displayed(&mut peer, "shared-ready").await;
+            assert_eq!(external["bytes"], initial.len());
+            send(&mut peer, &external, "peer\r").await;
+            displayed(&mut a, "seen-peer").await;
             send(&mut a, &first, "early\r").await;
             displayed(&mut a, "seen-early").await;
+            displayed(&mut peer, "seen-early").await;
             write_json(&mut b, &json!({"type":"list"})).await.unwrap();
             receive(&mut b, "agents").await;
             write_json(&mut b, &json!({"type":"attach","name":"pair"}))
@@ -1298,22 +1146,64 @@ done
             wait_state(&mut b, "blocked").await;
             send(&mut b, &second, "allow\r").await;
             wait_state(&mut a, "done").await;
+            // Core's detach shortcut ends only this viewer's attachment.
+            send(&mut a, &first, "\x1c").await;
+            receive(&mut a, "detached").await;
             drop(a);
             detached.await.unwrap();
+            write_json(
+                &mut b,
+                &json!({"type":"resize","id":second["id"],"cols":112,"rows":30}),
+            )
+            .await
+            .unwrap();
+            let size = receive(&mut b, "size").await;
+            assert_eq!(
+                (size["cols"].as_u64(), size["rows"].as_u64()),
+                (Some(112), Some(30))
+            );
             send(&mut b, &second, "alone\r").await;
             displayed(&mut b, "seen-alone").await;
+            // The one-shot CLI exits as soon as the host acknowledges input.
+            let (mut once, stream) = tokio::io::duplex(65536);
+            let send_once = async {
+                write_json(&mut once, &json!({"type":"attach","name":"pair"}))
+                    .await
+                    .unwrap();
+                let view = receive(&mut once, "snapshot").await;
+                displayed(&mut once, "seen-alone").await;
+                write_json(
+                    &mut once,
+                    &json!({"type":"input","id":view["id"],"data":"quick\r","ack":true}),
+                )
+                .await
+                .unwrap();
+                assert_eq!(receive(&mut once, "inputQueued").await["accepted"], true);
+                drop(once);
+            };
+            let (result, ()) = tokio::join!(
+                serve_tools(stream, &tools, &directories, &agents, Client::Cli),
+                send_once
+            );
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+            displayed(&mut b, "seen-quick").await;
             write_json(&mut b, &json!({"type":"stop","name":"pair"}))
                 .await
                 .unwrap();
             receive(&mut b, "stopped").await;
+            receive(&mut peer, "detached").await;
         };
         let exercise = async {
             tokio::select! {
+                result = presence::observe_tools(&agents, &tools, |_| {}) => panic!("monitor exited: {result:?}"),
+                result = serve_tools(peer_stream, &tools, &directories, &peer_host, Client::Cli) =>
+                    panic!("independent stream exited: {result:?}"),
                 result = serve_client(server_b) => panic!("second stream exited: {result:?}"),
                 _ = async {
                     tokio::join!(async {
                         let result = serve_client(server_a).await;
-                        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+                        // Dropping the viewer can interrupt either a status write or the input read.
+                        assert!(matches!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe));
                         left.send(()).unwrap();
                     }, verify);
                 } => {}
@@ -1329,6 +1219,99 @@ done
     }
 
     // Exercise both release binaries without a vendor login or a user's Core.
+    #[cfg(bundled_agent_tools)]
+    #[tokio::test]
+    async fn previous_interactive_history_survives_upgrade_and_core_restart() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let tools = Tools {
+            dir: PathBuf::from(env!("OKOU_AGENT_TOOLS")),
+            shell: Arc::new(ShellEnv {
+                program: "/bin/sh".into(),
+                vars: Some(std::collections::HashMap::from([
+                    ("HOME".into(), home.display().to_string()),
+                    ("PATH".into(), format!("{}:/bin:/usr/bin", home.display())),
+                    ("HC_SESSION".into(), "upgrade".into()),
+                    (
+                        "KANTUTANI_HOME".into(),
+                        home.join("old").display().to_string(),
+                    ),
+                ])),
+            }),
+        };
+        executable(
+            &home.join("claude"),
+            r#"#!/bin/sh
+echo "resumed $*"
+exec cat
+"#,
+        );
+        let directories = crate::directories::DirectoryBrowser::new(home.to_owned());
+        let events = Events::default();
+        let id = Uuid::new_v4();
+        let exercise = async {
+            let (mut client, server) = tokio::io::duplex(65536);
+            let verify = async {
+                let list = json!({"type":"list"});
+                write_json(&mut client, &list).await.unwrap();
+                receive(&mut client, "agents").await;
+                let status = tools
+                    .core()
+                    .args(["server", "status", "--json"])
+                    .output()
+                    .unwrap();
+                let info: Value = serde_json::from_slice(&status.stdout).unwrap();
+                for (name, core) in [
+                    ("saved", info["core"]["id"].as_str().unwrap()),
+                    ("foreign", "other-core"),
+                ] {
+                    let path = home.join("old").join(name);
+                    fs::create_dir_all(&path).unwrap();
+                    let record = json!({"name":name,"core_id":core,"native_id":id,
+                        "launch":{"interactive":true,"cwd":home,"agent":"claude","binary":"/previous/path/claude"}});
+                    fs::write(path.join("session.json"), record.to_string()).unwrap();
+                }
+                for first in [true, false] {
+                    write_json(&mut client, &list).await.unwrap();
+                    let catalog = receive(&mut client, "agents").await;
+                    assert_eq!(
+                        catalog["sessions"],
+                        json!([{"name":"saved","agent":"claude","cwd":home,"resumable":true,"state":"ended"}])
+                    );
+                    write_json(&mut client, &json!({"type":"resume","name":"saved"}))
+                        .await
+                        .unwrap();
+                    receive(&mut client, "snapshot").await;
+                    displayed(&mut client, &format!("resumed --resume {id}")).await;
+                    write_json(&mut client, &json!({"type":"stop","name":"saved"}))
+                        .await
+                        .unwrap();
+                    receive(&mut client, "stopped").await;
+                    receive(&mut client, "agents").await;
+                    if first {
+                        fs::rename(home.join("old"), home.join("archived")).unwrap();
+                        assert!(
+                            tools
+                                .core()
+                                .args(["server", "stop"])
+                                .output()
+                                .unwrap()
+                                .status
+                                .success()
+                        );
+                    }
+                }
+            };
+            tokio::select! {
+                result = serve_tools(server, &tools, &directories, &events, Client::Web) => panic!("stream exited: {result:?}"),
+                () = verify => {}
+            }
+        };
+        let result = timeout(Duration::from_secs(15), exercise).await;
+        tools.core().args(["server", "stop"]).output().unwrap();
+        result.unwrap();
+    }
+
     #[cfg(bundled_agent_tools)]
     #[tokio::test]
     async fn packaged_agents_survive_a_stream_disconnect() {
@@ -1360,7 +1343,7 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
             ("PATH".into(), format!("{}:/usr/bin:/bin", home.display())),
             ("HC_SESSION".into(), "test".into()),
             (
-                "KANTUTANI_HOME".into(),
+                "XDG_STATE_HOME".into(),
                 home.join("data").to_string_lossy().into_owned(),
             ),
         ]);
@@ -1369,7 +1352,7 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
             vars: Some(vars.clone()),
         });
         let directories = crate::directories::DirectoryBrowser::new(home.to_owned());
-        let agents = Agents::default();
+        let agents = Events::default();
         let exercise = async {
             for first in [true, false] {
                 let (mut client, server) = tokio::io::duplex(65536);
@@ -1387,8 +1370,7 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
                         json!({"type":"start","agent":agent,"name":"demo","cwd":"~"})
                     } else {
                         assert_eq!(list["sessions"][0]["name"], "demo");
-                        let instance = list["sessions"][0]["instanceId"].as_str().unwrap();
-                        json!({"type":"attach","name":"demo","instanceId":instance})
+                        json!({"type":"attach","name":"demo"})
                     };
                     write_json(&mut client, &request).await.unwrap();
                     let view = receive(&mut client, "snapshot").await;
@@ -1430,7 +1412,7 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
                     }
                 };
                 tokio::select! {
-                    result = serve_tools(server, tools, &directories, &agents, Client::Web)=>panic!("stream exited: {result:?}"),
+                    result = serve_tools(server, &tools, &directories, &agents, Client::Web)=>panic!("stream exited: {result:?}"),
                     ()=verify=>{},
                 }
             }

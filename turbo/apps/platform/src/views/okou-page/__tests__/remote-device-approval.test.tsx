@@ -34,7 +34,6 @@ const context = testContext();
 const { installMessageExperienceChat } =
   createMessageExperienceHelpers(context);
 test("opening an approved computer in Chat handles a lost grant and reconnects only on request", async () => {
-  const connectionId = "d0000000-0000-4000-8000-000000000001";
   mockDeviceDirectory(context, () => {
     return {
       devices: [
@@ -45,7 +44,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
           accessExpiresAt: null,
           connections: [
             {
-              id: connectionId,
+              id: deviceId,
               kind: "desktop",
               supportsRemoteDesktop: true,
               displayName: "Desktop",
@@ -58,7 +57,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   });
   const attempts: string[] = [];
   context.mocks.api(nodeTunnelContract.connectV3, ({ respond, body }) => {
-    attempts.push(body.connectionId);
+    attempts.push(body.deviceId);
     if (attempts.length === 3) {
       return respond(503, {
         error: { code: "IROH_RELAY_UNAVAILABLE", message: "Relay unavailable" },
@@ -87,7 +86,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   const popout = await findFastControl("link", "Open in a new window", panel);
   expect(popout).toHaveAttribute(
     "href",
-    `/connectors?scope=remote-control&desktop=${connectionId}`,
+    `/connectors?scope=remote-control&desktop=${deviceId}`,
   );
   click(await findFastControl("button", "Reconnect", panel));
   await expect(
@@ -101,42 +100,63 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });
-  expect(attempts).toStrictEqual([connectionId, connectionId, connectionId]);
+  expect(attempts).toStrictEqual([deviceId, deviceId, deviceId]);
 });
 
-test("reopening the chat device panel checks a temporary grant against the current time", async () => {
-  const start = Date.parse("2026-11-27T02:00:00Z");
-  const expiresAt = start + 100;
-  mockNow(start, context.signal);
-  mockDeviceDirectory(context, () => {
-    return {
-      devices: [
-        {
-          id: deviceId,
-          displayName: "Build Mac",
-          accessAllowed: true,
-          accessExpiresAt: new Date(expiresAt).toISOString(),
-          connections: [],
-        },
-      ],
-    };
-  });
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [],
-  });
-  await setupPage({ context, path: `/chats/${context.resourceId}` });
-  click(await findFastControl("button", "Remote devices"));
-  click(await findFastControl("button", "Build Mac"));
-  await screen.findByRole("combobox", { name: /Build Mac access, Allow/ });
-
-  click(await findFastControl("button", "Build Mac"));
-  mockNow(expiresAt, context.signal);
-  click(await findFastControl("button", "Build Mac"));
-  await expect(
-    screen.findByRole("combobox", { name: /Build Mac access, Deny/ }),
-  ).resolves.toBeVisible();
-});
+test.each([
+  { reopen: false, view: "open" },
+  { reopen: true, view: "reopened" },
+])(
+  "the $view chat device permissions menu reflects a temporary grant expiring",
+  async ({ reopen }) => {
+    const start = Date.parse("2026-11-27T02:00:00Z");
+    const expiresAt = start + 100;
+    mockNow(start, context.signal);
+    mockDeviceDirectory(context, () => {
+      return {
+        devices: [
+          {
+            id: deviceId,
+            displayName: "Build Mac",
+            accessAllowed: true,
+            accessExpiresAt: new Date(expiresAt).toISOString(),
+            services: [
+              {
+                service: "exec",
+                action: "allow",
+                expiresAt: new Date(expiresAt).toISOString(),
+              },
+            ],
+            connections: [],
+          },
+        ],
+      };
+    });
+    installMessageExperienceChat({
+      threadId: context.resourceId,
+      chatEvents: [],
+    });
+    await setupPage({ context, path: `/chats/${context.resourceId}` });
+    click(await findFastControl("button", "Remote devices"));
+    const user = userEvent.setup({ delay: null });
+    const permissions = await findFastControl(
+      "button",
+      "Build Mac permissions",
+    );
+    await user.click(permissions);
+    await findFastControl("menuitem", "Stop and ask next time");
+    if (reopen) {
+      await user.keyboard("{Escape}");
+    }
+    mockNow(expiresAt, context.signal);
+    if (reopen) {
+      await user.click(permissions);
+    }
+    await expect(
+      findFastControl("menuitem", "Ask every time"),
+    ).resolves.toBeInTheDocument();
+  },
+);
 
 type Items = Extract<
   ChatAction,
@@ -238,7 +258,7 @@ test.each([
     ]);
   },
 );
-test("grouped approvals preview names, keep permissions visible and approve from the card", async () => {
+test("grouped approvals preview names, require review before choosing a duration", async () => {
   const user = userEvent.setup();
   const view = remote([control(), network()]);
   view.dialog = {
@@ -266,7 +286,7 @@ test("grouped approvals preview names, keep permissions visible and approve from
   const { writes } = installApproval(context, view);
   await chatWithActions(context, actionLink);
   const card = await approvalCard(view.dialog.title);
-  await user.click(card.getByText("Details"));
+  await user.click(card.getByText("Review"));
   const panel = await screen.findByRole("dialog");
   const dialog = within(panel);
   expect(dialog.getByText("Build Mac")).toBeInTheDocument();
@@ -280,12 +300,14 @@ test("grouped approvals preview names, keep permissions visible and approve from
   expect(dialog.getByText("Workstation")).toBeInTheDocument();
   await user.keyboard("{Escape}");
   await waitFor(() => {
-    expect(card.getByText("Details")).toHaveFocus();
+    expect(card.getByText("Review")).toHaveFocus();
   });
-  await user.click(card.getByLabelText(/more/i));
+  await user.click(card.getByText("Review"));
+  const reopened = within(await screen.findByRole("dialog"));
+  await user.click(reopened.getByLabelText(/more/i));
   await user.click(await screen.findByText(/24 hours/i));
   expect(writes).toStrictEqual([]);
-  await user.click(card.getByText(/24 hours/i));
+  await user.click(reopened.getByText(/24 hours/i));
   await card.findByText("Approved · Task queued");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(writes).toStrictEqual([

@@ -1,4 +1,4 @@
-import { object, string, uuid, enum as zEnum, type infer as zInfer } from "zod";
+import { object, uuid, enum as zEnum, type infer as zInfer } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -41,13 +41,6 @@ export const personalModelProvidersMainContract = c.router({
     method: "GET",
     path: "/api/me/model-providers",
     headers: authHeadersSchema,
-    query: object({
-      refresh: string()
-        .describe(
-          "Deprecated. Ignored for compatibility. Usage comes from the latest Run observation.",
-        )
-        .optional(),
-    }),
     responses: {
       200: modelProviderListResponseSchema,
       401: apiErrorSchema,
@@ -76,9 +69,6 @@ export const personalModelProvidersMainContract = c.router({
       "Create or update a personal model provider for the requesting user",
   },
 });
-
-export type PersonalModelProvidersMainContract =
-  typeof personalModelProvidersMainContract;
 
 /**
  * Personal model providers by type contract for /api/me/model-providers/:type
@@ -121,9 +111,6 @@ export const personalModelProvidersByTypeContract = c.router({
     summary: "Reset a personal model provider subscription usage window",
   },
 });
-
-export type PersonalModelProvidersByTypeContract =
-  typeof personalModelProvidersByTypeContract;
 
 /** Read one owned subscription and its last observed usage. */
 export const personalSubscriptionsContract = c.router({
@@ -192,6 +179,3 @@ export const personalModelProviderAccountsByIdContract = c.router({
     summary: "Reset one personal subscription account usage window",
   },
 });
-
-export type PersonalModelProviderAccountsByIdContract =
-  typeof personalModelProviderAccountsByIdContract;

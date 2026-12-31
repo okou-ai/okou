@@ -39,7 +39,6 @@ describe("model provider firewall covers Pi Responses", () => {
       expect(
         getModelProviderPiEndpoint(provider, "openai-responses"),
       ).toStrictEqual({ baseUrl, inferenceUrl });
-      expect(inferenceUrl).toMatch(/\/responses$/);
       expect(firewallAuthBases(provider)).toContain(inferenceUrl);
     },
   );

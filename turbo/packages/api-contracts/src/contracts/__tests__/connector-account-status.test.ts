@@ -4,7 +4,6 @@ import {
   connectorAccountsContract,
   type ConnectorAccountTarget,
 } from "../connector-accounts";
-import { chatThreadConnectorSelectionContract } from "../chat-threads";
 import { mcpConnectorsContract } from "../mcp-connectors";
 
 const connectionId = "11111111-1111-4111-8111-111111111111";
@@ -89,15 +88,6 @@ describe.each(targets)("$kind account status", (target) => {
       connections: [account],
       nextCursor: null,
       defaultConnection: account,
-    });
-    expect(
-      chatThreadConnectorSelectionContract.get.responses[200].parse({
-        selections: [{ connectionId, target }],
-        selectedConnections: [account],
-      }),
-    ).toStrictEqual({
-      selections: [{ connectionId, target }],
-      selectedConnections: [account],
     });
     expect(
       connectorAccountsContract.inspect.responses[200].parse({

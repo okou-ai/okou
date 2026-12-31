@@ -2,13 +2,8 @@ import { installWorkflowVolumeS3Fixture } from "./workflow-volume-s3";
 import { createHash } from "node:crypto";
 
 import type { input as zInput } from "zod";
-import { emailUnsubscribeContract } from "@okouai/api-contracts/contracts/email-unsubscribe";
-import { pushSubscriptionsContract } from "@okouai/api-contracts/contracts/push-subscriptions";
-import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
-import type { UpsertModelProviderRequest } from "@okouai/api-contracts/contracts/model-providers";
 import {
   workflowsCollectionContract,
-  workflowsDetailContract,
   type WorkflowFileEntry,
 } from "@okouai/api-contracts/contracts/workflows";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
@@ -16,7 +11,6 @@ import {
   personalModelProvidersByTypeContract,
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
-import { orgLogoContract } from "@okouai/api-contracts/contracts/org-logo";
 import {
   userPreferencesContract,
   updateUserPreferencesRequestSchema,
@@ -26,15 +20,11 @@ import { setupApp } from "../../../../__tests__/test-helpers";
 import type { ApiTestUser } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 
-import { emailUnsubscribeRoutes } from "../../email-unsubscribe";
-import { userExportRoutes } from "../../user-export";
 import { meModelProvidersDeleteRoutes } from "../../me-model-providers-delete";
 import { meModelProvidersListRoutes } from "../../me-model-providers-list";
 import { meModelProvidersResetSubscriptionRoutes } from "../../me-model-providers-reset-subscription";
 import { meModelProvidersUpsertRoutes } from "../../me-model-providers-upsert";
 import { runModelsRoutes } from "../../run-models";
-import { orgLogoRoutes } from "../../org-logo";
-import { pushSubscriptionsRoutes } from "../../push-subscriptions";
 import { userPreferencesRoutes } from "../../user-preferences";
 import { workflowsRoutes } from "../../workflows";
 
@@ -55,11 +45,6 @@ interface AuthHeaders {
 type UpdateUserPreferencesInput = zInput<
   typeof updateUserPreferencesRequestSchema
 >;
-
-interface ClerkOrg {
-  readonly imageUrl: string | null;
-  readonly hasImage: boolean;
-}
 
 function authHeaders(actor: ApiTestUser | null): AuthHeaders {
   return actor ? { authorization: "Bearer clerk-session" } : {};
@@ -82,10 +67,6 @@ function authenticate(
     actor.orgRole,
   );
   return authHeaders(actor);
-}
-
-function workflowFiles(content: string): WorkflowFileEntry[] {
-  return [{ path: "SKILL.md", content }];
 }
 
 function commandInput(command: unknown): Record<string, unknown> {
@@ -198,50 +179,6 @@ export function createMiscRoutesApi(context: TestContext) {
   });
 
   return {
-    putS3Object(key: string, body: Buffer | string | Uint8Array): void {
-      s3Objects.set(key, bodyBuffer(body));
-    },
-
-    setOrgLogoRead(org: ClerkOrg): void {
-      context.mocks.clerk.organizations.getOrganization.mockResolvedValue(org);
-    },
-
-    setOrgLogoUpload(org: ClerkOrg): void {
-      context.mocks.clerk.organizations.updateOrganizationLogo.mockResolvedValue(
-        org,
-      );
-    },
-
-    async requestOrgLogo(
-      actor: ApiTestUser | null,
-      statuses: readonly (200 | 401 | 403 | 404)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: orgLogoRoutes })(orgLogoContract).get({
-          headers: authenticate(context, actor),
-        }),
-        statuses,
-      );
-    },
-
-    async uploadOrgLogo(
-      actor: ApiTestUser,
-      file: File | null,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 500)[],
-    ) {
-      const body = new FormData();
-      if (file) {
-        body.append("file", file);
-      }
-      return await accept(
-        setupApp({ context, routes: orgLogoRoutes })(orgLogoContract).post({
-          headers: authenticate(context, actor),
-          body,
-        }),
-        statuses,
-      );
-    },
-
     async readPreferences(actor: ApiTestUser) {
       return await accept(
         setupApp({ context, routes: userPreferencesRoutes })(
@@ -280,91 +217,6 @@ export function createMiscRoutesApi(context: TestContext) {
       );
     },
 
-    async registerPush(
-      actor: ApiTestUser | null,
-      statuses: readonly (201 | 400 | 401 | 403)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: pushSubscriptionsRoutes })(
-          pushSubscriptionsContract,
-        ).register({
-          headers: authenticate(context, actor),
-          body: {
-            endpoint: `https://push.example.test/${actor?.userId ?? "anon"}`,
-            keys: { p256dh: "bdd-p256dh", auth: "bdd-auth" },
-          },
-        }),
-        statuses,
-      );
-    },
-
-    async readUserExport(
-      actor: ApiTestUser | null,
-      statuses: readonly (200 | 401 | 403 | 500)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: userExportRoutes })(userExportContract).get(
-          {
-            headers: authenticate(context, actor),
-          },
-        ),
-        statuses,
-      );
-    },
-
-    async startUserExport(
-      actor: ApiTestUser | null,
-      statuses: readonly (202 | 401 | 403 | 429 | 500)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: userExportRoutes })(
-          userExportContract,
-        ).post({
-          headers: authenticate(context, actor),
-        }),
-        statuses,
-      );
-    },
-
-    async requestEmailUnsubscribePage(
-      token: string | undefined,
-      statuses: readonly (302 | 400)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: emailUnsubscribeRoutes })(
-          emailUnsubscribeContract,
-        ).get({
-          query: { token },
-        }),
-        statuses,
-      );
-    },
-
-    async requestEmailUnsubscribe(
-      token: string | undefined,
-      statuses: readonly (200 | 400)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: emailUnsubscribeRoutes })(
-          emailUnsubscribeContract,
-        ).unsubscribe({
-          query: { token },
-        }),
-        statuses,
-      );
-    },
-
-    async listWorkflows(actor: ApiTestUser) {
-      return await accept(
-        setupApp({ context, routes: workflowsRoutes })(
-          workflowsCollectionContract,
-        ).list({
-          headers: authenticate(context, actor),
-        }),
-        [200],
-      );
-    },
-
     async createWorkflow(
       actor: ApiTestUser,
       name: string,
@@ -395,76 +247,6 @@ export function createMiscRoutesApi(context: TestContext) {
       );
     },
 
-    async requestCreateInvalidWorkflow(
-      actor: ApiTestUser,
-      statuses: readonly (400 | 401 | 403 | 409)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: workflowsRoutes })(
-          workflowsCollectionContract,
-        ).create({
-          headers: authenticate(context, actor),
-          body: {
-            name: "bdd-invalid-workflow",
-            // SKILL.md is reserved and synthesized server-side; supplying it as
-            // a supplementary file is rejected with 400.
-            files: workflowFiles("reserved skill file"),
-          },
-        }),
-        statuses,
-      );
-    },
-
-    async readWorkflow(
-      actor: ApiTestUser,
-      workflowId: string,
-      statuses: readonly (200 | 401 | 403 | 404)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: workflowsRoutes })(
-          workflowsDetailContract,
-        ).get({
-          headers: authenticate(context, actor),
-          params: { workflowId },
-        }),
-        statuses,
-      );
-    },
-
-    async updateWorkflow(
-      actor: ApiTestUser,
-      workflowId: string,
-      content: string,
-      statuses: readonly (200 | 400 | 401 | 403 | 404)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: workflowsRoutes })(
-          workflowsDetailContract,
-        ).update({
-          headers: authenticate(context, actor),
-          params: { workflowId },
-          body: { instruction: content },
-        }),
-        statuses,
-      );
-    },
-
-    async deleteWorkflow(
-      actor: ApiTestUser,
-      workflowId: string,
-      statuses: readonly (204 | 401 | 403 | 404)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: workflowsRoutes })(
-          workflowsDetailContract,
-        ).delete({
-          headers: authenticate(context, actor),
-          params: { workflowId },
-        }),
-        statuses,
-      );
-    },
-
     async listPersonalModelProviders(
       actor: ApiTestUser | null,
       statuses: readonly (200 | 401 | 404 | 500)[],
@@ -474,22 +256,6 @@ export function createMiscRoutesApi(context: TestContext) {
           personalModelProvidersMainContract,
         ).list({
           headers: authenticate(context, actor),
-        }),
-        statuses,
-      );
-    },
-
-    async upsertPersonalModelProvider(
-      actor: ApiTestUser | null,
-      body: UpsertModelProviderRequest,
-      statuses: readonly (200 | 201 | 400 | 401 | 404 | 500)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: personalModelProvidersMainTestRoutes })(
-          personalModelProvidersMainContract,
-        ).upsert({
-          headers: authenticate(context, actor),
-          body,
         }),
         statuses,
       );

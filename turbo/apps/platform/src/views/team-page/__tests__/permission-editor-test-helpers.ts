@@ -26,11 +26,14 @@ import {
   mockConnectorOverview,
 } from "./team-page-test-helpers.ts";
 
-export type SavedPermissionGrant = ConnectorPermissions["grants"][number];
+type SavedPermissionGrant = ConnectorPermissions["grants"][number];
 
 export function mockPermissionDirectory(
   context: TestContext,
   metadata: PublicConnectorCatalogPermissionDetail,
+  grants: () => readonly SavedPermissionGrant[] = () => {
+    return [];
+  },
 ) {
   const connector = catalogConnectorFixture(
     metadata.connectorSlug,
@@ -38,7 +41,16 @@ export function mockPermissionDirectory(
     { permissionCount: metadata.permissionCount },
   );
   mockPublicConnectorStatus(context, [connector]);
-  mockConnectorOverview(context, [connector]);
+  const ids = new Map<string, string>();
+  mockConnectorOverview(context, [connector], {
+    readGrants: () => {
+      return grants().map((grant) => {
+        const id = ids.get(grant.permission) ?? crypto.randomUUID();
+        ids.set(grant.permission, id);
+        return { ...grant, id, connectorSlug: metadata.connectorSlug };
+      });
+    },
+  });
   context.mocks.api(
     connectorCatalogContract.permissions,
     ({ params, respond }) => {
@@ -60,7 +72,9 @@ export function mockConnectorPermissionRules(
   metadata: PublicConnectorCatalogPermissionDetail,
   grants: readonly SavedPermissionGrant[],
 ): ApplyConnectorPermissions[] {
-  mockPermissionDirectory(context, metadata);
+  mockPermissionDirectory(context, metadata, () => {
+    return grants;
+  });
   const applied: ApplyConnectorPermissions[] = [];
   context.mocks.api(connectorPermissionsContract.get, ({ query, respond }) => {
     return respond(200, { target: query, grants: [...grants] });
@@ -112,7 +126,7 @@ export function permissionRow(
   return row;
 }
 
-export function queryPermissionRow(
+function queryPermissionRow(
   dialog: HTMLElement,
   permission: string,
 ): HTMLElement | null {

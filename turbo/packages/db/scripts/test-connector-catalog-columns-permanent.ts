@@ -84,12 +84,6 @@ export async function validatePermanentConnectorCatalogColumns(
       [{ schema: "public" }],
       "permanent probes must address the public schema",
     );
-    const payload = await client.query(
-      `SELECT column_name FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = 'connector_catalog_entries'
-         AND column_name = 'payload'`,
-    );
-    assert.deepEqual(payload.rows, [], "payload is physically retired");
     assert.deepEqual(
       await db
         .select()

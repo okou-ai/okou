@@ -78,17 +78,11 @@ final class WorkspaceResources {
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       readiness: modelReadiness, read: featureSnapshot.refresh)
-    let graph = store
-    connectorAccess = ChatComposerAccess(client: client, sync: sync) {
-      if let current = featureSnapshot.current { return current.isEnabled("connectorLocalSync") }
-      let switches = try await featureSnapshot.available(whileRefreshing: graph.get(features.value))
-      return switches.isEnabled("connectorLocalSync")
-    }
+    connectorAccess = ChatComposerAccess(client: client, sync: sync)
     remoteDevices = RemoteDeviceResources(
       client: client, graph: store, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       sleep: sleep,
-      savedDirectory: SavedComputerDirectory(
-        sync: sync, features: featureSnapshot, switches: features.value, graph: store))
+      savedDirectory: SavedComputerDirectory(sync: sync, graph: store))
     self.userModels = userModels
     self.features = features
     artifactDirectory = WorkspaceArtifactDirectory(
@@ -319,9 +313,9 @@ final class RemoteDeviceResources {
     try? graph.set(entry.retry)
   }
 
-  /// The row can be retained during a refresh. Resolve both identities and
+  /// The row can be retained during a refresh. Resolve the device and
   /// the requested capability against the current directory before using it.
-  func readyComputer(id: UUID, connectionID: UUID, mode: ChatComputer.Mode?) async throws
+  func readyComputer(id: UUID, mode: ChatComputer.Mode?) async throws
     -> ChatComputer
   {
     guard !closed else { throw CancellationError() }
@@ -329,7 +323,7 @@ final class RemoteDeviceResources {
     let list = try await source.value
     try Task.checkCancellation()
     guard !closed, try graph.get(computers) == source,
-      let entry = list.entry(id), entry.computer.connection?.id == connectionID,
+      let entry = list.entry(id), entry.computer.connection?.id == id,
       mode.map(entry.computer.supports) ?? entry.computer.supportsResources
     else { throw CancellationError() }
     let check = try graph.get(entry.value)
@@ -337,13 +331,13 @@ final class RemoteDeviceResources {
     let result = try await check.value
     try Task.checkCancellation()
     guard !closed, try graph.get(computers) == source, try graph.get(entry.value) == check,
-      result.reachable, result.connection?.id == connectionID,
+      result.reachable, result.connection?.id == id,
       mode.map(result.supports) ?? result.supportsResources
     else { throw CancellationError() }
     return result
   }
 
-  func folders(on connectionID: UUID, path: String?) async throws -> ComputerFolderListing {
+  func folders(on deviceID: UUID, path: String?) async throws -> ComputerFolderListing {
     guard !closed else { throw CancellationError() }
     let source = try graph.get(computers)
     let list = try await source.value
@@ -351,23 +345,23 @@ final class RemoteDeviceResources {
     guard !closed, try graph.get(computers) == source else { throw CancellationError() }
     guard
       list.directory.computers.contains(where: {
-        !$0.isAndroid && $0.connection?.id == connectionID
+        !$0.isAndroid && $0.connection?.id == deviceID
       })
     else { throw FolderReadError.access }
     let result = try await ComputerFileSearch.folders(
-      on: connectionID, path: path, devices: service)
+      on: deviceID, path: path, devices: service)
     try Task.checkCancellation()
     guard !closed, try graph.get(computers) == source else { throw CancellationError() }
     return result
   }
 
-  func resourceOffer(id: UUID, connectionID: UUID) async throws -> ComputerOffer {
-    let computer = try await readyComputer(id: id, connectionID: connectionID, mode: nil)
+  func resourceOffer(id: UUID) async throws -> ComputerOffer {
+    let computer = try await readyComputer(id: id, mode: nil)
     try Task.checkCancellation()
     let data = try await service.openResources(computer)
     try Task.checkCancellation()
     guard !closed else { throw CancellationError() }
-    return try ComputerOffer.parse(data, host: connectionID)
+    return try ComputerOffer.parse(data, host: id)
   }
 
   enum Authorization: Sendable {
@@ -377,7 +371,7 @@ final class RemoteDeviceResources {
 
   func authorize(_ session: ChatComputer.Session, request: Authorization) async throws -> Data {
     _ = try await readyComputer(
-      id: session.deviceID, connectionID: session.connectionID, mode: session.mode)
+      id: session.deviceID, mode: session.mode)
     try Task.checkCancellation()
     switch request {
     case .connect: return try await service.open(session)

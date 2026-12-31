@@ -40,12 +40,21 @@ function DropdownChevron({ className }: { readonly className?: string }) {
 
 interface SelectTriggerProps extends SelectPrimitive.Trigger.Props {
   variant?: "default" | "neutral";
+  /** `sm` lines up with `Button size="sm"` and hugs the chosen value. */
+  size?: "default" | "sm";
   compactIcon?: boolean;
 }
 
 const SelectTrigger = React.forwardRef<HTMLButtonElement, SelectTriggerProps>(
   (
-    { className, children, variant = "default", compactIcon, ...props },
+    {
+      className,
+      children,
+      variant = "default",
+      size = "default",
+      compactIcon,
+      ...props
+    },
     ref,
   ) => {
     return (
@@ -56,6 +65,7 @@ const SelectTrigger = React.forwardRef<HTMLButtonElement, SelectTriggerProps>(
           "flex h-9 w-full items-center justify-start gap-2 rounded-lg border border-[hsl(var(--gray-400))] bg-input px-3 py-2 text-sm text-foreground outline-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
           variant === "neutral" &&
             "border border-control-border bg-control-surface text-foreground [&:hover]:bg-state-hover-overlay",
+          size === "sm" && "h-8 w-auto max-w-full py-1 pr-2",
           className,
         )}
         {...props}

@@ -63,6 +63,9 @@ final class ComposerConnectorAccountResources {
   private var detailsTask: Task<[ChatConnectorAccountPolicy], Error>?
   private var moreTask: Task<Void, Error>?
 
+  /// Catalog-only destinations and custom accounts do not read the member directory.
+  var readsMemberDirectory: Bool { firstTask != nil && connector.target.connectorSlug != nil }
+
   init(
     composer: ComposerConnectorStore, connector: ChatComposerConnector,
     managesAccounts: Bool, didFail: @escaping @MainActor (Error) -> Void

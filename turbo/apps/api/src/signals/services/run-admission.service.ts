@@ -145,7 +145,7 @@ function checkCatalogRunRoute(
  * requested route. It names the catalog's free Built-in models and the one
  * other way in: the member's own connected subscription.
  */
-export function restrictedPlanModelRequired(
+function restrictedPlanModelRequired(
   catalog: ModelCatalog,
   displayName: string,
 ): ReturnType<typeof paidPlanRequired> {

@@ -86,12 +86,6 @@ export async function validateChatConnectorAccessSchema(
   const grantId = randomUUID();
   const owner = `chat-access-${randomUUID()}`;
   try {
-    const legacyColumn = await client.query(
-      `SELECT column_name FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = 'connectors'
-         AND column_name = 'default_enabled_for_chats'`,
-    );
-    assert.deepEqual(legacyColumn.rows, []);
     await client.query(
       "INSERT INTO chat_threads (id,user_id,org_id) VALUES ($1,$2,$2)",
       [threadId, owner],

@@ -153,7 +153,7 @@ export type ComposerTemplatePreview = {
   readonly imageUrl: string;
 };
 
-export const IMAGE_CARD_PREVIEW_SIZE = {
+const IMAGE_CARD_PREVIEW_SIZE = {
   width: 600,
   height: 750,
   fit: "cover",
@@ -171,7 +171,7 @@ export const TECHNICAL_CARD_PREVIEW_SIZE = {
   fit: "cover",
 } as const satisfies R2ImageTransformOptions;
 
-export const IMAGE_DETAIL_PREVIEW_SIZE = {
+const IMAGE_DETAIL_PREVIEW_SIZE = {
   width: 1600,
 } as const satisfies R2ImageTransformOptions;
 

@@ -37,10 +37,7 @@ import {
   apiIntegrationsGithubHandlers,
   resetMockGithubIntegration,
 } from "./api-integrations-github.ts";
-import {
-  apiIntegrationsSlackConnectHandlers,
-  resetMockSlackConnect,
-} from "./api-integrations-slack-connect.ts";
+import { apiIntegrationsSlackConnectHandlers } from "./api-integrations-slack-connect.ts";
 import {
   apiIntegrationsSlackOrgHandlers,
   resetMockSlackOrgIntegration,
@@ -54,7 +51,6 @@ import {
   resetMockTelegramIntegration,
 } from "./api-integrations-telegram.ts";
 import { apiAcquisitionEventsHandlers } from "./api-acquisition-events.ts";
-import { apiModelCatalogHandlers } from "./api-model-catalog.ts";
 import { apiBuiltinTemplatesHandlers } from "./api-builtin-templates.ts";
 import { apiModelsV2Handlers } from "./api-models.ts";
 import {
@@ -69,7 +65,7 @@ import {
   apiOrgMembersHandlers,
   resetMockOrgMembers,
 } from "./api-org-members.ts";
-import { apiOrgHandlers, resetMockOrg, resetMockOrgLogo } from "./api-org.ts";
+import { apiOrgHandlers, resetMockOrg } from "./api-org.ts";
 import { apiPaidToolsHandlers, resetMockPaidTools } from "./api-paid-tools.ts";
 import {
   apiPersonalModelProvidersHandlers,
@@ -78,17 +74,11 @@ import {
 import { apiPresentationTemplatesHandlers } from "./api-presentation-templates.ts";
 import { apiProjectsHandlers } from "./api-projects.ts";
 import { apiRealtimeHandlers } from "./api-realtime.ts";
-import {
-  apiAvailableRunModelsHandlers,
-  resetMockAvailableRunModels,
-} from "./api-run-models.ts";
+import { resetMockAvailableRunModels } from "./api-run-models.ts";
 import { apiRunsHandlers } from "./api-runs.ts";
 import { apiSkillImportHandlers } from "./api-skill-import.ts";
-import {
-  apiUsageRecordHandlers,
-  resetMockUsageRecord,
-} from "./api-usage-record.ts";
-import { apiUsageHandlers, resetMockUsageMembers } from "./api-usage.ts";
+import { apiUsageRecordHandlers } from "./api-usage-record.ts";
+import { apiUsageHandlers } from "./api-usage.ts";
 import {
   apiUserModelPreferenceHandlers,
   resetMockUserModelPreference,
@@ -97,16 +87,12 @@ import {
   apiUserPreferencesHandlers,
   resetMockUserPreferences,
 } from "./api-user-preferences.ts";
-import {
-  apiUserTemplatesHandlers,
-  resetMockUserTemplates,
-} from "./api-user-templates.ts";
+import { apiUserTemplatesHandlers } from "./api-user-templates.ts";
 import { apiWebFilesHandlers } from "./api-web-files.ts";
 import { apiWorkflowsHandlers, resetMockWorkflows } from "./api-workflows.ts";
 import { chatThreadEmojiHandlers } from "./chat-thread-emoji.ts";
 import { clerkLocalizationHandlers } from "./clerk-localizations.ts";
 import { localeResourceHandlers } from "./locale-resources.ts";
-import { resetMockWorkflowAutomations } from "./workflow-automations-store.ts";
 import {
   apiProactiveSuggestionsHandlers,
   resetMockProactiveSuggestions,
@@ -125,10 +111,8 @@ export const handlers = [
   ...apiOrgMembersHandlers,
   ...apiUsageHandlers,
   ...apiUsageRecordHandlers,
-  ...apiModelCatalogHandlers,
   ...apiModelsV2Handlers,
   ...apiBuiltinTemplatesHandlers,
-  ...apiAvailableRunModelsHandlers,
   ...apiPersonalModelProvidersHandlers,
   ...apiPresentationTemplatesHandlers,
   ...apiProjectsHandlers,
@@ -186,16 +170,10 @@ export function resetAllMockHandlers(): void {
   resetMockAvailableRunModels();
   resetMockFeatureSwitches();
   resetMockPersonalModelProviders();
-  resetMockUserTemplates();
   resetMockBilling();
-  resetMockSlackConnect();
   resetAblySubscriptions();
   resetMockOrg();
-  resetMockOrgLogo();
   resetMockOrgMembers();
-  resetMockUsageMembers();
-  resetMockUsageRecord();
-  resetMockWorkflowAutomations();
   resetMockWorkflows();
   resetMockOnboardingStatus();
 }

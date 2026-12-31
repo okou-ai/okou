@@ -547,7 +547,6 @@ function ConnectorShelfBrowse({
             <ConnectorShelfSection
               key={shelf.category ?? "head"}
               shelf={shelf}
-              columns={3}
               onOpenCategory={onOpenCategory}
             >
               {shelf.connectors.map(renderCard)}
@@ -742,7 +741,6 @@ function SettingsConnectorCard({
     ) : null;
   return (
     <ConnectorCard
-      variant="accounts"
       connector={connector}
       hasAccounts={hasAccounts}
       inventoryStatus={inventoryStatus}
@@ -898,19 +896,19 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
     return (
       <MacViewerPrompt
         action={terminalId ? "terminal" : "desktop"}
-        connectionId={target}
+        deviceId={target}
         onClose={close}
       />
     );
   }
   if (terminalId) {
-    return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
+    return <StandaloneTerminal key={terminalId} deviceId={terminalId} />;
   }
   if (agentId) {
-    return <StandaloneAgent key={agentId} connectionId={agentId} />;
+    return <StandaloneAgent key={agentId} deviceId={agentId} />;
   }
   if (desktopId) {
-    return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
+    return <StandaloneDesktop key={desktopId} deviceId={desktopId} />;
   }
   return (
     <>

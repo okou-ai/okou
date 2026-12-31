@@ -3,11 +3,16 @@ import ChatData
 import ChatDomain
 import Foundation
 
+extension ChatCatalogConnector {
+  var configurationTarget: ChatConnectorTarget? {
+    authMethods.contains { $0.grantKind != "managed" } ? .builtin(slug) : nil
+  }
+}
+
 /// Connector choices have the same owner as the composer, never the presented sheet.
 @MainActor
 final class ComposerConnectorStore {
   let service: ChatComposerAccess
-  let webURL: URL
   let threadID: String?
   let includesRemote: Bool
   let remoteDevices: RemoteDeviceResources?
@@ -54,10 +59,6 @@ final class ComposerConnectorStore {
   private var confirmationRevision = 0
   private var closed = false
 
-  struct WebDestination: Identifiable {
-    let id = UUID()
-    let url: URL
-  }
   private var permissionWrite: Task<Bool, Never>?
   private var accountPages: [ComposerConnectorAccountResources] = []
   private var accountWrite: Task<Void, Never>? {
@@ -68,7 +69,7 @@ final class ComposerConnectorStore {
     didContinue: { [weak self] in await self?.refresh() }, didFail: didFail)
 
   init(
-    service: ChatComposerAccess, authorizationService: ChatConnectorService, webURL: URL,
+    service: ChatComposerAccess, authorizationService: ChatConnectorService,
     graph: CCState.Store, threadID: String? = nil, includesRemote: Bool = true,
     remoteDevices: RemoteDeviceResources? = nil,
     readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
@@ -79,7 +80,6 @@ final class ComposerConnectorStore {
     self.readRetrySleep = readRetrySleep
     self.service = service
     self.authorizationService = authorizationService
-    self.webURL = webURL
     self.graph = graph
     self.threadID = threadID
     self.includesRemote = includesRemote
@@ -125,6 +125,17 @@ final class ComposerConnectorStore {
       connector.hasPermissions
     else { return false }
     return !connector.access.accounts.isEmpty
+  }
+
+  /// A member update can change both access and the identities in an open account list.
+  func refreshMemberDirectory() async {
+    guard !closed, !Task.isCancelled else { return }
+    async let editor: Void? = permissions?.refresh()
+    await refresh()
+    for page in accountPages where page.readsMemberDirectory {
+      await page.refresh()
+    }
+    await editor
   }
 
   /// One owned confirmation cycle can serve several refresh callers.
@@ -228,25 +239,13 @@ final class ComposerConnectorStore {
     }
   }
 
-  func connect(_ connector: ChatCatalogConnector) {
-    if connector.authMethods.contains(where: { $0.grantKind != "managed" }) {
-      connect(target: .builtin(connector.slug))
-    } else {
-      openWeb(path: "connectors/\(connector.slug)/connect")
-    }
-  }
-
   func connect(target: ChatConnectorTarget, accountID: String? = nil) {
     guard !closed else { return }
     authorization.activate(
       .configuration(
         target: target, threadID: threadID, connectionID: accountID))
   }
-  func openWeb(path: String, query: [URLQueryItem] = []) {
-    guard !closed else { return }
-    authorization.cancel()
-    webDestination = WebDestination(url: webURL.appending(path: path).appending(queryItems: query))
-  }
+
   func openDirectory() {
     guard !closed else { return }
     closeDirectory()
@@ -368,10 +367,7 @@ final class ComposerConnectorStore {
     closed = true
     generation = UUID()
     authorization.close()
-    updateStatus {
-      $0.webDestination = nil
-      $0.isClosed = true
-    }
+    updateStatus { $0.isClosed = true }
   }
 }
 
@@ -385,7 +381,6 @@ extension ComposerConnectorStore {
     var uncertain = false
     var isRefreshing = false
     var isUpdatingAccounts = false
-    var webDestination: WebDestination?
     var directory: ComposerConnectorDirectoryResources?
     var permissions: ComposerConnectorPermissionResources?
     /// The owner closed: its reads and pages are gone.
@@ -397,7 +392,6 @@ extension ComposerConnectorStore {
       lhs.error == rhs.error && lhs.notice == rhs.notice && lhs.isSaving == rhs.isSaving
         && lhs.uncertain == rhs.uncertain && lhs.isRefreshing == rhs.isRefreshing
         && lhs.isUpdatingAccounts == rhs.isUpdatingAccounts
-        && lhs.webDestination?.id == rhs.webDestination?.id
         && lhs.directory === rhs.directory && lhs.permissions === rhs.permissions
         && lhs.isClosed == rhs.isClosed
     }
@@ -429,10 +423,6 @@ extension ComposerConnectorStore {
   private(set) var uncertain: Bool {
     get { status.uncertain }
     set { updateStatus { $0.uncertain = newValue } }
-  }
-  var webDestination: WebDestination? {
-    get { status.webDestination }
-    set { updateStatus { $0.webDestination = newValue } }
   }
   private(set) var directory: ComposerConnectorDirectoryResources? {
     get { status.directory }

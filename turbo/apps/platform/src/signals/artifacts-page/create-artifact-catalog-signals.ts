@@ -3,6 +3,7 @@ import {
   localArtifactRows$,
   artifactWithSource$,
   localArtifactPage,
+  type LocalArtifactQuery,
   localFavorites$,
 } from "./owned-artifacts.ts";
 import { threadArtifactId } from "./artifact-location.ts";
@@ -19,7 +20,6 @@ import type {
   ArtifactCatalogCategory,
   ArtifactCatalogDirection,
   ArtifactCatalogKind,
-  ArtifactCatalogListClientQuery,
   ArtifactDetail,
   ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -67,7 +67,7 @@ export type CatalogArtifact = ArtifactSummary & {
   readonly covers$: CatalogCovers;
 };
 
-export interface ArtifactCatalogPage {
+interface ArtifactCatalogPage {
   readonly artifacts: readonly CatalogArtifact[];
   readonly nextCursor: string | null;
 }
@@ -81,7 +81,7 @@ interface CatalogEntry {
 }
 
 interface CatalogQuery {
-  readonly query: ArtifactCatalogListClientQuery;
+  readonly query: LocalArtifactQuery;
   readonly collection: ArtifactLibraryCollection;
   readonly favoritesEnabled: boolean;
 }
@@ -96,7 +96,7 @@ interface CatalogPage {
   readonly nextCursor: string | null;
 }
 
-export interface ArtifactCatalogQuery {
+interface ArtifactCatalogQuery {
   readonly favoritesEnabled: boolean;
   readonly category: ArtifactCatalogCategory | null;
   readonly kind: ArtifactCatalogKind | null;

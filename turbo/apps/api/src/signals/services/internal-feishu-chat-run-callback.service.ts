@@ -276,7 +276,7 @@ const deliverFeishuChatReply$ = command(
   },
 );
 
-export const removeFeishuThinkingReaction$ = command(
+const removeFeishuThinkingReaction$ = command(
   async (
     { set },
     target: {

@@ -77,7 +77,10 @@ import { isOrdinaryWorkflowNameConflict } from "./workflow-name-conflicts";
 import { deleteWorkflow$ } from "../services/workflow-delete.service";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import { loadWorkflowOwnerProfile$ } from "../services/workflow-owner-profile.service";
-import { workflowDetail$ } from "../services/workflow-detail.service";
+import {
+  workflowDetail$,
+  workflowFilesVersion,
+} from "../services/workflow-detail.service";
 import {
   ensureWorkflowUserAutomationThread$,
   prepareWorkflowUserAutomationThread$,
@@ -830,6 +833,19 @@ const updateWorkflowInner$ = command(
     if (!canEditWorkflow(visible.workflow, member)) {
       return forbidden(
         "Only the workflow owner or a shared editor can update workflow",
+      );
+    }
+
+    // xmin protects the read-to-write interval below. Also reject a snapshot
+    // that was stale before this request reached the server.
+    if (
+      bodyResult.data.files !== undefined &&
+      bodyResult.data.ifFilesVersion !== undefined &&
+      bodyResult.data.ifFilesVersion !==
+        workflowFilesVersion(visible.workflow.attachments)
+    ) {
+      return conflict(
+        "Workflow files changed. Reload the workflow before editing files.",
       );
     }
 

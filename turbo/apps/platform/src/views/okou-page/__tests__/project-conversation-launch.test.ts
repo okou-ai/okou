@@ -1,4 +1,5 @@
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { nextDraftReceipt } from "../../../mocks/handlers/api-chat-threads.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -361,9 +362,9 @@ test("prompt-link-013 An unavailable requested model keeps the link and the visi
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
     return respond(200, saved);
   });
-  context.mocks.api(composerDraftContract.patch, ({ respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     writes.push("draft");
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
   await startPage({
     context,

@@ -25,15 +25,13 @@ export function RemoteViewport({
       render={<section />}
       ref={embedded ? undefined : mount}
       aria-label={label}
+      data-panel-fullscreen={fullscreen ? "" : undefined}
       className={cn(
         "@container",
         !sidebar && "flex-1",
-        fullscreen && "fixed inset-0 z-40 h-viewport p-safe",
-        // The panel covers the rail that normally clears the window controls.
-        // Restore the title bar inset for p-safe without adding it twice.
+        embedded && "bg-transparent",
         fullscreen &&
-          sidebar &&
-          "mac-window:[--sat:env(titlebar-area-height,0px)]",
+          "fixed inset-0 z-40 h-viewport p-safe mac-window:pt-0 mac-window:[app-region:no-drag] mac-window:[&_[data-slot=panel-header]]:pl-[max(1rem,env(titlebar-area-x,0px))]",
       )}
     >
       {children}

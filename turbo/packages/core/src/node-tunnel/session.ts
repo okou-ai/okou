@@ -155,7 +155,7 @@ function streamRoute(welcome: NodeTunnelWelcome, target: string) {
       "No active service on this host",
     );
   }
-  if (welcome.kind === "sandbox" && service !== "svc:network") {
+  if (service === "svc:agent" || service === "svc:agent:context") {
     if (target !== service) {
       throw new NodeTunnelError("policy_denied", "Unexpected Sandbox target");
     }
@@ -185,10 +185,11 @@ function validWelcomeServices(
   if (services.length === 0) return kind === "android";
   if (services.length !== 1) return false;
   const [service] = services;
-  if (service === "svc:network") return true;
-  return kind === "sandbox"
-    ? service === "svc:agent" || service === "svc:agent:context"
-    : service === "svc:control";
+  if (service === "svc:network" || service === "svc:control") return true;
+  return (
+    kind === "sandbox" &&
+    (service === "svc:agent" || service === "svc:agent:context")
+  );
 }
 
 function parseWelcome(

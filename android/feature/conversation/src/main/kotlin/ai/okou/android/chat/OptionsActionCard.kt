@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -53,156 +54,186 @@ fun OptionsActionCard(
 ) {
     val builtIn = LocalConversationBuiltInCards.current
     val model = builtIn?.optionsActions
-    if (builtIn == null || model == null) {
-        ConversationActionWithoutModel(modifier)
-        return
-    }
-    val state = model.activeCard(request)
-    if (state.isUnavailable) {
-        ConversationUnavailableActionCard(modifier)
-        return
-    }
+    val state = model?.activeCard(request)?.takeUnless { it.isUnavailable }
+    val replacement =
+        when {
+            model == null -> preparingAction
+            state == null -> unavailableAction
+            else -> null
+        }
     val hasMultipleOptions = request.payload.options.size > 1
     val pickerFocus =
-        if (hasMultipleOptions) {
+        if (hasMultipleOptions && builtIn != null && state != null) {
             rememberCardOverlayFocus(
                 builtIn.overlays,
                 request,
                 busy = state.isSubmitting,
                 enabled = !state.controlsDisabled,
             )
-        } else {
-            null
-        }
-    ConversationActionCard(
-        title = null,
-        modifier = modifier,
-        testTag = "options-action-card",
-        titleText = request.payload.title,
-        icon = UiR.drawable.okou_ic_description,
-    ) {
-        if (hasMultipleOptions && pickerFocus != null) {
-            Box(Modifier.padding(top = OkouSpace.md)) {
-                OkouOutlinedSelectionField(
-                    label = stringResource(R.string.options_action_select_option),
-                    value = state.selectedOption.label,
-                    modifier = pickerFocus.modifier.testTag("options-action-selector"),
-                    enabled = !state.controlsDisabled,
-                    onClick = { pickerFocus.open(ConversationOptionsOverlay(request, model)) },
-                )
-            }
-        }
-        // The preview sits on iOS's inset content surface (`OkouCodeBlockStyle`): the neutral
-        // neutral `fieldFill` at the small corner, 12 dp inside.
-        val okou = LocalOkouColors.current
-        Surface(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(top = OkouSpace.md)
-                    .testTag("options-action-preview"),
-            shape = RoundedCornerShape(OkouRadius.small),
-            color = okou.fieldFill,
+        } else null
+    ConversationCardSlot(replacement, modifier.conversationFrame()) {
+        ConversationActionCard(
+            title = null,
+            testTag = "options-action-card",
+            titleText = request.payload.title,
+            icon = UiR.drawable.okou_ic_description,
         ) {
-            Column(Modifier.fillMaxWidth().padding(OkouSpace.md)) {
-                key(state.selectedOption.id) {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .heightIn(max = 320.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        OptionsPreviewMarkdown(
-                            source = state.selectedOption.preview,
-                            links = links,
-                            modifier = Modifier.fillMaxWidth(),
-                            focusPrefix = "options/${request.requestId}/${state.selectedOption.id}",
+            if (hasMultipleOptions) {
+                Box(Modifier.padding(top = OkouSpace.md)) {
+                    OkouOutlinedSelectionField(
+                        label = stringResource(R.string.options_action_select_option),
+                        value = state?.selectedOption?.label.orEmpty(),
+                        singleLine = true,
+                        modifier =
+                            (pickerFocus?.modifier ?: Modifier).testTag("options-action-selector"),
+                        enabled = state?.controlsDisabled == false,
+                        onClick = {
+                            if (model != null)
+                                pickerFocus?.open(ConversationOptionsOverlay(request, model))
+                        },
+                    )
+                }
+            }
+            val okou = LocalOkouColors.current
+            Surface(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(top = OkouSpace.md)
+                        .testTag("options-action-preview"),
+                shape = RoundedCornerShape(OkouRadius.small),
+                color = okou.fieldFill,
+            ) {
+                Column(Modifier.fillMaxWidth().padding(OkouSpace.md)) {
+                    key(state?.selectedOption?.id) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .height(
+                                    with(LocalDensity.current) {
+                                        maxOf(
+                                            92.dp,
+                                            messageLineHeight(MaterialTheme.typography.bodyMedium) *
+                                                4,
+                                        )
+                                    },
+                                )
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            if (state != null)
+                                OptionsPreviewMarkdown(
+                                    source = state.selectedOption.preview,
+                                    links = links,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    focusPrefix =
+                                        "options/${request.requestId}/${state.selectedOption.id}",
+                                )
+                        }
+                    }
+                    request.payload.note?.let { note ->
+                        Text(
+                            note,
+                            modifier =
+                                Modifier.padding(top = OkouSpace.sm).testTag("options-action-note"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                request.payload.note?.let { note ->
-                    Text(
-                        note,
-                        modifier =
-                            Modifier.padding(top = OkouSpace.sm).testTag("options-action-note"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            }
+            val note =
+                when {
+                    state?.followup == FollowupState.Failed ->
+                        followupStatusCopy(state.followup, R.string.options_action_write_failed)
+                    state?.readStatus == OptionsReadStatus.LoadFailed ->
+                        ActionStatusNote(R.string.options_action_read_failed)
+                    else -> null
+                }
+            CardFeedback(note)
+            val result: (@Composable () -> Unit)? =
+                when {
+                    state == null -> null
+                    state.isSettled -> {
+                        { OptionsReceipt(state) }
+                    }
+                    state.readStatus == OptionsReadStatus.Loading -> {
+                        {
+                            ConversationActionSkeleton(
+                                readScope = request.receiptKey,
+                                testTag = "options-action-loading",
+                                topPadding = OkouSpace.sm,
+                            )
+                        }
+                    }
+                    else -> null
+                }
+            ConversationCardSlot(result) {
+                val confirmAction = request.payload.confirmAction
+                val prefillAction = request.payload.prefillAction
+                val confirmingLabel = stringResource(UiR.string.okou_action_submitting)
+                val onFollowup = LocalConversationFollowup.current
+                ConversationActionButtons {
+                    OkouActionButton(
+                        label =
+                            if (state?.isSubmitting == true) confirmingLabel
+                            else confirmAction.label,
+                        onClick = { model?.confirm(request) },
+                        modifier = Modifier.testTag("options-action-confirm"),
+                        enabled = state?.controlsDisabled == false,
+                        layoutLabels = listOf(confirmAction.label, confirmingLabel),
+                        pending = state?.isSubmitting == true,
                     )
+                    if (prefillAction != null) {
+                        OkouActionButton(
+                            label = prefillAction.label,
+                            onClick = {
+                                val current = model?.currentCard(request)
+                                if (current != null && !current.controlsDisabled) {
+                                    onFollowup?.invoke(
+                                        resolveChatOptionsPrefillText(
+                                            prefillAction.text,
+                                            current.selectedOption.label,
+                                        ),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("options-action-prefill"),
+                            enabled = state?.controlsDisabled == false && onFollowup != null,
+                            treatment = OkouActionTreatment.Outline,
+                        )
+                    }
                 }
             }
         }
-        if (state.isSettled) {
-            if (state.followup == FollowupState.Sent) {
-                Row(
-                    modifier =
-                        Modifier.padding(top = OkouSpace.sm)
-                            .testTag("options-action-confirmed")
-                            .semantics(mergeDescendants = true) {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
-                ) {
-                    Icon(
-                        painterResource(UiR.drawable.okou_ic_check),
-                        contentDescription = null,
-                        modifier = Modifier.size(OkouIconSize.inline),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        state.confirmedLabel ?: stringResource(R.string.options_action_confirmed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                followupStatusCopy(state.followup)?.let { ConversationActionNote(it) }
-            }
-        } else if (state.readStatus == OptionsReadStatus.Loading) {
-            ConversationActionSkeleton(
-                readScope = request.receiptKey,
-                testTag = "options-action-loading",
-                topPadding = OkouSpace.sm,
-            )
-        } else {
-            if (state.followup == FollowupState.Failed) {
-                followupStatusCopy(state.followup, R.string.options_action_write_failed)?.let {
-                    ConversationActionNote(it)
-                }
-            } else if (state.readStatus == OptionsReadStatus.LoadFailed) {
-                ConversationActionNote(ActionStatusNote(R.string.options_action_read_failed))
-            }
-            val confirmAction = request.payload.confirmAction
-            val prefillAction = request.payload.prefillAction
-            val confirmingLabel = stringResource(UiR.string.okou_action_submitting)
-            val onFollowup = LocalConversationFollowup.current
-            ConversationActionButtons {
-                OkouActionButton(
-                    label = if (state.isSubmitting) confirmingLabel else confirmAction.label,
-                    onClick = { model.confirm(request) },
-                    modifier = Modifier.testTag("options-action-confirm"),
-                    enabled = !state.controlsDisabled,
-                    layoutLabels = listOf(confirmAction.label, confirmingLabel),
-                    pending = state.isSubmitting,
-                )
-                if (prefillAction != null) {
-                    OkouActionButton(
-                        label = prefillAction.label,
-                        onClick = {
-                            val current = model.currentCard(request)
-                            if (!current.controlsDisabled) {
-                                onFollowup?.invoke(
-                                    resolveChatOptionsPrefillText(
-                                        prefillAction.text,
-                                        current.selectedOption.label,
-                                    ),
-                                )
-                            }
+    }
+}
+
+@Composable
+private fun OptionsReceipt(state: OptionsCardState) {
+    Box(Modifier.verticalScroll(rememberScrollState())) {
+        if (state.followup == FollowupState.Sent) {
+            Row(
+                modifier =
+                    Modifier.padding(top = OkouSpace.sm)
+                        .testTag("options-action-confirmed")
+                        .semantics(mergeDescendants = true) {
+                            liveRegion = LiveRegionMode.Polite
                         },
-                        modifier = Modifier.testTag("options-action-prefill"),
-                        enabled = !state.controlsDisabled && onFollowup != null,
-                        treatment = OkouActionTreatment.Outline,
-                    )
-                }
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
+            ) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_check),
+                    contentDescription = null,
+                    modifier = Modifier.size(OkouIconSize.inline),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    state.confirmedLabel ?: stringResource(R.string.options_action_confirmed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+        } else {
+            followupStatusCopy(state.followup)?.let { ConversationActionNote(it) }
         }
     }
 }

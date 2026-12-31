@@ -1,3 +1,4 @@
+import { agentLauncher } from "../agent-launcher.ts";
 import { agentSearch$, searchAgents$ } from "../agent-catalog.ts";
 import { customOverview$ } from "./connector-overview.ts";
 import {
@@ -21,8 +22,7 @@ import {
   createArtifactDirectory,
   catalogCategories,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import type { PanelTab } from "../external/panel-tab-store.ts";
-import { activatePanelTab$ } from "../chat-page/panel-tabs.ts";
+import { directoryDeviceTabs$ } from "../chat-page/panel-tabs.ts";
 import { expandWorkspacePanel$ } from "../chat-page/panel-coordinator.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
@@ -280,6 +280,13 @@ export const setupWorkspaceSidebar$ = command(
     if (!get(workspaceModeEnabled$)) {
       return;
     }
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(agentLauncher.closeDirectory$);
+      },
+      { once: true },
+    );
     // Dismiss the modal and release focus if its trigger is no longer available.
     window.addEventListener(
       "resize",
@@ -371,33 +378,47 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
 });
 
 export type DirectoryResource =
-  | { type: "node"; deviceId: string; connectionId?: string }
+  | { type: "node"; deviceId: string }
   | {
       type: "artifact" | "sharedThread";
       artifactId: string;
       artifactSource?: "favorite";
-      previewKind?: "image";
     };
 
 export const openDirectoryResource$ = command(
-  ({ get, set }, resource: DirectoryResource, tab?: PanelTab) => {
+  async ({ get, set }, resource: DirectoryResource, signal: AbortSignal) => {
     if (!get(workspaceModeEnabled$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    if (resource.type === "node" && resource.connectionId) {
+    if (resource.type === "node") {
       if (
         get(desktopWorkspaceMode$) &&
-        get(panelSearchParams$).get("pnl_connectionId") ===
-          resource.connectionId
+        get(panelSearchParams$).get("pnl_deviceId") === resource.deviceId
       ) {
         set(expandWorkspacePanel$);
         return;
       }
-      if (tab) {
-        set(prepareNarrowPanelScroll$);
-        set(activatePanelTab$, tab);
-        return;
+      // All computers share one panel tab. Switching computers replaces it.
+      if (
+        get(desktopWorkspaceMode$) &&
+        get(panelSearchParams$).get("pnl_type") !== "node"
+      ) {
+        const params = get(panelSearchParams$);
+        const snapshot = get(directoryDeviceTabs$);
+        const tab = (await snapshot).get(resource.deviceId);
+        signal.throwIfAborted();
+        if (
+          snapshot !== get(directoryDeviceTabs$) ||
+          params !== get(panelSearchParams$)
+        ) {
+          return;
+        }
+        if (tab) {
+          set(prepareNarrowPanelScroll$);
+          set(navigatePanel$, new URLSearchParams(tab.query));
+          return;
+        }
       }
     }
     set(prepareNarrowPanelScroll$);

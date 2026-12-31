@@ -79,7 +79,7 @@ export const switchConnectorAccountRequestCommand = new Command()
     "after",
     `
 Example:
-  okou connector account switch-request github --connection-id <uuid> --callback-prompt "Continue the task with the approved GitHub account"
+  okou connector account switch-request github --connection-id <uuid> --approval '{"title":"Review work issues"}' --callback-prompt "Continue the task with the approved GitHub account"
 
 Notes:
   - First run okou connector account list <slug> --json and use an exact returned connectionId

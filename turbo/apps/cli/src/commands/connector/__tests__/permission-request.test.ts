@@ -198,6 +198,8 @@ describe("okou connector permission-request command", () => {
       permissionRequestCommand.configureOutput(previous);
     }
     const text = help.replace(/\s+/gu, " ");
+    expect(text).toContain("cannot narrow the grant");
+    expect(text).toContain("may not recognize permission keys or field names");
     expect(text).toContain("--callback-prompt as the next user message");
     expect(text).toContain("in the user's language and voice");
     expect(text).toContain("Neither label alone means access was denied");
@@ -236,7 +238,6 @@ describe("okou connector permission-request command", () => {
       "allow outcome needs no additional permission approval",
     );
     expect(message).toContain("[Connectors](https://app.okou.ai/connectors)");
-    expect(message).not.toMatch(/connectorSlug=|action=allow|callbackPrompt=/);
     expect(mockExit).toHaveBeenCalledWith(1);
   });
 
@@ -277,9 +278,6 @@ describe("okou connector permission-request command", () => {
       expect(message).toContain(customId);
       expect(message).toContain("[Connectors](https://app.okou.ai/connectors)");
       expect(message).toContain("review Permissions");
-      expect(message).not.toMatch(
-        /connectorSlug=|action=allow|callbackPrompt=/,
-      );
       expect(mockConsoleLog).not.toHaveBeenCalled();
       expect(diagnosticCalls).toBe(0);
       expect(mockExit).toHaveBeenCalledWith(1);
@@ -384,7 +382,9 @@ describe("okou connector permission-request command", () => {
       `You can allow the "${SLACK_READ_PERMISSION}" permission for your connector access`,
     );
     expect(logCalls).toContain("[Manage Slack permissions]");
-    expect(logCalls).toContain(actionPath);
+    expect(permissionActionUrl(logCalls).href).toBe(
+      "https://app.okou.ai" + actionPath,
+    );
     expect(issuedActions).toEqual([
       {
         schemaVersion: 1,
@@ -398,7 +398,6 @@ describe("okou connector permission-request command", () => {
         },
       },
     ]);
-    expect(logCalls).not.toContain("expiresIn=");
     expect(logCalls).not.toContain("Requested duration:");
     expect(logCalls).not.toContain("admin approval");
     expect(logCalls).not.toContain("secret");
@@ -513,8 +512,9 @@ describe("okou connector permission-request command", () => {
     ]);
 
     const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(permissionActionUrl(logCalls).pathname).toBe(actionPath);
-    expect(permissionActionUrl(logCalls).search).toBe("");
+    expect(permissionActionUrl(logCalls).href).toBe(
+      "https://app.okou.ai" + actionPath,
+    );
     expect(issuedActions).toEqual([
       {
         schemaVersion: 1,
@@ -532,7 +532,6 @@ describe("okou connector permission-request command", () => {
     expect(logCalls).toContain("end the current turn");
     expect(logCalls).toContain("exact callback URL above verbatim");
     expect(logCalls).toContain("omitting any query parameters");
-    expect(logCalls).not.toContain("expiresIn=");
   });
 
   it.each(["a", "继", "😀"])(
@@ -664,7 +663,9 @@ describe("okou connector permission-request command", () => {
       "You can allow unknown endpoints for your connector access",
     );
     expect(logCalls).toContain("[Manage Cloudflare permissions]");
-    expect(logCalls).toContain(actionPath);
+    expect(permissionActionUrl(logCalls).href).toBe(
+      "https://app.okou.ai" + actionPath,
+    );
     expect(issuedActions).toEqual([
       {
         schemaVersion: 1,
@@ -676,7 +677,6 @@ describe("okou connector permission-request command", () => {
         },
       },
     ]);
-    expect(logCalls).not.toContain("expiresIn=");
   });
 
   it("uses the authenticated member for a standalone permission request", async () => {

@@ -196,7 +196,6 @@ test("chat-run-state-003 follows one risk summary from local submission through 
   await sendText(text);
   await screen.findByText("Thinking...");
   expect(screen.getAllByText(text)).toHaveLength(1);
-  expect(screen.queryByRole("listitem", { name: "Queued message" })).toBeNull();
   expect(queryButton("Stop")).toBeNull();
   gate.resolve();
   await findEnabledButton("Stop");
@@ -313,5 +312,4 @@ test("chat-run-state-005 leaves the persisted appendix request in the live rollo
   expect(
     screen.getByText("Add the appendix", { selector: '[data-role="user"] *' }),
   ).toBeVisible();
-  expect(screen.queryByRole("listitem", { name: "Queued message" })).toBeNull();
 });

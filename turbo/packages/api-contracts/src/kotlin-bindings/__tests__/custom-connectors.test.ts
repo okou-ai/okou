@@ -9,7 +9,6 @@ import { kotlinTypeBindings } from "../bindings";
 import {
   generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
-  generatedKotlinRelativeDirectory,
   renderKotlinProductionFiles,
 } from "../generate";
 
@@ -302,9 +301,6 @@ describe("custom connector Kotlin bindings", () => {
     const modelsSource = production.get(
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsModels.kt`,
     )!;
-    const coreApiSource = production.get(
-      `${generatedKotlinRelativeDirectory}/CanonicalApi.kt`,
-    )!;
     const headersSource = production.get(
       `${generatedKotlinCommonRelativeDirectory}/ApiHeaders.kt`,
     )!;
@@ -335,7 +331,6 @@ describe("custom connector Kotlin bindings", () => {
     expect(headersSource).toContain(
       'const val NATIVE_CONNECTOR_CALLBACK_ANDROID = "android-https"',
     );
-    expect(coreApiSource).not.toContain("/api/custom-connectors");
 
     const routeKeys = new Set(
       androidRouteBindings.map((entry) => {

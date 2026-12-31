@@ -82,6 +82,13 @@ export function labelledButton(
   return found;
 }
 
+export async function confirmMailAction(sending = true) {
+  const dialog = await screen.findByRole("dialog", {
+    name: sending ? "Send 1 email?" : "Discard this draft?",
+  });
+  click(action(sending ? "Send" : "Discard", dialog));
+}
+
 export function action(name: string, container: ParentNode): HTMLElement {
   const found = queryAllByRoleFast("button", container).find((candidate) => {
     return candidate.textContent?.trim() === name;

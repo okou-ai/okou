@@ -1,3 +1,4 @@
+import type { NodeViewRendererProps } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -7,7 +8,7 @@ import { type Command, command } from "ccstate";
 import { createInlineMentionNode } from "./composer-artifact-mention-node.ts";
 import { DEVICE_MENTION_NODE_NAME } from "./user-message-document-codec.ts";
 
-export type ChromeSelection = { profileId: string; name: string }[];
+type ChromeSelection = { profileId: string; name: string }[];
 export interface DeviceChip {
   readonly chromeProfiles?: ChromeSelection;
   readonly selectProfiles$: Command<void, [ChromeSelection]>;
@@ -16,6 +17,23 @@ export interface DeviceChip {
   readonly deviceId: string;
   readonly nameSnapshot: string;
   readonly remove$: Command<void, []>;
+}
+
+export function createRemoveReference({
+  node,
+  editor,
+  getPos,
+}: NodeViewRendererProps) {
+  return command(() => {
+    const from = getPos();
+    if (from !== undefined) {
+      editor
+        .chain()
+        .deleteRange({ from, to: from + node.nodeSize })
+        .focus()
+        .run();
+    }
+  });
 }
 
 export function isComputerOnly(doc: ProseMirrorNode) {
@@ -100,7 +118,8 @@ export function createDeviceMentionNode(runtime: {
       return `@${String(node.attrs.nameSnapshot)}`;
     },
     addNodeView() {
-      return ({ node, getPos, editor }) => {
+      return (props) => {
+        const { node, getPos, editor } = props;
         const host = document.createElement("span");
         host.contentEditable = "false";
         const { deviceId, nameSnapshot, chromeProfiles } =
@@ -114,16 +133,6 @@ export function createDeviceMentionNode(runtime: {
           });
         host.dataset.deviceMention = deviceId;
         host.dataset.deviceName = nameSnapshot;
-        const remove$ = command(() => {
-          const from = getPos();
-          if (from !== undefined) {
-            editor
-              .chain()
-              .deleteRange({ from, to: from + node.nodeSize })
-              .focus()
-              .run();
-          }
-        });
         const selectProfiles$ = command((_ctx, selected: ChromeSelection) => {
           const from = getPos();
           if (from === undefined || editor.state.doc.nodeAt(from) !== node) {
@@ -143,7 +152,7 @@ export function createDeviceMentionNode(runtime: {
           host,
           deviceId,
           nameSnapshot,
-          remove$,
+          remove$: createRemoveReference(props),
         };
         runtime.trackDevice(chip, true);
         return {

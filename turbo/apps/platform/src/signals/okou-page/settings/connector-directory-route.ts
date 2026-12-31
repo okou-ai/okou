@@ -2,9 +2,8 @@ import { command, computed, state } from "ccstate";
 import { pathname$, searchParams$, updateSearchParams$ } from "../../route.ts";
 import { onRef } from "../../utils.ts";
 
-export type RemoteAccessScope = "remote-control";
-export type ConnectorsScope =
-  "discover" | "connected" | "custom" | RemoteAccessScope;
+type RemoteAccessScope = "remote-control";
+type ConnectorsScope = "discover" | "connected" | "custom" | RemoteAccessScope;
 
 export function isRemoteAccessScope(
   scope: ConnectorsScope,
@@ -31,7 +30,7 @@ export const connectorDirectoryCustomScope$ = computed((get) => {
   return get(connectorsScope$) === "custom";
 });
 
-export function connectorsScopeSearchParams(
+function connectorsScopeSearchParams(
   current: URLSearchParams,
   scope: ConnectorsScope,
 ) {

@@ -66,6 +66,3 @@ export const builtinConnectorsSlugCallbackContract = c.router({
     summary: "Complete connector browser authorization",
   },
 });
-
-export type BuiltinConnectorsSlugCallbackContract =
-  typeof builtinConnectorsSlugCallbackContract;

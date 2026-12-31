@@ -1,4 +1,8 @@
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
+import {
+  draftSyncFor,
+  nextDraftReceipt,
+} from "../../../mocks/handlers/api-chat-threads.ts";
 import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -80,6 +84,7 @@ async function openComputersSidebar(mobile = false) {
         {
           id: "b2000000-0000-4000-8000-000000000002",
           displayName: "Lab",
+          services: [{ service: "exec", action: "ask", expiresAt: null }],
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [],
@@ -150,11 +155,7 @@ test("Find a computer in a chat and inspect the scope of device access without l
       "remoteDevice=b2000000-0000-4000-8000-000000000002",
     ),
   );
-  expect(
-    sidebar.getByText(
-      "Revocation blocks new access across chats. Existing connections may stay open.",
-    ),
-  ).toBeInTheDocument();
+  expect(sidebar.getByText("Ask every time")).toBeInTheDocument();
   click(await findFastControl("button", "Close remote devices", panel));
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
@@ -586,14 +587,16 @@ async function openDraft(titleSnapshot: string) {
     draftAttachments: null,
   };
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, saved);
+    return respond(200, { ...saved, sync: saved.sync ?? draftSyncFor(saved) });
   });
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
+    const receipt = nextDraftReceipt(body.sync, body.sent);
     saved = {
-      draftUserMessage: readStoredDraftMessage(body.draftUserMessage),
+      ...readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
+      sync: receipt.sync,
     };
-    return respond(204);
+    return respond(200, receipt);
   });
   await setupPage({ context, path: "/" });
   const editor = await findComposerEditor();

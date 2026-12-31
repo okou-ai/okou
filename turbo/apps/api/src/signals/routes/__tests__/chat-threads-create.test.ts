@@ -6,7 +6,6 @@ import {
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
-import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -23,7 +22,6 @@ import { chatThreadGetRoutes } from "../chat-threads-get";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
-import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
@@ -69,10 +67,6 @@ const connectorAccountsApi = setupApp({
   context,
   routes: connectorAccountRoutes,
 })(connectorAccountsContract);
-const userPreferencesApi = setupApp({
-  context,
-  routes: userPreferencesRoutes,
-})(userPreferencesContract);
 
 function signIn(userId: string, orgId: string) {
   createRouteMocks(context).clerk.session(userId, orgId, "org:admin");
@@ -180,23 +174,14 @@ describe("POST /api/chat-threads", () => {
   );
 
   it(
-    "chat-threads-create-001 always reports cloudBrowserEnabled true regardless of preference updates and preserves idempotent replay",
+    "chat-threads-create-001 replays a client thread ID without duplicating its creation event",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();
-      const orgId = requireOrgId(actor);
       const tokenHeaders = bearerHeaders(await runCredentials.okouToken(actor));
       await createRunsApi(context).ensurePersonalSubscriptionModel(actor, {
         model: "claude-sonnet-5-5",
       });
-      await accept(
-        userPreferencesApi.update({
-          headers: signIn(actor.userId, orgId),
-          body: { cloudBrowserEnabledByDefault: true },
-        }),
-        [200],
-      );
-
       const firstClientThreadId = randomUUID();
       const firstCreated = await accept(
         runThreadsApi.create({
@@ -210,15 +195,6 @@ describe("POST /api/chat-threads", () => {
         firstCreated.body.id,
       );
       expect(firstEvents).toHaveLength(1);
-      expect(firstEvents).toMatchObject([{ cloudBrowserEnabled: true }]);
-
-      await accept(
-        userPreferencesApi.update({
-          headers: signIn(actor.userId, orgId),
-          body: { cloudBrowserEnabledByDefault: false },
-        }),
-        [200],
-      );
 
       const replayed = await accept(
         runThreadsApi.create({
@@ -228,40 +204,11 @@ describe("POST /api/chat-threads", () => {
         [201],
       );
       expect(replayed.body.id).toBe(firstCreated.body.id);
-      const [firstMetadata, replayedEvents] = await Promise.all([
-        accept(
-          metadataApi.get({
-            headers: tokenHeaders,
-            params: { id: firstCreated.body.id },
-          }),
-          [200],
-        ),
-        createdEventsFor(tokenHeaders, firstCreated.body.id),
-      ]);
-      expect(firstMetadata.body).toMatchObject({ cloudBrowserEnabled: true });
-      expect(replayedEvents).toHaveLength(1);
-
-      const secondClientThreadId = randomUUID();
-      const secondCreated = await accept(
-        runThreadsApi.create({
-          headers: tokenHeaders,
-          body: { clientThreadId: secondClientThreadId },
-        }),
-        [201],
+      const replayedEvents = await createdEventsFor(
+        tokenHeaders,
+        firstCreated.body.id,
       );
-      const [secondMetadata, secondEvents] = await Promise.all([
-        accept(
-          metadataApi.get({
-            headers: tokenHeaders,
-            params: { id: secondCreated.body.id },
-          }),
-          [200],
-        ),
-        createdEventsFor(tokenHeaders, secondCreated.body.id),
-      ]);
-      expect(secondMetadata.body).toMatchObject({ cloudBrowserEnabled: true });
-      expect(secondEvents).toHaveLength(1);
-      expect(secondEvents).toMatchObject([{ cloudBrowserEnabled: true }]);
+      expect(replayedEvents).toStrictEqual(firstEvents);
     },
   );
 

@@ -1,7 +1,18 @@
-import { mockAuthorization } from "./chat-action-fixture.ts";
+import { RUN_THREAD_ID, RUN_PATH } from "./chat-capability-test-helpers.ts";
+import {
+  mockAuthorization,
+  mockReview,
+  reviewId,
+} from "./chat-action-fixture.ts";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
-import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import {
+  connectorAccountsContract,
+  type PendingConnectorAuthorization,
+} from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { walletCallbackContract } from "@okouai/api-contracts/contracts/wallet";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -269,6 +280,10 @@ test("switching to the original workspace reloads the same return without exposi
       organization: { activeOrg: acme, memberships },
     },
   });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   click(await findButton("Switch workspace"));
   click(within(await screen.findByRole("menu")).getByText(design.name));
   await waitFor(() => {
@@ -322,6 +337,61 @@ test("an invalid managed Feishu callback cannot reuse another pending return in 
   });
   expect(requests).toStrictEqual([attemptId]);
   await screen.findByText(/Invalid connector callback URL/u);
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
+});
+
+function githubAuthorization(): PendingConnectorAuthorization {
+  return {
+    connector: "GitHub",
+    target: { kind: "builtin", connectorSlug: "github" },
+    authMethod: "oauth",
+    family: "builtin",
+    account: { intent: "add" },
+    source: "cli",
+    scopes: ["read:user"],
+  };
+}
+
+test("identity verification keeps the action available until a fresh click opens the provider", async () => {
+  const first = context.mocks.browser.authWindow();
+  context.mocks.browser.open(first);
+  context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+    return respond(200, {
+      results: [],
+      pendingAuthorization: githubAuthorization(),
+    });
+  });
+  let required = true;
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required });
+  });
+  verifySession.mockImplementationOnce(() => {
+    required = false;
+    return Promise.resolve();
+  });
+  const url = "https://github.example.test/approval";
+  let decisions = 0;
+  context.mocks.api(chatActionsContract.decide, ({ respond }) => {
+    decisions++;
+    return respond(202, { url });
+  });
+  await setupPage({ context, path: mockAuthorization(context, attemptId) });
+  const previous = location.href;
+  click(await findEnabledButton("Connect"));
+  const open = await findEnabledButton("Open GitHub");
+  expect(first.closed).toBeTruthy();
+  expect(decisions).toBe(0);
+  const popup = context.mocks.browser.authWindow();
+  context.mocks.browser.open(popup);
+  click(open);
+  await waitFor(() => {
+    expect(popup.location.href).toBe(url);
+  });
+  expect(decisions).toBe(1);
+  expect(location.href).toBe(previous);
 });
 
 test("after switching accounts the preview still requires an explicit click for the reserved account and method", async () => {
@@ -336,41 +406,30 @@ test("after switching accounts the preview still requires an explicit click for 
       }
       return respond(200, {
         results: [],
-        pendingAuthorization: {
-          connector: "GitHub",
-          target: { kind: "builtin", connectorSlug: "github" },
-          authMethod: "oauth",
-          family: "builtin",
-          account: { intent: "add" },
-          source: "cli",
-          scopes: ["read:user"],
-        },
+        pendingAuthorization: githubAuthorization(),
       });
     },
   );
-  context.mocks.api(
-    builtinConnectorOauthStartContract.start,
-    ({ body, respond }) => {
-      expect(body).toStrictEqual({
-        authMethod: "oauth",
-        account: { intent: "add" },
-        completion: { mode: "web", confirmationId: attemptId },
-      });
-      return respond(200, {
-        authorizationUrl: "https://github.example.test/approval",
-        oauthAttemptId: attemptId,
-      });
-    },
-  );
+  const popup = context.mocks.browser.authWindow();
+  const opened = context.mocks.browser.open(popup);
+  const authorizationUrl = "https://github.example.test/approval";
+  context.mocks.api(chatActionsContract.decide, ({ params, body, respond }) => {
+    expect(params.actionId).toBe(reviewId);
+    expect(body).toStrictEqual({ choice: "open" });
+    return respond(202, { url: authorizationUrl });
+  });
   await switchBackToOriginalAccount(mockAuthorization(context, attemptId), "");
   await screen.findByText("read:user");
-  expect(navigation.calls).toStrictEqual([]);
+  expect(opened.calls).toStrictEqual([]);
+  const previous = location.href;
   click(await findEnabledButton("Connect"));
   await waitFor(() => {
-    expect(navigation.calls).toStrictEqual([
-      "https://github.example.test/approval",
-    ]);
+    expect(popup.location.href).toBe(authorizationUrl);
   });
+  expect(popup.opener).toBeNull();
+  expect(navigation.calls).toStrictEqual([]);
+  expect(location.href).toBe(previous);
+  await screen.findByText(/GitHub opens in a new window/u);
 });
 
 test("a saved callback with an explicit icon retains its published URL", async () => {
@@ -396,6 +455,10 @@ test("connector-callbacks-007 a completed Mercury connection identifies its bank
     path: "/connectors/mercury/callback/success?username=cargo-finance",
   });
   await screen.findByRole("heading", { name: "Mercury connected" });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   const disclosure = await screen.findByRole("region", {
     name: "Mercury banking disclosure",
   });
@@ -471,6 +534,10 @@ test("connector-callbacks-005 a refreshed Link receipt identifies the wallet whi
   });
   await page.content;
   await screen.findByRole("heading", { name: "Link connected" });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   expect(screen.getByRole("img", { name: "Link" })).toBeInTheDocument();
 });
 
@@ -499,13 +566,18 @@ test("connector-callbacks-008 a denied Notion callback replaces the provider que
     host: "app.okou.ai",
     path: "/connectors/notion/callback?error=access_denied&state=notion-reply",
   });
-  await screen.findByRole("heading", { name: "Couldn’t connect NOTION" });
-  await expect(findButton("Close window")).resolves.toBeInTheDocument();
+  await screen.findByRole("heading", { name: "Couldn’t connect Notion" });
   expect(
-    screen.getByText(
-      /Connector authorization cancelled.*Close this window and try again/u,
-    ),
+    screen.getByText("Connector authorization cancelled"),
   ).toBeInTheDocument();
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
+  await expect(findNamedLink("Reconnect")).resolves.toHaveAttribute(
+    "href",
+    "/connectors?keywords=notion",
+  );
   const result = new URL(window.location.href);
   expect(result.pathname).toBe("/connectors/notion/callback/error");
   expect(result.searchParams.has("error")).toBeFalsy();
@@ -659,7 +731,7 @@ test.each([
     expect(
       screen.getByRole("heading", {
         name:
-          status === "error" ? "Couldn’t connect STRAVA" : "STRAVA connected",
+          status === "error" ? "Couldn’t connect Strava" : "Strava connected",
       }),
     ).toBeInTheDocument();
     await waitFor(() => {
@@ -792,6 +864,10 @@ test("connector-redirect-pages-001 identifies Mercury and its partner banks to s
     auth: null,
     path: "/connectors/mercury/redirecting?label=Mercury",
   });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   const disclosure = await screen.findByRole("region", {
     name: "Mercury banking disclosure",
   });
@@ -851,3 +927,88 @@ test("Delegated reconnect names the exact account and reviews changed scopes bef
   await findEnabledButton("Reconnect");
   expect(navigation.calls).toStrictEqual([]);
 });
+
+test.each([
+  ["builtin", null, null],
+  ["custom", null, null],
+  ["builtin", "expired", "Connection session expired. Start again to retry."],
+  ["builtin", "failed", "Failed to open authorization window"],
+] as const)(
+  "Desktop %s authorization ending with %s offers a fresh connection and a return to the source chat",
+  async (family, result, message) => {
+    const open = vi
+      .fn<(id: string, url: string) => Promise<string | null>>()
+      .mockResolvedValueOnce(result);
+    desktop(undefined, undefined, {
+      open,
+      cancel: vi.fn<(id: string) => void>(),
+    });
+    const custom = family === "custom";
+    const connector = custom ? "Acme API" : "Google Sheets";
+    context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+      return respond(200, {
+        results: [],
+        pendingAuthorization: {
+          connector,
+          target: custom
+            ? {
+                kind: "custom",
+                customConnectorId: "d0000000-0000-4000-a000-000000000d04",
+              }
+            : { kind: "builtin", connectorSlug: "google-sheets" },
+          authMethod: "oauth",
+          family,
+          account: { intent: "add" },
+          source: "cli",
+          scopes: custom ? [] : ["spreadsheets"],
+        },
+      });
+    });
+    context.mocks.api(
+      chatActionsContract.decide,
+      ({ params, body, respond }) => {
+        expect(params.actionId).toBe(reviewId);
+        expect(body).toStrictEqual({ choice: "open" });
+        return respond(202, { url: "https://example.test/approval" });
+      },
+    );
+    await setupPage({
+      context,
+      path: mockReview(
+        context,
+        { actionType: "connector.authorize", arguments: { attemptId } },
+        reviewId,
+        { threadId: RUN_THREAD_ID },
+      ),
+    });
+    await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+      "href",
+      RUN_PATH,
+    );
+    click(await findEnabledButton("Connect"));
+    await screen.findByRole("heading", {
+      name:
+        message === null
+          ? "Connection request cancelled"
+          : `Couldn’t connect ${connector}`,
+    });
+    const description =
+      message === null
+        ? screen.getByText(connector)
+        : screen.getByRole("alert");
+    expect(description).toHaveTextContent(message ?? connector);
+    const retry = await findNamedLink("Reconnect");
+    expect(retry).toHaveAttribute("target", "_blank");
+    expect(retry).toHaveAttribute("rel", "noopener noreferrer");
+    expect(retry).toHaveAttribute(
+      "href",
+      custom
+        ? "/connectors?scope=custom"
+        : "/connectors?keywords=google-sheets",
+    );
+    await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+      "href",
+      RUN_PATH,
+    );
+  },
+);

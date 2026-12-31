@@ -15,15 +15,54 @@ import {
   chatThreadDraftContract,
   chatThreadMarkAllReadContract,
   chatThreadMarkReadContract,
-  chatThreadComputerUseHostContract,
-  chatThreadWorkspaceContract,
   chatThreadModelSelectionContract,
   chatThreadEventsContract,
   chatThreadUsageContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { workspacesContract } from "@okouai/api-contracts/contracts/workspaces";
 import { mockApi } from "../msw-contract.ts";
+
+export const DEFAULT_DRAFT_SYNC = {
+  epoch: 0,
+  revision: 0,
+  ydoc: "AAA=",
+  signature: "0".repeat(64),
+} as const;
+
+export function draftSyncFor(seed: unknown, revision = 1) {
+  const encoded = JSON.stringify(seed);
+  return {
+    epoch: 0,
+    revision,
+    ydoc: encoded.length > 0 ? `seed:${encoded}` : "AAA=",
+    signature: String(revision).padStart(64, "0"),
+  };
+}
+
+export function nextDraftReceipt(
+  base:
+    | {
+        readonly epoch: number;
+        readonly revision: number;
+        readonly ydoc: string;
+        readonly signature: string;
+      }
+    | undefined,
+  sent: boolean | "ifUnchanged" | "replaceIfUnchanged" | undefined,
+) {
+  const current = base ?? DEFAULT_DRAFT_SYNC;
+  const reset = sent === true || sent === "ifUnchanged";
+  const revision = current.revision + 1;
+  return {
+    sync: {
+      epoch: reset ? current.epoch + 1 : current.epoch,
+      revision,
+      ydoc: reset ? "AAA=" : `rev-${revision}`,
+      signature: String(revision).padStart(64, "0"),
+    },
+    refresh: false,
+  };
+}
 
 export const chatThreadHandlers = [
   mockApi(chatInputStatusContract.get, ({ params, respond }) => {
@@ -42,7 +81,13 @@ export const chatThreadHandlers = [
     return respond(200, {
       draftUserMessage: null,
       draftAttachments: null,
+      sync: DEFAULT_DRAFT_SYNC,
     });
+  }),
+
+  // PUT /api/chat-drafts/composer
+  mockApi(composerDraftContract.sync, ({ body, respond }) => {
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   }),
 
   // PATCH /api/chat-drafts/composer
@@ -176,7 +221,13 @@ export const chatThreadHandlers = [
     return respond(200, {
       draftUserMessage: null,
       draftAttachments: null,
+      sync: DEFAULT_DRAFT_SYNC,
     });
+  }),
+
+  // PUT /api/chat-threads/:id/draft
+  mockApi(chatThreadDraftContract.sync, ({ body, respond }) => {
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   }),
 
   // PATCH /api/chat-threads/:id (update draft)
@@ -187,58 +238,6 @@ export const chatThreadHandlers = [
   // POST /api/chat-threads/:id/model-selection
   mockApi(chatThreadModelSelectionContract.update, ({ respond }) => {
     return respond(204);
-  }),
-
-  // POST /api/chat-threads/:id/computer-use-host
-  mockApi(chatThreadComputerUseHostContract.update, ({ respond }) => {
-    return respond(204);
-  }),
-
-  // GET /api/workspaces
-  mockApi(workspacesContract.list, ({ respond }) => {
-    return respond(200, { workspaces: [] });
-  }),
-
-  // POST /api/workspaces
-  mockApi(workspacesContract.upsert, ({ body, respond }) => {
-    const now = "2026-12-09T00:00:00.000Z";
-    const segments = body.path.replace(/\/+$/, "").split("/").filter(Boolean);
-    return respond(200, {
-      workspace: {
-        id: "w0000000-0000-4000-a000-000000000001",
-        connectionId: body.connectionId,
-        path: body.path,
-        name: body.name ?? segments[segments.length - 1] ?? body.path,
-        skillsRevision: 0,
-        skillsCount: 0,
-        lastUsedAt: now,
-        archivedAt: null,
-      },
-    });
-  }),
-
-  // GET /api/workspaces/:id/skills
-  mockApi(workspacesContract.skills, ({ params, respond }) => {
-    return respond(200, {
-      workspaceId: params.id,
-      revision: "0:0",
-      skills: [],
-    });
-  }),
-
-  // GET /api/chat-threads/recent-workspaces
-  mockApi(chatThreadWorkspaceContract.recent, ({ respond }) => {
-    return respond(200, { workspaces: [] });
-  }),
-
-  // GET /api/chat-threads/:id/workspace
-  mockApi(chatThreadWorkspaceContract.get, ({ respond }) => {
-    return respond(200, { workspace: null });
-  }),
-
-  // PUT /api/chat-threads/:id/workspace
-  mockApi(chatThreadWorkspaceContract.update, ({ body, respond }) => {
-    return respond(200, { workspace: body.workspace });
   }),
 
   mockApi(nodeTunnelContract.connectV3, ({ respond }) => {

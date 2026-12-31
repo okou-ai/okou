@@ -1,4 +1,8 @@
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  draftSyncFor,
+  nextDraftReceipt,
+} from "../../../mocks/handlers/api-chat-threads.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { test, expect } from "vitest";
@@ -41,12 +45,13 @@ test("chat-composer-presentation-gallery-001 Deep dive is persisted with the sel
   serveDeck(context, "<section data-slide>Revenue</section>");
   const saved = context.mocks.deferred<UserMessageDocument>();
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, {
-      draftUserMessage: { version: 1, parts: [presentationPart()] },
+    const draft = {
+      draftUserMessage: { version: 1 as const, parts: [presentationPart()] },
       draftAttachments: [],
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     if (
       body.draftUserMessage?.parts.some((p) => {
         return (
@@ -59,7 +64,7 @@ test("chat-composer-presentation-gallery-001 Deep dive is persisted with the sel
     ) {
       saved.resolve(body.draftUserMessage);
     }
-    return respond(204);
+    return respond(200, nextDraftReceipt(body.sync, body.sent));
   });
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   click(await findAction("button", "Presentation"));
@@ -83,13 +88,14 @@ test("chat-composer-presentation-gallery-002 the restored ocean theme reaches th
   const part = presentationPart("color-system:ocean-deep");
   const prompt = "Create the quarterly presentation.";
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, {
+    const draft = {
       draftUserMessage: {
-        version: 1,
-        parts: [part, { type: "text", text: prompt }],
+        version: 1 as const,
+        parts: [part, { type: "text" as const, text: prompt }],
       },
       draftAttachments: [],
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
   await setupPage({ context, path: "/" });
   const editor = await screen.findByLabelText("Message");
@@ -456,10 +462,11 @@ test("chat-composer-presentation-import-001 importing a deck replaces the existi
   const sent = captureTemplateSubmission(context);
   const { file, fileId } = uploadedDeck("modern-deck.pptx");
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
-    return respond(200, {
-      draftUserMessage: { version: 1, parts: [presentationPart()] },
+    const draft = {
+      draftUserMessage: { version: 1 as const, parts: [presentationPart()] },
       draftAttachments: [],
-    });
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
   });
   await setupPage({ context, path: "/chats/" + RUN_THREAD_ID });
   const editor = await screen.findByLabelText("Message");
@@ -558,4 +565,28 @@ test("chat-composer-presentation-import-003 a deck import keeps its own instruct
   })?.text;
   expect(guidance).toContain("okou user-template publish");
   expect(guidance).not.toContain("Create a document.");
+});
+
+test("editing during a deck upload retains the new message and leaves sending to the member", async () => {
+  const sent = captureTemplateSubmission(context);
+  const { file, fileId } = uploadedDeck("pending.pptx");
+  const started = context.mocks.deferred<void>();
+  const upload = context.mocks.deferred<void>();
+  context.mocks.http.put("https://mock-upload.r2.test/" + fileId, async () => {
+    started.resolve();
+    await upload.promise;
+    return new HttpResponse(null, { status: 200 });
+  });
+
+  await setupPage({ context, path: "/" });
+  await importDeck(file);
+  await started.promise;
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this follow-up");
+  upload.resolve();
+  await waitFor(() => {
+    expect(getNamedButton("Send")).toBeEnabled();
+  });
+  expect(editor).toHaveTextContent("Keep this follow-up");
+  expect(sent.settled()).toBeFalsy();
 });

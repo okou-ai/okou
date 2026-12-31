@@ -32,7 +32,6 @@ import {
   customConnectorValuesContract,
   customConnectorsContract,
   type CreateCustomConnectorBody,
-  type CustomConnectorPermissionBundleResponse,
   type CustomConnectorResponse,
   type CustomConnectorValueInput,
   type SaveCustomConnectorProposalBody,
@@ -407,7 +406,6 @@ interface AutomaticMcpOAuthProviderOptions {
   readonly tokenEndpointAuthMethodsSupported?: readonly string[] | null;
   readonly dcrClientId?: string;
   readonly dcrClientSecret?: string;
-  readonly synchronizeAuthorizationServerDiscovery?: boolean;
   readonly dcrFailureStatus?: number;
   readonly dcrFailureDescription?: string;
   readonly dcrClientIdIssuedAt?: number | null;
@@ -450,14 +448,11 @@ interface AutomaticMcpOAuthProviderOptions {
 interface AutomaticMcpOAuthProviderRecorder {
   readonly endpoint: string;
   readonly endpointRequests: readonly string[];
-  readonly endpointHeaders: readonly Headers[];
-  readonly tokenHeaders: readonly Headers[];
   readonly issuer: string;
   readonly registrationBodies: readonly Record<string, unknown>[];
   advertiseAuthorizationServers(issuers: readonly string[]): void;
   advertiseAuthorizationServerScopes(scopes: readonly string[]): void;
   setChallengeScope(scope: string | null): void;
-  authorizationServerDiscoveryCalls(): number;
   readonly tokenBodies: readonly URLSearchParams[];
   readonly tokenAuthorizationHeaders: readonly (string | null)[];
 }
@@ -612,11 +607,8 @@ export function mockAutomaticMcpOAuthProvider(
   };
   const registrationBodies: Record<string, unknown>[] = [];
   const endpointRequests: string[] = [];
-  const endpointHeaders: Headers[] = [];
-  const tokenHeaders: Headers[] = [];
   const tokenBodies: URLSearchParams[] = [];
   const tokenAuthorizationHeaders: (string | null)[] = [];
-  let authorizationServerDiscoveryCallCount = 0;
   let advertisedAuthorizationServers: readonly string[] = [issuer];
   let challengeScope =
     options.challengeScope === undefined
@@ -624,30 +616,6 @@ export function mockAutomaticMcpOAuthProvider(
       : options.challengeScope;
   let refreshAttempts = 0;
   let authorizationCodeAttempts = 0;
-  const authorizationServerDiscoveryBarrier =
-    options.synchronizeAuthorizationServerDiscovery
-      ? createDeferredPromise<void>(AbortSignal.any([]))
-      : null;
-  if (authorizationServerDiscoveryBarrier) {
-    onTestFinished(() => {
-      if (!authorizationServerDiscoveryBarrier.settled()) {
-        authorizationServerDiscoveryBarrier.resolve(undefined);
-      }
-    });
-  }
-  const recordAuthorizationServerDiscovery = async (): Promise<void> => {
-    authorizationServerDiscoveryCallCount += 1;
-    if (
-      authorizationServerDiscoveryBarrier &&
-      authorizationServerDiscoveryCallCount >= 2 &&
-      !authorizationServerDiscoveryBarrier.settled()
-    ) {
-      authorizationServerDiscoveryBarrier.resolve(undefined);
-    }
-    if (authorizationServerDiscoveryBarrier) {
-      await authorizationServerDiscoveryBarrier.promise;
-    }
-  };
   server.use(
     http.get(endpointMatcher, () => {
       return new HttpResponse(null, {
@@ -657,7 +625,6 @@ export function mockAutomaticMcpOAuthProvider(
     }),
     http.post(endpointMatcher, async ({ request }) => {
       endpointRequests.push(request.url);
-      endpointHeaders.push(new Headers(request.headers));
       if (options.authentication === "invalid") {
         return new HttpResponse(null, { status: 403 });
       }
@@ -766,14 +733,12 @@ export function mockAutomaticMcpOAuthProvider(
             });
       },
     ),
-    http.get(`${issuer}/.well-known/oauth-authorization-server`, async () => {
-      await recordAuthorizationServerDiscovery();
+    http.get(`${issuer}/.well-known/oauth-authorization-server`, () => {
       return options.discovery === "well-known-oidc"
         ? new HttpResponse(null, { status: 404 })
         : HttpResponse.json(authorizationServerMetadata);
     }),
-    http.get(`${issuer}/.well-known/openid-configuration`, async () => {
-      await recordAuthorizationServerDiscovery();
+    http.get(`${issuer}/.well-known/openid-configuration`, () => {
       return HttpResponse.json({
         ...authorizationServerMetadata,
         jwks_uri: `${issuer}/jwks.json`,
@@ -863,7 +828,6 @@ export function mockAutomaticMcpOAuthProvider(
       });
     }),
     http.post(tokenUrl, async ({ request }) => {
-      tokenHeaders.push(new Headers(request.headers));
       const body = new URLSearchParams(await request.text());
       tokenBodies.push(body);
       const authorization = request.headers.get("authorization");
@@ -930,8 +894,6 @@ export function mockAutomaticMcpOAuthProvider(
   return {
     endpoint,
     endpointRequests,
-    endpointHeaders,
-    tokenHeaders,
     issuer,
     registrationBodies,
     advertiseAuthorizationServerScopes(scopes: readonly string[]): void {
@@ -942,9 +904,6 @@ export function mockAutomaticMcpOAuthProvider(
     },
     setChallengeScope(scope: string | null): void {
       challengeScope = scope;
-    },
-    authorizationServerDiscoveryCalls: () => {
-      return authorizationServerDiscoveryCallCount;
     },
     tokenBodies,
     tokenAuthorizationHeaders,
@@ -1843,14 +1802,12 @@ export function mockSlockOAuthProvider(
 
 interface StripeCliDashboardAuthMock {
   readonly startBodies: URLSearchParams[];
-  readonly pollCount: () => number;
 }
 
 export function mockStripeCliDashboardAuth(
   options: { readonly accountId?: string } = {},
 ): StripeCliDashboardAuthMock {
   const startBodies: URLSearchParams[] = [];
-  let pollCount = 0;
 
   server.use(
     http.post(STRIPE_CLI_AUTH_URL, async ({ request }) => {
@@ -1862,7 +1819,6 @@ export function mockStripeCliDashboardAuth(
       });
     }),
     http.get(STRIPE_CLI_POLL_URL, () => {
-      pollCount += 1;
       return HttpResponse.json({
         redeemed: true,
         account_id: options.accountId ?? "acct_bdd",
@@ -1877,9 +1833,6 @@ export function mockStripeCliDashboardAuth(
 
   return {
     startBodies,
-    pollCount: () => {
-      return pollCount;
-    },
   };
 }
 
@@ -2724,37 +2677,6 @@ export function createConnectorBddApi(context: TestContext) {
           params: { id: connectorId },
           headers: authenticate(actor),
         }),
-        [200],
-      );
-      expectStatus(response, 200);
-      return response.body;
-    },
-
-    async requestCustomConnectorPermissions(
-      actor: ApiTestUser | null,
-      connectorId: string,
-      statuses: readonly (200 | 401 | 403 | 404 | 500)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: customConnectorByIdTestRoutes,
-      })(customConnectorByIdContract);
-      return await accept(
-        client.permissions({
-          params: { id: connectorId },
-          headers: authenticate(actor),
-        }),
-        statuses,
-      );
-    },
-
-    async readCustomConnectorPermissions(
-      actor: ApiTestUser,
-      connectorId: string,
-    ): Promise<CustomConnectorPermissionBundleResponse> {
-      const response = await api.requestCustomConnectorPermissions(
-        actor,
-        connectorId,
         [200],
       );
       expectStatus(response, 200);

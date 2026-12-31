@@ -1,3 +1,4 @@
+import { DEVICE_FIELDS_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { projectsContract } from "@okouai/api-contracts/client/projects";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import {
@@ -8,7 +9,7 @@ import { chatThreadSnapshotArchiveSchema } from "@okouai/api-contracts/validator
 import type { IDBPDatabase } from "idb";
 
 import { fetchStartupResource } from "../../lib/resource-fetch.ts";
-import type { ApiClientFactory } from "../api-client.ts";
+import type { ChatDatabaseClientFactory } from "./runtime.ts";
 import { createStrictIdbChatThreadEventStores } from "../external/idb-chat-thread-event-store.ts";
 import { createIdbProjectEventStores } from "../external/idb-project-event-store.ts";
 import {
@@ -54,7 +55,9 @@ export interface MetadataEventRemoteState<
   readonly newEvents: readonly TEvent[];
 }
 
-export function createProjectEventSource(createClient: ApiClientFactory) {
+export function createProjectEventSource(
+  createClient: ChatDatabaseClientFactory,
+) {
   const client = createClient(projectsContract);
   return {
     dataset: "project-event" as const,
@@ -85,6 +88,7 @@ export function createProjectEventSource(createClient: ApiClientFactory) {
     },
     async events(after: number | null, signal: AbortSignal) {
       const response = await client.events({
+        extraHeaders: { [DEVICE_FIELDS_HEADER]: "1" },
         query: { sinceSeqId: after ?? 0 },
         fetchOptions: { signal },
       });
@@ -103,7 +107,9 @@ export function createProjectEventSource(createClient: ApiClientFactory) {
   };
 }
 
-export function createChatThreadEventSource(createClient: ApiClientFactory) {
+export function createChatThreadEventSource(
+  createClient: ChatDatabaseClientFactory,
+) {
   const client = createClient(chatThreadsContract);
   return {
     dataset: "chat-thread-event" as const,
@@ -138,6 +144,7 @@ export function createChatThreadEventSource(createClient: ApiClientFactory) {
     },
     async events(after: number | null, signal: AbortSignal) {
       const response = await client.events({
+        extraHeaders: { [DEVICE_FIELDS_HEADER]: "1" },
         query: after === null ? {} : { sinceSeqId: after },
         fetchOptions: { signal },
       });

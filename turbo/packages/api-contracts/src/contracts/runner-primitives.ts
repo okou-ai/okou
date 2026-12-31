@@ -11,39 +11,6 @@ export const RUNNER_HEARTBEAT_GENERATION_HEADER =
   "x-okou-runner-heartbeat-generation";
 export const CANONICAL_WORKING_DIR = `${CANONICAL_GUEST_HOME_DIR}/workspace`;
 
-/**
- * Sandbox reuse outcome. One enum value per code branch in the runner's
- * reuse-decision block. `reused` means the sandbox was unparked from the idle
- * pool; the remaining variants describe why reuse did not happen.
- */
-export const sandboxReuseResultSchema = zEnum([
-  "reused",
-  "noReuseKey",
-  "poolMiss",
-  "profileMismatch",
-  "deviceLimitMismatch",
-  "unparkFailed",
-]);
-
-export type SandboxReuseResult = zInfer<typeof sandboxReuseResultSchema>;
-
-/** Final home reuse outcome after sandbox preparation has settled. */
-export const homeReuseResultSchema = zEnum([
-  "reused",
-  "sandboxReused",
-  "sessionRestored",
-  "cacheMiss",
-  "noReuseKey",
-  "invalidWorkingDir",
-  "lockBusy",
-  "invalidMetadata",
-  "diskPressure",
-  "notConfigured",
-  "sandboxPrepareFallback",
-]);
-
-export type HomeReuseResult = zInfer<typeof homeReuseResultSchema>;
-
 /** Actual sandbox/home resource after startup preparation and fallback settle. */
 export const sandboxStartupPathSchema = zEnum([
   "sandbox",
@@ -60,14 +27,9 @@ export const runnerHeartbeatGenerationSchema = number()
   .max(Number.MAX_SAFE_INTEGER);
 
 export const RUNNER_HOSTNAME_MAX_LENGTH = 255;
-export const RUNNER_VERSION_MAX_LENGTH = 128;
 export const runnerHostnameSchema = string()
   .min(1)
   .max(RUNNER_HOSTNAME_MAX_LENGTH);
-export const runnerVersionSchema = string()
-  .min(1)
-  .max(RUNNER_VERSION_MAX_LENGTH);
-
 /** Runner group format: vm0/<name> (for example, "vm0/production"). */
 export const runnerGroupSchema = string().regex(
   /^[a-z0-9-]+\/[a-z0-9-]+$/,

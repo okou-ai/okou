@@ -395,7 +395,6 @@ function createRunnerRegistry(defaultGroup: string) {
 
   async function registerRunner(
     options: {
-      readonly runnerId?: string;
       readonly heartbeatGeneration?: number;
       readonly snapshotSequence?: number;
       readonly hostname?: string;
@@ -415,7 +414,7 @@ function createRunnerRegistry(defaultGroup: string) {
       ) => Response | Promise<Response>;
     } = {},
   ): Promise<RegisteredRunner> {
-    const runnerId = options.runnerId ?? randomUUID();
+    const runnerId = randomUUID();
     const heartbeatGeneration = options.heartbeatGeneration ?? 1;
     const hostname = options.hostname ?? `runner-${runnerId}.okou.app`;
     const dispatches: CapturedDispatch[] = [];
@@ -527,10 +526,8 @@ async function setupDispatchWorkspace() {
     readonly prompt: string;
     readonly threadId?: string;
     readonly clientThreadId?: string;
-    readonly clientEventId?: string;
   }) {
     signIn(actor);
-    const clientEventId = args.clientEventId ?? randomUUID();
     const response = await accept(
       chatEventsApi.send({
         headers: SESSION_HEADERS,
@@ -538,7 +535,7 @@ async function setupDispatchWorkspace() {
           prompt: args.prompt,
           clientThreadId: args.clientThreadId,
           hasTextContent: true,
-          clientEventId,
+          clientEventId: randomUUID(),
           model: CLAUDE_MODEL,
           ...(args.threadId === undefined ? {} : { threadId: args.threadId }),
           userMessage: {
@@ -549,7 +546,7 @@ async function setupDispatchWorkspace() {
       }),
       [201],
     );
-    return { threadId: response.body.threadId, eventId: clientEventId };
+    return { threadId: response.body.threadId };
   }
 
   async function readRunOutcome(threadId: string, runId: string) {

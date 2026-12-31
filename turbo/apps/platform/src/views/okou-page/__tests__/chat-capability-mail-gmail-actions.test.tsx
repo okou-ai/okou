@@ -1,4 +1,18 @@
-import { mockReview } from "./chat-action-fixture.ts";
+import {
+  confirmMailAction,
+  action,
+  closeMail,
+  createChatCapabilityMailHelpers,
+  gmailDraft,
+  mailCard,
+  mailUrl,
+  openMail,
+} from "./chat-capability-mail-test-helpers.ts";
+import {
+  chatActionsContract,
+  type ChatActionView,
+} from "@okouai/api-contracts/contracts/chat-actions";
+import { mockReview, reviewView } from "./chat-action-fixture.ts";
 import { now } from "../../../lib/time.ts";
 import { gmailTriggerId } from "@okouai/api-contracts/validators/gmail-trigger";
 import {
@@ -30,7 +44,6 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedConversation,
   createChatCapabilityHelpers,
-  FIRST_CAPABILITY_RUN_ID,
   readyChat,
   RUN_PATH,
   RUN_THREAD_ID,
@@ -42,15 +55,6 @@ import {
   revokedInputEvent,
 } from "./chat-run-test-fixtures.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  action,
-  closeMail,
-  createChatCapabilityMailHelpers,
-  gmailDraft,
-  mailCard,
-  mailUrl,
-  openMail,
-} from "./chat-capability-mail-test-helpers.ts";
 
 const context = testContext();
 const { installCapabilityChat } = createChatCapabilityHelpers(context);
@@ -369,21 +373,30 @@ const attachmentRequest =
   "Review the invoice.\n\n[Review attachments](" + attachmentUrl + ")";
 function attachmentPath(
   status: "pending" | "approved" | "cancelled" = "pending",
+  threadId = RUN_THREAD_ID,
 ) {
-  return mockReview(
-    context,
-    {
-      actionType: "gmail.attachment",
-      arguments: {
-        connectionId: "0bc97d7a-816c-4aab-995b-d3f4894f32b0",
-        messageId: "19a0b123abcde456",
-        sender: "billing@example.com",
-        filenames: ["invoice #1.pdf", "items.csv"],
-      },
+  return mockReview(context, attachment(), attachmentId, {
+    threadId,
+    status,
+  });
+}
+function attachment(): ChatActionView["request"] {
+  return {
+    actionType: "gmail.attachment",
+    arguments: {
+      connectionId: "0bc97d7a-816c-4aab-995b-d3f4894f32b0",
+      messageId: "19a0b123abcde456",
+      sender: "billing@example.com",
+      filenames: ["invoice #1.pdf", "items.csv"],
     },
-    attachmentId,
-    { threadId: RUN_THREAD_ID, status },
-  );
+  };
+}
+function submittedAttachment() {
+  return reviewView(attachment(), attachmentId, {
+    threadId: RUN_THREAD_ID,
+    status: "approved",
+    continued: true,
+  });
 }
 
 test("leaving a Gmail card does not reopen it on a late metadata response", async () => {
@@ -440,14 +453,11 @@ test("a Gmail account change replaces a pending lookup without leaving the card"
       return respond(200, { kind: "submitted" });
     },
   );
-  context.mocks.api(
-    webFilesContract.continueWithGmailAttachments,
-    async ({ respond }) => {
-      submitted.resolve();
-      await finish.promise;
-      return respond(201, { threadId: RUN_THREAD_ID });
-    },
-  );
+  context.mocks.api(chatActionsContract.decide, async ({ respond }) => {
+    submitted.resolve();
+    await finish.promise;
+    return respond(200, submittedAttachment());
+  });
   await setupPage({
     context,
     path: attachmentPath(),
@@ -487,19 +497,13 @@ test("a single Gmail attachment approval continues without a dialog or upload", 
   context.mocks.api(webFilesContract.gmailAttachmentAccess, ({ respond }) => {
     return respond(200, { kind: "ready" });
   });
-  context.mocks.api(
-    webFilesContract.continueWithGmailAttachments,
-    ({ params, body, respond }) => {
-      submitted.push({
-        params: {
-          threadId: params.threadId,
-          sourceEventId: params.sourceEventId,
-        },
-        body,
-      });
-      return respond(201, { threadId: RUN_THREAD_ID });
-    },
-  );
+  context.mocks.api(chatActionsContract.decide, ({ params, body, respond }) => {
+    submitted.push({
+      params: { actionId: params.actionId },
+      body,
+    });
+    return respond(200, submittedAttachment());
+  });
   await setupPage({
     context,
     path: attachmentPath(),
@@ -528,8 +532,8 @@ test("a single Gmail attachment approval continues without a dialog or upload", 
   expect(screen.getByText("items.csv")).toBeInTheDocument();
   expect(submitted).toStrictEqual([
     {
-      params: { threadId: RUN_THREAD_ID, sourceEventId: attachmentId },
-      body: { decision: "allow_once", sourceUrl: attachmentUrl },
+      params: { actionId: attachmentId },
+      body: { choice: "continue" },
     },
   ]);
   expect(screen.getByText("Allow once and continue")).toBeDisabled();
@@ -546,13 +550,10 @@ test("Retrying a Gmail attachment rechecks unavailable access before submitting"
         });
   });
   const submitted: string[] = [];
-  context.mocks.api(
-    webFilesContract.continueWithGmailAttachments,
-    ({ body, respond }) => {
-      submitted.push(body.sourceUrl);
-      return respond(201, { threadId: RUN_THREAD_ID });
-    },
-  );
+  context.mocks.api(chatActionsContract.decide, ({ params, respond }) => {
+    submitted.push(params.actionId);
+    return respond(200, submittedAttachment());
+  });
   await setupPage({
     context,
     path: attachmentPath(),
@@ -565,7 +566,7 @@ test("Retrying a Gmail attachment rechecks unavailable access before submitting"
   available = true;
   click(await findButton("Allow once and continue"));
   await screen.findByText("Files submitted for one run.");
-  expect(submitted).toStrictEqual([attachmentUrl]);
+  expect(submitted).toStrictEqual([attachmentId]);
 });
 
 test("a Gmail fetch failure stays inline and cancelling makes no further request", async () => {
@@ -578,15 +579,12 @@ test("a Gmail fetch failure stays inline and cancelling makes no further request
   context.mocks.api(webFilesContract.gmailAttachmentAccess, ({ respond }) => {
     return respond(200, { kind: "ready" });
   });
-  context.mocks.api(
-    webFilesContract.continueWithGmailAttachments,
-    ({ respond }) => {
-      submitted++;
-      return respond(409, {
-        error: { code: "CONFLICT", message: "Unavailable" },
-      });
-    },
-  );
+  context.mocks.api(chatActionsContract.decide, ({ respond }) => {
+    submitted++;
+    return respond(409, {
+      error: { code: "CONFLICT", message: "Unavailable" },
+    });
+  });
   await setupPage({
     context,
     path: attachmentPath(),
@@ -603,10 +601,12 @@ test("a Gmail fetch failure stays inline and cancelling makes no further request
   expect(screen.getByText("invoice #1.pdf")).toBeInTheDocument();
   const group = screen.getByRole("group", { name: "Review permissions" });
   expect(group).toContainElement(approve);
-  const cancel = await findButton("Cancel");
+  const cancel = await findButton("Not now");
   expect(group).toContainElement(cancel);
   click(cancel);
-  const cancelled = await screen.findByText("Cancelled");
+  const cancelled = await screen.findByText(
+    "No files requested. You can reopen this link.",
+  );
   expect(cancelled).toHaveRole("status");
   expect(screen.getByText("Gmail attachments")).toBeInTheDocument();
   expect(screen.getByText("invoice #1.pdf")).toBeVisible();
@@ -634,13 +634,14 @@ test.each(["add", "reconnect", "revoked", "cancel"] as const)(
       account,
     };
     const lookup = context.mocks.deferred<void>();
+    let revoked = false;
     context.mocks.api(
       webFilesContract.gmailAttachmentAccess,
       async ({ respond }) => {
         await lookup.promise;
         return respond(
           200,
-          scenario === "revoked" ? { kind: "ready" } : required,
+          scenario === "revoked" && !revoked ? { kind: "ready" } : required,
         );
       },
     );
@@ -688,16 +689,25 @@ test.each(["add", "reconnect", "revoked", "cancel"] as const)(
     );
     const approved: string[] = [];
     context.mocks.api(
-      webFilesContract.continueWithGmailAttachments,
+      chatActionsContract.decide,
       ({ body, params, respond }) => {
-        expect(params.sourceEventId).toBe(attachmentId);
-        expect(body.sourceUrl).toBe(attachmentUrl);
+        expect(params.actionId).toBe(attachmentId);
+        expect(body.choice).toBe("continue");
+        if (body.choice !== "continue") {
+          throw new Error("Expected attachment approval");
+        }
         if (!body.authorizedConnectionId && scenario === "revoked") {
-          return respond(200, required);
+          revoked = true;
+          return respond(409, {
+            error: {
+              code: "GMAIL_CONNECTION_REQUIRED",
+              message: "Connect Gmail",
+            },
+          });
         }
         expect(body.authorizedConnectionId).toBe(connectionId);
         approved.push(connectionId);
-        return respond(201, { threadId: RUN_THREAD_ID });
+        return respond(200, submittedAttachment());
       },
     );
     await setupPage({
@@ -827,45 +837,24 @@ test("a revoked Gmail attachment request cannot start a new upload", async () =>
   ).toBeNull();
 });
 
-test("Gmail approval ignores user, external and other chat links", async () => {
-  installCapabilityChat({
-    events: [
-      promptEvent({
-        id: "capability-first-user",
-        runId: FIRST_CAPABILITY_RUN_ID,
-        seqId: 1,
-        text: `[User link](${attachmentUrl})`,
-      }),
-      ...completedConversation(
-        `Review the invoice.\n\n[External](https://example.org${attachmentUrl})\n\n[Other](${attachmentUrl.replace(RUN_THREAD_ID, SECOND_CAPABILITY_RUN_ID)})\n\n[Legacy](${RUN_PATH}#gmail-attachment)`,
-      ).slice(1),
-    ],
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
-  });
-  await readyChat();
-  await screen.findByText(/Review the invoice/u);
-  expect(screen.queryByText("Gmail attachments")).toBeNull();
-});
-
-test("Gmail attachment handoff stays inactive outside remediation", async () => {
-  installCapabilityChat({
-    events: completedConversation(attachmentRequest),
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
-  });
-  await readyChat();
-  await screen.findByText(/Review the invoice/u);
-  expect(screen.queryByText("Gmail attachments")).toBeNull();
-});
+test.each([
+  [RUN_THREAD_ID, "Review requested"],
+  ["b0000000-0000-4000-a000-000000000802", "Unable to load this request."],
+])(
+  "Gmail attachment review respects the returned thread %s",
+  async (threadId, expected) => {
+    attachmentPath("pending", threadId);
+    installCapabilityChat({ events: completedConversation(attachmentRequest) });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+    });
+    await readyChat();
+    await expect(screen.findByText(expected)).resolves.toBeInTheDocument();
+  },
+);
 
 async function sendForBounceCheck(
   scenario: "add" | "reconnect" | "wrong" | "ready",
@@ -977,6 +966,7 @@ async function sendForBounceCheck(
   const panel = await openMail("Open draft email: After sending");
   expect(checks).toStrictEqual([]);
   click(action("Send", panel));
+  await confirmMailAction();
   await within(panel).findByText("Sent");
   context.mocks.ably.triggerOnChannel(
     "user-org:test-user-123:org_default",
@@ -1176,7 +1166,6 @@ test("the sent card offers one bounce action and updates it as the Gmail grant c
   const { panel, opened, popup, auth, complete, disconnect, sends } =
     await sendForBounceCheck("add");
   await within(panel).findByText(enableBounceChecks);
-  expect(within(panel).queryByLabelText("Not now")).toBeNull();
   expect(screen.getAllByText(enableBounceChecks)).toHaveLength(1);
   await closeMail(panel);
   const card = await screen.findByTestId("mail-draft-card-shell");

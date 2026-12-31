@@ -4,7 +4,7 @@ import {
   type BuiltinTemplateCatalog,
 } from "../../signals/external/builtin-template-catalog.ts";
 
-export interface BuiltinTemplateCatalogState {
+interface BuiltinTemplateCatalogState {
   readonly catalog: BuiltinTemplateCatalog | null;
   readonly isLoading: boolean;
 }

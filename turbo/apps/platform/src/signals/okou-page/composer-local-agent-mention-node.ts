@@ -1,12 +1,16 @@
-import { localAgentMentionSchema } from "@okouai/api-contracts/validators/chat-threads";
+import {
+  createRemoveReference,
+  type DeviceChip,
+} from "./composer-device-mention-node.ts";
+import { localAgentMentionSchema } from "@okouai/api-contracts/validators/local-agent-mention";
 import { createInlineMentionNode } from "./composer-artifact-mention-node.ts";
 import { LOCAL_AGENT_MENTION_NODE_NAME } from "./user-message-document-codec.ts";
 
-export interface LocalAgentChip {
-  readonly key: number;
-  readonly host: HTMLElement;
-  readonly connectionId: string;
-  readonly instanceId: string;
+export interface LocalAgentChip extends Pick<
+  DeviceChip,
+  "key" | "host" | "deviceId" | "remove$"
+> {
+  readonly name: string;
 }
 
 export function createLocalAgentMentionNode(runtime: {
@@ -16,21 +20,21 @@ export function createLocalAgentMentionNode(runtime: {
   return createInlineMentionNode({
     name: LOCAL_AGENT_MENTION_NODE_NAME,
     addAttributes() {
-      return { connectionId: { default: "" }, instanceId: { default: "" } };
+      return { deviceId: { default: "" }, name: { default: "" } };
     },
     parseHTML() {
       return [
         {
           tag: "span[data-local-agent-mention]",
           getAttrs(element) {
-            const connectionId = element.dataset.connectionId;
-            const instanceId = element.dataset.localAgentMention;
+            const deviceId = element.dataset.deviceId;
+            const name = element.dataset.localAgentMention;
             return localAgentMentionSchema.safeParse({
-              type: "local_agent",
-              connectionId,
-              instanceId,
+              type: "agent_session",
+              deviceId,
+              name,
             }).success
-              ? { connectionId, instanceId }
+              ? { deviceId, name }
               : false;
           },
         },
@@ -40,29 +44,40 @@ export function createLocalAgentMentionNode(runtime: {
       return [
         "span",
         {
-          "data-local-agent-mention": node.attrs.instanceId,
-          "data-connection-id": node.attrs.connectionId,
+          "data-local-agent-mention": node.attrs.name,
+          "data-device-id": node.attrs.deviceId,
         },
-        "@Agent",
+        `@${String(node.attrs.name)}`,
       ];
     },
-    renderText() {
-      return "@Agent";
+    renderText({ node }) {
+      return `@${String(node.attrs.name)}`;
     },
     addNodeView() {
-      return ({ node }) => {
+      return (props) => {
         const host = document.createElement("span");
         host.contentEditable = "false";
-        const target = localAgentMentionSchema.parse({
-          type: "local_agent",
-          ...node.attrs,
+        const target = localAgentMentionSchema.safeParse({
+          type: "agent_session",
+          ...props.node.attrs,
         });
-        const chip = { key: nextKey++, host, ...target };
+        if (!target.success) {
+          return { dom: host };
+        }
+        const chip = {
+          key: nextKey++,
+          host,
+          ...target.data,
+          remove$: createRemoveReference(props),
+        };
         runtime.trackAgent(chip, true);
         return {
           dom: host,
           destroy() {
             runtime.trackAgent(chip, false);
+          },
+          stopEvent() {
+            return true;
           },
           ignoreMutation() {
             return true;

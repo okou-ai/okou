@@ -443,6 +443,9 @@ body transform. The same two-proof policy applies independently to iOS:
 
 TestFlight may have a higher minimum. Both floors only move up, with separate
 [protected availability checks](../ios/TESTFLIGHT.md#verify-a-build-for-a-compatibility-policy-change).
+To raise the TestFlight minimum, one build at or above that version must be
+available to both internal and external testers. PRs and merge groups require
+a fresh receipt covering the full supported set of TestFlight groups.
 If the online iOS inventory is unavailable, the check uses the base branch
 contract when available. A TestFlight check or floor increase never proves an API contraction. Without
 public evidence, an unbounded response transform can still preserve compatibility.
@@ -453,27 +456,26 @@ CI compares candidate APIs directly with its frozen iOS contracts even after
 the production schema advances. A success-body transform must cover the pinned
 version and status. The App Store minimum must still admit this build.
 
-The frozen snapshot for iOS 0.105.0 (325) contains 198 routes. Its
-[usage audit](../turbo/packages/api-contracts/src/runtime-api-schema/ios-build-325-usage.json)
-identifies 46 method and path pairs without Swift references. The scanner
-also records the POST in `ChatRemoteDevices.create(id:displayName:)`. A
-separate call-site review found no caller of that method in build 325.
-The submission check compares the remaining 151 routes only when the version,
-build number, and commit all match. The production check still covers the
-full inventory, including routes used by older or newer clients. Before the
-first public release, the gate accepts removal of the iOS registrations for
-the audited legacy device list, creation, approval, both move aliases and
-`GET /api/user-preferences` only with the exact 325 pin, both App Store
-floors unset and both TestFlight floors at 0.105.0.
+A new submission starts with its full snapshot. The gate checks every route,
+including registrations without a direct Swift reference. If the frozen
+route declares a `2xx` response, the candidate must retain a success response.
+A response transform cannot restore a route that only returns errors.
+The independent production check continues to protect other installed clients.
 
-For a route introduced after the pinned submission, verify the frozen
-snapshot and supported callers separately. Deploy the TestFlight floor
-before retiring the route and confirm that old clients have stopped using it.
-With the exact 325 pin, both App Store floors unset, no public release receipt
-and both TestFlight floors at 0.139.0, the gate permits removal only of
-`GET /api/chat-threads/:id/artifact-mention-candidates`. Retire both proofs
-and their selection logic with the audit when replacing this pin. A new
-submission starts with its full snapshot.
+The build 435 usage audit permits removal of only the method and path pairs
+reviewed in [the iOS policy](../turbo/packages/api-contracts/src/runtime-api-schema/ios-policy.ts).
+Each must also be unreferenced in the frozen build. Check all supported
+TestFlight clients for callers and their handling of the default route response.
+The production proof requires that exact submission, the already deployed
+0.153.0 TestFlight minimum on both branches, both App Store minimums unset
+and no public release receipt. A floor change cannot activate this proof.
+Other route removals, changes to a retained route and other client inventories
+still require their own proof.
+
+Retire any build-specific exclusions and their selection logic when replacing
+the pin. Before retiring a route introduced after the pinned submission,
+check the frozen snapshot and supported callers separately. Deploy the
+TestFlight floor first and confirm that old clients have stopped using it.
 
 After App Store Connect accepts the upload, `report-ios-api-usage` checks
 out the exact release commit and freezes its iOS contracts. The release summary
@@ -486,8 +488,11 @@ minimum still requires a separate availability check.
 The artifact also contains `usage.json` with source locations per method and
 path and `summary.md` with new, restored and missing references. When the pin
 changes, PR CI repeats the comparison against the base branch's pin. Each scan
-uses that build's Git tree and snapshot. Missing inputs, unresolved calls,
-empty scans or discrepancies with the reviewed 325 audit fail the report.
+uses that build's Git tree and snapshot. Refresh the
+[pinned scanner baseline](../turbo/packages/api-contracts/src/runtime-api-schema/ios-build-435-usage.json)
+from the verified release report's method and path pairs with no locations.
+Match it by version, build number and commit. Missing inputs, unresolved
+calls, empty scans or discrepancies with that baseline fail the report.
 Re-run a failed release report separately from the TestFlight publisher.
 
 Static references do not establish runtime reachability. Check dynamic

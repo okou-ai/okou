@@ -81,7 +81,7 @@ export function groupConnectorsByCategory<
 >(
   connectors: readonly T[],
   categoryMetadata: ConnectorCategoryLabels | undefined,
-  otherCategoryLabel = "Other",
+  otherCategoryLabel: string,
 ): ConnectorCategoryGroup<T>[] {
   const grouped = new Map<string, T[]>();
 

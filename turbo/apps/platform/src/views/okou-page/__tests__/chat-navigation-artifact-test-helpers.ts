@@ -6,15 +6,11 @@ import {
   type ArtifactDetail,
   type ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
-import {
-  browserContract,
-  type BrowserSession,
-} from "@okouai/api-contracts/contracts/browser";
+import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import {
   connectorCatalogContract,
   type PublicConnectorCatalogStatusItem,
 } from "@okouai/api-contracts/contracts/connector-catalog";
-import { builtinConnectorsMainContract } from "@okouai/api-contracts/contracts/connectors";
 
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 import { screen, within } from "@testing-library/react";
@@ -134,46 +130,34 @@ export function hostedSiteArtifactDetail(
 interface MockArtifactRunFile {
   readonly id: string;
   readonly artifactId?: string;
-  readonly googleDriveConnectionId?: string;
   readonly filename: string;
   readonly contentType: string;
   readonly size: number;
   readonly url: string;
   readonly createdAt: string;
-  readonly googleDriveSync?: ArtifactDetail["googleDriveSync"];
 }
 
 interface MockArtifactRun {
-  readonly runId: string;
   readonly files: readonly MockArtifactRunFile[];
 }
 
 export function artifactRun(options: {
   readonly artifactId?: string;
-  readonly googleDriveConnectionId?: string;
   readonly contentType: string;
   readonly fileId: string;
   readonly filename: string;
-  readonly googleDriveSync?: ArtifactDetail["googleDriveSync"];
   readonly url: string;
 }): MockArtifactRun {
   return {
-    runId: NAVIGATION_ARTIFACT_RUN_ID,
     files: [
       {
         id: options.fileId,
         ...(options.artifactId ? { artifactId: options.artifactId } : {}),
-        ...(options.googleDriveConnectionId
-          ? { googleDriveConnectionId: options.googleDriveConnectionId }
-          : {}),
         filename: options.filename,
         contentType: options.contentType,
         size: 128,
         url: options.url,
         createdAt: CREATED_AT,
-        ...(options.googleDriveSync === undefined
-          ? {}
-          : { googleDriveSync: options.googleDriveSync }),
       },
     ],
   };
@@ -181,12 +165,10 @@ export function artifactRun(options: {
 
 interface MockArtifactConversationOptions {
   readonly artifactRuns?: () => readonly MockArtifactRun[];
-  readonly browserSession?: () => BrowserSession | null;
   readonly catalog: readonly ArtifactSummary[];
   readonly chatEvents?: MockChatEventInput[];
   readonly details?: ReadonlyMap<string, ArtifactDetail | null>;
   readonly getDetail?: (artifactId: string) => ArtifactDetail | null;
-  readonly onDetailQuery?: (chatThreadId: string | undefined) => void;
   readonly activeRunIds?: readonly string[];
 }
 
@@ -206,42 +188,30 @@ export function mockArtifactConversation(
     options.catalog,
     NAVIGATION_ARTIFACT_THREAD_ID,
   );
-  context.mocks.api(
-    artifactCatalogContract.get,
-    ({ params, query, respond }) => {
-      options.onDetailQuery?.(query.chatThreadId);
-      const detail = options.getDetail
-        ? options.getDetail(params.artifactId)
-        : (options.details?.get(params.artifactId) ?? null);
-      return detail === null
-        ? respond(404, {
-            error: {
-              code: "ARTIFACT_NOT_FOUND",
-              message: "Artifact not found",
-            },
-          })
-        : respond(200, detail);
-    },
-  );
+  context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
+    const detail = options.getDetail
+      ? options.getDetail(params.artifactId)
+      : (options.details?.get(params.artifactId) ?? null);
+    return detail === null
+      ? respond(404, {
+          error: {
+            code: "ARTIFACT_NOT_FOUND",
+            message: "Artifact not found",
+          },
+        })
+      : respond(200, detail);
+  });
   mockMessageArtifactDetails(context, () => {
     return (options.artifactRuns?.() ?? []).flatMap((run) => {
       return run.files;
     });
   });
   context.mocks.api(browserContract.get, ({ respond }) => {
-    const browser = options.browserSession?.() ?? null;
-    return browser === null
-      ? respond(404, {
-          error: {
-            code: "BROWSER_NOT_FOUND",
-            message: "Managed browser not found",
-          },
-        })
-      : respond(200, { browser });
-  });
-  context.mocks.api(builtinConnectorsMainContract.list, ({ respond }) => {
-    return respond(200, {
-      connectors: [],
+    return respond(404, {
+      error: {
+        code: "BROWSER_NOT_FOUND",
+        message: "Managed browser not found",
+      },
     });
   });
   context.mocks.api(connectorCatalogContract.status, ({ respond }) => {

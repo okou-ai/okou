@@ -93,12 +93,7 @@ extension ChatSync {
     guard let member, member == client.member else { return nil }
     let stored = try await storedConnectors()
     if stored == nil || connectorRevision != loadedConnectorRevision {
-      do {
-        try await refreshConnectorDirectory()
-      } catch let error as APIClientError where error.statusCode == 404 {
-        // The switch may have changed since the last feature snapshot.
-        return nil
-      }
+      try await refreshConnectorDirectory()
     }
     return connectorDirectory
   }
@@ -117,8 +112,12 @@ extension ChatSync {
         return try await readConnectorDirectory(revision: revision)
       } catch let error as APIClientError where [401, 403, 404].contains(error.statusCode ?? 0) {
         if revision == connectorRevision {
+          let replaced = connectorDirectory != nil
           connectorDirectory = nil
           try await cache?.saveConnectorDirectory(nil)
+          // API 3.142.0 can disable sync. Refresh visible lists online until
+          // every rollback target serves the member directory unconditionally.
+          if error.statusCode == 404 { return replaced }
         }
         throw error
       }

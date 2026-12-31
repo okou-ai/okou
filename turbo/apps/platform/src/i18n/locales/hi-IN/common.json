@@ -3,9 +3,6 @@
     "close": "बंद करें"
   },
   "activity": {
-    "context": {
-      "access": "ऐक्सेस"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -71,6 +68,7 @@
   },
   "appShell": {
     "closeMainTab": "टैब बंद करें",
+    "closeOtherTabs": "अन्य टैब बंद करें",
     "homeTab": "होम",
     "mainTabs": "मुख्य टैब",
     "panelStart": {
@@ -105,6 +103,7 @@
         "blurComposer": "कंपोज़र धुंधला करें",
         "changeIcon": "आइकन बदलें",
         "clearIcon": "आइकन साफ़ करें",
+        "closePanelTab": "मौजूदा पैनल टैब बंद करें",
         "collapseProject": "प्रोजेक्ट समेटें",
         "expandProject": "प्रोजेक्ट फैलाएँ",
         "newChat": "नई चैट",
@@ -124,6 +123,7 @@
         "switchToPreviousPanel": "पिछला पैनल",
         "switchToPreviousTab": "पिछला टैब",
         "togglePanel": "दायाँ पैनल दिखाएँ या छिपाएँ",
+        "togglePanelFullscreen": "पैनल फ़ुलस्क्रीन टॉगल करें",
         "togglePin": "चैट पिन / अनपिन करें",
         "toggleSidebar": "साइडबार टॉगल करें"
       },
@@ -165,7 +165,7 @@
         "newProject": "नया प्रोजेक्ट",
         "open": "साइडबार दिखाएँ",
         "openInNewTab": "नए टैब में खोलें",
-        "searchAgents": "एजेंट खोजें",
+        "searchAgents": "सत्र खोजें",
         "searchChats": "चैट खोजें",
         "searchConnectors": "कनेक्टर खोजें",
         "skills": "स्किल",
@@ -226,7 +226,6 @@
       "markdownExportFailed": "निर्यात विफल हुआ। फिर से कोशिश करने के लिए कोई विकल्प चुनें।",
       "more": "अधिक आर्टिफ़ैक्ट क्रियाएँ",
       "nextImage": "अगली छवि आर्टिफ़ैक्ट",
-      "openInSidebar": "साइडबार में खोलें",
       "openNewWindow": "नई विंडो में खोलें",
       "openSplitView": "विभाजित दृश्य में खोलें",
       "previousImage": "पिछली छवि आर्टिफ़ैक्ट",
@@ -339,9 +338,19 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Drive में देखें",
+      "batchCount_one": "{{count}} फ़ाइल",
+      "batchCount_other": "{{count}} फ़ाइलें",
+      "batchNotice": "इस Google खाते से मूल फ़ाइलें लिंक किए गए फ़ोल्डर में अपलोड होंगी। पुष्टि के बाद आप पेज बंद कर सकते हैं। अगर Google को आपकी अनुमति चाहिए तो इस कार्ड पर वापस आएँ।",
+      "batchProgress": "{{total}} में से {{done}} अपलोड हुए",
+      "batchQueued": "कतार में",
+      "batchReview": "Google को आपकी अनुमति चाहिए",
+      "batchStopped": "अपलोड रुक गया। नया अनुरोध करने से पहले Drive में फ़ोल्डर देखें।",
+      "batchUploading": "अपलोड हो रहा है",
       "connect": "Google Drive कनेक्ट करें",
       "conversionUnconfirmed": "Google रूपांतरण की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले Drive देखें।",
       "largeFileAccess": "इस फ़ाइल को अपलोड करने के लिए उसी Google खाते से Google Drive को अलग से कनेक्ट करें।",
+      "myDrive": "मेरी ड्राइव",
       "openDocs": "Google Docs में खोलें",
       "openDrive": "Google Drive में खोलें",
       "openSheets": "Google Sheets में खोलें",
@@ -355,6 +364,7 @@
       "upload": "Google Drive पर अपलोड करें",
       "uploadDocs": "Google Docs पर अपलोड करें",
       "uploadSheets": "Google Sheets पर अपलोड करें",
+      "uploadTo": "अपलोड का स्थान",
       "viewIt": "देखें"
     },
     "jsonPreview": {
@@ -1331,9 +1341,7 @@
       "title": "कार्रवाई उपलब्ध नहीं है"
     },
     "agentSuggestions": {
-      "addReason": "वजह बताएँ",
       "closeFeedback": "फ़ीडबैक बंद करें",
-      "customDirection": "मैं चाहता हूँ…",
       "customDirectionDescription": "कोई सवाल पूछें या बताएँ कि आप क्या करना चाहते हैं।",
       "customPlaceholder": "आपके मन में क्या है?",
       "dismiss": "खारिज करें",
@@ -1341,9 +1349,7 @@
       "done": "हो गया",
       "doneRecorded": "नोट कर लिया, यह काम हो चुका है",
       "editDraft": "मौजूदा चैट में ड्राफ़्ट तैयार करें",
-      "editReason": "वजह बदलें",
       "feedbackPrompt": "यह सुझाव कैसा लगा?",
-      "feedLabel": "फ़ीड",
       "forYou": {
         "cover": {
           "change": "कवर बदलें",
@@ -1367,7 +1373,6 @@
       "homeCard": {
         "completeDescription": "Okou के नए सुझाव यहाँ दिखेंगे।",
         "completeTitle": "सब पूरा हो गया",
-        "feedback": "सुझाव के विकल्प",
         "reflection": "Okou की नज़र में आप"
       },
       "label": "सुझाव",
@@ -1377,8 +1382,6 @@
       "lessRecorded": "आपको ऐसे सुझाव कम दिखेंगे।",
       "messageSent": "संदेश भेजा गया",
       "openChat": "चैट खोलें",
-      "reasonLabel": "वजह बताएँ (ज़रूरी नहीं)",
-      "saveReason": "सेव करें",
       "sending": "भेजा जा रहा है…",
       "sendNew": "नई चैट में भेजें",
       "sent": "नई चैट में भेजा गया",
@@ -1392,9 +1395,13 @@
     "approval": {
       "allow": "अनुमति दें",
       "approved": "स्वीकृत",
+      "backToChat": "चैट पर लौटें",
       "cancelled": "रद्द",
       "changed": "विकल्प बदल गए हैं। फिर से जाँचें।",
+      "checkStatus": "स्थिति देखें",
       "completed": "पूर्ण",
+      "connectAndAllow": "कनेक्ट करें और अनुमति दें",
+      "deferred": "कोई फ़ाइल नहीं माँगी गई। आप यह लिंक फिर से खोल सकते हैं।",
       "denied": "अस्वीकृत",
       "deny": "अस्वीकार करें",
       "details": "विवरण",
@@ -1406,12 +1413,16 @@
       "devicesOffline": "ऑफ़लाइन होने के कारण ऐक्सेस नहीं दिया गया",
       "devicesPartial": "{{total}} में से {{granted}} डिवाइस के लिए ऐक्सेस दिया · बाकी ऑफ़लाइन हैं",
       "expired": "समय समाप्त",
-      "failed": "फिर से कोशिश करें।",
+      "linkReview": "Link पर जाँचें",
       "loading": "लोड हो रहा है…",
+      "notNow": "अभी नहीं",
       "queued": "कार्य कतार में है",
+      "resetCredit": "1 रीसेट इस्तेमाल करें",
       "review": "समीक्षा",
+      "settings": "सेटिंग खोलें",
       "title": "अनुमोदन अनुरोध",
-      "unavailable": "अनुरोध उपलब्ध नहीं है।"
+      "unavailable": "अनुरोध उपलब्ध नहीं है।",
+      "uncertain": "फ़ैसले की पुष्टि नहीं हुई। स्थिति देखें।"
     },
     "attachments": {
       "attach": "अटैच करें",
@@ -1794,7 +1805,6 @@
       "selectedModelUnavailable": "चयनित मॉडल उपलब्ध नहीं है. भेजने से पहले इसे कॉन्फ़िगर करें.",
       "selectedModelUnavailableToast": "चयनित मॉडल उपलब्ध नहीं है",
       "selectModel": "मॉडल चुनें",
-      "setAsDefault": "डिफ़ॉल्ट बनाएँ",
       "slashActions": {
         "actions": "कार्रवाइयाँ",
         "archive": "चैट संग्रहित करें",
@@ -1822,8 +1832,6 @@
         "hint": "कार्रवाइयाँ और वर्कफ़्लो खोजें…"
       },
       "temporarilySwitchTo": "अस्थायी रूप से इस पर स्विच करें",
-      "thisChatOnly": "सिर्फ़ इस चैट में",
-      "ultrafastTemporary": "“बेहद तेज़” को डिफ़ॉल्ट नहीं बनाया जा सकता।",
       "useForFutureChats": "भविष्य की चैट के लिए इस मॉडल का इस्तेमाल करें",
       "useSuggestion": "इस सुझाव का उपयोग करें",
       "workflows": {
@@ -1845,12 +1853,6 @@
     "connectorConfirmation": {
       "description": "आगे बढ़ने से पहले खाते और अनुमतियों की जाँच करें।",
       "title": "खाता कनेक्ट करें"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "इसे चालू करने के लिए एडमिन से कहें",
-        "openDetailAria": "{{connector}} का विवरण खोलें"
-      }
     },
     "documentTitle": "चैट",
     "elicitation": {
@@ -2388,7 +2390,7 @@
       "refreshDraft": "ड्राफ़्ट रीफ़्रेश करें",
       "refreshStatus": "स्थिति रीफ़्रेश करें",
       "reviewUnavailable": "इस वर्कस्पेस में यह समीक्षा उपलब्ध नहीं है।",
-      "sendingDescription": "भेजने की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले Outlook देखें।",
+      "sendingDescription": "भेजने की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले {{provider}} देखें।",
       "sentToast": "ईमेल भेजा गया",
       "status": {
         "bounced": "वापस आया",
@@ -2445,8 +2447,6 @@
       "allowFile": "इस फ़ाइल के लिए हमेशा अनुमति दें",
       "allowRecipient": "इस पाने वाले के लिए हमेशा अनुमति दें",
       "allowTool": "इस टूल को हमेशा अनुमति दें",
-      "cancelled": "रद्द किया गया",
-      "connectorDenyTitle": "क्या {{connectorName}} में यह कार्रवाई रोकें?",
       "denied": "अस्वीकार किया गया",
       "deny": "अस्वीकार करना",
       "operationTitle": "{{connectorName}} में इस कार्रवाई की अनुमति दें?",
@@ -2658,107 +2658,38 @@
       },
       "taskSettings": "{{task}} की सेटिंग",
       "visualization": {
-        "allCharts": "सभी चार्ट",
-        "back": "चार्ट के विकल्पों पर वापस जाएँ",
-        "categories": {
-          "all": "सभी",
-          "comparison": "तुलना",
-          "composition": "संरचना",
-          "distribution": "वितरण",
-          "map": "मैप",
-          "metric": "मेट्रिक",
-          "more": "और देखें",
-          "relationship": "संबंध",
-          "trend": "रुझान"
-        },
-        "chartCategories": "चार्ट की श्रेणियाँ",
         "charts": {
-          "3d-bar": "3D बार चार्ट",
-          "3d-line": "3D लाइन चार्ट",
-          "3d-scatter": "3D स्कैटर प्लॉट",
-          "3d-surface": "3D सरफ़ेस चार्ट",
-          "animated-timeline": "ऐनिमेटेड टाइमलाइन",
           "area": "एरिया चार्ट",
           "bar": "बार चार्ट",
           "bar-race": "बार चार्ट रेस",
           "box-plot": "बॉक्स प्लॉट",
           "bubble": "बबल चार्ट",
-          "bullet": "बुलेट चार्ट",
-          "calendar-heatmap": "कैलेंडर हीटमैप",
           "candlestick": "कैंडलस्टिक चार्ट",
           "chord": "कॉर्ड डायग्राम",
           "choropleth-map": "कोरोप्लेथ मानचित्र",
-          "comparison-funnel": "तुलनात्मक फ़नल",
-          "diverging-bar": "द्विदिश बार चार्ट",
           "donut": "डोनट चार्ट",
-          "flowchart": "फ़्लोचार्ट",
           "funnel": "फ़नल चार्ट",
           "gantt": "गैंट चार्ट",
           "gauge": "गेज चार्ट",
-          "geo-scatter": "भौगोलिक स्कैटर प्लॉट",
-          "grade-gauge": "स्तर सूचक",
-          "grouped-bar": "समूहित बार चार्ट",
           "heatmap": "हीटमैप",
           "histogram": "हिस्टोग्राम",
-          "horizontal-bar": "क्षैतिज बार चार्ट",
-          "kpi-card": "KPI कार्ड",
-          "kpi-sparkline": "स्पार्कलाइन वाला KPI कार्ड",
           "line": "लाइन चार्ट",
-          "liquid-fill": "तरल स्तर सूचक",
           "lollipop": "लॉलीपॉप चार्ट",
           "nested-donut": "बहुस्तरीय डोनट चार्ट",
           "network": "नेटवर्क ग्राफ़",
-          "parallel-coordinates": "समानांतर निर्देशांक",
-          "percent-stacked-bar": "100% स्टैक्ड बार चार्ट",
-          "pictorial-bar": "चित्रयुक्त बार चार्ट",
           "pie": "पाई चार्ट",
-          "polar-bar": "ध्रुवीय बार चार्ट",
-          "progress-ring": "प्रगति चक्र",
           "radar": "रडार चार्ट",
-          "radial-tree": "रेडियल ट्री",
-          "ripple-scatter": "तरंग प्रभाव वाला स्कैटर प्लॉट",
           "rose": "रोज़ चार्ट",
           "route-map": "मार्ग का नक्शा",
           "sankey": "सैंकी डायग्राम",
           "scatter": "स्कैटर प्लॉट",
-          "scatter-trendline": "ट्रेंडलाइन वाला स्कैटर प्लॉट",
-          "small-multiples": "छोटे तुलनात्मक चार्ट",
-          "smooth-line": "स्मूद लाइन चार्ट",
-          "stacked-area": "स्टैक्ड एरिया चार्ट",
           "stacked-bar": "स्टैक्ड बार चार्ट",
-          "step-line": "स्टेप लाइन चार्ट",
-          "strip-plot": "स्ट्रिप प्लॉट",
           "sunburst": "सनबर्स्ट चार्ट",
-          "theme-river": "थीम रिवर चार्ट",
-          "threshold-line": "सीमा रेखा वाला लाइन चार्ट",
-          "tree": "वृक्ष आरेख",
           "treemap": "ट्रीमैप",
           "waterfall": "वॉटरफ़ॉल चार्ट",
           "word-cloud": "शब्दों का बादल"
         },
-        "chooseAny": "एक से ज़्यादा चुन सकते हैं",
-        "chooseCharts": "चार्ट चुनें",
-        "chooseOne": "एक चुनें",
-        "close": "बंद करें",
-        "description": "अगर आपकी कोई पसंद है तो ही चुनें।",
-        "done": "हो गया",
-        "featuredCharts": {
-          "bar": "बार",
-          "donut": "डोनट",
-          "line": "लाइन",
-          "scatter": "स्कैटर"
-        },
-        "libraryHint": "डिफ़ॉल्ट रूप से कोई चार्ट नहीं चुना गया है।",
-        "libraryResult": "{{visible}} / {{total}} चार्ट प्रकार दिखाए जा रहे हैं · ये पसंद हैं, अनिवार्य नहीं",
         "messageCharts": "चार्ट",
-        "methodHint": "कम से कम एक चुनें · कई विकल्प साथ चुन सकते हैं",
-        "methods": {
-          "data-charts": "डेटा चार्ट",
-          "diagrams": "डायग्राम",
-          "key-numbers": "मुख्य आँकड़े",
-          "maps": "मैप"
-        },
-        "more": "और देखें",
         "noCharts": "कोई मेल खाता चार्ट नहीं मिला",
         "outputFormat": "आउटपुट फ़ॉर्मैट",
         "outputs": {
@@ -2768,15 +2699,7 @@
           "website": "वेबसाइट"
         },
         "panelLabel": "चार्ट के विकल्प",
-        "preferredCharts": "पसंदीदा चार्ट",
-        "recommendedForData": "आपके डेटा के मुताबिक",
-        "recommendedFrom": "{{filename}} के आधार पर सुझाया गया",
-        "searchCharts": "चार्ट खोजें",
-        "selectedCount_one": "{{count}} चुना गया",
-        "selectedCount_other": "{{count}} चुने गए",
-        "summary": "{{output}} · तरीके {{methodCount}} · चार्ट {{chartCount}}",
-        "useWhenSuitable": "ज़रूरत के अनुसार इस्तेमाल करें",
-        "visualMethods": "डेटा दिखाने के तरीके"
+        "preferredCharts": "पसंदीदा चार्ट"
       },
       "workflows": {
         "browse": "वर्कफ़्लो देखें",
@@ -3493,14 +3416,13 @@
     "noneShared": "आपके साथ कोई डिवाइस शेयर नहीं किया गया है",
     "okou": "Okou कंप्यूटर",
     "one": "हर सक्रिय काम के लिए एक Okou कंप्यूटर चाहिए। पूरे हो चुके काम सीमा में नहीं गिने जाते।",
-    "other": "अन्य",
     "others": "अन्य सदस्य",
     "plan": "अधिकतम {{slots}} सक्रिय Okou कंप्यूटर",
     "purchase": "इस वर्कस्पेस में एक साथ ज़्यादा काम चलाएँ। हर महीने बिल आएगा।",
     "quantity_one": "{{count}} Okou कंप्यूटर",
     "quantity_other": "{{count}} Okou कंप्यूटर",
     "queued": "आपका काम कतार में है और कंप्यूटर उपलब्ध होते ही अपने आप शुरू हो जाएगा।",
-    "reconnect": "जाँचें कि डिवाइस चालू है, इंटरनेट से जुड़ा है और Okou चल रहा है।",
+    "reconnect": "जाँचें कि डिवाइस चालू है, इंटरनेट से जुड़ा है और Okou चल रहा है। अगर डिवाइस अपडेट हो रहा है, तो उसे फिर से ऑनलाइन आने में कुछ मिनट लग सकते हैं।",
     "rule": "हर काम पूरा होने तक एक क्लाउड कंप्यूटर इस्तेमाल करता है।",
     "scopeHint": "यहाँ सिर्फ़ हाल की सक्रिय चैट दिखती हैं। दूसरे काम अभी भी कंप्यूटर इस्तेमाल कर सकते हैं।",
     "settings": "कंप्यूटर",
@@ -3563,7 +3485,6 @@
       "apply": "आवेदन करना",
       "cancel": "रद्द करना",
       "close": "बंद करना",
-      "closeWindow": "विंडो बंद",
       "connect": "जोड़ना",
       "connecting": "कनेक्ट हो रहा है...",
       "create": "बनाएं",
@@ -3584,6 +3505,7 @@
     "authorizationWindow": {
       "blocked": "अनुमति की विंडो नहीं खुल सकी। इस साइट के लिए पॉप-अप की अनुमति दें और फिर से कोशिश करें।",
       "description": "{{connector}} एक नई विंडो में खुलेगा। पूरा करने के लिए साइन इन करें और ऐक्सेस की अनुमति दें।",
+      "oauth": "OAuth",
       "open": "{{connector}} खोलें",
       "source": {
         "agent": "एजेंट ने अनुरोध किया",
@@ -3595,13 +3517,12 @@
     },
     "callback": {
       "connected": "{{connector}} कनेक्ट हुआ",
-      "connectedAs": "{{username}} के रूप में कनेक्ट हो गया है। जारी रखने के लिए यह विंडो बंद करें और मूल पेज पर लौटें।",
-      "connectedDescription": "आपका खाता कनेक्ट हो गया है। जारी रखने के लिए यह विंडो बंद करें और मूल पेज पर लौटें।",
+      "connectedAs": "{{username}} के रूप में कनेक्ट हो गया है।",
+      "connectedDescription": "आपका खाता कनेक्ट हो गया है।",
       "connecting": "{{connector}} कनेक्ट हो रहा है…",
       "connectingDescription": "कृपया तब तक प्रतीक्षा करें जब तक हम आपका खाता कनेक्ट करना समाप्त नहीं कर लेते।",
       "customConnectorLabel": "कस्टम कनेक्टर",
       "documentTitle": "{{connector}} कनेक्ट करें",
-      "errorDescription": "{{error}} इस विंडो को बंद करें और पुनः प्रयास करें।",
       "errorFallback": "कनेक्शन के दौरान कोई त्रुटि उत्पन्न हुई.",
       "failed": "कनेक्शन विफल",
       "failedTitle": "{{connector}} कनेक्ट नहीं हो सका",
@@ -3619,8 +3540,7 @@
       "nativeErrorDescription": "{{error}} फिर से कोशिश करने के लिए Okou पर वापस जाएँ।",
       "oauthConfirm": "तभी आगे बढ़ें जब आपने {{user}} के रूप में {{workspace}} के लिए इस कनेक्शन का अनुरोध किया हो।",
       "oauthRecovery": "लिंक की समय सीमा खत्म हो सकती है। शुरू में इस्तेमाल किए गए खाते और वर्कस्पेस की जाँच करें।",
-      "oauthReturn": "कनेक्शन पूरा करने के लिए वह ऐप खोलें जहाँ से आपने शुरुआत की थी।",
-      "success": "कनेक्टेड"
+      "oauthReturn": "कनेक्शन पूरा करने के लिए वह ऐप खोलें जहाँ से आपने शुरुआत की थी।"
     },
     "card": {
       "connectAria": "{{connector}} कनेक्ट करें",
@@ -3924,8 +3844,10 @@
     "directed": {
       "connectDocumentTitle": "{{connector}} कनेक्ट करें",
       "connected": "{{connector}} कनेक्ट हुआ",
-      "needsConnector": "{{assistantName}} को आगे बढ़ने के लिए {{connector}} की आवश्यकता है",
-      "reconnecting": "पुनः कनेक्ट हो रहा है..."
+      "reconnecting": "पुनः कनेक्ट हो रहा है...",
+      "requestCancelled": "कनेक्शन का अनुरोध रद्द हो गया",
+      "requestCompleted": "कनेक्शन का अनुरोध पूरा हुआ",
+      "requestExpired": "कनेक्शन के अनुरोध की समय सीमा समाप्त हो गई"
     },
     "expiration": {
       "inDays_one": "{{count}} दिन में समाप्त होता है",
@@ -4111,7 +4033,7 @@
         "authorizedSender": "अधिकृत प्रेषक",
         "codeExpiry": "10 मिनट में समाप्त होगा",
         "codeLabel": "कोड",
-        "connectAria": "फ़ोन कनेक्ट करें",
+        "connectAria": "फ़ोन जोड़ना",
         "connectDescription": "अपने कैमरे से स्कैन करें, फिर पहले से भरा हुआ कोड भेजें।",
         "connectTitle": "अपने iPhone से {{assistantName}} को मैसेज करें",
         "copyAria": "{{phone}} कॉपी करें",
@@ -4287,12 +4209,9 @@
       }
     },
     "redirect": {
-      "back": "{{brandName}} पर वापस जाएँ",
       "errorDescription": "{{brandName}} पर वापस लौटें और पुनः कनेक्ट करने का प्रयास करें।",
-      "errorStatus": "कनेक्शन प्रारंभ करने में असमर्थ",
       "errorTitle": "{{connector}} नहीं खुल सका",
       "mobileWarning": "{{connector}} ऐप इस OAuth लिंक का समर्थन नहीं कर सकता है। कृपया इस कनेक्शन को कंप्यूटर पर {{brandName}} वेब ऐप में पूरा करें।",
-      "preparing": "एक सुरक्षित कनेक्शन तैयार किया जा रहा है",
       "redirectDescription": "आप {{brandName}} को अधिकृत करने के लिए {{connector}} पर जारी रहेंगे।",
       "redirectTitle": "{{connector}} पर पुनर्निर्देशित किया जा रहा है..."
     },
@@ -4878,11 +4797,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "जारी रखने के लिए यह एजेंट इंस्टॉल करें।",
     "alreadyInstalled": "पहले से इंस्टॉल है?",
     "blocked": "इनपुट चाहिए",
+    "change": "बदलें",
     "check": "फिर से जाँचें",
     "choose": "{{computer}} के लिए एक एजेंट चुनें।",
     "confirm": "इस कंप्यूटर पर {{name}} समाप्त करें? चल रहे काम रुक जाएँगे।",
+    "connectHint": "कोडिंग एजेंट चलाने के लिए कंप्यूटर कनेक्ट करें।",
     "create": "नया सत्र",
     "cwd": "कार्य फ़ोल्डर",
     "done": "तैयार",
@@ -4891,6 +4813,7 @@
     "error": "त्रुटि",
     "format": "छोटे अक्षर से शुरू करें। a-z, अंक, - या _ इस्तेमाल करें। t1 जैसे नाम आरक्षित हैं।",
     "history": "समाप्त सत्र",
+    "historyHint": "पिछले सत्र देखने के लिए कंप्यूटर चुनें।",
     "home": {
       "all": "सभी देखें",
       "explore": "सुविधाएँ देखें",
@@ -4900,7 +4823,6 @@
       "noResults": "कोई सत्र नहीं मिला",
       "offline": "ऑफ़लाइन",
       "pending": "{{n}} पर ध्यान दें",
-      "retry": "फिर से कोशिश करें",
       "search": "सत्र, कंप्यूटर, फ़ोल्डर या टूल खोजें",
       "syncing": "सिंक हो रहा है…",
       "title": "एजेंट सत्र",
@@ -4910,17 +4832,26 @@
     "idle": "निष्क्रिय",
     "install": "इस कंप्यूटर पर Codex, Claude Code या Antigravity इंस्टॉल करें।",
     "installAgent": "{{agent}} इंस्टॉल करें",
+    "installAnother": "दूसरा एजेंट इंस्टॉल करें",
     "installButton": "इंस्टॉल करें",
     "installed": "इंस्टॉल है",
     "installFailed": "इंस्टॉल नहीं हुआ",
     "installing": "इंस्टॉल हो रहा है…",
+    "launchFailed": "सत्र नहीं खुल सका। कंप्यूटर, सत्र का नाम और फ़ोल्डर जाँचें।",
     "name": "सत्र का नाम",
+    "noHistory": "इस कंप्यूटर पर कोई पिछला सत्र नहीं है।",
+    "notResumable": "बहाल करने के लिए कोई सहेजा गया सत्र नहीं है।",
+    "pickComputer": "चुनें कि एजेंट किस कंप्यूटर पर चलाना है।",
     "resume": "{{name}} फिर शुरू करें",
+    "resumeAction": "जारी रखें",
+    "sessionHistory": "सत्र का इतिहास",
     "setup": "कोडिंग एजेंट सेट अप करें",
     "start": "सत्र शुरू करें",
     "title": "एजेंट",
     "unavailable": "सत्र नहीं खुला। फिर कोशिश करने से पहले एजेंट मेन्यू देखें।",
-    "working": "काम जारी है"
+    "working": "काम जारी है",
+    "workOnFiles": "स्थानीय फ़ाइलों पर काम करें",
+    "workOnFilesHint": "अपने कंप्यूटर पर फ़ाइलें जाँचने और बदलने के लिए Codex या Claude Code का इस्तेमाल करें।"
   },
   "markdown": {
     "tableExport": {
@@ -6029,7 +5960,6 @@
     "displayRemoved": "डिस्प्ले डिसकनेक्ट हो गया है। कोई दूसरा डिस्प्ले चुनें।",
     "displays": "डिस्प्ले",
     "download": "डाउनलोड",
-    "expired": "सत्र खत्म हो गया। ऐक्सेस जाँचकर फिर से कनेक्ट करें।",
     "frames": "स्क्रीन अपडेट",
     "history": "डाउनलोड · 60 सेकंड",
     "input": "रिमोट नियंत्रण",
@@ -6074,7 +6004,6 @@
     "watching": "सिर्फ़ देखें"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा कनेक्शन खुले रह सकते हैं।",
     "accessOff": "ऐक्सेस बंद",
     "accessStillActive": "ऐक्सेस अभी भी चालू है",
     "accessUntil": "{{time}} तक",
@@ -6109,7 +6038,6 @@
     "localAgents": "स्थानीय एजेंट",
     "mac": "Mac",
     "memory": "मेमोरी",
-    "minutesLeft": "{{minutes}} मिनट बाकी",
     "moreOptions": "{{name}} के लिए और विकल्प",
     "name": "डिवाइस का नाम",
     "newDesktop": "नया डेस्कटॉप",
@@ -6127,7 +6055,6 @@
     "renameDevice": "डिवाइस का नाम बदलें",
     "retry": "फिर से कोशिश करें",
     "revocationPending": "अनुमति रद्द होने की पुष्टि बाकी है। कनेक्शन बंद होने की पुष्टि के लिए फिर से प्रयास करें।",
-    "revoke": "पहुँच रद्द करें",
     "save": "सेव करें",
     "saveFailed": "डिवाइस में बदलाव सेव नहीं हो सका।",
     "serviceLabels": {
@@ -6288,6 +6215,7 @@
         "personal": "निजी",
         "workspace": "वर्कस्पेस"
       },
+      "search": "सेटिंग खोजें",
       "sectionNavigation": "सेटिंग्स अनुभाग",
       "sections": {
         "billing": {
@@ -6453,16 +6381,25 @@
         "codex": {
           "connectedToast": "ChatGPT जुड़ा",
           "connectTitle": "Codex कनेक्ट करें",
-          "deviceCode": "डिवाइस कोड",
           "expired": "Codex कनेक्शन सत्र समाप्त हो गया। पुनः प्रयास करने के लिए पुनः प्रारंभ करें.",
           "freePlanRejected": "निःशुल्क ChatGPT योजनाएं {{brandName}} के माध्यम से Codex का उपयोग नहीं कर सकतीं। प्लस या प्रो में अपग्रेड करें और पुनः प्रयास करें।",
-          "instructions": "सबसे पहले कॉपी बटन से डिवाइस कोड कॉपी करें, फिर अनुमोदन पृष्ठ खोलें। फिर संकेत मिलने पर डिवाइस कोड को OpenAI में पेस्ट करें। अंत में पहुंच स्वीकृत करें और {{brandName}} कनेक्शन पूरा होने तक इस संवाद को खुला रखें।",
           "invalidTokenFormat": "Codex ने एक लॉगिन टोकन प्रारूप तैयार किया जिसे {{brandName}} नहीं पहचानता। Codex को अपडेट करें और पुनः प्रयास करें।",
-          "openApproval": "अनुमोदन पृष्ठ खोलें",
           "reconnectAction": "ChatGPT को पुनः कनेक्ट करें",
           "reconnectTitle": "Codex को पुनः कनेक्ट करें",
           "regionUnavailable": "आपके मौजूदा क्षेत्र में यह सदस्यता उपलब्ध नहीं है।",
           "signIn": "ChatGPT के साथ साइन इन करें"
+        },
+        "deviceCode": {
+          "instructions": "सबसे पहले कॉपी बटन से डिवाइस कोड कॉपी करें, फिर अनुमोदन पृष्ठ खोलें। फिर संकेत मिलने पर डिवाइस कोड को {{provider}} में पेस्ट करें। अंत में पहुंच स्वीकृत करें और {{brandName}} कनेक्शन पूरा होने तक इस संवाद को खुला रखें।",
+          "label": "डिवाइस कोड",
+          "openApproval": "अनुमोदन पृष्ठ खोलें"
+        },
+        "grok": {
+          "connectedToast": "Grok जुड़ा",
+          "connectTitle": "Grok कनेक्ट करें",
+          "reconnectAction": "Grok को पुनः कनेक्ट करें",
+          "reconnectTitle": "Grok को पुनः कनेक्ट करें",
+          "signIn": "Grok के साथ साइन इन करें"
         },
         "planUsageNotice": "इस प्लान से चलाए गए काम इसकी उपयोग सीमा में गिने जाते हैं और Okou क्रेडिट खर्च नहीं करते।",
         "subscriptionScopeNotice": "आपकी सदस्यता का इस्तेमाल सिर्फ़ आपके Okou क्लाउड कंप्यूटर पर आपके काम पूरे करने के लिए किया जाता है।",
@@ -6500,6 +6437,7 @@
         "disconnectTitle": "{{account}} को डिस्कनेक्ट करें?",
         "estimatedUsage": "Codex से इस्तेमाल की जानकारी मिलने तक यह एक अनुमान है।",
         "globalReset": "ग्लोबल रीसेट",
+        "grokTitle": "Grok",
         "loadError": "आपके खाते लोड नहीं हो सके।",
         "loadingAccounts": "खाते लोड हो रहे हैं…",
         "noAccounts": "कोई खाता कनेक्ट नहीं है।",
@@ -6632,7 +6570,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "हर इंटरफ़ेस परत में एक चमकदार और हल्का रंग पैलेट लागू करें।",
+          "description": "ऐप और वेब टर्मिनल दोनों में इस्तेमाल होती है।",
           "options": {
             "berryBlush": "बेरी गुलाबी",
             "blueHorizon": "नीला क्षितिज",
@@ -6645,7 +6583,6 @@
           },
           "title": "कलर थीम"
         },
-        "description": "चुनें कि इंटरफ़ेस कैसा दिखेगा.",
         "sectionTitle": "उपस्थिति",
         "theme": {
           "dark": "डार्क",
@@ -6662,7 +6599,7 @@
         },
         "description": "नए चैट के लिए डिफ़ॉल्ट सेटिंग और संदेश भेजने का तरीका चुनें।",
         "imagePreview": {
-          "description": "इमेज के टूलबार में व्यू बदलने पर यह सेटिंग भी बदल जाती है।",
+          "description": "चुनें कि चैट के संदेशों में किसी तस्वीर पर क्लिक करने पर वह कैसे खुले।",
           "dialog": "डायलॉग",
           "sidebar": "साइडबार",
           "title": "इमेज का प्रीव्यू"
@@ -6753,6 +6690,7 @@
         "preparing": "हर घंटे के सुझाव तैयार किए जा रहे हैं। आप इन्हें कभी भी बंद कर सकते हैं।",
         "title": "सुझाव"
       },
+      "regionTitle": "भाषा और समय",
       "send": {
         "cmdEnter": "⌘ दर्ज करें",
         "cmdEnterDescription": "भेजने के लिए ⌘/Ctrl+Enter दबाएँ, नई लाइन के लिए Enter दबाएँ",
@@ -6761,10 +6699,8 @@
         "title": "के साथ संदेश भेजें"
       },
       "timezone": {
-        "description": "समय आपको दिखाया गया है और ऑटोमेशन चलाने के लिए उपयोग किया जाता है।",
         "rowDescription": "Okou काम करते समय इस समय क्षेत्र का इस्तेमाल करता है।",
         "rowTitle": "समय क्षेत्र",
-        "sectionTitle": "समय क्षेत्र",
         "zones": {
           "alaska": "अलास्का समय (AKT)",
           "auckland": "न्यूजीलैंड का समय (NZST)",
@@ -7213,7 +7149,6 @@
       "myUsage": "मेरा उपयोग",
       "teamLoadError": "टीम उपयोग लोड नहीं किया जा सका.",
       "teamUsage": "टीम का उपयोग",
-      "thread": "थ्रेड",
       "unavailableThread": "अनुपलब्ध थ्रेड",
       "untitled": "(शीर्षक रहित)"
     },
@@ -8236,7 +8171,7 @@
     },
     "whatsapp": {
       "codeError": "कनेक्शन कोड नहीं बनाया जा सका। फिर से कोशिश करें।",
-      "connect": "WhatsApp कनेक्ट करें",
+      "connect": "WhatsApp जोड़ना",
       "connectDescription": "Okou से चैट करने के लिए अपना WhatsApp खाता {{brandName}} से लिंक करें।",
       "connected": "WhatsApp कनेक्ट हो गया",
       "description": "WhatsApp से सीधे Okou के साथ चैट करें",

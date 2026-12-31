@@ -46,7 +46,7 @@ export function isRunModelFastModeAvailable(
   );
 }
 
-export function isCodexFastModeAvailableForSelection(params: {
+function isCodexFastModeAvailableForSelection(params: {
   readonly models: V2ModelsResponse | null | undefined;
   readonly selectedModel: string | null | undefined;
 }): boolean {

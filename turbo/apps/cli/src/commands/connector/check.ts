@@ -90,21 +90,14 @@ async function printMemberConnectionStatus(
     console.log(
       `The ${ctx.label} connector has a saved account that needs to be reconnected.`,
     );
-    const setup = await connectorSetupLink(
-      ctx.platformOrigin,
-      ctx.connectorSlug,
-      account.id,
-    );
+    const setup = await connectorSetupLink(ctx.connectorSlug, account.id);
     printConnectorSetup(`Reconnect ${ctx.label}`, setup);
     if (setup.url) printLinkInstruction();
   } else if (facts.memberStatus === "connected") {
     console.log(`The ${ctx.label} connector is connected and active.`);
   } else if (facts.memberStatus === "not-connected") {
     console.log(`The ${ctx.label} connector is not connected.`);
-    const setup = await connectorSetupLink(
-      ctx.platformOrigin,
-      ctx.connectorSlug,
-    );
+    const setup = await connectorSetupLink(ctx.connectorSlug);
     printConnectorSetup(`Connect ${ctx.label}`, setup);
     if (setup.url) printLinkInstruction();
   } else {
@@ -150,7 +143,6 @@ async function printRunConnectionStatus(
   if (runAccount.metadata.connectionStatus === "reconnect-required") {
     console.log(`The ${ctx.label} connector needs to be reconnected.`);
     const setup = await connectorSetupLink(
-      ctx.platformOrigin,
       ctx.connectorSlug,
       runAccount.connectionId,
     );
@@ -414,7 +406,7 @@ function printPermissionRequestCommands(
   console.log(`${introduction}: ${command}`);
   if (callbackCommand) {
     console.log(
-      `Replace ${CALLBACK_PROMPT_PLACEHOLDER} with the task and next step after approval. Do not include secrets.`,
+      `${CALLBACK_PROMPT_PLACEHOLDER} stands for the next step after approval. Web Chat posts it as a user message visible in chat history.`,
     );
   }
 }

@@ -43,10 +43,7 @@ interface TeamsDelivery {
 }
 
 /** Bot Framework for the installation: records every bot POST. */
-function serveBotFramework(
-  fixture: TeamsConnectFixture,
-  activityOutcome: "delivered" | "network-error" = "delivered",
-) {
+function serveBotFramework(fixture: TeamsConnectFixture) {
   const deliveries: TeamsDelivery[] = [];
   const servicePath = new URL(fixture.serviceUrl).pathname.replace(/\/+$/u, "");
   async function record(request: Request): Promise<unknown> {
@@ -86,9 +83,6 @@ function serveBotFramework(
       `${fixture.serviceUrl}v3/conversations/:conversationId/activities/:activityId?`,
       async ({ request }) => {
         await record(request);
-        if (activityOutcome === "network-error") {
-          return HttpResponse.error();
-        }
         return HttpResponse.json({ id: "delivered-activity" });
       },
     ),
@@ -97,9 +91,7 @@ function serveBotFramework(
 }
 
 /** The org installs the bot through Teams; Ada connects through OAuth. */
-async function installedTeamsMember(
-  activityOutcome: "delivered" | "network-error" = "delivered",
-) {
+async function installedTeamsMember() {
   const fixture = teamsConnectFixture();
   setupTeamsConnectTestEnv();
   mockEnv("MICROSOFT_TEAMS_BOT_APP_PASSWORD", "teams-app-password");
@@ -109,7 +101,7 @@ async function installedTeamsMember(
   await connectTeamsAccountForTest(context, fixture, {
     displayName: "Ada Lovelace",
   });
-  const deliveries = serveBotFramework(fixture, activityOutcome);
+  const deliveries = serveBotFramework(fixture);
   createRouteMocks(context).clerk.session(fixture.userId, fixture.orgId);
   return { fixture, deliveries };
 }

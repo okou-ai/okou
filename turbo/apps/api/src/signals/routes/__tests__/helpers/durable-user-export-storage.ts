@@ -319,9 +319,6 @@ export function installDurableUserExportStorage(
     seedObject(key: string, bytes: Buffer): void {
       objects.set(key, storedObject(bytes));
     },
-    hasObject(key: string): boolean {
-      return objects.has(key);
-    },
     download(url: string): Buffer {
       const key = decodeURIComponent(new URL(url).pathname.slice(1));
       const object = objects.get(key);

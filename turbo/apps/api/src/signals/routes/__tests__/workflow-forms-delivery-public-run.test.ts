@@ -255,7 +255,6 @@ function formsProvider(time: number) {
     replayResponseOnce(response: FormResponse) {
       replayResponse = response;
     },
-    created,
     stopped,
     queries,
     push,
@@ -311,7 +310,7 @@ async function ownerForms() {
     return execution;
   }
   await connect("primary");
-  return { ...provider, actor, time, owner, connect, create, next };
+  return { ...provider, actor, connect, create, next };
 }
 
 type FormsFlow = Awaited<ReturnType<typeof ownerForms>>;

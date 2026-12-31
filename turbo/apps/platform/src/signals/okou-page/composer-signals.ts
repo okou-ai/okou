@@ -3,7 +3,6 @@ import {
   createComputerSuggestions,
   createLocalAgentSuggestions,
 } from "./composer-chat-thread-suggestions.ts";
-import { createFolderAccess } from "../remote-devices.ts";
 import {
   createGoogleDrivePickerSignals,
   type GoogleDrivePickerSignals,
@@ -43,7 +42,11 @@ import {
   recordRecentWorkflowUse$,
 } from "./recent-workflows.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
-import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
+import type {
+  DraftSnapshot,
+  DraftSignals,
+  ChatAttachment,
+} from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import { createComposerWorkspaceFileSuggestions } from "./composer-workspace-file-suggestions.ts";
 import type { Project } from "@okouai/api-contracts/validators/projects";
@@ -109,7 +112,7 @@ type ComposerEditorSignals = Pick<
   readonly forwardComposer: boolean;
 };
 
-export interface ComposerWorkspaceSkillsContext {
+interface ComposerWorkspaceSkillsContext {
   readonly workspaceId: string;
   readonly skills: readonly WorkspaceSkill[];
 }
@@ -163,6 +166,7 @@ type ComposerModelUiSignals = ComposerUiSignalGroups["model"];
 type ComposerTemplateUiSignals = ComposerUiSignalGroups["template"];
 
 export interface ComposerSubmission {
+  readonly snapshot: DraftSnapshot;
   readonly prompt: string;
   readonly editorDocument: WorkflowComposerSubmissionSnapshot["editorDocument"];
 }
@@ -182,14 +186,14 @@ interface ComposerDraftSignals extends ReturnType<
 > {
   readonly load$: Command<Promise<void>, [AbortSignal]>;
   readonly seed$: DraftSignals["seed$"];
+  readonly readSnapshot$: DraftSignals["readSnapshot$"];
+  readonly matchesSnapshot$: DraftSignals["matchesSnapshot$"];
   readonly setDraftInput$: Command<void, [string]>;
   readonly attachments$: Computed<ChatAttachment[]>;
   readonly usableAttachments$: DraftSignals["usableAttachments$"];
   readonly uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
   readonly restoreAttachments$: DraftSignals["restoreAttachments$"];
   readonly quotedMedia$: DraftSignals["quotedMedia$"];
-  readonly addQuotedMedia$: DraftSignals["addQuotedMedia$"];
-  readonly removeQuotedMedia$: DraftSignals["removeQuotedMedia$"];
   readonly voiceClipIds$: Computed<readonly string[]>;
   readonly voicePlayer$: Computed<VoicePlayer | null>;
   readonly dragOver$: Computed<boolean>;
@@ -261,7 +265,6 @@ interface ComposerTemplateSignals
 }
 
 export interface ComposerSignals {
-  readonly folderAccess: ReturnType<typeof createFolderAccess>;
   readonly followup: ThreadFollowupSignals;
   readonly setup$: Command<void, [AbortSignal]>;
   readonly blockedPaidTools$: Computed<Promise<readonly AvailablePaidToolId[]>>;
@@ -532,14 +535,14 @@ function composerDraftSignals(
   return {
     load$: options.load$,
     seed$: draft.seed$,
+    readSnapshot$: draft.readSnapshot$,
+    matchesSnapshot$: draft.matchesSnapshot$,
     setDraftInput$: draft.setInput$,
     attachments$: draft.attachments$,
     usableAttachments$: draft.usableAttachments$,
     uploadAttachment$: draft.uploadAttachment$,
     restoreAttachments$: draft.restoreAttachments$,
     quotedMedia$: draft.quotedMedia$,
-    addQuotedMedia$: draft.addQuotedMedia$,
-    removeQuotedMedia$: draft.removeQuotedMedia$,
     ...createComposerDraftActions(draft, editor, options.save$),
     voiceClipIds$: draft.voiceClipIds$,
     voicePlayer$,
@@ -554,16 +557,18 @@ function createComposerVoiceInput(
   options: Pick<CreateComposerSignalsOptions, "draft" | "voiceDraftTarget">,
 ) {
   return createComposerVoiceInputSignals(
-    command(async ({ set }, fileId: string, signal: AbortSignal) => {
-      await set(options.draft.load$, signal);
-      signal.throwIfAborted();
-      set(options.draft.signals.appendVoiceClip$, fileId);
-      detach(
-        set(options.draft.save$, signal),
-        Reason.Daemon,
-        "save draft after voice clip",
-      );
-    }),
+    command(
+      async ({ set }, fileIds: readonly string[], signal: AbortSignal) => {
+        await set(options.draft.load$, signal);
+        signal.throwIfAborted();
+        set(options.draft.signals.appendVoiceClips$, fileIds);
+        detach(
+          set(options.draft.save$, signal),
+          Reason.Daemon,
+          "save draft after voice clip",
+        );
+      },
+    ),
     options.voiceDraftTarget,
   );
 }
@@ -603,7 +608,7 @@ export function createComposerSignals(
   const activeProject$ = createActiveProjectSignal(options);
   const localProject$ = computed((get) => {
     const project = get(activeProject$);
-    return project?.connectionId && project.path ? project : null;
+    return project?.deviceId && project.path ? project : null;
   });
   const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
   const workflowComposer = createWorkflowComposerSignals(
@@ -662,7 +667,6 @@ export function createComposerSignals(
     threadId: options.threadId,
     activeProject$,
     localProject$,
-    folderAccess: createFolderAccess(),
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {
@@ -741,6 +745,7 @@ function createComposerLifecycleRef({
       !get(hasUnsavedChanges$) &&
       get(signals.attachments$).length === 0 &&
       get(signals.voiceClipIds$).length === 0 &&
+      get(signals.quotedMedia$).length === 0 &&
       !get(voice.invocation$)?.active &&
       recording.status === "idle"
     );
@@ -952,7 +957,8 @@ function createSubmitCurrentInput({
         return false;
       }
       const visiblePrompt = submission.prompt.trim();
-      const voiceClipIds = get(draft.voiceClipIds$);
+      const snapshot = set(draft.readSnapshot$);
+      const { voiceClipIds } = snapshot;
       const attachments = await get(draft.usableAttachments$);
       signal.throwIfAborted();
       if (
@@ -1003,6 +1009,7 @@ function createSubmitCurrentInput({
             )
           : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {
+        snapshot,
         prompt: visiblePrompt,
         editorDocument,
       };
@@ -1034,6 +1041,12 @@ function createSubmitCurrentInput({
       return submitted;
     },
   );
+}
+
+function containsRecording(draft: readonly string[], clips: readonly string[]) {
+  return clips.every((id, index) => {
+    return draft[draft.length - clips.length + index] === id;
+  });
 }
 
 function createComposerSubmissionSignals(
@@ -1145,17 +1158,17 @@ function createComposerSubmissionSignals(
       if (result?.status !== "delivered") {
         return;
       }
-      const { clipId } = result;
       // The recording must leave the tray before the normal composer can send.
       const [action, modelAvailable] = await Promise.all([
         get(primaryAction.primaryAction$),
         get(options.selectedModelOauthAvailable$),
       ]);
       viewSignal.throwIfAborted();
+      const draft = get(options.draft.signals.voiceClipIds$);
       if (
         get(owner$) !== owner ||
         !modelAvailable ||
-        !get(options.draft.signals.voiceClipIds$).includes(clipId) ||
+        !containsRecording(draft, result.clipIds) ||
         (action !== "send" && action !== "queue")
       ) {
         return;

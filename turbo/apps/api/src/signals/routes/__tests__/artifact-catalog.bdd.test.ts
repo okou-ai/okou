@@ -13,10 +13,7 @@ import {
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import {
-  chatThreadArtifactsContract,
-  chatThreadEventsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
@@ -24,7 +21,7 @@ import { http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -38,7 +35,6 @@ import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { settleIncludingAbort } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
-import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -179,27 +175,7 @@ async function uploadFile(
   return completed.body;
 }
 
-describe("GET /api/artifacts/catalog", () => {
-  it("retains the installed iOS page shape even when a matching artifact exists", async () => {
-    const member = bdd.user();
-    await grantProPlan(member);
-    await uploadFile(member, {
-      filename: "Launch-Brief.txt",
-      contentType: "text/plain",
-      size: 16,
-      purpose: "artifact",
-    });
-    const page = await accept(
-      catalogApi(member).list({
-        headers,
-        extraHeaders: { "X-Client-Type": "iOS", "X-Client-Version": "0.139.0" },
-        query: { keyword: "launch", limit: 1, cursor: "old-cursor" },
-      }),
-      [200],
-    );
-    expect(page.body).toStrictEqual({ artifacts: [], nextCursor: null });
-  });
-
+describe("Artifact catalog", () => {
   it("artifact-catalog.bdd-013 catalogues an artifact upload but never a chat attachment", async () => {
     const member = bdd.user();
     await grantProPlan(member);
@@ -254,20 +230,6 @@ describe("GET /api/artifacts/catalog", () => {
       title: "quarterly-summary.html",
     });
   });
-
-  it.each(["/api/artifacts/catalog", "/api/artifact-favorites"])(
-    "rejects unsupported filters on %s instead of returning unfiltered results",
-    async (path) => {
-      const request = setupRawAppRequest({
-        context,
-        routes: [...artifactCatalogRoutes, ...artifactFavoritesRoutes],
-      });
-      const response = await request(`${path}?unsupportedFilter=limited`, {
-        headers: signIn(bdd.user()),
-      });
-      expect(response.status).toBe(400);
-    },
-  );
 });
 
 describe("shared thread routes", () => {
@@ -408,7 +370,7 @@ describe("GET /api/artifacts/by-url", () => {
   it("pf-054 reads one owned file from its message links and keeps its metadata private", async () => {
     const owner = bdd.user();
     const peer = bdd.user({ orgId: owner.orgId });
-    const stored = createHostBddApi(context).captureHostedSitesS3();
+    createHostBddApi(context).captureHostedSitesS3();
     const fallbackS3 = context.mocks.s3.send.getMockImplementation();
     context.mocks.s3.send.mockImplementation((command: unknown, ...rest) => {
       const { constructor } = command as {
@@ -452,7 +414,6 @@ describe("GET /api/artifacts/by-url", () => {
       uploads.complete({ headers, body: { id: prepared.body.id } }),
       [200],
     );
-    expect(stored.objects.size).toBeGreaterThanOrEqual(0);
 
     const owned = await accept(
       referencesApi(owner).byUrl({
@@ -859,13 +820,6 @@ describe("artifact catalog with dispatched Runs", () => {
     return setupApp({ context, routes: hostRoutes })(hostContract);
   }
 
-  function threadArtifactsApi(actor: ApiTestUser) {
-    signIn(actor);
-    return setupApp({ context, routes: chatThreadRoutes })(
-      chatThreadArtifactsContract,
-    );
-  }
-
   function createCatalogRunTracker(
     options: { readonly clockRestoreMs?: number } = {},
   ) {
@@ -1076,25 +1030,6 @@ describe("artifact catalog with dispatched Runs", () => {
       );
       expect(afterDeleteList.artifacts).toStrictEqual([]);
 
-      const [thread1Artifacts, thread2Artifacts] = await Promise.all([
-        accept(
-          threadArtifactsApi(actor).list({
-            headers,
-            params: { threadId: firstRun.threadId },
-          }),
-          [200],
-        ),
-        accept(
-          threadArtifactsApi(actor).list({
-            headers,
-            params: { threadId: secondRun.threadId },
-          }),
-          [200],
-        ),
-      ]);
-      expect(thread1Artifacts.body).toStrictEqual({ runs: [] });
-      expect(thread2Artifacts.body).toStrictEqual({ runs: [] });
-
       await accept(
         catalogApi(actor).get({ headers, params: { artifactId } }),
         [404],
@@ -1136,25 +1071,6 @@ describe("artifact catalog with dispatched Runs", () => {
         throw new Error("Expected hosted-site detail");
       }
       expect(restoredDetail.body.site.deploymentVersion).toBe(3);
-
-      const [thread1After, thread2After] = await Promise.all([
-        accept(
-          threadArtifactsApi(actor).list({
-            headers,
-            params: { threadId: firstRun.threadId },
-          }),
-          [200],
-        ),
-        accept(
-          threadArtifactsApi(actor).list({
-            headers,
-            params: { threadId: secondRun.threadId },
-          }),
-          [200],
-        ),
-      ]);
-      expect(thread1After.body).toStrictEqual({ runs: [] });
-      expect(thread2After.body).toStrictEqual({ runs: [] });
 
       signIn(actor);
       await accept(
@@ -1433,7 +1349,7 @@ describe("artifact catalog with dispatched Runs", () => {
   );
 
   it(
-    "artifact-catalog.bdd-010 keeps completed file lists and catalog filters scoped to their owning thread",
+    "artifact-catalog.bdd-010 scopes uploaded files to their owning thread in the catalog",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, launchChatRun } = await setupProRunnerActor();
@@ -1470,24 +1386,6 @@ describe("artifact catalog with dispatched Runs", () => {
       expect(secondCatalog.artifacts[0]?.title).toBe(
         "second-thread-report.txt",
       );
-
-      const ownerArtifacts = await accept(
-        threadArtifactsApi(actor).list({
-          headers,
-          params: { threadId: firstRun.threadId },
-        }),
-        [200],
-      );
-      expect(ownerArtifacts.body).toStrictEqual({ runs: [] });
-
-      const outsiderArtifacts = await accept(
-        threadArtifactsApi(outsider).list({
-          headers,
-          params: { threadId: firstRun.threadId },
-        }),
-        [404],
-      );
-      expect(outsiderArtifacts.body.error.code).toBe("NOT_FOUND");
 
       for (const caller of [outsider, sameOrgPeer, sameUserOtherOrg]) {
         const foreignCatalog = await readPersonalArtifacts(

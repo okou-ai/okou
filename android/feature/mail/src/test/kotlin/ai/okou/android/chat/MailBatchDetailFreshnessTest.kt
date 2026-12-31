@@ -126,7 +126,7 @@ class MailBatchDetailFreshnessTest {
         completeOnExit(old.release) {
             fixture.beforeRead = { old.hold() }
             step {
-                if (afterBack) model.refresh(firstMailId)
+                if (afterBack) model.onDraftChanged(firstMailId)
                 else model.activate(listOf(firstMailId), reviewing = true)
             }
             old.started.await()
@@ -274,7 +274,7 @@ class MailBatchDetailFreshnessTest {
         withDelayedSummary { release ->
             fixture[firstMailId] = mailDraft("Opened")
             activateReviewing(firstMailId)
-            withHeldRead({ model.refresh(firstMailId) }) {
+            withHeldRead({ model.onDraftChanged(firstMailId) }) {
                 fixture.beforeRead = {}
                 fixture[firstMailId] = mailDraft("Latest")
                 step { release.complete(Unit) }
@@ -530,9 +530,9 @@ class MailBatchRecheckRecoveryTest {
         fixture[firstMailId] = seen
         model.selectBatchDraft(mailBatchId, firstMailId)
         activateReviewing(firstMailId)
-        model.openDeleteConfirmation(firstMailId, seen)
-        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
-        withHeldRead({ model.answerDeleteConfirmation(firstMailId, dialog, confirmed = true) }) {
+        model.openDraftConfirmation(firstMailId, seen, MailDraftModel.Write.Delete)
+        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.confirmation)
+        withHeldRead({ model.answerDraftConfirmation(firstMailId, dialog, confirmed = true) }) {
             step { release.complete(Unit) }
             model.selectBatchDraft(mailBatchId, null)
             deactivate(firstMailId)

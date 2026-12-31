@@ -15,7 +15,7 @@ import { panelParams } from "./panel-location.ts";
 
 import { projects$ } from "../projects/projects.ts";
 
-import { nodePanel } from "../remote-node.ts";
+import { nodePanel$, requestSelectedViewer$ } from "../remote-node.ts";
 import { command, computed } from "ccstate";
 import {
   currentLeftThread$,
@@ -229,12 +229,7 @@ export const openThreadAutomations$ = command(({ set }, threadId: string) => {
   set(navigatePanel$, panelParams({ type: "automations", threadId }));
 });
 export const openThreadCatalogArtifact$ = command(
-  (
-    { set },
-    threadId: string,
-    artifactId: string,
-    previewKind: "image" | undefined,
-  ) => {
+  ({ set }, threadId: string, artifactId: string) => {
     set(prepareNarrowPanelScroll$);
     set(
       navigatePanel$,
@@ -242,7 +237,6 @@ export const openThreadCatalogArtifact$ = command(
         type: "artifact",
         threadId,
         artifactId,
-        previewKind,
       }),
     );
   },
@@ -309,8 +303,7 @@ export const openThreadMailDraft$ = command(
 // Project and new-chat composers have no thread to own their sidebar.
 type RemoteTarget = {
   type: NodeTool;
-  deviceId?: string;
-  connectionId: string;
+  deviceId: string;
   projectId?: string;
 };
 
@@ -322,6 +315,13 @@ export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
   detach(set(restoreNarrowPanelScroll$, signal), Reason.DomCallback);
 });
 
+export const popOutMacAgent$ = command(({ get, set }, signal: AbortSignal) => {
+  const node = get(nodePanel$);
+  if (!signal.aborted && node && set(node.popOutAgent$)) {
+    set(closeWorkspacePanel$, signal);
+  }
+});
+
 export const openThreadRemote$ = command(
   ({ set }, threadId: string | undefined, target: RemoteTarget) => {
     set(prepareNarrowPanelScroll$);
@@ -331,14 +331,20 @@ export const openThreadRemote$ = command(
         type: "node",
         tool: target.type === "dashboard" ? undefined : target.type,
         deviceId: target.deviceId,
-        connectionId: target.connectionId,
         projectId: target.projectId,
         threadId,
       }),
     );
     if (target.type === "desktop" || target.type === "terminal") {
-      set(nodePanel.select$, target.type);
+      set(requestSelectedViewer$);
     }
+  },
+);
+
+export const openPanelRemote$ = command(
+  ({ get, set }, target: RemoteTarget) => {
+    const threadId = get(panelSearchParams$).get("pnl_threadId") ?? undefined;
+    set(openThreadRemote$, threadId, target);
   },
 );
 
@@ -346,10 +352,10 @@ export const openProjectGit$ = command(({ get, set }, projectId: string) => {
   const project = get(projects$).find((item) => {
     return item.id === projectId;
   });
-  if (project?.connectionId && project.path) {
+  if (project?.deviceId && project.path) {
     set(openThreadRemote$, undefined, {
       type: "project",
-      connectionId: project.connectionId,
+      deviceId: project.deviceId,
       projectId,
     });
   }
@@ -371,7 +377,6 @@ export const openArtifactSidebar$ = command(
       file?: File;
       groupId?: string;
       threadId?: string;
-      kind?: string;
     },
   ): boolean => {
     if (ref.file || !ref.url) {
@@ -403,7 +408,6 @@ export const openArtifactSidebar$ = command(
               type: "attachment",
               threadId,
               attachmentId,
-              previewKind: ref.kind === "image" ? "image" : undefined,
             },
       ),
     );

@@ -134,7 +134,7 @@ type DeviceChange = Pick<
 export const updateRemoteDevice$ = command(
   async (
     { set },
-    owner: RemoteDeviceOwner & { readonly connectionId: string },
+    owner: RemoteDeviceOwner & { readonly deviceId: string },
     guard: SQL | undefined,
     change: DeviceChange,
     signal: AbortSignal,
@@ -142,7 +142,7 @@ export const updateRemoteDevice$ = command(
     const [row] = await set(writeDb$)
       .update(computerUseHosts)
       .set(change)
-      .where(and(ownedConnection(owner, owner.connectionId), guard))
+      .where(and(ownedConnection(owner, owner.deviceId), guard))
       .returning({
         ...connectionFields(),
         streamSeq: remoteDeviceMutation(),
@@ -153,7 +153,7 @@ export const updateRemoteDevice$ = command(
 );
 
 export type RevokeDevice = RemoteDeviceOwner & {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly credentialHash?: string;
   readonly sessionId?: string;
 };
@@ -173,7 +173,7 @@ export const revokeRemoteDevice$ = command(
       })
       .where(
         and(
-          eq(computerUseHosts.id, params.connectionId),
+          eq(computerUseHosts.id, params.deviceId),
           eq(computerUseHosts.orgId, params.orgId),
           eq(computerUseHosts.userId, params.userId),
           isNull(computerUseHosts.revokedAt),

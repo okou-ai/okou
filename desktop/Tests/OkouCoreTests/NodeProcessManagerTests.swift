@@ -154,7 +154,7 @@ final class NodeProcessManagerTests: XCTestCase {
 
   func testControlMessageEncodingMatchesNodeContract() throws {
     let configure = NodeControlMessage.configure(
-      connectionId: "00000000-0000-0000-0000-000000000001",
+      deviceId: "00000000-0000-0000-0000-000000000001",
       workspaces: ["ws-b": "/Users/test/b", "ws-a": "/Users/test/a"],
       permissions: .object([
         "accessibility": .bool(true), "screenRecording": .bool(false),
@@ -259,7 +259,7 @@ final class NodeProcessManagerTests: XCTestCase {
       "screenRecording": .bool(true), "accessibility": .bool(true),
     ])
     await manager.updatePermissions(permissions)
-    await manager.setConnectionId(UUID().uuidString)
+    await manager.setDeviceId(UUID().uuidString)
     XCTAssertEqual(node.messages.last?["extension"].string, id)
     let pending = await manager.supportedCapabilities()
     XCTAssertFalse(pending.contains("node.chrome.v2"))
@@ -295,7 +295,7 @@ final class NodeProcessManagerTests: XCTestCase {
     )
     await fulfillment(of: [restored], timeout: 2)
     XCTAssertEqual(node.messageTypes.filter { $0 == "chrome" }.count, 3)
-    await manager.setConnectionId(UUID().uuidString)
+    await manager.setDeviceId(UUID().uuidString)
     await fulfillment(of: [detached, closed], timeout: 2, enforceOrder: true)
     await manager.stop()
   }
@@ -316,7 +316,7 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.updatePermissions(.object([
       "screenRecording": .bool(true), "accessibility": .bool(true),
     ]))
-    await manager.setConnectionId(UUID().uuidString)
+    await manager.setDeviceId(UUID().uuidString)
     let stream = await manager.configureChrome(registration)
     let updates = try XCTUnwrap(stream)
     let recovered = expectation(description: "Listening again with no connected profiles")
@@ -377,11 +377,11 @@ final class NodeProcessManagerTests: XCTestCase {
     let beforeHost = await manager.nativeScreenEnabled
     XCTAssertFalse(beforeHost)
     XCTAssertEqual(node.messages.last?["hostId"], JSONValue.null)
-    let connectionId = UUID().uuidString
-    await manager.setConnectionId(connectionId)
+    let deviceId = UUID().uuidString
+    await manager.setDeviceId(deviceId)
     let afterHost = await manager.nativeScreenEnabled
     XCTAssertTrue(afterHost)
-    XCTAssertEqual(node.messages.last?["hostId"].string, connectionId)
+    XCTAssertEqual(node.messages.last?["hostId"].string, deviceId)
     let advertised = await manager.supportedCapabilities()
     XCTAssertTrue(advertised.contains("node.screen.v2"))
 
@@ -404,7 +404,7 @@ final class NodeProcessManagerTests: XCTestCase {
     let started = await manager.start()
     XCTAssertTrue(started)
 
-    await manager.setConnectionId("00000000-0000-0000-0000-000000000001")
+    await manager.setDeviceId("00000000-0000-0000-0000-000000000001")
     await manager.updateWorkspaces(["ws": "/Users/test/project"])
     let node = try XCTUnwrap(recorder.processes.first)
     let lastConfigure = try XCTUnwrap(node.messages.last)
@@ -470,7 +470,7 @@ final class NodeProcessManagerTests: XCTestCase {
 
     let started = await manager.start()
     XCTAssertTrue(started)
-    await manager.setConnectionId("00000000-0000-0000-0000-000000000001")
+    await manager.setDeviceId("00000000-0000-0000-0000-000000000001")
     recorder.processes[0].crash()
 
     await waitUntil { recorder.processes.count == 2 }
@@ -516,28 +516,26 @@ final class NodeProcessManagerTests: XCTestCase {
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? files.removeItem(at: directory) }
 
-    for name in ["kantutani", "herdr-core"] {
-      let helper = directory.appendingPathComponent(name)
-      XCTAssertTrue(files.createFile(atPath: helper.path, contents: nil, attributes: [.posixPermissions: 0o755]))
-      let recorder = NodeLaunchRecorder()
-      let manager = NodeProcessManager(
-        helpersDirectory: directory,
-        launcher: { onOutputLine, onExit in
-          recorder.launch(onOutputLine: onOutputLine, onExit: onExit)
-        })
-      let pending = await manager.supportedCapabilities()
-      XCTAssertFalse(pending.contains("node.agent.v1"))
-      _ = await manager.start()
-      let ready = await manager.supportedCapabilities()
-      XCTAssertFalse(ready.contains("node.agent.v1"))
-      XCTAssertFalse(ready.contains("node.agent.catalog.v1"))
-      let node = try XCTUnwrap(recorder.processes.first)
-      node.output(#"{"type":"agentPresence","hasLocalAgentSession":true}"#)
-      await waitUntil { await manager.hasLocalAgentSession }
-      node.output(#"{"type":"agentPresence","hasLocalAgentSession":false}"#)
-      await waitUntil { await !manager.hasLocalAgentSession }
-      await manager.stop()
-    }
+    let helper = directory.appendingPathComponent("herdr-core")
+    XCTAssertTrue(files.createFile(atPath: helper.path, contents: nil, attributes: [.posixPermissions: 0o755]))
+    let recorder = NodeLaunchRecorder()
+    let manager = NodeProcessManager(
+      helpersDirectory: directory,
+      launcher: { onOutputLine, onExit in
+        recorder.launch(onOutputLine: onOutputLine, onExit: onExit)
+      })
+    let pending = await manager.supportedCapabilities()
+    XCTAssertFalse(pending.contains("node.agent.v1"))
+    _ = await manager.start()
+    let ready = await manager.supportedCapabilities()
+    XCTAssertFalse(ready.contains("node.agent.v1"))
+    XCTAssertFalse(ready.contains("node.agent.catalog.v1"))
+    let node = try XCTUnwrap(recorder.processes.first)
+    node.output(#"{"type":"agentPresence","hasLocalAgentSession":true}"#)
+    await waitUntil { await manager.hasLocalAgentSession }
+    node.output(#"{"type":"agentPresence","hasLocalAgentSession":false}"#)
+    await waitUntil { await !manager.hasLocalAgentSession }
+    await manager.stop()
   }
 
   func testUnavailableNodeAdvertisesNothing() async {

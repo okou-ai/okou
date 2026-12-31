@@ -49,7 +49,7 @@ export function createAudienceChange(
   };
 }
 
-export interface SharePeopleResource {
+interface SharePeopleResource {
   readonly roles?: boolean;
   readonly artifactId: string;
 }
@@ -348,6 +348,18 @@ export function createSharePeopleSignals(
     0,
   );
   const remove$ = createPeopleRemoval(resource$, reload$);
+  const mutateRecipient$ = command(
+    (
+      { set },
+      change:
+        { share: string | ShareRecipientInput } | { remove: ShareRecipientKey },
+      signal: AbortSignal,
+    ) => {
+      return "share" in change
+        ? set(share$, change.share, signal)
+        : set(remove$, change.remove, signal);
+    },
+  );
   return {
     ...search,
     inviteRole$: computed((get) => {
@@ -355,8 +367,7 @@ export function createSharePeopleSignals(
     }),
     chooseInviteRole$,
     shares$,
-    share$,
-    remove$,
+    mutateRecipient$,
     reload$,
   };
 }

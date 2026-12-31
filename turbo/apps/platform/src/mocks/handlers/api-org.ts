@@ -5,7 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/org-routes";
 import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
 import { orgOpenrouterPresetContract } from "@okouai/api-contracts/contracts/org-openrouter-preset";
-import { http, HttpResponse } from "msw";
+import { orgLogoContract } from "@okouai/api-contracts/contracts/org-logo";
 import { mockApi } from "../msw-contract.ts";
 
 // Mock org data — default to admin role and pro tier (matching defaultBillingStatus)
@@ -20,7 +20,6 @@ function defaultOrg(): OrgResponse {
 }
 
 let mockOrg = defaultOrg();
-let mockLogoUrl: string | null = null;
 let mockOpenrouterPreset: string | null = null;
 
 export function setMockOrg(overrides: Partial<OrgResponse>): void {
@@ -30,10 +29,6 @@ export function setMockOrg(overrides: Partial<OrgResponse>): void {
 export function resetMockOrg(): void {
   mockOpenrouterPreset = null;
   mockOrg = defaultOrg();
-}
-
-export function resetMockOrgLogo(): void {
-  mockLogoUrl = null;
 }
 
 export const apiOrgHandlers = [
@@ -77,7 +72,7 @@ export const apiOrgHandlers = [
     return respond(200, { message: "Org deleted" });
   }),
 
-  http.get("*/api/org/logo", () => {
-    return HttpResponse.json({ logoUrl: mockLogoUrl, hasImage: !!mockLogoUrl });
+  mockApi(orgLogoContract.get, ({ respond }) => {
+    return respond(200, { logoUrl: null, hasImage: false });
   }),
 ];

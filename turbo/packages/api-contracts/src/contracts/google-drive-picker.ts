@@ -13,7 +13,7 @@ import { authHeadersSchema, initContract } from "./base";
 import {
   driveAnswerSchema,
   driveApprovalSchema,
-} from "./artifact-google-drive";
+} from "../validators/drive-review";
 import { apiErrorSchema } from "./errors";
 
 export const googleDrivePickerConfigSchema = strictObject({
@@ -110,5 +110,3 @@ export const googleDrivePickerContract = c.router({
     summary: "Prepare the current member's Google Drive Picker session",
   },
 });
-
-export type GoogleDrivePickerContract = typeof googleDrivePickerContract;

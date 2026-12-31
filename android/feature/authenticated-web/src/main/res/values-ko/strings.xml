@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="authenticated_web_loading">페이지 불러오는 중…</string>
+    <string name="authenticated_web_load_failed">페이지를 불러오지 못했습니다</string>
+</resources>

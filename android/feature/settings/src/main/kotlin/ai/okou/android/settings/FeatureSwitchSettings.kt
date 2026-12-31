@@ -45,6 +45,7 @@ class FeatureSwitchSettings(
     private var foreground = true
     private var confirmedAt: TimeMark? = null
     private var writeJob: Job? = null
+    // Reset returns no defaults. A later edit can interrupt the refresh even after dispatch.
     private var refreshAfterWrite = false
 
     private val catalogRead =
@@ -62,13 +63,15 @@ class FeatureSwitchSettings(
                     )
                 }
             },
-            read = { service.labFeatureSwitches() },
+            read = service::labFeatureSwitches,
             onSuccess = { catalog ->
+                refreshAfterWrite = false
                 confirmedAt = clock.markNow()
                 mutable.value = FeatureSwitchState(SettingsRead(catalog))
                 onEffective(catalog.items.associate { it.key to it.enabled })
             },
             onFailure = { _, denied ->
+                refreshAfterWrite = false
                 if (denied) confirmedAt = null
                 mutable.update { it.copy(catalog = it.catalog.failedRead(denied)) }
             },
@@ -98,7 +101,8 @@ class FeatureSwitchSettings(
         if (!visible) return
         when {
             !active -> cancelOrdinaryRead()
-            !catalogRead.running -> refresh()
+            catalogRead.running -> catalogRead.join()
+            else -> refresh()
         }
     }
 
@@ -116,8 +120,11 @@ class FeatureSwitchSettings(
     }
 
     private fun cancelOrdinaryRead() {
-        catalogRead.cancel(keepScheduledRetry = visible)
-        refreshAfterWrite = false
+        if (visible) catalogRead.pause()
+        else {
+            catalogRead.cancel()
+            refreshAfterWrite = false
+        }
         mutable.update {
             if (it.catalog.refreshFailure != null) {
                 it.copy(catalog = it.catalog.copy(refreshFailure = null))
@@ -162,22 +169,16 @@ class FeatureSwitchSettings(
                 writeJob?.isActive == true
         )
             return
-        refreshAfterWrite = catalogRead.pending
-        catalogRead.cancel()
+        if (catalogRead.takePending()) refreshAfterWrite = true
+        catalogRead.pause()
         mutable.update {
             it.copy(
                 pending = change,
-                catalog =
-                    it.catalog.copy(
-                        refreshing = false,
-                        unavailable = false,
-                        refreshFailure = null,
-                    ),
+                catalog = it.catalog.copy(unavailable = false, refreshFailure = null),
             )
         }
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
-                var saved = false
                 try {
                     val result =
                         retryUnexecutedWrite(canWrite = authorized) {
@@ -194,7 +195,7 @@ class FeatureSwitchSettings(
                         }
                     currentCoroutineContext().ensureActive()
                     if (!authorized()) return@launch
-                    saved = true
+                    refreshAfterWrite = visible
                     if (result == null) {
                         mutable.update { it.copy(pending = null) }
                         return@launch
@@ -205,6 +206,7 @@ class FeatureSwitchSettings(
                             pending = null,
                             catalog =
                                 current.catalog.copy(
+                                    refreshing = false,
                                     value =
                                         current.catalog.value?.let { catalog ->
                                             catalog.copy(
@@ -242,9 +244,7 @@ class FeatureSwitchSettings(
                 } finally {
                     if (writeJob === currentCoroutineContext()[Job]) {
                         writeJob = null
-                        val shouldRefresh = saved || refreshAfterWrite
-                        refreshAfterWrite = false
-                        if (shouldRefresh) refresh()
+                        if (refreshAfterWrite) catalogRead.join() else catalogRead.cancel()
                     }
                 }
             }

@@ -1,16 +1,10 @@
 import { clerkInstrumentServer } from "@clerk/mcp-tools/hono";
 import type { ClerkMcpGrant } from "./clerk";
+import { MCP_VOICE_UPLOAD_TOOL } from "@okouai/api-contracts/contracts/mcp-server";
 import { mcpConnectContract } from "@okouai/api-contracts/contracts/mcp-connect";
-import {
-  deviceVoiceContentTypes,
-  deviceVoiceContentTypeSchema,
-} from "@okouai/api-contracts/contracts/voice-clips";
 import { CHAT_SEND_SCOPES } from "@okouai/api-contracts/contracts/chat-event-send";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
-import {
-  directUploadResponseSchema,
-  uploadsContract,
-} from "@okouai/api-contracts/contracts/uploads";
+import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
   createMcpHandler,
   McpServer,
@@ -1083,25 +1077,6 @@ function registerDeviceChatTools(
   registerDeviceVoiceTools(server, access, requestSignal);
 }
 
-const prepareVoiceUploadSchemas = singleton(() => {
-  return {
-    inputSchema: uploadsContract.preparePrivate.body
-      .pick({ filename: true, size: true })
-      .extend({ contentType: deviceVoiceContentTypeSchema.optional() })
-      .strict(),
-    outputSchema: directUploadResponseSchema.extend({
-      supportedContentTypes: array(deviceVoiceContentTypeSchema),
-    }),
-  };
-});
-
-const completeVoiceUploadSchemas = singleton(() => {
-  return {
-    inputSchema: uploadsContract.complete.body.pick({ id: true }).strict(),
-    outputSchema: uploadsContract.complete.responses[200],
-  };
-});
-
 const getVoicePlaybackUrlSchemas = singleton(() => {
   return {
     inputSchema: transcribeContract.playback.pathParams.strict(),
@@ -1118,47 +1093,15 @@ function registerDeviceVoiceTools(
     server,
     access,
     {
-      name: "prepare_voice_upload",
+      name: MCP_VOICE_UPLOAD_TOOL,
       requiredScopes: ["okou:chat:send"],
       description:
-        "Prepare a private WAV or FLAC upload. Omitting contentType selects WAV. PUT the audio to uploadUrl with uploadHeaders, then call complete_voice_upload with the returned id.",
-      schemas: prepareVoiceUploadSchemas,
+        "Upload a private recording as base64-encoded 20 ms mono Opus packets. Use a fresh recordingId UUID per clip. Start offset at 0, then use the returned packet offset. Send 250 packets per batch. With the final 1–256 packets, include samples (total 16 kHz input samples) to get a fileId for send_chat_message. Keep preSkip constant in 48 kHz units (default 312). If a response is lost, repeat the exact last call. To discard an unfinished clip, send discard=true and packets=[].",
+      inputSchema: uploadsContract.voice.body,
+      outputSchema: uploadsContract.voice.responses[200],
       annotations: writeAnnotations,
-      operation: async (input, signal) => {
-        const response = await requestWebApi(
-          access,
-          uploadsContract.preparePrivate,
-          { body: { ...input, contentType: input.contentType ?? "audio/wav" } },
-          signal,
-        );
-        if (!response.ok) {
-          return await toolResponse(response);
-        }
-        return toolBody({
-          ...directUploadResponseSchema.parse(await response.json()),
-          supportedContentTypes: deviceVoiceContentTypes,
-        });
-      },
-    },
-    requestSignal,
-  );
-  registerWebTool(
-    server,
-    access,
-    {
-      name: "complete_voice_upload",
-      requiredScopes: ["okou:chat:send"],
-      description:
-        "Complete an owned WAV or FLAC upload after its PUT succeeds. Use the returned id as a voice clip fileId in send_chat_message.",
-      schemas: completeVoiceUploadSchemas,
-      annotations: writeAnnotations,
-      operation: (input, signal) => {
-        return requestWebApi(
-          access,
-          uploadsContract.complete,
-          { body: input },
-          signal,
-        );
+      operation: (body, signal) => {
+        return requestWebApi(access, uploadsContract.voice, { body }, signal);
       },
     },
     requestSignal,
@@ -1170,7 +1113,7 @@ function registerDeviceVoiceTools(
       name: "get_voice_playback_url",
       requiredScopes: ["okou:chat:read"],
       description:
-        "Get a temporary playback URL for an owned WAV or FLAC voice clip.",
+        "Get a temporary playback URL for an owned Ogg Opus, WAV or FLAC voice clip.",
       schemas: getVoicePlaybackUrlSchemas,
       annotations: readAnnotations,
       operation: (input, signal) => {
@@ -1226,7 +1169,7 @@ function registerConnectTools(
       "remote_enroll",
       routes.enroll,
       ["okou:remote:read", "okou:remote:connect"],
-      "Only when the user asks to add a Linux or macOS host. Call without arguments for commands to run on that target, then pass its connectionId to verify ownership before installing the user service and to check online status. Requires a shell on the target and user approval. For outbound connections use remote_setup.",
+      "Only when the user asks to add a Linux or macOS host. Call without arguments for commands to run on that target, then pass its deviceId to verify ownership before installing the user service and to check online status. Requires a shell on the target and user approval. For outbound connections use remote_setup.",
       writeAnnotations,
     ],
     [

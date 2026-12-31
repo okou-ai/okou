@@ -18,7 +18,7 @@ import {
   type TestContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 
-export interface SidebarThread {
+interface SidebarThread {
   readonly id: string;
   readonly title: string | null;
 
@@ -63,7 +63,7 @@ function sidebarThreadSnapshot(
   };
 }
 
-export function mockChatThreadSnapshot(
+function mockChatThreadSnapshot(
   targetContext: TestContext,
   threads: () => readonly SidebarThread[],
   activeThreadIds: () => readonly string[] = () => {
@@ -144,7 +144,7 @@ export function sidebar(): HTMLElement {
   return screen.getByTestId("chat-list-column");
 }
 
-export function threadRowByTitle(
+function threadRowByTitle(
   title: string,
   container: HTMLElement = sidebar(),
 ): HTMLElement {

@@ -708,7 +708,6 @@ export const hostContract = c.router({
   },
 });
 
-export type HostContract = typeof hostContract;
 export type HostedSiteTitleResponse = zInfer<
   typeof hostedSiteTitleResponseSchema
 >;

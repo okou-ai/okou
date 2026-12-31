@@ -126,7 +126,7 @@ interface SessionTab {
 }
 
 interface SessionHeaderProps {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly icon: ReactNode;
   readonly label: string;
   readonly online: boolean;
@@ -201,7 +201,7 @@ function SessionTabs({
           >
             <ChevronDown size={16} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" localPortal className="w-64">
+          <DropdownMenuContent align="end" className="w-64">
             {tabs.map(({ id, title, icon, detail, select }) => {
               return (
                 <DropdownMenuItem key={id} onClick={select}>
@@ -223,7 +223,7 @@ function SessionTabs({
 
 export function StandaloneSessionHeader(props: SessionHeaderProps) {
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const { device } = terminalDevice(devices, props.connectionId);
+  const { device } = terminalDevice(devices, props.deviceId);
   const name = device?.displayName ?? props.label;
   return (
     <PanelHeader className="relative z-20 gap-1 px-2 @md:px-3">
@@ -253,9 +253,7 @@ export function StandaloneSessionHeader(props: SessionHeaderProps) {
           >
             <Ellipsis size={16} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" localPortal>
-            {props.options}
-          </DropdownMenuContent>
+          <DropdownMenuContent align="end">{props.options}</DropdownMenuContent>
         </DropdownMenu>
       )}
       <RemotePanelActions onClose={props.onClose} />

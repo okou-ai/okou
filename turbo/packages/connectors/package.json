@@ -36,10 +36,6 @@
       "import": "./src/connector-catalog/entry-columns.ts",
       "types": "./src/connector-catalog/entry-columns.ts"
     },
-    "./app-oauth-callback": {
-      "import": "./src/app-oauth-callback.ts",
-      "types": "./src/app-oauth-callback.ts"
-    },
     "./firewall-expander": {
       "import": "./src/firewall-expander.ts",
       "types": "./src/firewall-expander.ts"
@@ -96,6 +92,10 @@
     "./auth-providers/model-providers/codex-oauth/oauth": {
       "import": "./src/auth-providers/model-providers/codex-oauth/oauth.ts",
       "types": "./src/auth-providers/model-providers/codex-oauth/oauth.ts"
+    },
+    "./auth-providers/model-providers/grok-oauth/oauth": {
+      "import": "./src/auth-providers/model-providers/grok-oauth/oauth.ts",
+      "types": "./src/auth-providers/model-providers/grok-oauth/oauth.ts"
     },
     "./auth-providers/oauth/error": {
       "import": "./src/auth-providers/oauth/error.ts",

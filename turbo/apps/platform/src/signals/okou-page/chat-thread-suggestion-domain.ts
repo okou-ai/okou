@@ -18,8 +18,7 @@ export type ComposerChatThreadSuggestion =
       readonly kind: "local_agent";
       readonly id: string;
       readonly title: string;
-      readonly connectionId: string;
-      readonly instanceId: string;
+      readonly deviceId: string;
       readonly computer: string;
       readonly provider: string;
       readonly searchText: string;

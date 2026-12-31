@@ -76,7 +76,7 @@ internal class CanonicalComputerSessionAccess(
         transport.write(service) {
             connectComputer(
                 it,
-                ConnectComputerRequest(connectionId = host, services = services),
+                ConnectComputerRequest(deviceId = host, services = services),
                 ConnectComputerQuery(ConnectComputerQueryService.CONTROL),
             )
         }

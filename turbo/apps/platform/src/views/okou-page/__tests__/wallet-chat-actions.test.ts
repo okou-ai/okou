@@ -2,6 +2,7 @@ import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-action
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
+import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   actionLink,
@@ -69,6 +70,21 @@ function wallet(consent: boolean) {
     },
   );
 }
+test("a blocked window keeps the wallet review available without starting consent", async () => {
+  const view = wallet(true);
+  const { writes } = installApproval(context, view);
+  context.mocks.browser.open(null);
+  await chatWithActions(context, actionLink);
+  const previous = location.href;
+  const card = await approvalCard(view.dialog.title);
+  click(card.getByText("Review"));
+  const modal = within(await screen.findByRole("dialog"));
+  click(modal.getByText("Review on Link"));
+  await screen.findByText(/allow pop-ups for this site/i);
+  expect(modal.getByText("Review on Link")).toBeEnabled();
+  expect(location.href).toBe(previous);
+  expect(writes).toStrictEqual([]);
+});
 test.each([
   authorization,
   purchase,
@@ -79,6 +95,8 @@ test.each([
   async (url) => {
     const user = userEvent.setup();
     const view = wallet(url === authorization);
+    const popup = context.mocks.browser.authWindow();
+    const opened = context.mocks.browser.open(popup);
     const writes: unknown[] = [];
     installApproval(context, view);
     context.mocks.api(
@@ -94,6 +112,7 @@ test.each([
         actionLink +
         ")\n\nKeep the receipt.",
     );
+    const previous = location.href;
     const card = await approvalCard(view.dialog.title);
     expect(screen.getByText("Keep the receipt.")).toBeInTheDocument();
     expect(card.getByText(view.dialog.description)).toBeInTheDocument();
@@ -103,10 +122,14 @@ test.each([
       expect(modal.getByText(line)).toBeInTheDocument();
     }
     expect(writes).toStrictEqual([]);
-    await user.click(modal.getByText("Review"));
+    expect(opened.calls).toHaveLength(0);
+    await user.click(modal.getByText("Review on Link"));
     await waitFor(() => {
-      expect(location.href).toBe(url);
+      expect(popup.location.href).toBe(url);
     });
+    expect(popup.opener).toBeNull();
+    expect(popup.closed).toBeFalsy();
+    expect(location.href).toBe(previous);
     expect(writes).toStrictEqual([{ id: reviewId, body: { choice: "open" } }]);
     expect(card.queryByText(/Approved|Completed|Task queued/u)).toBeNull();
   },
@@ -125,12 +148,16 @@ test.each([
     return respond(202, { url });
   });
   await chatWithActions(context, actionLink);
+  const popup = context.mocks.browser.authWindow();
+  context.mocks.browser.open(popup);
   const previous = location.href;
   const card = await approvalCard(view.dialog.title);
-  await user.click(card.getByText("Details"));
+  await user.click(card.getByText("Review"));
   const modal = within(await screen.findByRole("dialog"));
-  await user.click(modal.getByText("Review"));
-  await modal.findByText("Could not submit. Try again.");
+  await user.click(modal.getByText("Review on Link"));
+  await modal.findByText("Decision unconfirmed. Check the request status.");
+  expect(popup.closed).toBeTruthy();
+  expect(popup.location.href).toBe("about:blank");
   expect(location.href).toBe(previous);
 });
 test.each(["expired", "cancelled", "denied", "completed"] as const)(

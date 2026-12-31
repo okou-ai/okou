@@ -3,7 +3,6 @@ import SwiftUI
 struct ComputerOverview: View {
   let resources: RemoteDeviceResources
   let deviceID: UUID
-  let connectionID: UUID
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var sample: ComputerResources?
@@ -53,7 +52,7 @@ struct ComputerOverview: View {
           return
         }
       #endif
-      let offer = try await resources.resourceOffer(id: deviceID, connectionID: connectionID)
+      let offer = try await resources.resourceOffer(id: deviceID)
       try Task.checkCancellation()
       let version =
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "ios"

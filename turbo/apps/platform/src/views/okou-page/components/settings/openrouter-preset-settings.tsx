@@ -12,7 +12,6 @@ import {
 } from "@okouai/ui/components/ui/select";
 import { useGet, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Bug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -22,7 +21,7 @@ import {
 } from "../../../../signals/okou-page/settings/debug-openrouter-preset.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { PreferenceCardRow } from "./preference-card-row.tsx";
+import { SettingsRow } from "./settings-list.tsx";
 
 const SYSTEM_DEFAULT = "system-default";
 const presetItems = ORG_OPENROUTER_PRESETS.map((value) => {
@@ -74,14 +73,15 @@ function PresetSelect() {
     );
 
   return (
-    <PreferenceCardRow
-      icon={Bug}
+    <SettingsRow
+      setting="openrouter-preset"
+      below
       title={title}
       description={t(($) => {
         return $.settings.preferences.debug.openrouterPreset.description;
       })}
     >
-      <div className="w-full shrink-0 sm:w-64">
+      <div className="min-w-0">
         <Select
           items={items}
           value={selectedValue}
@@ -100,7 +100,7 @@ function PresetSelect() {
             detach(update(selection, signal), Reason.DomCallback);
           }}
         >
-          <SelectTrigger aria-label={title} variant="neutral">
+          <SelectTrigger aria-label={title} variant="neutral" size="sm">
             <SelectValue placeholder={placeholder} />
           </SelectTrigger>
           <SelectContent>
@@ -114,7 +114,7 @@ function PresetSelect() {
           </SelectContent>
         </Select>
       </div>
-    </PreferenceCardRow>
+    </SettingsRow>
   );
 }
 

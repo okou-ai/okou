@@ -75,7 +75,7 @@ function codexDeviceAuthErrorMessage(
 
 const start$ = command(
   async ({ get }, signal: AbortSignal): Promise<Pending | Failure> => {
-    const client = get(apiClient$)(codexDeviceAuthContract, { apiBase: "api" });
+    const client = get(apiClient$)(codexDeviceAuthContract);
     const result = await accept(
       client.start({
         body: get(dialog.requestBody$),
@@ -135,9 +135,7 @@ const execute$ = command(async ({ get, set }, signal: AbortSignal) => {
         return expire();
       }
 
-      const client = get(apiClient$)(codexDeviceAuthContract, {
-        apiBase: "api",
-      });
+      const client = get(apiClient$)(codexDeviceAuthContract);
       const completion = await accept(
         client.complete({
           body: { sessionToken: session.sessionToken },

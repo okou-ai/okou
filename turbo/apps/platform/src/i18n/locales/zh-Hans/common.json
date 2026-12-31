@@ -3,9 +3,6 @@
     "close": "关闭"
   },
   "activity": {
-    "context": {
-      "access": "访问权限"
-    },
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
@@ -71,6 +68,7 @@
   },
   "appShell": {
     "closeMainTab": "关闭标签页",
+    "closeOtherTabs": "关闭其他标签页",
     "homeTab": "首页",
     "mainTabs": "主内容区标签页",
     "panelStart": {
@@ -105,6 +103,7 @@
         "blurComposer": "退出输入框",
         "changeIcon": "更换图标",
         "clearIcon": "清除图标",
+        "closePanelTab": "关闭当前面板标签页",
         "collapseProject": "收起项目",
         "expandProject": "展开项目",
         "newChat": "新建聊天",
@@ -124,6 +123,7 @@
         "switchToPreviousPanel": "上一个面板",
         "switchToPreviousTab": "上一个标签页",
         "togglePanel": "展开或折叠右侧面板",
+        "togglePanelFullscreen": "切换右侧面板全屏",
         "togglePin": "置顶 / 取消置顶聊天",
         "toggleSidebar": "显示 / 隐藏侧边栏"
       },
@@ -165,7 +165,7 @@
         "newProject": "新建项目",
         "open": "展开侧边栏",
         "openInNewTab": "在新标签页打开",
-        "searchAgents": "搜索 Agent",
+        "searchAgents": "搜索会话",
         "searchChats": "搜索聊天",
         "searchConnectors": "搜索连接器",
         "skills": "技能",
@@ -226,7 +226,6 @@
       "markdownExportFailed": "导出失败。选择一种格式可重试。",
       "more": "更多成果操作",
       "nextImage": "下一张图片成果",
-      "openInSidebar": "在侧边栏中打开",
       "openNewWindow": "在新窗口打开",
       "openSplitView": "在分屏中打开",
       "previousImage": "上一张图片成果",
@@ -339,9 +338,19 @@
       "video": "视频"
     },
     "googleDrive": {
+      "batchCheck": "请在 Drive 中核对",
+      "batchCount_one": "{{count}} 个文件",
+      "batchCount_other": "{{count}} 个文件",
+      "batchNotice": "将使用此 Google 账号把原文件上传到上面的文件夹。确认后可关闭页面。如果 Google 需要授权，回到这张卡片即可继续。",
+      "batchProgress": "已上传 {{done}} / {{total}} 个文件",
+      "batchQueued": "等待上传",
+      "batchReview": "需要 Google 授权",
+      "batchStopped": "上传已停止。再次发起请求前，请先在 Google 云端硬盘中检查目标文件夹。",
+      "batchUploading": "正在上传",
       "connect": "连接 Google Drive",
       "conversionUnconfirmed": "无法确认 Google 转换结果，请检查云端硬盘后再重试。",
       "largeFileAccess": "上传此大文件需要单独连接 Google Drive。请使用上方的 Google 账号。",
+      "myDrive": "我的云端硬盘",
       "openDocs": "在 Google 文档中打开",
       "openDrive": "在 Google Drive 中打开",
       "openSheets": "在 Google 表格中打开",
@@ -355,6 +364,7 @@
       "upload": "上传到 Google Drive",
       "uploadDocs": "上传到 Google 文档",
       "uploadSheets": "上传到 Google 表格",
+      "uploadTo": "上传至",
       "viewIt": "查看文件"
     },
     "jsonPreview": {
@@ -1331,9 +1341,7 @@
       "title": "操作不可用"
     },
     "agentSuggestions": {
-      "addReason": "补充原因",
       "closeFeedback": "关闭反馈",
-      "customDirection": "我想……",
       "customDirectionDescription": "提个问题，或说说你想做什么。",
       "customPlaceholder": "你有什么想法？",
       "dismiss": "忽略",
@@ -1341,9 +1349,7 @@
       "done": "完成",
       "doneRecorded": "已记下，这件事已经处理了",
       "editDraft": "在原对话中准备草稿",
-      "editReason": "修改原因",
       "feedbackPrompt": "这条建议怎么样？",
-      "feedLabel": "动态",
       "forYou": {
         "cover": {
           "change": "更换封面",
@@ -1367,7 +1373,6 @@
       "homeCard": {
         "completeDescription": "有新的推荐时，Okou 会在这里告诉你。",
         "completeTitle": "全部处理完了",
-        "feedback": "建议操作",
         "reflection": "Okou 眼中的你"
       },
       "label": "建议",
@@ -1377,8 +1382,6 @@
       "lessRecorded": "会少推荐类似的建议",
       "messageSent": "消息已发送",
       "openChat": "打开对话",
-      "reasonLabel": "补充原因（选填）",
-      "saveReason": "保存",
       "sending": "正在发送…",
       "sendNew": "发送到新对话",
       "sent": "已发送到新对话",
@@ -1392,9 +1395,13 @@
     "approval": {
       "allow": "允许",
       "approved": "已允许",
+      "backToChat": "返回聊天",
       "cancelled": "已取消",
       "changed": "可选项已更新，请重新核对。",
+      "checkStatus": "查看状态",
       "completed": "已完成",
+      "connectAndAllow": "连接并允许",
+      "deferred": "没有申请文件。可重新打开此链接。",
       "denied": "已拒绝",
       "deny": "拒绝",
       "details": "详情",
@@ -1406,12 +1413,16 @@
       "devicesOffline": "设备离线，未授权",
       "devicesPartial": "已授权 {{granted}} 台设备，共 {{total}} 台，其余离线",
       "expired": "已过期",
-      "failed": "提交失败，请重试。",
+      "linkReview": "前往 Link 核对",
       "loading": "正在加载…",
+      "notNow": "暂不处理",
       "queued": "任务已排队",
+      "resetCredit": "使用 1 次重置额度",
       "review": "核对",
+      "settings": "前往设置",
       "title": "审批请求",
-      "unavailable": "无法加载此请求。"
+      "unavailable": "无法加载此请求。",
+      "uncertain": "暂时无法确认结果，请查看请求状态。"
     },
     "attachments": {
       "attach": "添加附件",
@@ -1792,7 +1803,6 @@
       "selectedModelUnavailable": "所选模型当前不可用。配置好之后再发送。",
       "selectedModelUnavailableToast": "所选模型当前不可用",
       "selectModel": "选择模型",
-      "setAsDefault": "设为默认",
       "slashActions": {
         "actions": "操作",
         "archive": "归档对话",
@@ -1820,8 +1830,6 @@
         "hint": "搜索操作或工作流…"
       },
       "temporarilySwitchTo": "临时切换到",
-      "thisChatOnly": "仅本次对话",
-      "ultrafastTemporary": "无法将极速模式设为默认模式。",
       "useForFutureChats": "以后的对话都用这个",
       "useSuggestion": "使用这条建议",
       "workflows": {
@@ -1843,12 +1851,6 @@
     "connectorConfirmation": {
       "description": "继续前，请核对账号和权限。",
       "title": "连接账号"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "请管理员开启",
-        "openDetailAria": "打开 {{connector}} 详情"
-      }
     },
     "documentTitle": "聊天",
     "elicitation": {
@@ -2375,7 +2377,7 @@
       "refreshDraft": "刷新草稿",
       "refreshStatus": "刷新状态",
       "reviewUnavailable": "当前工作区无法打开这条审核链接。",
-      "sendingDescription": "无法确认是否已发送，请先在 Outlook 中核实。",
+      "sendingDescription": "无法确认是否已发送，请先在 {{provider}} 中核实。",
       "sentToast": "邮件已发送",
       "status": {
         "bounced": "已退信",
@@ -2432,8 +2434,6 @@
       "allowFile": "始终允许访问此文件",
       "allowRecipient": "始终允许发给此收件人",
       "allowTool": "始终允许使用此工具",
-      "cancelled": "已取消",
-      "connectorDenyTitle": "禁止这项 {{connectorName}} 操作？",
       "denied": "已拒绝",
       "deny": "拒绝",
       "operationTitle": "允许在 {{connectorName}} 中执行此操作吗？",
@@ -2643,107 +2643,38 @@
       },
       "taskSettings": "{{task}}设置",
       "visualization": {
-        "allCharts": "全部图表",
-        "back": "返回图表选项",
-        "categories": {
-          "all": "全部",
-          "comparison": "对比",
-          "composition": "构成",
-          "distribution": "分布",
-          "map": "地图",
-          "metric": "指标",
-          "more": "更多",
-          "relationship": "关系",
-          "trend": "趋势"
-        },
-        "chartCategories": "图表分类",
         "charts": {
-          "3d-bar": "3D 柱状图",
-          "3d-line": "3D 折线图",
-          "3d-scatter": "3D 散点图",
-          "3d-surface": "3D 曲面图",
-          "animated-timeline": "动态时间轴",
           "area": "面积图",
           "bar": "柱状图",
           "bar-race": "动态条形图",
           "box-plot": "箱线图",
           "bubble": "气泡图",
-          "bullet": "子弹图",
-          "calendar-heatmap": "日历热力图",
           "candlestick": "K 线图",
           "chord": "和弦图",
           "choropleth-map": "分级统计地图",
-          "comparison-funnel": "对比漏斗图",
-          "diverging-bar": "双向条形图",
           "donut": "环形图",
-          "flowchart": "流程图",
           "funnel": "漏斗图",
           "gantt": "甘特图",
           "gauge": "仪表图",
-          "geo-scatter": "地理散点图",
-          "grade-gauge": "等级仪表图",
-          "grouped-bar": "分组柱状图",
           "heatmap": "热力图",
           "histogram": "直方图",
-          "horizontal-bar": "横向条形图",
-          "kpi-card": "KPI 卡片",
-          "kpi-sparkline": "带迷你折线的 KPI 卡片",
           "line": "折线图",
-          "liquid-fill": "水球图",
           "lollipop": "棒棒糖图",
           "nested-donut": "嵌套环形图",
           "network": "网络关系图",
-          "parallel-coordinates": "平行坐标图",
-          "percent-stacked-bar": "100% 堆叠柱状图",
-          "pictorial-bar": "象形柱状图",
           "pie": "饼图",
-          "polar-bar": "极坐标柱状图",
-          "progress-ring": "进度环",
           "radar": "雷达图",
-          "radial-tree": "径向树图",
-          "ripple-scatter": "涟漪散点图",
           "rose": "玫瑰图",
           "route-map": "路线地图",
           "sankey": "桑基图",
           "scatter": "散点图",
-          "scatter-trendline": "带趋势线的散点图",
-          "small-multiples": "小多图",
-          "smooth-line": "平滑折线图",
-          "stacked-area": "堆叠面积图",
           "stacked-bar": "堆叠柱状图",
-          "step-line": "阶梯折线图",
-          "strip-plot": "带状散点图",
           "sunburst": "旭日图",
-          "theme-river": "主题河流图",
-          "threshold-line": "阈值折线图",
-          "tree": "树形图",
           "treemap": "矩形树图",
           "waterfall": "瀑布图",
           "word-cloud": "词云图"
         },
-        "chooseAny": "任选",
-        "chooseCharts": "选择图表",
-        "chooseOne": "选一项",
-        "close": "关闭",
-        "description": "可按需选择。",
-        "done": "完成",
-        "featuredCharts": {
-          "bar": "柱状图",
-          "donut": "环形图",
-          "line": "折线图",
-          "scatter": "散点图"
-        },
-        "libraryHint": "默认不选中任何图表。",
-        "libraryResult": "显示 {{visible}}/{{total}} 种图表 · 所选图表仅供参考",
         "messageCharts": "图表",
-        "methodHint": "至少选一项 · 可自由组合",
-        "methods": {
-          "data-charts": "数据图表",
-          "diagrams": "示意图",
-          "key-numbers": "关键数字",
-          "maps": "地图"
-        },
-        "more": "更多",
         "noCharts": "没有匹配的图表",
         "outputFormat": "输出格式",
         "outputs": {
@@ -2753,15 +2684,7 @@
           "website": "网站"
         },
         "panelLabel": "图表选项",
-        "preferredCharts": "首选图表",
-        "recommendedForData": "匹配你的数据",
-        "recommendedFrom": "根据 {{filename}} 推荐",
-        "searchCharts": "搜索图表",
-        "selectedCount_one": "已选 {{count}} 项",
-        "selectedCount_other": "已选 {{count}} 项",
-        "summary": "{{output}} · 方式 {{methodCount}} · 图表 {{chartCount}}",
-        "useWhenSuitable": "合适时使用",
-        "visualMethods": "可视化方式"
+        "preferredCharts": "首选图表"
       },
       "workflows": {
         "browse": "浏览工作流",
@@ -3478,13 +3401,12 @@
     "noneShared": "还没有人分享设备给你",
     "okou": "Okou 云电脑",
     "one": "每个运行中的任务需要一台 Okou 云电脑。已结束的任务不计入上限。",
-    "other": "其他人",
     "others": "其他成员",
     "plan": "最多可同时使用 {{slots}} 台 Okou 云电脑",
     "purchase": "提高工作区可同时运行的任务数，按月计费。",
     "quantity_other": "{{count}} 台 Okou 云电脑",
     "queued": "任务已排队，Okou 云电脑空闲后会自动开始。",
-    "reconnect": "请确认设备已唤醒、已联网，并且 Okou 正在运行。",
+    "reconnect": "请确认设备已唤醒、已联网，并且 Okou 正在运行。如果设备正在升级，可能需要几分钟才能重新上线。",
     "rule": "每项任务占用一台 Okou 云电脑，完成后自动释放。",
     "scopeHint": "这里只显示最近的活跃对话，其他任务可能仍在占用 Okou 云电脑。",
     "settings": "云电脑",
@@ -3503,7 +3425,7 @@
   "connectors": {
     "accounts": {
       "accountName": "账号名称",
-      "accountsUnavailable": "这个连接器不支持账号管理。",
+      "accountsUnavailable": "请在「管理账号」中检查连接的账号或选择默认账号。",
       "actions": "账号操作",
       "addAccount": "添加账号",
       "connected": "已连接",
@@ -3546,7 +3468,6 @@
       "apply": "应用",
       "cancel": "取消",
       "close": "关闭",
-      "closeWindow": "关闭窗口",
       "connect": "连接",
       "connecting": "正在连接…",
       "create": "创建",
@@ -3567,31 +3488,31 @@
     "authorizationWindow": {
       "blocked": "无法打开授权窗口。请允许此网站打开弹出式窗口，然后重试。",
       "description": "{{connector}} 会在新窗口打开，登录并完成授权即可。",
+      "oauth": "OAuth",
       "open": "打开 {{connector}}",
       "source": {
         "agent": "由智能体发起",
         "cli": "由 CLI 发起",
         "ios": "由 iOS 应用发起"
       },
-      "titleConnect": "继续连接 {{connector}}",
-      "titleReconnect": "继续重新连接 {{connector}}"
+      "titleConnect": "确认连接 {{connector}}",
+      "titleReconnect": "重新连接 {{connector}}"
     },
     "callback": {
-      "connected": "{{connector}}已连接",
-      "connectedAs": "已以 {{username}} 身份连接。关闭此窗口并返回原页面继续。",
-      "connectedDescription": "你的账号已连接。关闭此窗口并返回原页面继续。",
-      "connecting": "正在连接{{connector}}…",
+      "connected": "已连接 {{connector}}",
+      "connectedAs": "已连接账号 {{username}}",
+      "connectedDescription": "账号已连接。",
+      "connecting": "正在连接 {{connector}}…",
       "connectingDescription": "正在完成账号连接，请稍候。",
       "customConnectorLabel": "自定义连接器",
       "documentTitle": "连接{{connector}}",
-      "errorDescription": "{{error}} 关闭此窗口后重试。",
       "errorFallback": "连接过程中出现错误。",
       "failed": "连接失败",
-      "failedTitle": "无法连接{{connector}}",
+      "failedTitle": "无法连接 {{connector}}",
       "finishing": "正在完成安全连接",
       "genericLabel": "连接器",
       "githubLabel": "GitHub",
-      "invalidUrl": "连接器回调 URL 无效。",
+      "invalidUrl": "这个授权链接无效，请从 Okou 重新发起连接。",
       "linkLabel": "Link",
       "mercuryAttribution": "由 Mercury 提供支持",
       "mercuryDisclosure": "Mercury 是一家金融科技公司，不是受 FDIC 承保的银行。银行服务由 Choice Financial Group 和 Column N.A. 提供，两者均为 FDIC 成员。",
@@ -3600,10 +3521,9 @@
       "nativeConnectedAs": "已连接为 {{username}}。正在返回 Okou…",
       "nativeConnectedDescription": "账号已连接。正在返回 Okou…",
       "nativeErrorDescription": "{{error}} 返回 Okou 后重试。",
-      "oauthConfirm": "仅当你以 {{user}} 的身份为工作区「{{workspace}}」发起了此连接时，才继续。",
+      "oauthConfirm": "仅当你使用 {{user}} 为工作区「{{workspace}}」发起了连接时，才继续。",
       "oauthRecovery": "链接可能已过期。请确认使用的是发起连接时的账号和工作区。",
-      "oauthReturn": "请回到发起连接的 App 完成授权。",
-      "success": "已连接"
+      "oauthReturn": "请回到发起连接的 App 完成授权。"
     },
     "card": {
       "connectAria": "连接{{connector}}",
@@ -3905,10 +3825,12 @@
       }
     },
     "directed": {
-      "connectDocumentTitle": "连接{{connector}}",
-      "connected": "{{connector}}已连接",
-      "needsConnector": "{{assistantName}}需要{{connector}}才能继续",
-      "reconnecting": "正在重新连接…"
+      "connectDocumentTitle": "连接 {{connector}}",
+      "connected": "已连接 {{connector}}",
+      "reconnecting": "正在重新连接…",
+      "requestCancelled": "连接请求已取消",
+      "requestCompleted": "连接请求已完成",
+      "requestExpired": "连接请求已过期"
     },
     "expiration": {
       "inDays_one": "{{count}} 天后过期",
@@ -4270,14 +4192,11 @@
       }
     },
     "redirect": {
-      "back": "返回 {{brandName}}",
       "errorDescription": "请返回 {{brandName}} 后重新连接。",
-      "errorStatus": "无法发起连接",
-      "errorTitle": "无法打开{{connector}}",
+      "errorTitle": "无法打开 {{connector}}",
       "mobileWarning": "{{connector}}应用可能不支持这个 OAuth 链接。请在电脑上用 {{brandName}} 网页版完成连接。",
-      "preparing": "正在准备安全连接",
-      "redirectDescription": "接下来你将在{{connector}}上授权 {{brandName}}。",
-      "redirectTitle": "正在跳转到{{connector}}…"
+      "redirectDescription": "请在 {{connector}} 中完成对 {{brandName}} 的授权。",
+      "redirectTitle": "正在跳转到 {{connector}}…"
     },
     "setupGuide": {
       "backToFields": "返回填写",
@@ -4861,11 +4780,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "安装对应的 Agent 后才能继续。",
     "alreadyInstalled": "已经安装了？",
     "blocked": "等待输入",
+    "change": "更换",
     "check": "重新检测",
     "choose": "选择要在 {{computer}} 上使用的 Agent。",
     "confirm": "要在这台电脑上结束 {{name}} 吗？正在执行的任务会中断。",
+    "connectHint": "先连接一台电脑，就能在上面运行编程助手。",
     "create": "新建会话",
     "cwd": "工作目录",
     "done": "已就绪",
@@ -4874,6 +4796,7 @@
     "error": "出错",
     "format": "以小写字母开头，可用小写字母、数字、短横线和下划线。不能用 t1 这类保留名称。",
     "history": "已结束的会话",
+    "historyHint": "选择电脑，查看这台电脑上的历史会话。",
     "home": {
       "all": "查看全部",
       "explore": "探索功能",
@@ -4883,7 +4806,6 @@
       "noResults": "没有匹配的会话",
       "offline": "离线",
       "pending": "{{n}} 个待处理",
-      "retry": "重试",
       "search": "搜索会话、电脑、目录或工具",
       "syncing": "同步中…",
       "title": "Agent 会话",
@@ -4893,17 +4815,26 @@
     "idle": "空闲",
     "install": "请在这台电脑上安装 Codex、Claude Code 或 Antigravity。",
     "installAgent": "安装 {{agent}}",
+    "installAnother": "安装其他 Agent",
     "installButton": "安装",
     "installed": "已安装",
     "installFailed": "安装失败",
     "installing": "正在安装…",
+    "launchFailed": "无法打开会话。请检查电脑、会话名称和目录。",
     "name": "会话名称",
+    "noHistory": "这台电脑还没有历史会话。",
+    "notResumable": "没有可恢复的会话记录。",
+    "pickComputer": "选择一台电脑来运行 Agent。",
     "resume": "恢复 {{name}}",
+    "resumeAction": "继续",
+    "sessionHistory": "历史会话",
     "setup": "设置编程 Agent",
     "start": "启动会话",
     "title": "Agent",
     "unavailable": "无法打开会话。请先在 Agent 菜单里查看会话状态，再重试。",
-    "working": "运行中"
+    "working": "运行中",
+    "workOnFiles": "处理本地文件",
+    "workOnFilesHint": "用 Codex 或 Claude Code 查看和修改电脑上的文件。"
   },
   "markdown": {
     "tableExport": {
@@ -6007,7 +5938,6 @@
     "displayRemoved": "显示器已断开，请选择其他显示器。",
     "displays": "显示器",
     "download": "下行速率",
-    "expired": "会话已过期。请检查设备授权后重新连接。",
     "frames": "画面更新",
     "history": "下行速率 · 60 秒",
     "input": "远程控制",
@@ -6052,7 +5982,6 @@
     "watching": "只读"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "accessOff": "访问已关闭",
     "accessStillActive": "仍有访问权限",
     "accessUntil": "至 {{time}}",
@@ -6087,7 +6016,6 @@
     "localAgents": "本地 Agent",
     "mac": "Mac",
     "memory": "内存",
-    "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
     "newDesktop": "新建桌面",
@@ -6105,7 +6033,6 @@
     "renameDevice": "重命名设备",
     "retry": "重试",
     "revocationPending": "撤销待确认。请重试以确认连接已断开。",
-    "revoke": "撤销访问权限",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
     "serviceLabels": {
@@ -6264,6 +6191,7 @@
         "personal": "个人",
         "workspace": "工作区"
       },
+      "search": "搜索设置",
       "sectionNavigation": "设置栏目",
       "sections": {
         "billing": {
@@ -6429,16 +6357,25 @@
         "codex": {
           "connectedToast": "ChatGPT 已连接",
           "connectTitle": "连接 Codex",
-          "deviceCode": "设备码",
           "expired": "Codex 连接会话已过期。请重新开始并重试。",
           "freePlanRejected": "免费版 ChatGPT 套餐无法通过 {{brandName}} 使用 Codex。请升级到 Plus 或 Pro 后重试。",
-          "instructions": "先使用复制按钮复制设备码，再打开授权页面。然后按 OpenAI 的提示粘贴设备码。最后确认授权，并在 {{brandName}} 完成连接前保持这个对话框打开。",
           "invalidTokenFormat": "Codex 返回的登录令牌格式 {{brandName}} 无法识别。请更新 Codex 后重试。",
-          "openApproval": "打开授权页面",
           "reconnectAction": "重新连接 ChatGPT",
           "reconnectTitle": "重新连接 Codex",
           "regionUnavailable": "你所在的地区无法使用此订阅。",
           "signIn": "使用 ChatGPT 登录"
+        },
+        "deviceCode": {
+          "instructions": "先使用复制按钮复制设备码，再打开授权页面。然后按 {{provider}} 的提示粘贴设备码。最后确认授权，并在 {{brandName}} 完成连接前保持这个对话框打开。",
+          "label": "设备码",
+          "openApproval": "打开授权页面"
+        },
+        "grok": {
+          "connectedToast": "Grok 已连接",
+          "connectTitle": "连接 Grok",
+          "reconnectAction": "重新连接 Grok",
+          "reconnectTitle": "重新连接 Grok",
+          "signIn": "使用 Grok 登录"
         },
         "planUsageNotice": "使用此订阅运行任务会占用订阅额度，不会消耗 Okou 积分。",
         "subscriptionScopeNotice": "这份订阅仅用于在你的 Okou 云电脑上运行你自己的任务。",
@@ -6476,6 +6413,7 @@
         "disconnectTitle": "要断开与 {{account}} 的连接吗？",
         "estimatedUsage": "Codex 尚未上报最新用量，当前显示的是估算值。",
         "globalReset": "全局重置",
+        "grokTitle": "Grok",
         "loadError": "无法加载你的账号。",
         "loadingAccounts": "正在加载账号…",
         "noAccounts": "还没有连接任何账号。",
@@ -6607,7 +6545,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "让明亮而克制的配色贯穿界面的每一层。",
+          "description": "同时用于界面和网页终端。",
           "options": {
             "berryBlush": "莓果粉",
             "blueHorizon": "蓝色地平线",
@@ -6620,7 +6558,6 @@
           },
           "title": "配色主题"
         },
-        "description": "选择界面的外观。",
         "sectionTitle": "外观",
         "theme": {
           "dark": "深色",
@@ -6637,7 +6574,7 @@
         },
         "description": "设置新聊天的默认项和消息发送方式。",
         "imagePreview": {
-          "description": "在图片工具栏切换预览方式后，这里的设置也会更新。",
+          "description": "点击聊天消息中的图片时，在弹窗或侧栏中预览。",
           "dialog": "弹窗",
           "sidebar": "侧栏",
           "title": "图片预览方式"
@@ -6728,6 +6665,7 @@
         "preparing": "正在准备每小时建议，你可以随时关闭。",
         "title": "建议"
       },
+      "regionTitle": "语言和时间",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "按⌘/Ctrl+Enter 发送，按 Enter 换行",
@@ -6736,10 +6674,8 @@
         "title": "发送消息的按键"
       },
       "timezone": {
-        "description": "用于界面显示时间和自动化运行时间。",
         "rowDescription": "Okou 运行时使用这个时区。",
         "rowTitle": "时区",
-        "sectionTitle": "时区",
         "zones": {
           "alaska": "阿拉斯加时间（AKT）",
           "auckland": "新西兰时间（NZST）",
@@ -7187,7 +7123,6 @@
       "myUsage": "我的用量",
       "teamLoadError": "无法加载团队用量。",
       "teamUsage": "团队用量",
-      "thread": "对话",
       "unavailableThread": "对话不可用",
       "untitled": "（未命名）"
     },

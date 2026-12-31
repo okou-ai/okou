@@ -27,7 +27,7 @@ export function createComposerWorkspaceFileSuggestions(
     async (
       { set },
       params: {
-        readonly connectionId: string;
+        readonly deviceId: string;
         readonly projectId: string;
         readonly projectPath: string;
         readonly query: string;
@@ -37,7 +37,7 @@ export function createComposerWorkspaceFileSuggestions(
       const tunneled = await set(
         searchNodeWorkspaceFiles$,
         {
-          connectionId: params.connectionId,
+          deviceId: params.deviceId,
           workspacePath: params.projectPath,
           query: params.query,
           limit: WORKSPACE_FILE_SEARCH_LIMIT,
@@ -80,14 +80,14 @@ export function createComposerWorkspaceFileSuggestions(
         return;
       }
       const project = get(localProject$);
-      if (!project?.connectionId || !project.path) {
+      if (!project?.deviceId || !project.path) {
         set(result$, { query: null, rows: [] });
         return;
       }
       await set(
         searchAfterPause$,
         {
-          connectionId: project.connectionId,
+          deviceId: project.deviceId,
           projectId: project.id,
           projectPath: project.path,
           query: range.query,

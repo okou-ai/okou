@@ -157,7 +157,7 @@
     "src/signals/services/telegram-prompt.ts",
     "src/signals/services/telegram-queued-launch-context.service.ts",
     "src/signals/services/antigravity-oauth-client.ts",
-    "src/signals/services/antigravity-run-credential.service.ts",
+    "src/signals/services/run-subscription-credential.service.ts",
     "src/signals/services/codex-auth-json-parser.ts",
     "src/signals/services/codex-token-refresh.service.ts",
     "src/signals/services/subscription-oauth-client-id.ts",

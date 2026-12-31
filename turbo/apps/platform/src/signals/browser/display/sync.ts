@@ -44,22 +44,22 @@ export interface DisplayState {
   readonly pending: boolean;
 }
 
-export interface DisplaySyncHost extends DisplayEffects {
+interface DisplaySyncHost extends DisplayEffects {
   readonly settled$?: Command<void, []>;
 }
 
-export interface DisplayExecutionOutcome {
+interface DisplayExecutionOutcome {
   readonly target: DisplayTarget;
   readonly intent: DisplayIntent;
   readonly result: Exclude<DisplayResult, { readonly kind: "deferred" }>;
   readonly completion: DisplayCompletion | null;
 }
 
-export type DisplayRecovery = DisplayExecutionOutcome & {
+type DisplayRecovery = DisplayExecutionOutcome & {
   readonly result: Extract<DisplayResult, { readonly kind: "failed" }>;
 };
 
-export interface DisplaySync {
+interface DisplaySync {
   readonly state$: Computed<DisplayState>;
   readonly recovery$: Computed<DisplayRecovery | null>;
   readonly changeMode$: Command<Promise<void>, [WindowSizeSync, AbortSignal]>;

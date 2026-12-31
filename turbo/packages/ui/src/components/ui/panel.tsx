@@ -1,6 +1,7 @@
 import { useRender } from "@base-ui/react/use-render";
 import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "./button";
 import { ScrollArea, ScrollBar } from "./scroll-area";
@@ -73,7 +74,10 @@ export function PanelTitle({
     props: {
       "data-slot": "panel-title",
       ...props,
-      className: cn("min-w-0 truncate text-sm font-medium", className),
+      className: cn(
+        "min-w-0 truncate text-sm leading-4.5 font-medium",
+        className,
+      ),
     },
   });
 }
@@ -82,7 +86,10 @@ export function PanelSubtitle({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       data-slot="panel-subtitle"
-      className={cn("mt-0.5 truncate text-xs text-muted-foreground", className)}
+      className={cn(
+        "mt-px truncate text-[11px] leading-3.5 text-muted-foreground",
+        className,
+      )}
       {...props}
     />
   );
@@ -140,6 +147,17 @@ export function PanelControls({
       {close}
     </div>
   );
+}
+
+/** Move a tool's control into the host's fixed controls, or keep it inline. */
+export function PanelControlPortal({
+  container,
+  children,
+}: {
+  container: HTMLElement | null;
+  children: ReactNode;
+}) {
+  return container ? createPortal(children, container) : children;
 }
 
 type ControlProps = Omit<
@@ -209,7 +227,7 @@ export function PanelFullscreen({
   ...props
 }: ControlProps & { fullscreen: boolean }) {
   return (
-    <PanelAction data-slot="panel-fullscreen" {...props}>
+    <PanelAction {...props} data-slot="panel-fullscreen">
       {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
     </PanelAction>
   );

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.core.actioncards.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardActions
@@ -40,7 +41,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 
 /**
  * One request in the transcript as iOS draws it: a summary card on one line budget ("status ·
@@ -95,32 +95,34 @@ fun ConversationApprovalCard(
             } else null,
     )
     if (showsDetails && sheet != null) {
-        // A reply that keeps growing scrolls the card away; its open sheet stays.
-        val container = LocalPinnableContainer.current
-        DisposableEffect(container) {
-            val pin = container?.pin()
-            onDispose { pin?.release() }
-        }
         sheet { showsDetails = false }
     }
 }
 
-/** The detail sheet of a [ConversationApprovalCard]: grouped facts over the pinned [footer]. */
+/** A transcript request's detail sheet with grouped facts above the pinned [footer]. */
 @Composable
 fun ConversationApprovalSheet(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     dismissible: Boolean = true,
+    feedback: SettingsSheetFeedback? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // A growing reply can move the source card offscreen while its review is open.
+    val container = LocalPinnableContainer.current
+    DisposableEffect(container) {
+        val pin = container?.pin()
+        onDispose { pin?.release() }
+    }
     OkouApprovalSheet(
         title = title,
         closeLabel = stringResource(UiR.string.updates_close),
         onDismissRequest = onDismiss,
         modifier = modifier.testTag(ConversationApprovalSheetTag),
         dismissible = dismissible,
+        feedback = feedback,
         footer = footer,
         content = content,
     )
@@ -198,16 +200,4 @@ fun ConversationApprovalText(text: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyLarge,
         )
     }
-}
-
-/** A muted line over a sheet's pinned actions, such as what happens after they are pressed. */
-@Composable
-fun ConversationApprovalNote(text: String) {
-    Text(
-        text,
-        Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.bodySmall,
-    )
 }

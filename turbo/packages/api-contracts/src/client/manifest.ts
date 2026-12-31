@@ -51,10 +51,6 @@ export const clientDescriptorManifest = [
     contracts: ["artifactLibraryPreviewsContract"],
   },
   {
-    module: "artifact-mention-candidates",
-    contracts: ["artifactMentionCandidatesContract"],
-  },
-  {
     module: "artifact-og",
     contracts: ["artifactOgContract"],
   },
@@ -144,10 +140,6 @@ export const clientDescriptorManifest = [
     contracts: ["chatRelationsContract"],
   },
   {
-    module: "chat-remote-access",
-    contracts: ["chatRemoteAccessContract"],
-  },
-  {
     module: "chat-response-feedback",
     contracts: ["chatResponseFeedbackContract"],
   },
@@ -168,10 +160,7 @@ export const clientDescriptorManifest = [
     contracts: [
       "chatSearchContract",
       "chatThreadArchiveContract",
-      "chatThreadArtifactsContract",
       "chatThreadByIdContract",
-      "chatThreadComputerUseHostContract",
-      "chatThreadConnectorSelectionContract",
       "chatThreadDraftContract",
       "chatThreadEstimatesContract",
       "chatThreadEventsContract",
@@ -398,6 +387,10 @@ export const clientDescriptorManifest = [
     contracts: ["googleDrivePickerContract"],
   },
   {
+    module: "grok-device-auth",
+    contracts: ["grokDeviceAuthContract"],
+  },
+  {
     module: "health",
     contracts: ["healthContract"],
   },
@@ -513,10 +506,6 @@ export const clientDescriptorManifest = [
       "integrationsTelegramUploadCompleteContract",
       "integrationsTelegramUploadInitContract",
     ],
-  },
-  {
-    module: "ios-live-activities",
-    contracts: ["iosLiveActivitiesContract"],
   },
   {
     module: "ios-notifications",
@@ -819,22 +808,6 @@ export const clientDescriptorManifest = [
   {
     module: "user-templates",
     contracts: ["userTemplatesContract"],
-  },
-  {
-    module: "vnc-connections",
-    contracts: ["vncConnectionsContract"],
-  },
-  {
-    module: "voice-io-polish",
-    contracts: ["voiceIoPolishSegmentsContract"],
-  },
-  {
-    module: "voice-io-quota",
-    contracts: ["voiceIoQuotaContract"],
-  },
-  {
-    module: "voice-io-transcribe",
-    contracts: ["voiceIoTranscribeContract"],
   },
   {
     module: "wallet",

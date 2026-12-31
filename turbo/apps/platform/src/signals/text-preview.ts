@@ -23,7 +23,7 @@ export function isTextPreviewKind(kind: string): kind is TextPreviewKind {
 }
 
 /** Created at the memoized load boundary, never in a React render. */
-export function createTextPreviewContent(
+function createTextPreviewContent(
   text: string,
   truncated: boolean,
 ): TextPreviewContent {

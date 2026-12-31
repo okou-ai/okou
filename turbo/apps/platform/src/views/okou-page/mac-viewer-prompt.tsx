@@ -2,19 +2,20 @@ import { standaloneTerminal } from "../../signals/remote-terminal.ts";
 import { PanelBody, PanelTitle, Button } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { now } from "../../lib/time.ts";
-import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
+import { confirmMacViewer$ } from "../../signals/remote-desktop.ts";
+import { thisMac$ } from "../../signals/desktop-computer.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-device-directory.ts";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 
 // A URL from another person must not start a shell. Require a user gesture.
 export function MacViewerPrompt({
-  connectionId,
+  deviceId,
   action,
   onConfirm,
   onClose,
 }: {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly action: "desktop" | "terminal";
   readonly onConfirm?: () => void;
   readonly onClose: () => void;
@@ -22,18 +23,20 @@ export function MacViewerPrompt({
   const { t } = useTranslation();
   const mac = useGet(thisMac$);
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const open = useSet(openMacViewer$);
+  const open = useSet(confirmMacViewer$);
   const sessionId = useGet(standaloneTerminal.sessionId$);
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
-      return c.id === connectionId;
+      return c.id === deviceId;
     });
   });
   const connection = device?.connections.find((c) => {
-    return c.id === connectionId;
+    return c.id === deviceId;
   });
   const available =
-    getNodeCapabilities(device, connection, now(), mac)[action] &&
+    getNodeCapabilities(device, connection, useDeviceAccessTime(), mac)[
+      action
+    ] &&
     (action !== "terminal" ||
       onConfirm ||
       !sessionId ||
@@ -51,10 +54,9 @@ export function MacViewerPrompt({
             } else {
               open(
                 action,
-                connectionId,
+                deviceId,
                 action === "terminal" ? sessionId : undefined,
               );
-              onClose();
             }
           }}
         >

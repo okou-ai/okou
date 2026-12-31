@@ -133,8 +133,7 @@ export const finishDeveloperGuide$ = command(
     openPanel: boolean,
     signal: AbortSignal,
   ): Promise<void> => {
-    const panel = openPanel ? await get(developerPanel$) : null;
-    signal.throwIfAborted();
+    const panel = openPanel ? get(developerPanel$) : null;
     await set(completeOnboarding$, signal);
     signal.throwIfAborted();
     set(captureSourceOnboardingCompleted$);

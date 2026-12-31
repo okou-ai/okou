@@ -731,8 +731,9 @@ describe("sandbox Pi agent loop", () => {
     expect(resolved.model).not.toHaveProperty("sessionAffinityKey");
   });
 
-  it.each([
-    {
+  it("rejects generation 3 service tiers before credential materialization", async () => {
+    const env = piEnv({ OKOU_RUN_ID: RUN_ID });
+    env.OKOU_PI_MODEL_CONFIG = JSON.stringify({
       dialect: "openai-responses",
       provider: "openrouter",
       serviceTier: "fast",
@@ -743,40 +744,15 @@ describe("sandbox Pi agent loop", () => {
           secretName: "OPENROUTER_API_KEY",
         },
       ],
-    },
-    {
-      // The retired Codex subscription route is no longer a readable launch.
-      dialect: "openai-codex-responses",
-      provider: "openai-codex",
-      credentialBindings: [
-        {
-          kind: "access-token",
-          environment: "CHATGPT_ACCESS_TOKEN",
-          secretName: "CHATGPT_ACCESS_TOKEN",
-        },
-        {
-          kind: "account-id",
-          environment: "CHATGPT_ACCOUNT_ID",
-          secretName: "CHATGPT_ACCOUNT_ID",
-        },
-      ],
-    },
-  ])(
-    "rejects generation 3 $dialect route policy before credential materialization",
-    async (route) => {
-      const env = piEnv({ OKOU_RUN_ID: RUN_ID });
-      env.OKOU_PI_MODEL_CONFIG = JSON.stringify({
-        ...route,
-        schemaVersion: 3,
-        transport: "sse",
-        baseUrl: "https://example.test/v1",
-        model: "gpt-6-luna",
-      });
-      await expect(piSandboxAgentConfigFromEnv(env)).rejects.toThrow();
-    },
-  );
+      schemaVersion: 3,
+      transport: "sse",
+      baseUrl: "https://example.test/v1",
+      model: "gpt-6-luna",
+    });
+    await expect(piSandboxAgentConfigFromEnv(env)).rejects.toThrow();
+  });
 
-  it.each(["openai-responses", "openai-completions", "openai-codex-responses"])(
+  it.each(["openai-responses", "openai-completions"])(
     "rejects an extra api key (%s) at the private launch boundary",
     async (api) => {
       const env = piEnv({ OKOU_RUN_ID: RUN_ID });

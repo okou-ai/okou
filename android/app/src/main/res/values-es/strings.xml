@@ -30,8 +30,6 @@
     <string name="auth_create_workspace_failed">No se pudo crear el espacio de trabajo.</string>
     <string name="settings_sign_out_title">¿Cerrar sesión en Okou?</string>
     <string name="settings_sign_out_body">Solo se cerrará la sesión de la cuenta actual en este dispositivo. Los borradores se conservan en esta cuenta.</string>
-    <string name="authenticated_web_loading">Cargando página…</string>
-    <string name="authenticated_web_load_failed">No se pudo cargar la página</string>
     <string name="auth_restoring_session">Restaurando tu sesión…</string>
     <string name="auth_choose_workspace_detail">Continúa con uno de tus espacios de trabajo.</string>
     <string name="auth_unavailable_detail">Se está reintentando automáticamente. Comprueba tu conexión.</string>

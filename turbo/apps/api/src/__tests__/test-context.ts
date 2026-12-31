@@ -7,13 +7,16 @@ import {
 } from "vitest";
 import type { Hono } from "hono";
 import type { AcceptedResponse } from "@okouai/api-contracts/client/types";
-import type { IosCompatibilityPolicy } from "@okouai/api-contracts/contracts/ios-client-compatibility";
 import { createStore } from "ccstate";
-import { closeDbPool } from "../lib/db";
+import { closeDbPool, db } from "../lib/db";
+import { PgDiagnostics } from "../lib/pg-diagnostics";
+import {
+  withRequestRuntime,
+  type StorageBindings,
+} from "../lib/request-runtime";
 import desktopCompatibilityConfig from "../lib/desktop-compatibility.json";
 import nodeCompatibilityConfig from "../lib/node-compatibility.json";
 import { clearMockedEnv } from "../lib/env";
-import iosClientCompatibilityConfig from "../lib/ios-client-compatibility.json";
 import androidClientCompatibilityConfig from "../lib/android-client-compatibility.json";
 import { updateMaxAutonomyBudgetForTest$ } from "../signals/autonomy-budget-limit";
 import { clearMockListStripeInvoices } from "../signals/external/stripe-client";
@@ -47,9 +50,6 @@ export const nodeCompatibility: { minimumSupportedVersion: string | null } =
 export const shippedNodeMinimumVersion =
   nodeCompatibility.minimumSupportedVersion;
 
-export const iosClientCompatibility: IosCompatibilityPolicy =
-  iosClientCompatibilityConfig;
-const shippedIosPolicy = Object.freeze({ ...iosClientCompatibility });
 export const androidClientCompatibility: {
   minimumSupportedVersion: string | null;
 } = androidClientCompatibilityConfig;
@@ -82,6 +82,30 @@ export async function accept<
   }
 
   return result as AcceptedResponse<TResponse, TStatus>;
+}
+
+/** Attach Worker storage without replacing the database selected by the test case. */
+export function withStorageBindings<T>(
+  context: TestContext,
+  storage: StorageBindings,
+  request: () => Promise<T>,
+) {
+  const database = db();
+  return withRequestRuntime(
+    {
+      signal: context.signal,
+      storage,
+      dbDiagnostics: new PgDiagnostics(),
+      database: () => {
+        return database;
+      },
+      observeHttp() {},
+      traceQuery(_name, execute) {
+        return execute({ setAttributes() {} });
+      },
+    },
+    request,
+  );
 }
 
 export function testContext(): TestContext {
@@ -135,7 +159,6 @@ export function testContext(): TestContext {
     clearMockListStripeInvoices();
     desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
     nodeCompatibility.minimumSupportedVersion = shippedNodeMinimumVersion;
-    Object.assign(iosClientCompatibility, shippedIosPolicy);
     androidClientCompatibility.minimumSupportedVersion =
       shippedAndroidMinimumVersion;
   });

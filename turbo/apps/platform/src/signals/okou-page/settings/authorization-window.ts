@@ -1,3 +1,4 @@
+import { isChatActionLocation } from "../../integration-continuation.ts";
 import type { ConnectorAccountIdentityFields } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import { openIsolatedWindowAt } from "@okouai/ui";
@@ -7,7 +8,7 @@ import type { PlatformConnectorCatalogStatusItem } from "../../connector-domain.
 import { i18n } from "../../../i18n/index.ts";
 import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
 
-export type AuthorizationWindowConnector =
+type AuthorizationWindowConnector =
   | {
       readonly kind: "builtin";
       readonly label: string;
@@ -46,7 +47,7 @@ export function authorizationWindowFeatures(standalone: boolean) {
  * means the user closed the dialog, which abandons the attempt like closing the
  * provider window does.
  */
-export type AuthorizationWindowOutcome =
+type AuthorizationWindowOutcome =
   | { readonly kind: "opened"; readonly window: Window }
   | { readonly kind: "reviewed" }
   | { readonly kind: "blocked" }
@@ -86,7 +87,10 @@ export const requestAuthorizationWindow$ = command(
       }
     });
     signal.throwIfAborted();
-    if (outcome.kind === "blocked" && !request.standalone) {
+    if (
+      outcome.kind === "blocked" &&
+      (!request.standalone || isChatActionLocation(window.location))
+    ) {
       toast.warning(
         i18n.t(($) => {
           return $.connectors.authorizationWindow.blocked;

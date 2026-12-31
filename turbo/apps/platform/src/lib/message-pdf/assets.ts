@@ -114,7 +114,7 @@ export function markdownImageSources(
   return [...sources];
 }
 
-export interface PreparePdfAssetsOptions {
+interface PreparePdfAssetsOptions {
   readonly baseUrl?: string;
   readonly mermaidRuntime?: Promise<MermaidLiteApi>;
   readonly cssTreeRuntime?: Promise<CssTreeRuntime>;

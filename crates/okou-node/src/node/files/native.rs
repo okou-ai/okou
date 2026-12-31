@@ -128,6 +128,7 @@ fn scan(
     if cached.is_some() && cached == stamp.as_deref() {
         return Ok(stamp);
     }
+    listing.directory = Some((meta.dev(), meta.ino()));
     let prefix_len = root.join("").as_os_str().len();
     for item in fs::read_dir(root)? {
         let item = item?;
@@ -423,14 +424,7 @@ impl Backend for Native<'_> {
 
     async fn search(self, path: String, query: String, limit: usize) -> Result<Value> {
         let root = resolve(&self.ctx.directories, &path)?;
-        // Stat can succeed after directory read access is revoked. Check the
-        // same access as list before serving even a warm search, without walking it.
-        tokio::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY)
-            .open(&root)
-            .await?;
-        let result = self.ctx.fs_index.search(&root, &query, limit).await;
+        let result = self.ctx.fs_index.search(&root, &query, limit).await?;
         serde_json::to_value(result).map_err(|err| Error::Internal(err.to_string()))
     }
 
@@ -777,6 +771,25 @@ impl StagedFile {
             file,
             target,
             existing,
+        )?;
+        self.published = true;
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn publish_tree_prepared_synced(
+        mut self,
+        target: &Path,
+        expected: &local::FileVersion,
+        cancelled: &CancellationToken,
+    ) -> Result<()> {
+        check_active(cancelled)?;
+        check_parent(target, &self.directory)?;
+        local::publish_tree_prepared(
+            self.directory.handle.as_fd(),
+            Path::new(&self.name),
+            target,
+            expected,
         )?;
         self.published = true;
         Ok(())
@@ -1180,6 +1193,13 @@ pub(super) fn publish_group(
                 let (stage, mut file) =
                     StagedFile::create(dest.directory, Mode::RUSR | Mode::WUSR)?;
                 std::io::Write::write_all(&mut file, &bytes)?;
+                if let Some(old_stat) = dest.existing.as_ref()
+                    && let Err(err) =
+                        local::preserve_access_for_tree(&dest.path, file.as_fd(), old_stat)
+                {
+                    check_parent(&dest.path, &stage.directory)?;
+                    return Err(err);
+                }
                 file.set_modified(attrs.modified)?;
                 StagedGroupItem::Named {
                     file,
@@ -1218,14 +1238,19 @@ pub(super) fn publish_group(
                     existing,
                     attrs,
                 } => {
-                    stage.publish_tree_synced(
-                        &file,
-                        &path,
-                        existing.as_ref(),
-                        attrs,
-                        creation_mask,
-                        cancelled,
-                    )?;
+                    if let Some(expected) = existing {
+                        drop(file);
+                        stage.publish_tree_prepared_synced(&path, &expected, cancelled)?;
+                    } else {
+                        stage.publish_tree_synced(
+                            &file,
+                            &path,
+                            None,
+                            attrs,
+                            creation_mask,
+                            cancelled,
+                        )?;
+                    }
                 }
             }
         }
@@ -1273,14 +1298,15 @@ impl Upload {
         self.file.flush().await?;
         let file = self.file.into_std().await;
         run_change(move |cancelled| {
+            let parent = (self.stage.directory.dev, self.stage.directory.ino);
             let version = self
                 .stage
                 .publish(&file, &self.path, self.mode, attributes, cancelled)?;
             let Some(host) = self.host else {
                 return Ok(version);
             };
-            host.index.invalidate();
-            host.pages.invalidate();
+            host.index.invalidate_upload(&self.path, parent);
+            host.pages.invalidate_upload(parent);
             append_activity_record(&PipeActivityRecord {
                 id: uuid::Uuid::new_v4().to_string(),
                 kind: "upload",
@@ -1337,6 +1363,225 @@ mod tests {
         Native {
             ctx,
             labels: ActivityLabels::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn uploads_refresh_aliases_and_inherited_rules_but_keep_independent_searches() {
+        let Some(home) = okou_node_test_support::search_test_home().unwrap() else {
+            return;
+        };
+        fs::write(
+            home.join(".gitconfig"),
+            "[core]\nexcludesfile = ~/rules/global\n",
+        )
+        .unwrap();
+        let ctx = context(&home);
+        fs::create_dir_all(home.join("a/sub")).unwrap();
+        fs::create_dir(home.join("b")).unwrap();
+        std::os::unix::fs::symlink(home.join("a"), home.join("alias")).unwrap();
+        let search = async |path: &str| {
+            native(&ctx)
+                .search(path.into(), "note".into(), 10)
+                .await
+                .unwrap()["items"]
+                .clone()
+        };
+        let upload = async |path: &str, contents| {
+            let mut file = native(&ctx)
+                .open_write(path.into(), WriteMode::Replace)
+                .await
+                .unwrap();
+            file.append(Bytes::from_static(contents)).await.unwrap();
+            file.commit().await.unwrap();
+        };
+        for root in ["~/a", "~/a/sub", "~/alias/sub", "~/b"] {
+            assert_eq!(search(root).await, serde_json::json!([]));
+        }
+        let check_b = async || {
+            let before = ctx.fs_index.scans();
+            assert_eq!(search("~/b").await, serde_json::json!([]));
+            assert_eq!(ctx.fs_index.scans(), before);
+        };
+        upload("~/alias/sub/note", b"hello").await;
+        assert_eq!(search("~/a").await[0]["path"], "sub/note");
+        assert_eq!(search("~/a/sub").await[0]["path"], "note");
+        assert_eq!(search("~/alias/sub").await[0]["path"], "note");
+        check_b().await;
+
+        // Another application can create a directory after the walk. The
+        // next node upload there must be visible even through a root alias.
+        fs::create_dir(home.join("a/sub/new")).unwrap();
+        upload("~/a/sub/new/note", b"hello").await;
+        assert_eq!(search("~/alias/sub").await.as_array().unwrap().len(), 2);
+
+        // Moving the same workspace into a replacement parent preserves the
+        // workspace inode, but the new parent's rules still apply to it.
+        fs::rename(home.join("a"), home.join("previous")).unwrap();
+        fs::create_dir(home.join("a")).unwrap();
+        fs::rename(home.join("previous/sub"), home.join("a/sub")).unwrap();
+        upload("~/a/.gitignore", b"note\n").await;
+        assert_eq!(search("~/alias/sub").await, serde_json::json!([]));
+        check_b().await;
+
+        // A deployment can switch the workspace link between two releases.
+        fs::create_dir_all(home.join("next/sub")).unwrap();
+        std::os::unix::fs::symlink(home.join("next"), home.join("switch")).unwrap();
+        fs::rename(home.join("switch"), home.join("alias")).unwrap();
+        upload("~/next/sub/new-note", b"").await;
+        assert_eq!(search("~/alias/sub").await[0]["path"], "new-note");
+
+        fs::write(home.join("b/note"), "").unwrap();
+        upload("~/b/another-note", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+
+        // Move the project and leave a link at its old address. Both the
+        // requested path and the opened directory identity stay the same.
+        fs::create_dir(home.join("archive")).unwrap();
+        fs::rename(home.join("b"), home.join("archive/b")).unwrap();
+        std::os::unix::fs::symlink(home.join("archive/b"), home.join("b")).unwrap();
+        upload("~/archive/.gitignore", b"note\n").await;
+        assert_eq!(
+            search("~/b").await,
+            serde_json::json!([{"path":"another-note","kind":"file"}])
+        );
+        upload("~/archive/.gitignore", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+
+        // The configured parent did not exist during the last scan. Write
+        // through a different name both before and after it has been indexed.
+        fs::create_dir(home.join("rules")).unwrap();
+        std::os::unix::fs::symlink(home.join("rules"), home.join("other")).unwrap();
+        upload("~/other/global", b"*note\n").await;
+        assert_eq!(search("~/b").await, serde_json::json!([]));
+        upload("~/other/global", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+
+        // Neither a sibling nor a namesake of a Git input changes the rules.
+        let before = ctx.fs_index.scans();
+        for path in [
+            "~/other/sidecar",
+            "~/next/config",
+            "~/next/global",
+            "~/next/exclude",
+        ] {
+            upload(path, b"").await;
+            assert_eq!(search("~/b").await.as_array().unwrap().len(), 2, "{path}");
+            assert_eq!(ctx.fs_index.scans(), before, "{path}");
+        }
+
+        // A config sync can replace an existing rule directory between uploads.
+        fs::rename(home.join("rules"), home.join("old-rules")).unwrap();
+        fs::create_dir(home.join("rules")).unwrap();
+        upload("~/other/global", b"*note\n").await;
+        assert_eq!(search("~/b").await, serde_json::json!([]));
+
+        // Another process can redirect core.excludesFile before the next PUT.
+        upload("~/other/global", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+        fs::write(
+            home.join(".gitconfig"),
+            "[core]\nexcludesfile = ~/rules/team\n",
+        )
+        .unwrap();
+        upload("~/other/team", b"*note\n").await;
+        // A later, unrelated PUT must not hide the change to the active rules.
+        upload("~/next/sidecar", b"").await;
+        assert_eq!(search("~/b").await, serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn uploads_follow_project_rule_links_installed_after_a_search() {
+        let Some(tmp) = crate::node::fs_search::search_test_dir() else {
+            return;
+        };
+        let home = tmp.path();
+        let ctx = context(home);
+        let rules = home.join("shared/rules");
+        for dir in [
+            "project/src",
+            "outer/sub",
+            "repo/.git/info",
+            "worktree",
+            "shared/info",
+            "other",
+        ] {
+            fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        fs::write(&rules, "").unwrap();
+        let search = async |root: &str| {
+            native(&ctx)
+                .search(format!("~/{root}"), "note".into(), 10)
+                .await
+                .unwrap()["items"]
+                .clone()
+        };
+        let roots = ["project", "outer/sub", "repo", "worktree"];
+        for (root, path) in roots.into_iter().zip(["src/note", "note", "note", "note"]) {
+            fs::write(home.join(root).join(path), "").unwrap();
+            assert_eq!(search(root).await[0]["path"], path);
+        }
+        assert_eq!(search("other").await, serde_json::json!([]));
+        // A checkout links the same empty rules before the file service writes them.
+        for link in [
+            "project/src/.ignore",
+            "outer/.gitignore",
+            "repo/.git/info/exclude",
+            "shared/info/exclude",
+        ] {
+            std::os::unix::fs::symlink(&rules, home.join(link)).unwrap();
+        }
+        fs::write(home.join("worktree/.git"), "gitdir: ../shared\n").unwrap();
+        let mut file = native(&ctx)
+            .open_write("~/shared/rules".into(), WriteMode::Replace)
+            .await
+            .unwrap();
+        file.append(Bytes::from_static(b"note\n")).await.unwrap();
+        file.commit().await.unwrap();
+        // Reusing one snapshot cannot validate the other workspaces' local rules.
+        let before = ctx.fs_index.scans();
+        assert_eq!(search("other").await, serde_json::json!([]));
+        assert_eq!(ctx.fs_index.scans(), before);
+        for root in roots {
+            assert_eq!(search(root).await, serde_json::json!([]), "{root}");
+        }
+    }
+
+    #[tokio::test]
+    async fn uploads_can_change_rules_outside_the_walk() {
+        let Some(tmp) = crate::node::fs_search::search_test_dir() else {
+            return;
+        };
+        let home = tmp.path();
+        let ctx = context(home);
+        for dir in ["linked", "repo/.git/info", "repo/src", "parent/sub"] {
+            fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        fs::write(home.join("rules"), "").unwrap();
+        std::os::unix::fs::symlink(home.join("rules"), home.join("linked/.ignore")).unwrap();
+        for (root, rule) in [
+            ("linked", "rules"),
+            // Both repositories are outside the workspace. Only one exists at warm-up.
+            ("repo/src", "repo/.git/info/exclude"),
+            ("parent/sub", "parent/.git/info/exclude"),
+        ] {
+            fs::write(home.join(root).join("note"), "").unwrap();
+            let search = async || {
+                native(&ctx)
+                    .search(format!("~/{root}"), "note".into(), 10)
+                    .await
+                    .unwrap()
+            };
+            assert_eq!(search().await["items"][0]["path"], "note");
+            // Git can initialize a repository above a warm workspace.
+            fs::create_dir_all(home.join(rule).parent().unwrap()).unwrap();
+            let mut file = native(&ctx)
+                .open_write(format!("~/{rule}"), WriteMode::Replace)
+                .await
+                .unwrap();
+            file.append(Bytes::from_static(b"note\n")).await.unwrap();
+            file.commit().await.unwrap();
+            assert_eq!(search().await["items"], serde_json::json!([]));
         }
     }
 
@@ -1743,6 +1988,29 @@ mod tests {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn put_requires_a_successful_sync_before_publishing() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = context(dir.path());
+        let mut upload = native(&ctx)
+            .open_write("~/note".into(), WriteMode::Create)
+            .await
+            .unwrap();
+        upload.append(Bytes::from_static(b"new")).await.unwrap();
+        upload.file.flush().await.unwrap();
+
+        // The write succeeded. O_PATH still names the stage but fsync fails with EBADF.
+        let stage = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH)
+            .open(dir.path().join(&upload.stage.name))
+            .unwrap();
+        upload.file = tokio::fs::File::from_std(stage);
+        assert!(matches!(upload.commit().await, Err(Error::Internal(_))));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
     #[tokio::test]
     async fn a_deferred_write_error_preserves_the_destination() {
         let dir = tempfile::tempdir().unwrap();
@@ -1919,6 +2187,7 @@ mod tests {
         let new_a = dir.path().join("new-a");
         let new_b = dir.path().join("new-b");
         fs::write(&existing_a, b"old-a").unwrap();
+        let old_reader = fs::File::open(&existing_a).unwrap();
         fs::set_permissions(&existing_a, fs::Permissions::from_mode(0o750)).unwrap();
         fs::write(&existing_b, b"old-b").unwrap();
         fs::set_permissions(&existing_b, fs::Permissions::from_mode(0o640)).unwrap();
@@ -1962,6 +2231,7 @@ mod tests {
         ];
         publish_group(batch.into_iter(), None, &cancelled).unwrap();
 
+        assert_eq!(io::read_to_string(old_reader).unwrap(), "old-a");
         assert_eq!(fs::read(&existing_a).unwrap(), b"updated-a");
         assert_eq!(existing_a.metadata().unwrap().mode() & 0o777, 0o750);
         assert_eq!(fs::read(&existing_b).unwrap(), b"updated-b");
@@ -2033,6 +2303,7 @@ mod tests {
             err,
             Error::PreconditionFailed(Conflict::VersionMismatch)
         ));
+        assert_eq!(fs::read(&first).unwrap(), b"v2-first");
         assert_eq!(fs::read(&stale).unwrap(), b"competing-writer");
         assert_eq!(fs::read(&trailing).unwrap(), b"v1-trailing");
         assert_eq!(fs::read_dir(&sub).unwrap().count(), 4);
@@ -2151,5 +2422,130 @@ mod tests {
         let active = CancellationToken::new();
         remove_tree(&sub, None, &active, || {}).unwrap();
         assert!(!sub.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn publish_group_pre_fsync_preserve_access_catches_chmod_unlink_and_parent_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_400);
+        let cancelled = CancellationToken::new();
+
+        // Case 1: concurrent chmod after inspection changes ctime -> VersionMismatch.
+        let sub1 = dir.path().join("chmod_race");
+        fs::create_dir(&sub1).unwrap();
+        let target1 = sub1.join("file.txt");
+        fs::write(&target1, b"original").unwrap();
+        fs::set_permissions(&target1, fs::Permissions::from_mode(0o640)).unwrap();
+        let wd1 = WriteDirectory::pin(&target1).unwrap();
+        let d1 = Destination::inspect_in(target1.clone(), wd1).unwrap();
+        fs::set_permissions(&target1, fs::Permissions::from_mode(0o444)).unwrap();
+        let err = publish_group(
+            vec![(
+                d1,
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"overwrite"),
+            )]
+            .into_iter(),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            Error::PreconditionFailed(Conflict::VersionMismatch)
+        ));
+        assert_eq!(fs::read(&target1).unwrap(), b"original");
+        assert_eq!(target1.metadata().unwrap().mode() & 0o777, 0o444);
+        assert_eq!(fs::read_dir(&sub1).unwrap().count(), 1);
+        fs::set_permissions(&target1, fs::Permissions::from_mode(0o600)).unwrap();
+
+        // Case 2: concurrent unlink after inspection -> VersionMismatch (not NotFound).
+        let sub2 = dir.path().join("unlink_race");
+        fs::create_dir(&sub2).unwrap();
+        let target2 = sub2.join("gone.txt");
+        fs::write(&target2, b"original").unwrap();
+        let wd2 = WriteDirectory::pin(&target2).unwrap();
+        let d2 = Destination::inspect_in(target2.clone(), wd2).unwrap();
+        fs::remove_file(&target2).unwrap();
+        let err = publish_group(
+            vec![(
+                d2,
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"overwrite"),
+            )]
+            .into_iter(),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            Error::PreconditionFailed(Conflict::VersionMismatch)
+        ));
+        assert!(!target2.exists());
+        assert_eq!(fs::read_dir(&sub2).unwrap().count(), 0);
+
+        // Case 3a: concurrent parent move away without replacement -> NotFound.
+        let sub3 = dir.path().join("moved_parent");
+        let moved = dir.path().join("moved_elsewhere");
+        fs::create_dir(&sub3).unwrap();
+        let target3 = sub3.join("note.txt");
+        fs::write(&target3, b"original").unwrap();
+        let wd3 = WriteDirectory::pin(&target3).unwrap();
+        let d3 = Destination::inspect_in(target3.clone(), wd3).unwrap();
+        fs::rename(&sub3, &moved).unwrap();
+        let err = publish_group(
+            vec![(
+                d3,
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"overwrite"),
+            )]
+            .into_iter(),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::NotFound(_)));
+        assert_eq!(fs::read(moved.join("note.txt")).unwrap(), b"original");
+        assert_eq!(fs::read_dir(&moved).unwrap().count(), 1);
+
+        // Case 3b: concurrent parent move and replacement -> DirectoryChanged.
+        let sub4 = dir.path().join("replaced_parent");
+        let moved4 = dir.path().join("replaced_elsewhere");
+        fs::create_dir(&sub4).unwrap();
+        let target4 = sub4.join("note.txt");
+        fs::write(&target4, b"original").unwrap();
+        let wd4 = WriteDirectory::pin(&target4).unwrap();
+        let d4 = Destination::inspect_in(target4.clone(), wd4).unwrap();
+        fs::rename(&sub4, &moved4).unwrap();
+        fs::create_dir(&sub4).unwrap();
+        let err = publish_group(
+            vec![(
+                d4,
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"overwrite"),
+            )]
+            .into_iter(),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::Conflict(Conflict::DirectoryChanged)));
+        assert_eq!(fs::read(moved4.join("note.txt")).unwrap(), b"original");
+        assert_eq!(fs::read_dir(&sub4).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&moved4).unwrap().count(), 1);
     }
 }

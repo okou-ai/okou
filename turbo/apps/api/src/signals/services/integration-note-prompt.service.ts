@@ -1,3 +1,4 @@
+import { WEB_MAIL_REVIEW_INSTRUCTIONS } from "./run-prompt-and-skills";
 import { workspaceMcpOnly } from "./google-workspace-access";
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
@@ -55,9 +56,10 @@ function integrationNoteLines(
       return [
         "For Web files use `okou web download-file -h` or `okou web upload-file -h`. Mermaid fences render as diagrams.",
         args.workspaceMcpOnly
-          ? "Use only the official Gmail MCP forward tool for explicitly requested forwards. All other Web email requires a draft for user review. Read `okou mail --help`, the provider skill and `okou mail link --help` before drafting. Reuse the draft and review URL. The user sends drafts."
-          : "For email delivery read `okou mail --help` before choosing sender or provider. Web email is draft-only. Never send directly. Read the provider skill and `okou mail link --help` before drafting. Revisions reuse the draft and review URL. The user sends.",
-        "For multiple drafts use `okou mail batch-send --help` before linking individual drafts.",
+          ? "Use only the official Gmail MCP forward tool for explicitly requested forwards. All other Web email requires a draft for user review. Read `okou mail --help`, the provider skill and `okou mail link --help` before drafting."
+          : "For email delivery read `okou mail --help` before choosing sender or provider. Web email is draft-only. Never send directly. Read the provider skill and `okou mail link --help` before drafting.",
+        "For multiple drafts, read `okou mail batch-send --help` and prepare one review for the batch.",
+        `${WEB_MAIL_REVIEW_INSTRUCTIONS} The user sends drafts.`,
         "- Consider using inline `html-preview` when a visual would make the answer significantly easier to understand. This is especially helpful for showing trends, proportions and distributions in data, or for explaining abstract concepts, how things work and spatial relationships.",
         "- Use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Previews render inline in the message column (up to ~900px wide on desktop, ~360px on mobile), not a full webpage. Put complete styles first, then write the visual in reading order so it can appear progressively. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Keep scripts, controls and external resources out of previews. Use `html` fences for source examples.",
       ];

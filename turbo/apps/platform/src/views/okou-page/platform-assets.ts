@@ -6,13 +6,6 @@ function pageAssetUrl(path: string): string {
   return platformStaticAssetUrl(`views/zero-page/${path.replace(/^\/+/u, "")}`);
 }
 
-export const channelIosAppIllustrationImg = platformStaticAssetUrl(
-  "views/okou-page/assets/channel-app-ios-phone-c2dc1672ecb3.webp",
-);
-export const channelDesktopAppIllustrationImg = pageAssetUrl(
-  "assets/computer-use-install-sign-in-fc9dc6a4897f.webp",
-);
-
 export function avatarSvgAssetUrl(filename: string): string {
   return pageAssetUrl(`assets/avatar-svg/${filename}`);
 }
@@ -46,6 +39,9 @@ export const emptySearchImg = pageAssetUrl(
 );
 export const thinkingBrandMotionImg = pageAssetUrl(
   "assets/okou-thinking-mark-textured-dd139799c2a2.svg",
+);
+export const channelIosAppIllustrationImg = platformStaticAssetUrl(
+  "views/okou-page/assets/channel-app-ios-phone-c2dc1672ecb3.webp",
 );
 export const computerUseInstallIllustrationImg = pageAssetUrl(
   "assets/computer-use-install-sign-in-fc9dc6a4897f.webp",

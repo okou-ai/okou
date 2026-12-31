@@ -42,12 +42,10 @@ import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
  */
 export function CapabilityTrayBody({
   children,
-  className,
   fit = false,
   under = "edge",
 }: {
   readonly children: ReactNode;
-  readonly className?: string;
   readonly fit?: boolean;
   readonly under?: "edge" | "title";
 }) {
@@ -64,7 +62,6 @@ export function CapabilityTrayBody({
           : under === "title"
             ? "h-[var(--capability-tray-body)]"
             : "h-[calc(var(--capability-tray-body)+0.75rem)]",
-        className,
       )}
     >
       <ScrollArea.Viewport

@@ -13,7 +13,6 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
-import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { array, object, string, unknown as unknownValue } from "zod";
@@ -26,7 +25,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
 import { slackEventsRoutes } from "../slack-events";
-import { userPreferencesRoutes } from "../user-preferences";
 import { browserUserActionRoutes } from "../browser-user-actions";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
@@ -399,19 +397,6 @@ async function runFromSlack(
   return await owned.run(async () => {
     slack.configureSlackAppMocks();
     const workspace = await slack.installSlackWorkspace(owned.actor);
-    createRouteMocks(context).clerk.session(
-      owned.actor.userId,
-      owned.actor.orgId,
-    );
-    await accept(
-      setupApp({ context, routes: userPreferencesRoutes })(
-        userPreferencesContract,
-      ).update({
-        headers: { authorization: "Bearer clerk-session" },
-        body: { cloudBrowserEnabledByDefault: true },
-      }),
-      [200],
-    );
     const body = JSON.stringify({
       type: "event_callback",
       team_id: workspace.teamId,

@@ -15,6 +15,13 @@ pub use native::WorkspaceFileIndex;
 pub mod provider;
 mod rules;
 
+#[cfg(test)]
+#[cfg(not(target_os = "android"))]
+pub(super) fn search_test_dir() -> Option<tempfile::TempDir> {
+    okou_node_test_support::search_test_home().unwrap()?;
+    Some(tempfile::tempdir().unwrap())
+}
+
 pub const DEFAULT_MAX_FILES: usize = 100_000;
 pub const DEFAULT_MAX_CACHED_WORKSPACES: usize = 5;
 /// FSEvents invalidated the Swift index; the node refreshes a cached index in
@@ -46,25 +53,40 @@ struct Snapshot {
     items: Vec<SearchItem>,
     truncated: bool,
     built_at: Instant,
+    #[cfg(not(target_os = "android"))]
+    scope: Option<native::Scope>,
 }
 
 impl Snapshot {
-    fn from_files(files: Vec<String>, truncated: bool) -> Arc<Self> {
-        Arc::new(Self {
+    fn from_files(files: Vec<String>, truncated: bool) -> Self {
+        Self {
             items: build_items(files),
             truncated,
             built_at: Instant::now(),
-        })
+            #[cfg(not(target_os = "android"))]
+            scope: None,
+        }
     }
 }
 
+// The same directory can move under different rules, and the same path
+// can be replaced by a different directory. Providers use a grant revision.
+#[derive(Clone, PartialEq)]
+struct WorkspaceDirectory {
+    identity: (u64, u64),
+    target: PathBuf,
+}
+
 struct Entry {
+    directory: Option<WorkspaceDirectory>,
     snapshot: Option<Arc<Snapshot>>,
     last_accessed: Instant,
     // Starts at admission and advances on publication or refresh ownership.
     // An older scan must never publish, even if this path was evicted and reused.
     min_scan: u64,
     refreshing: bool,
+    #[cfg(not(target_os = "android"))]
+    pending_check: Option<Arc<native::UploadCheck>>,
 }
 
 enum Lookup {
@@ -80,9 +102,8 @@ struct Cache {
 }
 
 impl Cache {
-    // A write can change ignore rules or be visible through multiple mounts
-    // and aliases. Retire all snapshots but keep scan IDs monotonic so a late
-    // scan cannot publish into a newly admitted root.
+    // Keep scan IDs monotonic across all evictions so a late scan cannot
+    // publish into a newly admitted root.
     fn invalidate(&mut self) {
         self.entries.clear();
     }
@@ -90,11 +111,14 @@ impl Cache {
     fn lookup(
         &mut self,
         root: &Path,
+        directory: Option<&WorkspaceDirectory>,
         now: Instant,
         refresh: Option<&mut dyn FnMut(u64)>,
     ) -> Lookup {
         self.sequence += 1;
-        if let Some(entry) = self.entries.get_mut(root) {
+        if let Some(entry) = self.entries.get_mut(root)
+            && entry.directory.as_ref() == directory
+        {
             entry.last_accessed = now;
             let Some(snapshot) = &entry.snapshot else {
                 // Overlapping cold scans can each answer their own request.
@@ -116,6 +140,7 @@ impl Cache {
 
         // Reserve before scanning so eviction also invalidates in-flight work.
         if self.entries.len() >= self.max_cached
+            && !self.entries.contains_key(root)
             && let Some(victim) = self
                 .entries
                 .iter()
@@ -127,10 +152,13 @@ impl Cache {
         self.entries.insert(
             root.to_path_buf(),
             Entry {
+                directory: directory.cloned(),
                 snapshot: None,
                 last_accessed: now,
                 min_scan: self.sequence,
                 refreshing: false,
+                #[cfg(not(target_os = "android"))]
+                pending_check: None,
             },
         );
         Lookup::Miss(self.sequence)

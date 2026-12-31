@@ -16,7 +16,6 @@ import type {
   ComposerVoiceInputStatus,
   ComposerVoicePendingAction,
 } from "../../signals/okou-page/composer-voice-input.ts";
-import { MAX_VOICE_MESSAGE_SAMPLES } from "../../signals/external/voice-draft-store.ts";
 import type { VoiceLevelSample } from "../../signals/voice-io/voice-draft-capture.ts";
 import { VOICE_DRAFT_PCM_SAMPLE_RATE } from "../../signals/voice-io/voice-draft-pcm.ts";
 import {
@@ -228,7 +227,7 @@ const COMPOSER_CONTROL_FOCUS_CLASS =
  * `card` embeds the composer in a card row: the caret starts on the quote's left
  * edge, and a quote reserves one line for its note instead of a 96px field.
  */
-export type ComposerLayout = "default" | "home" | "card";
+type ComposerLayout = "default" | "home" | "card";
 
 interface ChatComposerProps {
   readonly signals: ComposerSignals;
@@ -1181,7 +1180,7 @@ function TemplatePreviewPage({
   signals,
 }: {
   item: PresentationTemplateItem;
-  onSelect: (item: PresentationTemplateItem, colorSystemId?: string) => void;
+  onSelect: (item: PresentationTemplateItem, themeId?: string) => void;
   signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -1195,7 +1194,6 @@ function TemplatePreviewPage({
     signals.template.openedTemplateActiveSlideHasBeats$,
   );
   const advanceBeat = useSet(signals.template.advanceOpenedTemplateBeat$);
-  const setTheme = useSet(signals.template.setPresentationTemplateTheme$);
   const selectDetailPreview = useSet(signals.template.selectOpenedTemplate$);
   const visibleDetailPreview = templateDetailPreviewMatchesItem(
     detailPreview,
@@ -1398,15 +1396,7 @@ function TemplatePreviewPage({
             },
           )}
           onClick={() => {
-            if (selectedTheme) {
-              setTheme(item.slug, selectedTheme.id);
-              onSelect(
-                item,
-                presentationTemplateColorSystemId(selectedTheme.id),
-              );
-            } else {
-              onSelect(item);
-            }
+            onSelect(item, selectedTheme?.id);
           }}
         >
           {t(($) => {
@@ -2179,7 +2169,10 @@ function BuiltInTemplatePreviewDialog({
   onChange,
 }: {
   readonly signals: ComposerSignals;
-  readonly onChange: (value: GenerationTemplateRequest) => void;
+  readonly onChange: (
+    value: GenerationTemplateRequest,
+    theme?: { slug: string; id: string },
+  ) => void;
 }) {
   const { t } = useTranslation();
   const open = useGet(signals.template.templatePreviewOpen$);
@@ -2287,8 +2280,16 @@ function BuiltInTemplatePreviewDialog({
         ) : previewItem ? (
           <TemplatePreviewPage
             item={previewItem}
-            onSelect={(item, colorSystemId) => {
-              onChange(toPresentationGenerationTemplate(item, colorSystemId));
+            onSelect={(item, themeId) => {
+              onChange(
+                toPresentationGenerationTemplate(
+                  item,
+                  themeId
+                    ? presentationTemplateColorSystemId(themeId)
+                    : undefined,
+                ),
+                themeId ? { slug: item.slug, id: themeId } : undefined,
+              );
             }}
             signals={signals}
           />
@@ -2372,12 +2373,16 @@ function MountedComposerTemplatePreviewSlot({
   );
   const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
-  const select = (value: GenerationTemplateRequest) => {
+  const select = (
+    value: GenerationTemplateRequest,
+    theme?: { slug: string; id: string },
+  ) => {
     // The dialog restores focus after its exit animation, later than insertion.
     detach(
       confirmTemplatePreview(
         value,
         selectedComposerTemplateAttachment(value, builtinCatalog),
+        theme,
         viewSignal,
       ),
       Reason.DomCallback,
@@ -2506,14 +2511,16 @@ function formatVoiceRecordingDuration(elapsedTime: number): string {
   return formatVoiceClock(Math.floor(elapsedTime / 1000));
 }
 
-const VOICE_MESSAGE_MAX_DURATION_MS =
-  (MAX_VOICE_MESSAGE_SAMPLES / VOICE_DRAFT_PCM_SAMPLE_RATE) * 1000;
 /** A voice message's last minute counts down in place of its clock. */
 const VOICE_MESSAGE_TIME_LEFT_NOTICE_MS = 60_000;
 const VOICE_MESSAGE_TIME_LEFT_WARNING_MS = 10_000;
 
-function formatVoiceMessageClock(elapsedTime: number): ReactNode {
-  const remaining = VOICE_MESSAGE_MAX_DURATION_MS - elapsedTime;
+function formatVoiceMessageClock(
+  elapsedTime: number,
+  sampleLimit: number,
+): ReactNode {
+  const remaining =
+    (sampleLimit / VOICE_DRAFT_PCM_SAMPLE_RATE) * 1000 - elapsedTime;
   if (remaining > VOICE_MESSAGE_TIME_LEFT_NOTICE_MS) {
     return formatVoiceRecordingDuration(elapsedTime);
   }
@@ -2669,12 +2676,14 @@ function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
 function VoiceDraftLiveTray({
   phase,
   startedAt,
+  sampleLimit,
   recordedDurationMs,
   samples,
   onDiscard,
   onFinishVoice,
 }: {
   phase: VoiceDraftLivePhase;
+  sampleLimit: number;
   /** The live clock's origin; null until the microphone delivers audio. */
   startedAt: number | null;
   /** What the clock holds once recording has stopped. */
@@ -2740,7 +2749,9 @@ function VoiceDraftLiveTray({
       />
       {recording && startedAt !== null ? (
         <ElapsedTime startTime={startedAt} className={clockClassName}>
-          {formatVoiceMessageClock}
+          {(elapsedTime) => {
+            return formatVoiceMessageClock(elapsedTime, sampleLimit);
+          }}
         </ElapsedTime>
       ) : (
         <time
@@ -2818,6 +2829,7 @@ function voiceActionFailureMessage(
 
 function VoiceDraftFooter({
   signals,
+  actions,
   status: draftStatus,
   recordingAvailable,
   recordedDurationMs,
@@ -2825,6 +2837,7 @@ function VoiceDraftFooter({
   children,
 }: {
   signals: ComposerSignals;
+  actions: ComposerActions;
   status: ComposerVoiceInputStatus | undefined;
   recordingAvailable: boolean;
   recordedDurationMs: number;
@@ -2832,11 +2845,10 @@ function VoiceDraftFooter({
   children: (onStart: () => void, starting: boolean) => ReactNode;
 }) {
   const capture = useGet(signals.voice.capture$);
+  const sampleLimit = useGet(signals.voice.sampleLimit$);
   const invocation = useGet(signals.voice.invocation$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
-  const [sendOperation, sendRecording] = useLoadableSet(
-    signals.submission.sendRecording$,
-  );
+  const { sendOperation, sendRecording } = actions;
   const action = invocation?.action;
   const current = action === "uploading" ? sendOperation : operation;
   const failure =
@@ -2847,11 +2859,13 @@ function VoiceDraftFooter({
       : current.state === "hasError"
         ? voiceActionFailureMessage(action, current.error)
         : undefined;
-  const starting = operation.state === "loading" && action === "starting";
+  // The root-owned send can outlive the recording tray and even this view.
+  const active = invocation?.active ? invocation.action : undefined;
+  const starting = active === "starting";
   const status =
-    sendOperation.state === "loading"
+    active === "uploading"
       ? "sending"
-      : operation.state === "loading" && !starting
+      : active === "discarding"
         ? "discarding"
         : draftStatus;
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
@@ -2894,6 +2908,7 @@ function VoiceDraftFooter({
     <VoiceDraftLiveTray
       phase={status === "recording" && !capture ? "starting" : status}
       startedAt={capture?.startedAt ?? null}
+      sampleLimit={sampleLimit}
       recordedDurationMs={recordedDurationMs}
       samples={voiceLevelSamples}
       onDiscard={() => {
@@ -3037,7 +3052,7 @@ export function composerMessage(payload: ChatClipboardPayload) {
       part.type === "text" ||
       part.type === "chat_thread" ||
       part.type === "artifact" ||
-      part.type === "local_agent" ||
+      part.type === "agent_session" ||
       part.type === "remote_device" ||
       part.type === "workspace_file" ||
       part.type === "workspace_skill" ||
@@ -3222,21 +3237,30 @@ function ComposerSendButton({
   const sendModeLoadable = useLastLoadable(sendMode$);
   const sendMode =
     sendModeLoadable.state === "hasData" ? sendModeLoadable.data : "enter";
+  // Unmounting a shared tooltip trigger cancels pending hovers elsewhere,
+  // including the chat header when a reply finishes.
   if (action === "stop") {
+    const stopLabel = t(($) => {
+      return $.chat.actions.stop;
+    });
     return (
-      <Button
-        showTooltip
-        size="icon-sm"
-        shape={shape}
-        variant="interrupt"
-        className="shrink-0"
-        onClick={onActivate}
-        aria-label={t(($) => {
-          return $.chat.actions.stop;
-        })}
+      <TooltipHint
+        delay={200}
+        render={
+          <Button
+            size="icon-sm"
+            shape={shape}
+            variant="interrupt"
+            className="shrink-0"
+            onClick={onActivate}
+            aria-label={stopLabel}
+          >
+            <Square />
+          </Button>
+        }
       >
-        <Square />
-      </Button>
+        <p className="text-xs">{stopLabel}</p>
+      </TooltipHint>
     );
   }
   const sendLabel = t(($) => {
@@ -3494,13 +3518,11 @@ function ComposerModelPickerSlot({
 }
 
 function ComposerModelScopeCard({
-  inline,
   label,
   model,
   updating,
   onUseForFutureChats,
 }: {
-  inline: boolean;
   label: string;
   model: string;
   updating: boolean;
@@ -3519,70 +3541,10 @@ function ComposerModelScopeCard({
     >
       {updating && <Loader2 className="animate-spin" aria-hidden="true" />}
       {t(($) => {
-        return inline
-          ? $.chat.composer.setAsDefault
-          : $.chat.composer.useForFutureChats;
+        return $.chat.composer.useForFutureChats;
       })}
     </Button>
   );
-  if (inline) {
-    const scope = t(($) => {
-      return $.chat.composer.thisChatOnly;
-    });
-    return (
-      <div
-        role="group"
-        aria-label={label}
-        aria-live="polite"
-        aria-atomic="true"
-        className="ml-auto flex min-w-0 shrink-0 max-w-[65%] items-center text-xs text-muted-foreground"
-      >
-        <div className="hidden min-w-0 items-center composer-scope-inline:flex">
-          <span className="hidden truncate composer-wide:block" title={model}>
-            {model}
-          </span>
-          <span
-            className="hidden shrink-0 px-1 composer-wide:inline"
-            aria-hidden
-          >
-            ·
-          </span>
-          <span className="shrink-0">{scope}</span>
-          {action}
-        </div>
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button
-                variant="quiet"
-                size="sm"
-                className="min-w-0 gap-1 px-2 text-xs composer-scope-inline:hidden"
-              />
-            }
-          >
-            <span className="truncate">{scope}</span>
-            <ChevronDown aria-hidden />
-          </PopoverTrigger>
-          <PopoverContent
-            side="top"
-            align="end"
-            aria-label={label}
-            className="flex w-auto max-w-[var(--available-width)] flex-col gap-1 p-3 text-sm"
-          >
-            <span className="font-medium">{model}</span>
-            <span className="text-xs text-muted-foreground">
-              {onUseForFutureChats
-                ? scope
-                : t(($) => {
-                    return $.chat.composer.ultrafastTemporary;
-                  })}
-            </span>
-            {action}
-          </PopoverContent>
-        </Popover>
-      </div>
-    );
-  }
   return (
     <ComposerNoticeTray role="group" label={label}>
       <span className="min-w-0 max-w-full text-muted-foreground">
@@ -3607,10 +3569,8 @@ function runServiceTier(
 }
 
 function ComposerTemporaryModelNotice({
-  inline,
   signals,
 }: {
-  inline: boolean;
   signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -3682,7 +3642,6 @@ function ComposerTemporaryModelNotice({
   };
   return (
     <ComposerModelScopeCard
-      inline={inline}
       label={t(($) => {
         return $.chat.composer.modelForThisChat;
       })}
@@ -3779,6 +3738,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
 function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
   const quotedMedia = useGet(signals.draft.quotedMedia$);
   const removeQuotedMedia = useSet(signals.draft.removeQuotedMedia$);
+  const rootSignal = useGet(rootSignal$);
   const { t } = useTranslation();
 
   if (quotedMedia.length === 0) {
@@ -3819,7 +3779,10 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
             <IconTooltipButton
               type="button"
               onClick={() => {
-                removeQuotedMedia(item.url);
+                detach(
+                  removeQuotedMedia(item.url, rootSignal),
+                  Reason.DomCallback,
+                );
               }}
               className={ATTACHMENT_REMOVE_BADGE_CLASS}
               aria-label={t(
@@ -4005,6 +3968,7 @@ function ComposerFooter({
     >
       <VoiceDraftFooter
         signals={signals}
+        actions={actions}
         status={status}
         recordingAvailable={Boolean(voiceDraft?.recording)}
         recordedDurationMs={
@@ -4178,7 +4142,7 @@ function ComposerNotices({ signals }: { signals: ComposerSignals }) {
     return paidNotice;
   }
   return signals.model.temporaryModelNoticeEnabled ? (
-    <ComposerTemporaryModelNotice signals={signals} inline={false} />
+    <ComposerTemporaryModelNotice signals={signals} />
   ) : null;
 }
 

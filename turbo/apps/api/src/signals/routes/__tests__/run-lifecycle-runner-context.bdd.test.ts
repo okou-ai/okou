@@ -815,7 +815,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "Run limit: 2 hours",
         "# Agent Tools",
         "okou --help",
-        "When it offers --approval",
         "okou <channel> --help",
         "slack, imessage",
         ", email",
@@ -843,7 +842,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "Web email is draft-only",
         "okou mail link --help",
         "okou mail batch-send --help",
-        "Reuse draft and review URL",
+        "For each review",
+        "same draft IDs",
+        "exact /actions/ URL on its own line",
         "# Restricted Explicit Content",
         "Never produce, transform or facilitate",
         "Graphic or gratuitous violence, gore",
@@ -862,6 +863,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         cursor = nextIndex;
       }
 
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        "exact /actions/ URL on its own line",
+      );
       expect(execution.userTimezone).toBe("America/Los_Angeles");
       expect(execution.disallowedTools).toStrictEqual([
         ...STANDARD_DISALLOWED_TOOLS,
@@ -1103,7 +1107,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
       await setFeatureSwitches(setup.actor, {
         [FeatureSwitchKey.Banking]: true,
-        [FeatureSwitchKey.ApprovalPresentation]: false,
       });
 
       const launched = await setup.launchChatRun(setup.actor, {
@@ -1113,7 +1116,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const prompt = launched.execution.appendSystemPrompt ?? "";
       expect(prompt).toContain("okou banking --help");
       expect(prompt).toContain("Require account grant");
-      expect(prompt).not.toContain("When it offers --approval");
       expect(prompt).toContain("Never request pasted data");
     },
   );

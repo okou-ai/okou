@@ -58,11 +58,7 @@ fun ProjectDestinationDialog(
     dismiss: () -> Unit,
 ) {
     // The saved computer can disappear while the member is editing a different folder.
-    if (
-        selectedFolder != null &&
-            computers != null &&
-            computers.removed(selectedFolder.connectionId)
-    ) {
+    if (selectedFolder != null && computers != null && computers.removed(selectedFolder.deviceId)) {
         LaunchedEffect(selectedFolder) { onFolderAccessLost(selectedFolder) }
     }
     CreateProjectDialog(
@@ -72,10 +68,10 @@ fun ProjectDestinationDialog(
         computers = computers,
         draftOnly = true,
         onComputerAccessLost = { id ->
-            if (selectedFolder?.connectionId == id) onFolderAccessLost(selectedFolder)
+            if (selectedFolder?.deviceId == id) onFolderAccessLost(selectedFolder)
         },
         changed =
-            !editor.folder.matchesBinding(selectedFolder?.connectionId, selectedFolder?.path) ||
+            !editor.folder.matchesBinding(selectedFolder?.deviceId, selectedFolder?.path) ||
                 editor.field.input.text.toString() != selectedName.orEmpty(),
         create = select,
         dismiss = dismiss,
@@ -100,7 +96,7 @@ internal fun CreateProjectDialog(
     val page = browser?.page
     val folder = editor.folder
     // A restored editor can appear before the workspace has a computer directory.
-    val missing = folder != null && computers != null && computers.removed(folder.connectionId)
+    val missing = folder != null && computers != null && computers.removed(folder.deviceId)
     if (missing) LaunchedEffect(editor, folder) { editor.revoked = true }
     val denied = missing || editor.revoked
     val busy = phase?.inProgress == true || phase == ProjectCreatePhase.Confirmed
@@ -198,7 +194,7 @@ private fun projectForm(
     val submit: () -> Unit = {
         if (confirmEnabled && scope.isActive) confirm(name, selection)
     }
-    val selected = computers?.devices?.firstOrNull { it.connectionId == selection?.connectionId }
+    val selected = computers?.devices?.firstOrNull { it.deviceId == selection?.deviceId }
     val keyboard = LocalSoftwareKeyboardController.current
     return EditorPage(
         title = R.string.chat_project_create,

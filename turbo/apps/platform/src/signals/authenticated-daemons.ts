@@ -1,5 +1,6 @@
+import { retireDriveReview$ } from "./chat-page/drive-review.ts";
 import {
-  startConnectorDirectory$,
+  runConnectorDirectory$,
   retireConnectorDirectory$,
 } from "./connector-directory.ts";
 import { setupLocalAgent$, subscribeLocalAgents$ } from "./agent-catalog.ts";
@@ -94,6 +95,7 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   set(invalidateBillingStatus$);
   set(refreshBuiltinTemplateCatalog$);
   if (change !== "initial") {
+    set(retireDriveReview$);
     set(releaseSessionTunnels$);
     set(routeSessionChanged$, change === "renewed");
   }
@@ -129,11 +131,6 @@ const initializeAuthenticatedRealtime$ = command(
       set(startComputers$, signal),
       Reason.Daemon,
       "personal computer directory",
-    );
-    detach(
-      set(startConnectorDirectory$, signal),
-      Reason.Daemon,
-      "personal connector directory",
     );
     await get(chatDatabaseReady$);
     signal.throwIfAborted();
@@ -176,6 +173,7 @@ export const setupAuthenticatedRealtime$ = command(
           // Read the local directory before transport startup, but own its
           // subscription here so a failed connection is reported only once.
           set(runArtifactDirectory$, member, ownerSignal),
+          set(runConnectorDirectory$, member, ownerSignal),
           set(setupServiceStatus$, initialization, ownerSignal),
           set(runAppRealtimeDaemons$, initialization, ownerSignal),
         ]);

@@ -64,9 +64,7 @@ export const antigravitySignInSubmission$ = computed((get) => {
 
 const cancelSession$ = command(
   async ({ get }, sessionToken: string, signal: AbortSignal) => {
-    const client = get(apiClient$)(antigravityDeviceAuthContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(antigravityDeviceAuthContract);
     await accept(
       client.cancel({
         body: { sessionToken },
@@ -80,9 +78,7 @@ const cancelSession$ = command(
 
 const startSession$ = command(
   async ({ get, set }, dialog: SignInDialog, signal: AbortSignal) => {
-    const client = get(apiClient$)(antigravityDeviceAuthContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(antigravityDeviceAuthContract);
     const started = await accept(
       client.start({
         body: {
@@ -231,9 +227,7 @@ const completeSignIn$ = command(
     }
     set(internalAddress$, address);
     set(internalError$, null);
-    const client = get(apiClient$)(antigravityDeviceAuthContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(antigravityDeviceAuthContract);
     const completed = await accept(
       client.complete({
         body: {

@@ -275,7 +275,7 @@ export const uploadedArtifactPreviewImageUrl$ = command(
   },
 );
 
-export const resolveUploadedArtifact$ = command(
+const resolveUploadedArtifact$ = command(
   async ({ set }, args: UploadedArtifactIdentity, signal: AbortSignal) => {
     const record = await set(privateArtifactRecord$, args.id, signal);
     return set(resolveStoredUpload$, args, record, signal);
@@ -368,7 +368,7 @@ export const materializeUploadedArtifact$ = command(
         {
           id: args.id,
           url: object.url,
-          contentType: object.contentType ?? "application/octet-stream",
+          contentType: object.contentType,
           size: object.size,
           runId: args.runId,
         },

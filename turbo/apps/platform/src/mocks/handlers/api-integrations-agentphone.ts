@@ -25,14 +25,6 @@ export function setMockAgentPhoneIntegration(
   mockAgentPhoneStatus = structuredClone(status);
 }
 
-function normalizeAgentPhoneHandle(value: string): string {
-  return value.trim().replace(/[^\d+]/gu, "");
-}
-
-function isValidAgentPhoneHandle(value: string): boolean {
-  return /^\+[1-9]\d{7,14}$/u.test(value);
-}
-
 export const apiIntegrationsAgentPhoneHandlers = [
   mockApi(
     integrationsAgentPhoneContract.getConnectStatus,
@@ -60,22 +52,6 @@ export const apiIntegrationsAgentPhoneHandlers = [
       linked: false,
       agentPhoneNumber: "+12025550199",
       configured: true,
-    });
-  }),
-
-  mockApi(integrationsAgentPhoneContract.startLink, ({ body, respond }) => {
-    const phoneHandle = normalizeAgentPhoneHandle(body.phoneHandle);
-    if (!isValidAgentPhoneHandle(phoneHandle)) {
-      return respond(400, {
-        error: {
-          message: "Enter a phone number with country code",
-          code: "BAD_REQUEST",
-        },
-      });
-    }
-    return respond(200, {
-      phoneHandle,
-      verificationSent: true,
     });
   }),
 

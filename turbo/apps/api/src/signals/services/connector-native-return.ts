@@ -4,6 +4,7 @@ import { object, uuid } from "zod";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
+import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { connectorOauthStates as attempts } from "@okouai/db/schema/connector-oauth-state";
 import { writeDb$ } from "../external/db";
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -37,15 +38,19 @@ export const connectorStartUrl$ = command(
       title: "Review connector authorization",
       description: "Verify the account and requested scopes before continuing.",
       reviewRequired: true,
-      details: [],
-      actions: [],
+      actions: [{ id: "open" }],
     };
     const [row] = parseRawRows(
       object({ id: uuid() }),
       await set(writeDb$).execute(sql`
  INSERT INTO ${actions} (org_id,user_id,chat_thread_id,source_input_event_id,action_type,arguments,dialog,resume_on,provider_attempt_id,expires_at)
- SELECT a.org_id,a.user_id,src.chat_thread_id,src.id,'connector.authorize',jsonb_build_object('attemptId',a.id),${JSON.stringify(dialog)}::jsonb,'never',a.id,a.expires_at
- FROM ${attempts} a LEFT JOIN LATERAL (
+ SELECT a.org_id,a.user_id,src.chat_thread_id,src.id,'connector.authorize',jsonb_build_object('attemptId',a.id),${JSON.stringify(dialog)}::jsonb ||
+ jsonb_build_object('details',jsonb_build_array(coalesce(a.connector_slug,c.display_name,'Custom connector')) ||
+ CASE WHEN a.oauth_requested_scopes IS NULL THEN '[]'::jsonb
+ WHEN a.completion_binding->>'family' IN ('builtin','openid') THEN a.oauth_requested_scopes::jsonb
+ ELSE to_jsonb(regexp_split_to_array(trim(a.oauth_requested_scopes),'[[:space:]]+')) END),'never',a.id,a.expires_at
+ FROM ${attempts} a LEFT JOIN ${orgCustomConnectors} c ON c.id=a.custom_connector_id AND c.org_id=a.org_id AND c.storage_version=a.storage_version
+ LEFT JOIN LATERAL (
  SELECT e.chat_thread_id,e.id FROM ${runs} r JOIN ${chatEvents} e ON e.run_id=r.run_id AND e.chat_thread_id=r.chat_thread_id
  WHERE r.run_id=${runId ?? null}::uuid AND r.org_id=a.org_id AND r.user_id=a.user_id AND r.status='running'
  AND e.user_id=a.user_id AND e.org_id=a.org_id AND e.event_type IN ('input.prompt','input.automation','input.budget')

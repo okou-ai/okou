@@ -13,6 +13,7 @@
     <string name="voice_release_draft">Rilascia per salvare la bozza</string>
     <string name="voice_release_send">Rilascia per inviare</string>
     <string name="voice_save_draft">Salva bozza</string>
+    <string name="voice_send_failed">Impossibile inviare il messaggio vocale.</string>
     <string name="voice_send_recording">Invia registrazione</string>
     <string name="voice_time_left">Restano %1$s</string>
     <string name="voice_time_recorded">Registrati %1$s</string>

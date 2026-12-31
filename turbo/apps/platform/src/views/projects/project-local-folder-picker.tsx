@@ -8,7 +8,10 @@ import {
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, Folder, Pencil, X } from "lucide-react";
-import { DesktopFolderPicker } from "../components/desktop-folder-picker.tsx";
+import {
+  DesktopFolderPicker,
+  type FolderBrowser,
+} from "../components/desktop-folder-picker.tsx";
 import type {
   RemoteDeviceConnection,
   RemoteDirectoryDevice,
@@ -32,9 +35,7 @@ import {
   setProjectEditorFolder$,
   type ProjectEditorFolder,
 } from "../../signals/projects/project-ui.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
-import { detach, Reason } from "../../signals/utils.ts";
 
 interface DesktopDeviceOption {
   readonly device: RemoteDirectoryDevice;
@@ -223,23 +224,23 @@ function useDeviceOptions() {
   return desktopDeviceOptions(devices ?? []);
 }
 
-export function ProjectFolderPicker() {
+export function ProjectFolderPicker({
+  folders,
+}: {
+  readonly folders: FolderBrowser;
+}) {
   const options = useDeviceOptions();
-  const selectedId = useGet(projectEditorFolderBrowser.selectedConnectionId$);
-  const step = useGet(projectEditorFolderBrowser.step$);
+  const selectedId = useGet(projectEditorFolderBrowser.directory$)?.deviceId;
   const setStep = useSet(projectEditorFolderBrowser.setStep$);
-  const selectDevice = useSet(projectEditorFolderBrowser.selectDevice$);
   const confirmFolder = useSet(confirmProjectEditorFolder$);
-  const signal = useGet(pageSignal$);
   const selected = options.find((item) => {
     return item.connection.id === selectedId;
   });
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3">
-      {selected && step === "folders" ? (
+      {selected ? (
         <DesktopFolderPicker
-          browser={projectEditorFolderBrowser}
-          connectionId={selected.connection.id}
+          folders={folders}
           deviceMenu={{
             displayName: selected.device.displayName,
             onBack: () => {
@@ -248,7 +249,7 @@ export function ProjectFolderPicker() {
           }}
           onConfirm={(path, homePath) => {
             confirmFolder({
-              connectionId: selected.connection.id,
+              deviceId: selected.connection.id,
               path,
               homePath,
             });
@@ -258,10 +259,7 @@ export function ProjectFolderPicker() {
         <DeviceListStep
           options={options}
           onSelectDevice={(option) => {
-            detach(
-              selectDevice(option.connection.id, null, signal),
-              Reason.DomCallback,
-            );
+            folders.open(option.connection.id, null);
           }}
         />
       )}
@@ -269,16 +267,18 @@ export function ProjectFolderPicker() {
   );
 }
 
-export function ProjectLocalFolderSection() {
+export function ProjectLocalFolderSection({
+  folders,
+}: {
+  readonly folders: FolderBrowser;
+}) {
   const { t } = useTranslation();
   const options = useDeviceOptions();
   const folder = useGet(projectEditorFolder$);
   const setFolder = useSet(setProjectEditorFolder$);
   const setStep = useSet(projectEditorFolderBrowser.setStep$);
-  const selectDevice = useSet(projectEditorFolderBrowser.selectDevice$);
-  const signal = useGet(pageSignal$);
   const boundDevice = options.find((item) => {
-    return item.connection.id === folder?.connectionId;
+    return item.connection.id === folder?.deviceId;
   });
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -291,10 +291,7 @@ export function ProjectLocalFolderSection() {
               setStep("devices");
               return;
             }
-            detach(
-              selectDevice(folder.connectionId, folder.path, signal),
-              Reason.DomCallback,
-            );
+            folders.open(folder.deviceId, folder.path);
           }}
           onClear={() => {
             setFolder(null);

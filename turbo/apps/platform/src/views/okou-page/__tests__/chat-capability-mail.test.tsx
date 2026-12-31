@@ -1,3 +1,15 @@
+import {
+  confirmMailAction,
+  action,
+  closeMail,
+  createChatCapabilityMailHelpers,
+  gmailDraft,
+  labelledButton,
+  mailCard,
+  mailUrl,
+  openMail,
+  TIMESTAMP,
+} from "./chat-capability-mail-test-helpers.ts";
 import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import {
@@ -38,17 +50,6 @@ import {
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
 import { batchOutlookDraft, mailResponse } from "./mail-batch-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  action,
-  closeMail,
-  createChatCapabilityMailHelpers,
-  gmailDraft,
-  labelledButton,
-  mailCard,
-  mailUrl,
-  openMail,
-  TIMESTAMP,
-} from "./chat-capability-mail-test-helpers.ts";
 
 const context = testContext();
 const { installCapabilityChat } = createChatCapabilityHelpers(context);
@@ -165,6 +166,7 @@ test("the Gmail sidebar keeps files on the original when a reply is sent and reo
   const panel = await openMail("Open draft email: Re: Budget");
   await within(panel).findByText("Approved, thank you.");
   click(action("Send", panel));
+  await confirmMailAction();
   await within(panel).findByText("Sent");
   expect(within(panel).queryByText("Load attachments")).not.toBeInTheDocument();
   context.mocks.ably.triggerOnChannel(
@@ -760,6 +762,7 @@ test("a confirmed draft stays locked when history reopens the panel before the p
     expect(action("Send", details)).toBeEnabled();
   });
   click(action("Send", details));
+  await confirmMailAction();
   const request = await started.promise;
   try {
     window.history.back();
@@ -876,6 +879,7 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   const launch = await openMail("Open draft email: Launch approval");
 
   click(action("Send", launch));
+  await confirmMailAction();
 
   await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
   context.mocks.ably.triggerOnChannel(
@@ -901,6 +905,7 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   const vendorAgain = await openMail("Open draft email: Vendor follow-up");
 
   click(action("Delete", vendorAgain));
+  await confirmMailAction(false);
 
   await waitFor(() => {
     expect(vendorAgain).not.toBeInTheDocument();
@@ -954,6 +959,7 @@ test.each(["cc", "bcc"] as const)(
     const send = action("Send", panel);
     expect(send).toBeEnabled();
     click(send);
+    await confirmMailAction();
     await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
     context.mocks.ably.triggerOnChannel(
       "user-org:test-user-123:org_default",
@@ -998,7 +1004,7 @@ test("Inline, table, and nested mail links keep their labels and open email deta
         `Bare: ${mailUrl(context, id(47))} done`,
         `请查看 ${mailUrl(context, id(48))}。然后确认内容。`,
         `\`${mailUrl(context, id(49))}\``,
-        `[Untrusted mail](https://mail.example.org/mail/drafts/${id(50)})`,
+        `[Untrusted mail](https://mail.example.org/actions/${id(50)})`,
       ]
         .join("\n\n")
         .replace("|\n\n|", "|\n|"),
@@ -1064,27 +1070,55 @@ test("Inline, table, and nested mail links keep their labels and open email deta
   expect(navigation).toStrictEqual({ defaultPrevented: false });
   expect(untrusted).toHaveAttribute(
     "href",
-    `https://mail.example.org/mail/drafts/${id(50)}`,
+    `https://mail.example.org/actions/${id(50)}`,
   );
   expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
   expect(location.pathname).toBe(chatPath);
 });
 
+async function visitOtherChatMail(
+  panel: HTMLElement,
+  otherId: string,
+  message: string,
+) {
+  await closeMail(panel);
+  const otherMail = new URLSearchParams({
+    pnl_type: "mail",
+    pnl_threadId: crypto.randomUUID(),
+    pnl_mailId: otherId,
+  });
+  window.history.pushState(null, "", RUN_PATH + "?" + otherMail.toString());
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  const other = await screen.findByTestId("mail-draft-sidebar");
+  await within(other).findByText("Other chat content");
+  expect(within(other).queryByText(message)).toBeNull();
+  await closeMail(other);
+}
+
 test.each([
-  ["DENY_ONCE", "Send to reviewer@example.com?"],
+  ["DENY_ONCE", "in place", "Send to reviewer@example.com?"],
+  ["DENY_ONCE", "after visiting another chat", "Send to reviewer@example.com?"],
   [
     "ALLOW_ONCE",
+    "in place",
     "To: reviewer@example.com\n\nSubject: Release review\n\nBody:\nPlease check the dates.",
   ],
 ] as const)(
-  "the Gmail panel requires a fresh send action after %s ends a review",
-  async (choice, message) => {
+  "the Gmail panel requires a fresh send action after %s ends a review %s",
+  async (choice, route, message) => {
     const id = crypto.randomUUID();
     const draft = gmailDraft({
       subject: "Release review",
       body: "Please check the dates.",
     });
-    const drafts = new Map([[id, draft]]);
+    const otherId = crypto.randomUUID();
+    const drafts = new Map([
+      [id, draft],
+      [
+        otherId,
+        gmailDraft({ subject: "Other draft", body: "Other chat content" }),
+      ],
+    ]);
     mockMailDrafts(drafts);
     const requestId = crypto.randomUUID();
     const calls: unknown[] = [];
@@ -1140,14 +1174,20 @@ test.each([
       featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
     });
     await readyChat();
-    const panel = await openMail("Open draft email: Release review");
+    let panel = await openMail("Open draft email: Release review");
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText(
       choice === "DENY_ONCE" ? message : "Send email?",
     );
     expect(
       within(panel).getByText(/Please check the dates\./u),
     ).toBeInTheDocument();
+    if (route === "after visiting another chat") {
+      await visitOtherChatMail(panel, otherId, message);
+      panel = await openMail("Open draft email: Release review");
+      await within(panel).findByText(message);
+    }
     expect(calls).toHaveLength(1);
     click(action(choice === "DENY_ONCE" ? "Deny" : "Allow once", panel));
     await waitFor(() => {
@@ -1159,6 +1199,7 @@ test.each([
     ]);
     expect(within(panel).getByText("Draft")).toBeInTheDocument();
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText("Sent");
     expect(calls).toHaveLength(3);
   },
@@ -1228,6 +1269,7 @@ test.each([
     await readyChat();
     const panel = await openMail("Open draft email: Release review");
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText("Allow Okou to send this email via Gmail?");
     for (const text of expected) {
       expect(within(panel).getByText(text)).toBeInTheDocument();
@@ -1309,6 +1351,7 @@ test.each([
     await readyChat();
     const panel = await openMail("Open draft email: Release notes");
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText("Allow Okou to send this email via Gmail?");
     expect(
       within(panel).getByText(
@@ -1369,6 +1412,7 @@ test("Gmail can ask for draft read access before any send approval", async () =>
   await readyChat();
   const panel = await openMail("Open draft email: Release notes");
   click(action("Send", panel));
+  await confirmMailAction();
   await within(panel).findByText("Read an email draft");
   click(labelledButton("More options", panel));
   const list = within(await screen.findByRole("menu"));

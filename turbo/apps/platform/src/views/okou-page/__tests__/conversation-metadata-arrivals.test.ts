@@ -78,7 +78,7 @@ async function details(
         muted: false,
         workspace: null,
         computerUseHostId: null,
-        cloudBrowserEnabled: false,
+        cloudBrowserEnabled: true,
       });
       return response;
     },
@@ -447,7 +447,7 @@ async function sideBySide(failPrimary = false) {
         muted: false,
         workspace: null,
         computerUseHostId: null,
-        cloudBrowserEnabled: false,
+        cloudBrowserEnabled: true,
       });
     },
   );

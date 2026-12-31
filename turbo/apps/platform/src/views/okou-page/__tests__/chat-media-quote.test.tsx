@@ -1,5 +1,9 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import { draftSyncFor } from "../../../mocks/handlers/api-chat-threads.ts";
+import {
+  chatThreadDraftContract,
+  type UserMessageDocument,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -268,4 +272,41 @@ test("chat-media-quote-004 images and website cards name the quote action withou
   await expect(
     findAction("button", "Quote Seaside Inn"),
   ).resolves.toHaveTextContent("Quote");
+});
+
+test("a restored image-only draft can remove the chip without leaving a copy in the message", async () => {
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: completedConversation("Choose a photo"),
+  });
+  context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
+    const draft = {
+      draftUserMessage: {
+        version: 1 as const,
+        parts: [
+          {
+            type: "feedback" as const,
+            quote: `![Cove](<${imagePrefix}cove.png>)`,
+            note: [],
+          },
+        ],
+      },
+      draftAttachments: [],
+    };
+    return respond(200, { ...draft, sync: draftSyncFor(draft) });
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.ChatMediaQuote]: true },
+  });
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(quotedMediaTray()).toHaveTextContent("Cove");
+  });
+  expect(editor).not.toHaveTextContent("Cove");
+  click(queryAllByRoleFast("button", quotedMediaTray()!)[0]!);
+  await waitFor(() => {
+    expect(quotedMediaTray()).toBeNull();
+  });
+  expect(editor).not.toHaveTextContent("Cove");
 });

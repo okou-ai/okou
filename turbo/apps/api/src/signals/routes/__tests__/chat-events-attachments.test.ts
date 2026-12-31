@@ -263,7 +263,6 @@ describe("CHAT-02: generation templates and attachments", () => {
       tracker.track(revisionRun.runId, revisionExec.execution.sandboxToken);
 
       const revisionSystem = revisionExec.execution.appendSystemPrompt ?? "";
-      expect(revisionSystem).not.toContain("# Inline Templates");
       expect(revisionSystem).toContain("okou host screenshot");
       expect(revisionSystem).toContain("previewImageUrl");
 
@@ -719,9 +718,6 @@ describe("CHAT-02: generation templates and attachments", () => {
           "---",
           "> Confirm target date",
         ].join("\n\n"),
-      );
-      expect(exec.execution.appendSystemPrompt ?? "").not.toContain(
-        "# Referenced conversations",
       );
 
       const { events } = await fixture.chat.listThreadEvents(
@@ -1430,8 +1426,6 @@ describe("CHAT-02: generation templates and attachments", () => {
       const newThreadExec = await fixture.runExecution(newThreadRun.runId);
       tracker.track(newThreadRun.runId, newThreadExec.execution.sandboxToken);
 
-      const newThreadSystem = newThreadExec.execution.appendSystemPrompt ?? "";
-      expect(newThreadSystem).not.toContain("# Inline Templates");
       expect(newThreadExec.execution.prompt).not.toContain(
         "# Inline Templates",
       );

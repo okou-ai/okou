@@ -1620,7 +1620,7 @@ function changeDiscountDisplay(
   const discount = appliedDiscounts?.[0];
   if (
     !discount ||
-    appliedDiscounts?.length !== 1 ||
+    appliedDiscounts.length !== 1 ||
     subtotalCents === undefined ||
     subtotalCents < 0 ||
     (immediatePreview &&

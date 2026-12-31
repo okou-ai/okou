@@ -22,7 +22,7 @@ import {
   settingsVisit$,
 } from "./settings-dialog.ts";
 
-const OKOU_PAID_TOOL_IDS: ReadonlySet<string> = new Set(
+export const OKOU_PAID_TOOL_IDS: ReadonlySet<string> = new Set(
   AVAILABLE_PAID_TOOL_IDS,
 );
 
@@ -126,7 +126,6 @@ function createImageModelSignals(
   assertCurrent: () => void,
 ) {
   const client = createClient(userModelPreferenceContract, {
-    apiBase: "api",
     getTokenGuard: () => {
       assertCurrent();
       return assertCurrent;

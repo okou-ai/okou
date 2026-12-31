@@ -22,10 +22,8 @@ import { localAgent } from "@okouai/core/node-tunnel/agent";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
-  closeDeveloperSessionSetup$,
   continueWithDeveloperSession$,
   createDeveloperSession$,
-  creatingDeveloperSession$,
   developerGuide$,
   developerSessions$,
   developerTarget$,
@@ -34,16 +32,13 @@ import {
   selectDeveloperSession$,
   selectedDeveloperComputer$,
   selectedDeveloperSession$,
-  sessionSetup,
   typedSessionName$,
   typeSessionName$,
 } from "../../signals/onboarding/developer-guide.ts";
 import { ConnectorEntryStatus } from "../okou-page/components/settings/connector-entry-card.tsx";
-import {
-  AgentIcon,
-  Status,
-  WorkingFolder,
-} from "../okou-page/remote-agent.tsx";
+import { agentLauncher } from "../../signals/agent-launcher.ts";
+import { AgentStatus } from "../okou-page/agent-status.tsx";
+import { AgentIcon, WorkingFolder } from "../okou-page/remote-agent.tsx";
 import { GuideLoading } from "./developer-computers.tsx";
 import { GuideCard, GuideLayout } from "./developer-guide-parts.tsx";
 import { GuidePreview, TaskScene } from "./developer-guide-visual.tsx";
@@ -59,9 +54,9 @@ function AgentOption({
 }) {
   const { t } = useTranslation();
   const { agents, installation, checking, canInstall } = useGet(
-    sessionSetup.view$,
+    agentLauncher.view$,
   );
-  const install = useSet(sessionSetup.requestInstall$);
+  const install = useSet(agentLauncher.requestInstall$);
   const installed = agents.includes(agent);
   const status =
     installation && installation.agent === agent
@@ -117,15 +112,15 @@ function AgentOption({
   );
 }
 
-function SessionFields({ connectionId }: { readonly connectionId: string }) {
+function SessionFields({ deviceId }: { readonly deviceId: string }) {
   const { t } = useTranslation();
   const typed = useGet(typedSessionName$);
   const type = useSet(typeSessionName$);
-  const suggested = useGet(sessionSetup.defaultName$);
+  const suggested = useGet(agentLauncher.defaultName$);
   const { error } = useGet(newSessionName$);
   return (
     <>
-      <WorkingFolder panel={sessionSetup} connectionId={connectionId} />
+      <WorkingFolder deviceId={deviceId} />
       <div className="grid gap-1.5 text-sm">
         <label htmlFor="guide-session-name">
           {t(($) => {
@@ -166,28 +161,29 @@ function SessionFields({ connectionId }: { readonly connectionId: string }) {
 }
 
 function SessionForm({
-  connectionId,
+  deviceId,
   onClose,
 }: {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { agents, installation, canInstall, checking } = useGet(
-    sessionSetup.view$,
+  const { agents, installation, canInstall, checking, phase, failed } = useGet(
+    agentLauncher.view$,
   );
-  const dialog = useGet(sessionSetup.dialog$);
-  const choose = useSet(sessionSetup.chooseAgent$);
-  const check = useSet(sessionSetup.checkAgents$);
-  const send = useSet(sessionSetup.action$);
-  const cwd = useGet(sessionSetup.cwd$);
+  const pending = phase !== "empty";
+  const draft = useGet(agentLauncher.draft$);
+  const choose = useSet(agentLauncher.chooseAgent$);
+  const check = useSet(agentLauncher.checkAgents$);
+  const send = useSet(agentLauncher.action$);
+  const cwd = draft?.cwd.trim();
   const { name, error } = useGet(newSessionName$);
   const agent = agents.find((item) => {
-    return item === dialog?.agent;
+    return item === draft?.agent;
   });
   const start = (event: FormEvent) => {
     event.preventDefault();
-    if (agent && name && !error) {
+    if (agent && cwd && name && !error && !pending) {
       send({ type: "start", agent, name, cwd });
     }
   };
@@ -244,16 +240,29 @@ function SessionForm({
             </Button>
           </div>
         )}
-        {agents.length > 0 && <SessionFields connectionId={connectionId} />}
+        {agent && <SessionFields deviceId={deviceId} />}
+        {failed && (
+          <p role="alert" className="text-sm text-destructive">
+            {t(($) => {
+              return $.localAgent.launchFailed;
+            })}
+          </p>
+        )}
       </DialogBody>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending}
+          onClick={onClose}
+        >
           {t(($) => {
             return $.remoteDevices.cancel;
           })}
         </Button>
         <Button
           type="submit"
+          pending={pending}
           disabled={!agent || !cwd || !name || error !== null}
         >
           {t(($) => {
@@ -266,41 +275,50 @@ function SessionForm({
 }
 
 function SessionDialog({
-  connectionId,
+  deviceId,
   computer,
 }: {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly computer: string;
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
-  const open = useGet(creatingDeveloperSession$);
-  const close = useSet(closeDeveloperSessionSetup$);
+  const show = useSet(agentLauncher.show$);
   const create = useSet(createDeveloperSession$);
-  const { phase, agents } = useGet(sessionSetup.view$);
-  const waiting = phase === "connecting" || phase === "pending";
+  const { phase, agents, intent, installation } = useGet(agentLauncher.view$);
+  const waiting = phase === "connecting";
+  const busy = phase === "pending" || installation?.status === "pending";
+  const close = () => {
+    show(null);
+  };
   const failure =
     phase === "denied"
       ? t(($) => {
           return $.webTerminal.denied;
         })
-      : phase === "disconnected"
-        ? t(($) => {
-            return $.webTerminal.disconnected;
-          })
-        : t(($) => {
-            return $.localAgent.unavailable;
-          });
+      : t(($) => {
+          return $.webTerminal.disconnected;
+        });
   return (
     <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          close();
+      open={intent === "new"}
+      onOpenChange={(next, details) => {
+        if (next) {
+          return;
         }
+        if (busy) {
+          details.cancel();
+          return;
+        }
+        close();
       }}
     >
-      <DialogContent maxWidth={560} hideWhenNestedOpen>
+      <DialogContent
+        maxWidth={560}
+        hideWhenNestedOpen
+        showCloseButton={!busy}
+        contentClassName="ph-no-capture"
+      >
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -323,10 +341,10 @@ function SessionDialog({
                 )}
           </DialogDescription>
         </DialogHeader>
-        {phase === "empty" ? (
-          <SessionForm connectionId={connectionId} onClose={close} />
-        ) : waiting ? (
+        {waiting ? (
           <GuideLoading />
+        ) : phase !== "denied" && phase !== "disconnected" ? (
+          <SessionForm deviceId={deviceId} onClose={close} />
         ) : (
           <>
             <p role="alert" className="text-sm text-muted-foreground">
@@ -336,7 +354,7 @@ function SessionDialog({
               <Button
                 variant="neutral"
                 onClick={() => {
-                  detach(create(signal), Reason.DomCallback);
+                  create(signal);
                 }}
               >
                 {t(($) => {
@@ -386,9 +404,8 @@ function EmptySessions({ onCreate }: { readonly onCreate: () => void }) {
 
 function SessionList({ selected }: { readonly selected: string | undefined }) {
   const { t } = useTranslation();
-  const sessions = useLastLoadable(developerSessions$);
+  const { rows } = useGet(developerSessions$);
   const select = useSet(selectDeveloperSession$);
-  const rows = sessions.state === "hasData" ? sessions.data.rows : [];
   return (
     <RadioGroup
       value={selected ?? ""}
@@ -397,7 +414,7 @@ function SessionList({ selected }: { readonly selected: string | undefined }) {
       })}
       onValueChange={(value) => {
         const row = rows.find((item) => {
-          return item.instanceId === value;
+          return item.name === value;
         });
         if (row) {
           select(row);
@@ -408,11 +425,11 @@ function SessionList({ selected }: { readonly selected: string | undefined }) {
       {rows.map((row) => {
         return (
           <label
-            key={row.instanceId}
+            key={row.name}
             className={cn(
               surfaceVariants({ radius: "compact", interactive: true }),
               "flex min-w-0 cursor-default items-center gap-3 p-3 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:gap-4 sm:px-4",
-              row.instanceId === selected &&
+              row.name === selected &&
                 "border-primary bg-primary-0 dark:bg-brand-subtle",
             )}
           >
@@ -425,7 +442,7 @@ function SessionList({ selected }: { readonly selected: string | undefined }) {
                 >
                   {row.name}
                 </span>
-                <Status session={row} />
+                <AgentStatus session={row} />
               </span>
               <span
                 className="truncate text-sm leading-5 text-muted-foreground"
@@ -434,7 +451,7 @@ function SessionList({ selected }: { readonly selected: string | undefined }) {
                 {row.folderLabel}
               </span>
             </span>
-            <Radio value={row.instanceId} />
+            <Radio value={row.name} />
           </label>
         );
       })}
@@ -453,14 +470,11 @@ function SessionsCard({
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
-  const sessions = useLastLoadable(developerSessions$);
+  const { status, rows } = useGet(developerSessions$);
   const online = useLastLoadable(selectedDeveloperComputer$);
   const retry = useSet(retryDeveloperSessions$);
-  const status =
-    sessions.state === "hasData" ? sessions.data.status : "subscribing";
-  const rows = sessions.state === "hasData" ? sessions.data.rows : [];
   return (
-    <GuideCard className="gap-4">
+    <GuideCard className="ph-no-capture gap-4">
       <div className="flex min-h-8 items-center gap-3">
         <Laptop aria-hidden className="size-5 shrink-0" />
         <span className="min-w-0 text-sm font-medium wrap-anywhere">
@@ -525,19 +539,17 @@ export function DeveloperSessionStep() {
   const { client: key, self } = useGet(developerGuide$);
   const { computer } = useGet(developerTarget$);
   const signal = useGet(pageSignal$);
-  const sessions = useLastLoadable(developerSessions$);
-  const chosen = useLastLoadable(selectedDeveloperSession$);
+  const { status, rows } = useGet(developerSessions$);
+  const selected = useGet(selectedDeveloperSession$);
   const proceed = useSet(continueWithDeveloperSession$);
   const create = useSet(createDeveloperSession$);
-  const selected = chosen.state === "hasData" ? chosen.data : undefined;
-  const ready = sessions.state === "hasData" ? sessions.data : undefined;
-  const empty = ready?.status === "ready" && ready.rows.length === 0;
+  const empty = status === "ready" && rows.length === 0;
   const name = computer?.name ?? "";
   const client = t(($) => {
     return $.onboarding.developer.clients[key];
   });
   const onCreate = () => {
-    detach(create(signal), Reason.DomCallback);
+    create(signal);
   };
   return (
     <GuideLayout
@@ -558,7 +570,7 @@ export function DeveloperSessionStep() {
       )}
       illustration={<TaskScene />}
       primary={
-        ready?.rows.length
+        rows.length
           ? {
               label: t(($) => {
                 return self
@@ -578,21 +590,12 @@ export function DeveloperSessionStep() {
     >
       <SessionsCard
         computer={name}
-        selected={selected?.instanceId}
+        selected={selected?.name}
         onCreate={onCreate}
       />
-      <DeveloperSessionDialog computer={name} />
+      {computer && (
+        <SessionDialog deviceId={computer.id} computer={computer.name} />
+      )}
     </GuideLayout>
   );
-}
-
-function DeveloperSessionDialog({ computer }: { readonly computer: string }) {
-  const chosen = useLastLoadable(selectedDeveloperComputer$);
-  const connection = chosen.state === "hasData" ? chosen.data : undefined;
-  return connection ? (
-    <SessionDialog
-      connectionId={connection.connection.id}
-      computer={computer}
-    />
-  ) : null;
 }

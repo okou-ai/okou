@@ -1,4 +1,10 @@
-import { check, index, pgTable, uniqueIndex } from "drizzle-orm/pg-core";
+import {
+  check,
+  index,
+  integer,
+  pgTable,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import {
   orgPlanEntitlementColumns,
@@ -13,7 +19,15 @@ import {
  */
 export const orgPlanEntitlements = pgTable(
   "org_plan_entitlements",
-  orgPlanEntitlementColumns(),
+  {
+    ...orgPlanEntitlementColumns(),
+    // Keep existing columns and checks for deployed versions that still write them.
+    audioLifetimeLimit: integer("audio_lifetime_limit"),
+    audioDailyRateLimit: integer("audio_daily_rate_limit").notNull().default(0),
+    audioDailyDurationSeconds: integer("audio_daily_duration_seconds")
+      .notNull()
+      .default(0),
+  },
   (table) => {
     return [
       uniqueIndex("uq_org_plan_entitlements_stripe_subscription").on(

@@ -27,7 +27,7 @@ export interface ProjectEventDataKey {
 export type ChatDatabaseDataKey =
   ChatEventDataKey | ChatThreadEventDataKey | ProjectEventDataKey;
 
-export type ChatDatabaseConsistency = "cache-only" | "catch-up";
+type ChatDatabaseConsistency = "cache-only" | "catch-up";
 
 export type ChatDatabaseQuery<TKey extends ChatDatabaseDataKey> =
   | {

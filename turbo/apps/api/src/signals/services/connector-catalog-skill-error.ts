@@ -1,6 +1,6 @@
 import type { ConnectorCatalogSyncFailureCode } from "@okouai/api-contracts/contracts/connector-catalog-sync";
 
-export interface ConnectorCatalogSkillFailure {
+interface ConnectorCatalogSkillFailure {
   readonly code: ConnectorCatalogSyncFailureCode;
 }
 

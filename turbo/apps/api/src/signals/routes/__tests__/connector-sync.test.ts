@@ -45,16 +45,8 @@ async function read(actor: ApiTestUser, previous?: ConnectorSyncPage) {
   return (await accept(request(actor, previous), [200])).body;
 }
 
-test("a signed-in member cannot read the directory while sync is off", async () => {
-  const owner = bdd.user();
-  await connectors.updateFeatureSwitches(owner, { connectorLocalSync: false });
-  const response = await accept(request(owner), [404]);
-  expect(response.status).toBe(404);
-});
-
 test("replays default promotion and permission reset independently without sending credentials", async () => {
   const owner = bdd.user();
-  await connectors.updateFeatureSwitches(owner, { connectorLocalSync: true });
   const empty = await read(owner);
   const accessToken = randomUUID();
   const first = await connectors.connectManualGrant(
@@ -133,7 +125,6 @@ test("replays default promotion and permission reset independently without sendi
 
 test("isolates the member's built-in streams from custom grants, colleagues and other workspaces", async () => {
   const owner = bdd.user();
-  await connectors.updateFeatureSwitches(owner, { connectorLocalSync: true });
   const initial = await read(owner);
   const definition = await connectors.createCustomConnector(
     owner,

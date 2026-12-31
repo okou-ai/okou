@@ -1,3 +1,8 @@
+import { organizationAuthContext$ } from "../auth/auth-context";
+import {
+  chatConnectorExecutionReadPlan,
+  chatConnectorExecutionFromRows,
+} from "./chat-connector-execution";
 import {
   workspaceMcpService,
   workspaceMcpOnly,
@@ -403,7 +408,7 @@ function customMcpDefinitions(
   });
 }
 
-export function runMcpConnectorList(
+function runMcpConnectorList(
   scope$: Computed<Promise<RunMcpConnectorScope>>,
 ): Computed<Promise<readonly McpConnector[]>> {
   const builtin$ = builtinMcpConnectors(scope$);
@@ -500,3 +505,39 @@ export function runMcpConnectorList(
     return [...builtin, ...custom].map(enrich);
   });
 }
+
+export const runMcpAuth$ = computed((get) => {
+  const auth = get(organizationAuthContext$);
+  if (auth.tokenType !== "agent") {
+    throw new Error("Run MCP connector route requires agent authentication");
+  }
+  return auth;
+});
+export const runMcpScope$ = computed(async (get) => {
+  const { orgId, userId, runId } = get(runMcpAuth$);
+  const query = chatConnectorExecutionReadPlan({
+    orgId,
+    userId,
+    kind: "run",
+    runId,
+  }).as("mcp_chat_accounts");
+  const execution = chatConnectorExecutionFromRows(
+    await get(db$).select().from(query),
+  );
+  const builtinAccounts = new Map<string, string>();
+  const customAccounts = new Map<string, string>();
+  for (const { target, connectionId } of execution.selections) {
+    if (target.kind === "builtin") {
+      builtinAccounts.set(target.connectorSlug, connectionId);
+    } else {
+      customAccounts.set(target.customConnectorId, connectionId);
+    }
+  }
+  return { orgId, userId, runId, builtinAccounts, customAccounts };
+});
+const builtinMcpScope$ = computed(async (get) => {
+  const scope = await get(runMcpScope$);
+  return { ...scope, customAccounts: new Map<string, string>() };
+});
+export const runMcpConnectors$ = runMcpConnectorList(runMcpScope$);
+export const builtinMcpConnectors$ = runMcpConnectorList(builtinMcpScope$);

@@ -1,5 +1,4 @@
-import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
-import { PanelTabs } from "./panel-tabs.tsx";
+import { PanelTabRow, PanelWindowControls } from "./panel-tab-row.tsx";
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -315,7 +314,6 @@ export interface WorkspacePanel {
   readonly open: boolean;
   readonly animateEntry?: boolean;
   readonly fullscreen?: boolean;
-  readonly overlay?: boolean;
 }
 
 interface FrameProps {
@@ -377,27 +375,25 @@ function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
 }
 
 function PanelContent({
-  panel,
+  children,
   showTabs,
 }: {
-  readonly panel: WorkspacePanel;
+  readonly children: ReactNode;
   readonly showTabs: boolean;
 }) {
   const unified = useGet(desktopWorkspaceMode$);
   if (!unified) {
-    return panel.content;
+    return children;
   }
   return (
-    <div className="group/panel-frame relative flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {panel.content}
+    <div className="group/panel-frame relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {showTabs && <PanelTabRow />}
+      {/* Under a tab row, a tool's header holds 32px controls, 4px around
+          them and its divider. */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col group-has-[[data-panel-tab-row]]/panel-frame:[--panel-header-height:2.5625rem]">
+        {children}
       </div>
-      {showTabs && <PanelTabs />}
-      {showTabs && !panel.fullscreen && (
-        <div className="absolute top-0 right-2 z-30 flex h-(--panel-header-height) items-center gap-0.5 border-b border-transparent mac-control:[app-region:no-drag]">
-          <WorkspacePanelToggle pressed />
-        </div>
-      )}
+      {showTabs && <PanelWindowControls />}
     </div>
   );
 }
@@ -414,8 +410,7 @@ function SplitPane({
   const panelSignal = panelRouter.useSignal();
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
   const collapsed = useGet(panelCollapsed$);
-  const visible = panel.open && !collapsed;
-  const open = visible && !panel.overlay;
+  const open = panel.open && !collapsed;
   const showTabs = unified && open;
   const panes = paneClasses(open, unified, titlebar);
   const { animateEntry = true, fullscreen } = panel;
@@ -463,19 +458,14 @@ function SplitPane({
           inert={collapsed}
           aria-hidden={!open}
         >
-          {panelSignal && !panel.overlay && (
-            <ViewLifetime value={panelSignal}>
-              {open && <span ref={ready} hidden />}
-              <PanelContent panel={panel} showTabs={showTabs} />
-            </ViewLifetime>
+          {open && panelSignal && <span ref={ready} hidden />}
+          {panelSignal && (
+            <PanelContent showTabs={showTabs}>
+              {/* The tabs belong to the workspace. Only the tool changes lifetime. */}
+              <ViewLifetime value={panelSignal}>{panel.content}</ViewLifetime>
+            </PanelContent>
           )}
         </div>
-        {panelSignal && visible && panel.overlay && (
-          <ViewLifetime value={panelSignal}>
-            <span ref={ready} hidden />
-            {panel.content}
-          </ViewLifetime>
-        )}
         {open && <RightResizeSeam width={width} resizing={resizing} />}
       </div>
     </div>
@@ -493,7 +483,7 @@ export function PageFrame(props: FrameProps) {
   const drawerOpen = useGet(sidebarDrawerOpen$);
   const collapsed = hidden || drawerOpen;
   const hasLeft = (!pwaNavigation || props.directoryRoot) && Boolean(sidebar);
-  const split = panel.open && !panel.overlay && !panelHidden;
+  const split = panel.open && !panelHidden;
   const directory = props.directoryRoot && !split;
   return (
     <div

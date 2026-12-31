@@ -4,7 +4,7 @@ import ChatDomain
 import SwiftUI
 
 struct ProjectFolderTarget: Hashable {
-  let connectionID: UUID
+  let deviceID: UUID
   let name: String
   let path: String?
 }
@@ -42,7 +42,7 @@ struct ProjectCreationDraft {
   }
 
   mutating func revoke(_ id: UUID) {
-    guard id == folder?.connectionID else { return }
+    guard id == folder?.deviceID else { return }
     revoked = true
     displayPath = ""
   }
@@ -87,7 +87,7 @@ struct ChatProjectSheet: View {
             case .folder(let target):
               ProjectDirectoryPicker(
                 resources: resources, target: target,
-                revoked: { draft.revoke(target.connectionID) },
+                revoked: { draft.revoke(target.deviceID) },
                 choose: { choice, home in select(choice, on: target, home: home) })
             }
           }
@@ -183,8 +183,8 @@ struct ChatProjectSheet: View {
   private var folderLabel: some View {
     HStack(spacing: OkouSpace.md) {
       if let folder = draft.folder {
-        SelectedProjectComputer(resources: resources, connectionID: folder.connectionID) {
-          draft.revoke(folder.connectionID)
+        SelectedProjectComputer(resources: resources, deviceID: folder.deviceID) {
+          draft.revoke(folder.deviceID)
         }
         VStack(alignment: .leading, spacing: OkouSpace.xs) {
           Text(verbatim: draft.computerName)
@@ -216,7 +216,7 @@ struct ChatProjectSheet: View {
       path.append(
         .folder(
           ProjectFolderTarget(
-            connectionID: folder.connectionID, name: draft.computerName, path: folder.path)))
+            deviceID: folder.deviceID, name: draft.computerName, path: folder.path)))
     }
   }
 

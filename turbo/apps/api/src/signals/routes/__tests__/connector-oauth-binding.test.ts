@@ -16,6 +16,7 @@ import {
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorOauthStartContract,
+  builtinConnectorOpenIdStartContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -257,7 +258,8 @@ test("a CLI attempt exposes only a confirmation link and expires without a new d
     arguments: { attemptId: id },
   });
   expect(pending.body.dialog.connectorTarget).toStrictEqual(github);
-  expect(pending.body.dialog.actions).toHaveLength(0);
+  expect(pending.body.dialog.details[0]).toBe("github");
+  expect(pending.body.dialog.actions).toStrictEqual([{ id: "open" }]);
   const preview = await accept(
     accounts.inspect({ headers, body: { selections: [], oauthAttemptId: id } }),
     [200],
@@ -279,6 +281,141 @@ test("a CLI attempt exposes only a confirmation link and expires without a new d
       [400],
     );
   });
+});
+
+test("an action releases the delegated OAuth URL once and completes only after the callback", async () => {
+  const actor = owner();
+  const headers = bdd.authenticate(actor);
+  const codes = captureExchanges([]);
+  const { body } = await accept(
+    builtin.start({
+      params: { connectorSlug: "github" },
+      headers,
+      extraHeaders: { "x-client-type": "CLI" },
+      body: { account: { intent: "add" }, authMethod: "oauth" },
+    }),
+    [200],
+  );
+  const params = { actionId: new URL(body.authorizationUrl).pathname.slice(9) };
+  const open = (user: ApiTestUser, from: string) => {
+    return actions.decide({
+      params,
+      headers: bdd.authenticate(user),
+      extraHeaders: { origin: from },
+      body: { choice: "open" },
+    });
+  };
+  await accept(open(bdd.user(), origin), [404]);
+  await accept(open(actor, "https://other.example.test"), [400]);
+  await accept(
+    actions.decide({ params, headers, body: { choice: "approve" } }),
+    [409],
+  );
+  const approved = await accept(open(actor, origin), [202]);
+  expect(new URL(approved.body.url).hostname).toBe("github.com");
+  const cookie = approved.headers.get("set-cookie")?.split(";")[0] ?? "";
+  expect(cookie).not.toBe("");
+  await accept(open(actor, origin), [404]);
+  expect(codes).toStrictEqual([]);
+  const { ticket } = await stage(github, {
+    state: stateOf(approved.body.url),
+    code: randomUUID(),
+  });
+  const completed = await finish(
+    actor,
+    { kind: "return", attemptId: body.oauthAttemptId, ticket },
+    { origin, cookie },
+  );
+  expect(completed.body).toMatchObject({ status: "success" });
+  const after = await accept(open(actor, origin), [200]);
+  expect(after.body.status).toBe("completed");
+  expect(codes).toHaveLength(1);
+});
+
+async function openDelegatedAction(actor: ApiTestUser, link: string) {
+  const opened = await accept(
+    actions.decide({
+      params: { actionId: new URL(link).pathname.slice(9) },
+      headers: bdd.authenticate(actor),
+      extraHeaders: { origin },
+      body: { choice: "open" },
+    }),
+    [202],
+  );
+  expect(opened.headers.get("set-cookie")).toBeTruthy();
+  return new URL(opened.body.url);
+}
+
+test("the action selects the stored OpenID provider without a method from the browser", async () => {
+  const actor = owner();
+  const openid = setupApp({
+    context,
+    routes: builtinConnectorsRoutes,
+    baseUrl,
+  })(builtinConnectorOpenIdStartContract);
+  const { body } = await accept(
+    openid.start({
+      headers: bdd.authenticate(actor),
+      params: { connectorSlug: "steam" },
+      extraHeaders: { "x-client-type": "CLI" },
+      body: { account: { intent: "add" }, authMethod: "openid" },
+    }),
+    [200],
+  );
+  const provider = await openDelegatedAction(actor, body.authorizationUrl);
+  expect(provider.origin + provider.pathname).toBe(
+    "https://steamcommunity.com/openid/login",
+  );
+  expect(provider.searchParams.get("openid.mode")).toBe("checkid_setup");
+});
+
+test("the action continues the built-in automatic MCP attempt", async () => {
+  const actor = owner();
+  const fixture = automaticMcpCatalogFixture("oauth");
+  const provider = mockAutomaticMcpOAuthProvider(context, {
+    registration: "cimd",
+    endpoint: fixture.endpoint,
+  });
+  const { body } = await accept(
+    automatic.start({
+      headers: bdd.authenticate(actor),
+      params: { connectorSlug: fixture.slug },
+      extraHeaders: { "x-client-type": "CLI" },
+      body: { account: { intent: "add" }, authMethod: fixture.methodId },
+    }),
+    [200],
+  );
+  if (body.result !== "authorization") {
+    throw new Error("Expected delegated MCP authorization");
+  }
+  const destination = await openDelegatedAction(actor, body.authorizationUrl);
+  expect(destination.origin + destination.pathname).toBe(
+    provider.issuer + "/authorize",
+  );
+  expect(provider.tokenBodies).toHaveLength(0);
+});
+
+test("the action releases a custom MCP provider URL without exchanging a token", async () => {
+  const actor = owner();
+  const { id, issuer, exchanges } = await customFixture(
+    actor,
+    "custom-automatic",
+  );
+  const { body } = await accept(
+    custom.start({
+      headers: bdd.authenticate(actor),
+      params: { id },
+      extraHeaders: { "x-client-type": "CLI" },
+      body: { account: { intent: "add" } },
+    }),
+    [200],
+  );
+  if (body.result !== "authorization") {
+    throw new Error("Expected delegated MCP authorization");
+  }
+  const destination = await openDelegatedAction(actor, body.authorizationUrl);
+  expect(destination.origin + destination.pathname).toBe(issuer + "/authorize");
+  expect(exchanges).toHaveLength(0);
 });
 
 test("automatic confirmation only identifies an account when reconnecting", async () => {

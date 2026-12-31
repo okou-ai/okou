@@ -350,14 +350,11 @@ final class WorkspaceSynchronization {
       || batch.contains(.realtimeResume)
     {
       do {
-        // Join the shared feature read on cold start. Refresh visible readers only
-        // after the new checkpoint is available, never from the invalidation alone.
-        if try await resources.connectorAccess.refreshDirectory(), !closed, !Task.isCancelled,
-          let conversation = selectedConversation
-        {
-          let connectors = conversation.modelSelection?.connectors
-          await connectors?.refresh()
-          await connectors?.permissions?.refresh()
+        // Refresh visible readers only after the new checkpoint is available.
+        if try await resources.connectorAccess.refreshDirectory(), !closed, !Task.isCancelled {
+          async let settings: Void? = modelStore.settingsConnectors?.refreshMemberDirectory()
+          await selectedConversation?.modelSelection?.connectors.refreshMemberDirectory()
+          await settings
         }
       } catch {
         if !Task.isCancelled { didFail(error) }

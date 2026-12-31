@@ -1,11 +1,13 @@
 package ai.okou.android.auth
 
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatHistoryWarming
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatUpdatesModel
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.RealtimeService
+import ai.okou.android.chat.dependencyRetryDelayMillis
 import ai.okou.android.push.AndroidNotificationReconciler
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,8 +36,12 @@ internal class WorkspaceRealtime : ViewModel() {
                 viewModelScope,
                 authorized,
                 onFailure,
-                history.output,
+                outputTarget = history.output.target,
+                onOutput = history.output::receive,
+                onTransport = history.output::transport,
                 foregroundChanged = warming::foreground,
+                clock = MemorySnapshotClock,
+                retryDelayMillis = ::dependencyRetryDelayMillis,
             ) { change ->
                 if (change.resync || change.templates || change.draftTargets.isNotEmpty())
                     onDraftChanged(change)

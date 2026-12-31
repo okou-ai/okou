@@ -1,3 +1,4 @@
+import { useNodePanel } from "./use-node-panel.ts";
 import {
   Button,
   DropdownMenu,
@@ -15,7 +16,6 @@ import {
   Laptop,
   LayoutDashboard,
   Monitor,
-  MousePointer2,
   Plus,
   Smartphone,
   SquareTerminal,
@@ -27,13 +27,13 @@ import type {
   RemoteDeviceConnection,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import type { NodeTool } from "../../signals/panel-routes.ts";
-import { nodePanel } from "../../signals/remote-node.ts";
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { RemoteDeviceSwitcher } from "./remote-device-switcher.tsx";
 import { DesktopMenu, RemotePanelActions } from "./remote-desktop.tsx";
 import { SidebarDesktopControls } from "./remote-session-bar.tsx";
 import { agentNames } from "../../signals/agent-catalog.ts";
-import { AgentIcon, AgentActions, Status } from "./remote-agent.tsx";
+import { AgentIcon, AgentActions } from "./remote-agent.tsx";
+import { AgentStatus } from "./agent-status.tsx";
 import { ProjectMenu } from "../projects/project-git.tsx";
 
 interface Props {
@@ -45,31 +45,16 @@ interface Props {
   readonly agent?: boolean;
   readonly popout?: string | (() => void);
   readonly onClose: () => void;
+  readonly onDashboard?: () => void;
 }
 
 function ShellActions({ id }: { readonly id: string }) {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const send = useSet(nodePanel.terminal.terminalAction$);
-  const take = useSet(nodePanel.terminal.take$);
-  const stop = useSet(nodePanel.terminal.stopInput$);
-  const input = useGet(nodePanel.terminal.inputEnabled$);
   return (
     <>
       <DropdownMenuSeparator />
-      <DropdownMenuItem
-        onClick={() => {
-          if (input) {
-            stop();
-          } else {
-            take();
-          }
-        }}
-      >
-        <MousePointer2 />
-        {t(($) => {
-          return input ? $.remoteDesktop.release : $.remoteDesktop.control;
-        })}
-      </DropdownMenuItem>
       <DropdownMenuItem
         onClick={() => {
           return send({ type: "end", id });
@@ -84,6 +69,7 @@ function ShellActions({ id }: { readonly id: string }) {
   );
 }
 function AgentMenu({ tool }: Pick<Props, "tool">) {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const select = useSet(nodePanel.select$);
   const { name, sessions } = useGet(nodePanel.agent.view$);
@@ -118,7 +104,7 @@ function AgentMenu({ tool }: Pick<Props, "tool">) {
               <span className="truncate" dir="auto">
                 {s.name}
               </span>
-              <Status session={s} />
+              <AgentStatus session={s} />
               {tool === "agent" && s.name === name && (
                 <Check className="ms-auto" />
               )}
@@ -139,6 +125,7 @@ function LiveSessions({
   readonly connected: boolean;
   readonly label: (id: string) => string;
 }) {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const select = useSet(nodePanel.select$);
   const create = useSet(nodePanel.newTerminal$);
@@ -203,6 +190,7 @@ function LiveSessions({
   );
 }
 function Destination({ tool, terminal, desktop, agent, connection }: Props) {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const select = useSet(nodePanel.select$);
 
@@ -264,7 +252,7 @@ function Destination({ tool, terminal, desktop, agent, connection }: Props) {
           </Button>
         }
       />
-      <DropdownMenuContent localPortal align="start" className="w-60">
+      <DropdownMenuContent align="start" className="w-60">
         <DropdownMenuItem
           onClick={() => {
             return select("dashboard");
@@ -303,7 +291,7 @@ function Destination({ tool, terminal, desktop, agent, connection }: Props) {
           <>
             <DropdownMenuSeparator />
             <DesktopMenu
-              connectionId={connection.id}
+              deviceId={connection.id}
               signals={nodePanel.desktop}
               active={phase === "controlling"}
               onClose={disconnect}
@@ -315,45 +303,57 @@ function Destination({ tool, terminal, desktop, agent, connection }: Props) {
     </DropdownMenu>
   );
 }
+function DesktopInput() {
+  const { desktop } = useNodePanel();
+  const phase = useGet(desktop.phase$);
+  return phase === "watching" || phase === "controlling" ? (
+    <SidebarDesktopControls
+      signals={desktop}
+      controlling={phase === "controlling"}
+    />
+  ) : null;
+}
 export function WorkspaceDeviceControls(props: Props) {
   const { device, connection, tool, popout, onClose } = props;
-  const { t } = useTranslation();
-  const select = useSet(nodePanel.select$);
-  const phase = useGet(nodePanel.desktop.phase$);
-  const input = useGet(nodePanel.terminal.inputEnabled$);
-  const stop = useSet(nodePanel.terminal.stopInput$);
-  const home = tool === "dashboard";
   const unified = useGet(workspaceModeEnabled$);
   const Device = connection?.kind === "android" ? Smartphone : Laptop;
   const identity = (
-    <Button
-      variant="quiet"
-      size="sm"
-      className="min-w-0 shrink gap-1.5 px-2 font-normal text-muted-foreground"
-      onClick={
-        home
-          ? undefined
-          : () => {
-              return select("dashboard");
-            }
-      }
-    >
+    <>
       <Device className="shrink-0 @max-sm:hidden" />
       <span className="truncate" dir="auto">
         {device.displayName}
       </span>
-    </Button>
+    </>
   );
   return (
     <PanelHeader className="relative z-10 gap-0 border-divider px-2 py-1">
       <div className="flex min-w-0 flex-1 items-center">
         <h2 className="flex min-w-0 max-w-[48%] shrink items-center text-sm font-normal">
-          {home && unified ? (
-            <RemoteDeviceSwitcher currentId={device.id} trigger={identity} />
-          ) : home ? (
+          {unified ? (
+            <RemoteDeviceSwitcher
+              currentId={device.id}
+              trigger={
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  className="min-w-0 shrink gap-1 px-2"
+                >
+                  {identity}
+                  <ChevronDown />
+                </Button>
+              }
+            />
+          ) : tool === "dashboard" ? (
             <span className="truncate px-2 text-sm">{device.displayName}</span>
           ) : (
-            identity
+            <Button
+              variant="quiet"
+              size="sm"
+              className="min-w-0 shrink gap-1.5 px-2 font-normal text-muted-foreground"
+              onClick={props.onDashboard}
+            >
+              {identity}
+            </Button>
           )}
         </h2>
         {connection && (
@@ -365,25 +365,7 @@ export function WorkspaceDeviceControls(props: Props) {
           </>
         )}
       </div>
-      {tool === "desktop" &&
-        (phase === "watching" || phase === "controlling") && (
-          <SidebarDesktopControls
-            signals={nodePanel.desktop}
-            controlling={phase === "controlling"}
-          />
-        )}
-      {tool === "terminal" && input && (
-        <Button
-          size="icon-sm"
-          variant="quiet"
-          aria-label={t(($) => {
-            return $.remoteDesktop.release;
-          })}
-          onClick={stop}
-        >
-          <MousePointer2 />
-        </Button>
-      )}
+      {tool === "desktop" && <DesktopInput />}
       <RemotePanelActions sidebar popout={popout} onClose={onClose} />
     </PanelHeader>
   );

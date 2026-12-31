@@ -1,3 +1,4 @@
+import { selectedGitFolder$ } from "../remote-node.ts";
 import { computed, command } from "ccstate";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { bindGitWorkspace$, folderKey, type Folder } from "./project-git.ts";
@@ -19,7 +20,7 @@ const projectsById$ = computed((get) => {
 
 const hasLocalProjects$ = computed((get) => {
   return get(projects$).some((p) => {
-    return p.connectionId && p.path;
+    return p.deviceId && p.path;
   });
 });
 export const threadProjects$ = computed((get) => {
@@ -28,7 +29,7 @@ export const threadProjects$ = computed((get) => {
     const projects = get(projectsById$);
     for (const thread of get(eventDrivenChatThreads$)) {
       const project = thread.projectId && projects.get(thread.projectId);
-      if (project && project.connectionId && project.path) {
+      if (project && project.deviceId && project.path) {
         result.set(thread.id, project);
       }
     }
@@ -43,7 +44,7 @@ export const currentLocalProjectId$ = computed((get) => {
   }
   const id = get(selectedProjectId$);
   const project = id && get(projectsById$).get(id);
-  return project && project.connectionId && project.path ? project.id : null;
+  return project && project.deviceId && project.path ? project.id : null;
 });
 
 const visibleGitFolders$ = computed(async (get) => {
@@ -51,9 +52,9 @@ const visibleGitFolders$ = computed(async (get) => {
   const byId = get(projectsById$);
 
   const add = (project: Project | undefined) => {
-    if (project?.connectionId && project.path) {
+    if (project?.deviceId && project.path) {
       wanted.set(folderKey(project), {
-        connectionId: project.connectionId,
+        deviceId: project.deviceId,
         path: project.path,
       });
     }
@@ -74,7 +75,12 @@ const visibleGitFolders$ = computed(async (get) => {
 export const setupProjectGit$ = command(({ set }, signal: AbortSignal) => {
   set(
     bindGitWorkspace$,
-    { hasLocalProjects$, threadProjects$, visibleGitFolders$, projectsById$ },
+    {
+      hasLocalProjects$,
+      threadProjects$,
+      visibleGitFolders$,
+      selectedGitFolder$,
+    },
     signal,
   );
 });

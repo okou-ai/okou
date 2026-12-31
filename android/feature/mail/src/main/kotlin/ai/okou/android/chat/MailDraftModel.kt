@@ -23,9 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -42,10 +40,7 @@ private const val RecentBatchMissLimit = 64
 interface MailReconnectHost {
     data class Event(val authorizedSlug: String?, val authorizedConnectionId: String?)
 
-    val occupiedByOtherOwner: Flow<Boolean>
     val events: Flow<Event>
-    val isOccupiedByOtherOwner: Boolean
-    val isOwnedByMail: Boolean
     val canDismiss: Boolean
 
     fun tryAcquire(slug: String): Boolean
@@ -216,11 +211,6 @@ class MailDraftModel(
 ) {
     val canReconnect: Boolean
         get() = reconnectHost != null
-
-    val overlayOccupiedByOtherOwner: Flow<Boolean> =
-        reconnectHost?.occupiedByOtherOwner ?: flowOf(false)
-
-    fun isOverlayOccupiedByOtherOwner(): Boolean = reconnectHost?.isOccupiedByOtherOwner == true
 
     enum class Error {
         ReadFailed,
@@ -407,10 +397,10 @@ class MailDraftModel(
     )
 
     // A replacement dialog can show the same draft after access is restored.
-    class DeleteConfirmation(val draft: MailDraft)
+    class DraftConfirmation(val draft: MailDraft, val action: Write)
 
     data class DraftReviewState(
-        val deleteConfirmation: DeleteConfirmation? = null,
+        val confirmation: DraftConfirmation? = null,
         val attachmentPreview: MailDraftAttachment? = null,
     )
 
@@ -487,6 +477,7 @@ class MailDraftModel(
         val presented: Boolean = true,
     )
 
+    // A pending reconnect owns the connector until release, even while its sheet is hidden.
     private val reconnecting = MutableStateFlow<Reconnect?>(null)
     val reconnect = reconnecting.asStateFlow()
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
@@ -562,9 +553,6 @@ class MailDraftModel(
             scope.launch {
                 reconnectHost.events.collect { event ->
                     val pending = reconnecting.value ?: return@collect
-                    if (!reconnectHost.isOwnedByMail) {
-                        return@collect
-                    }
                     val verified =
                         event.authorizedSlug != null &&
                             event.authorizedSlug == pending.slug &&
@@ -572,7 +560,7 @@ class MailDraftModel(
                                 event.authorizedConnectionId == pending.connectionId)
                     if (verified) {
                         clearReconnect(reconnectHost)
-                        refresh(pending.draftId)
+                        onDraftChanged(pending.draftId)
                     } else if (!pending.presented) {
                         closeReconnect(pending.draftId)
                     }
@@ -632,16 +620,15 @@ class MailDraftModel(
         // After Back the batch may be the only observer of a conflicting draft.
         for (id in drafts.visibleKeys + draftReads.keys) {
             val provider = mutable.value[id]?.draft?.provider?.connectorSlug
-            if (
-                changes.resync ||
-                    id in changes.mailDraftIds ||
+            val changed =
+                id in changes.mailDraftIds ||
                     provider != null && provider in changes.mailConnectorSlugs
-            ) {
-                refresh(id)
-            } else if (provider == null && changes.mailConnectorSlugs.isNotEmpty()) {
+            if (provider == null && changes.mailConnectorSlugs.isNotEmpty()) {
                 // The first detail response will tell us which provider owns this draft.
                 draftReads[id]?.observeConnectorChanges(changes.mailConnectorSlugs)
             }
+            if (changed) onDraftChanged(id)
+            else if (changes.resync) refresh(id, DraftRefresh.Passive)
         }
     }
 
@@ -661,10 +648,14 @@ class MailDraftModel(
         reconnecting.update { request }
     }
 
-    fun closeReconnect(draftId: String): Boolean {
+    fun dismissReconnectSheet(draftId: String) {
+        if (closeReconnect(draftId)) refresh(draftId, DraftRefresh.Passive)
+    }
+
+    internal fun closeReconnect(draftId: String): Boolean {
         if (reconnecting.value?.draftId != draftId) return true
         val host = checkNotNull(reconnectHost)
-        if (host.isOwnedByMail && !host.canDismiss) {
+        if (!host.canDismiss) {
             return false
         }
         clearReconnect(host)
@@ -761,7 +752,7 @@ class MailDraftModel(
         resumedBatches.leave(id)
         if (id in resumedBatches) return
         if (id in visibleBatches) pausedBatches += id
-        batchReads[id]?.request?.cancel()
+        batchReads[id]?.request?.cancel(keepScheduledRetry = true)
         cancelBatchReviewStream(id)
     }
 
@@ -966,23 +957,25 @@ class MailDraftModel(
     // A tap queued before the controls were disabled must still respect the batch check.
     private fun detailForAction(id: String) = mutable.value[id]?.takeUnless { isRechecking(id) }
 
-    internal fun openDeleteConfirmation(id: String, draft: MailDraft) {
+    internal fun openDraftConfirmation(id: String, draft: MailDraft, action: Write) {
         val entry = detailForAction(id) ?: return
-        if (!entry.canDelete || entry.draft != draft) return
-        updateDraftReview(id) { it.copy(deleteConfirmation = DeleteConfirmation(draft)) }
+        if (entry.draft != draft || !(if (action == Write.Send) entry.canSend else entry.canDelete))
+            return
+        updateDraftReview(id) { it.copy(confirmation = DraftConfirmation(draft, action)) }
     }
 
-    internal fun answerDeleteConfirmation(
+    internal fun answerDraftConfirmation(
         id: String,
-        dialog: DeleteConfirmation,
+        dialog: DraftConfirmation,
         confirmed: Boolean,
     ) {
-        if (mutableDraftReviews.value[id]?.deleteConfirmation !== dialog) return
-        if (confirmed) delete(id, dialog.draft) else dismissDeleteConfirmation(id)
+        if (mutableDraftReviews.value[id]?.confirmation !== dialog) return
+        dismissDraftConfirmation(id)
+        if (confirmed) mutate(id, dialog.draft, sending = dialog.action == Write.Send)
     }
 
-    private fun dismissDeleteConfirmation(id: String) {
-        updateExistingDraftReview(id) { it.copy(deleteConfirmation = null) }
+    private fun dismissDraftConfirmation(id: String) {
+        updateExistingDraftReview(id) { it.copy(confirmation = null) }
     }
 
     internal fun openAttachmentPreview(id: String, attachment: MailDraftAttachment) {
@@ -1035,7 +1028,7 @@ class MailDraftModel(
         mutableDraftReviews.update { reviews ->
             val current = reviews[id] ?: DraftReviewState()
             val next = change(current)
-            if (next.deleteConfirmation == null && next.attachmentPreview == null) {
+            if (next.confirmation == null && next.attachmentPreview == null) {
                 if (id in reviews) reviews - id else reviews
             } else if (next == current && id in reviews) {
                 reviews
@@ -1052,7 +1045,7 @@ class MailDraftModel(
         mutableDraftReviews.update { reviews ->
             val current = reviews[id] ?: return@update reviews
             val next = change(current)
-            if (next.deleteConfirmation == null && next.attachmentPreview == null) reviews - id
+            if (next.confirmation == null && next.attachmentPreview == null) reviews - id
             else if (next == current) reviews else reviews + (id to next)
         }
     }
@@ -1493,7 +1486,11 @@ class MailDraftModel(
             // Compare against the loaded detail before publishing the card's status.
             if (draft == null) continue
             if (draft.status != status || member.bounced == true && draft.bounces.isNullOrEmpty()) {
-                refresh(member.mailDraftId)
+                val changed = member != previous?.memberOf(member.mailDraftId)
+                refresh(
+                    member.mailDraftId,
+                    if (changed) DraftRefresh.Change else DraftRefresh.Passive,
+                )
             }
         }
         if (id in reviewingBatches) {
@@ -1610,8 +1607,8 @@ class MailDraftModel(
         // A late Gmail grant must not replace a conflicting header while the old body is visible.
         if (summary != null && changed(gmailReads[id]?.draft)) cancelGmailRead(id)
 
-        var retired = changed(mutableDraftReviews.value[id]?.deleteConfirmation?.draft)
-        if (retired) dismissDeleteConfirmation(id)
+        var retired = changed(mutableDraftReviews.value[id]?.confirmation?.draft)
+        if (retired) dismissDraftConfirmation(id)
         for ((batchId, review) in mutableBatchReviews.value) {
             val dialog = review.dialog as? MailBatchDialog.Confirmation ?: continue
             val expected = dialog.reviewed[id] ?: continue
@@ -1696,7 +1693,7 @@ class MailDraftModel(
         // Show progress without replacing the verified recipients or account state.
         if (status.isInFlight) syncBatchMemberStatus(id, status)
         else pruneBatchReviewSelectionsForDraft(id)
-        refresh(id)
+        onDraftChanged(id)
     }
 
     private inline fun MailReviewDraft.retainedError(
@@ -1833,16 +1830,16 @@ class MailDraftModel(
             hasBounce = !summary.bounces.isNullOrEmpty(),
         )
         readProviderMark(summary.provider)
-        if (drafts.isVisible(memberId)) {
-            val loaded = mutable.value[memberId]
-            if (
-                loaded?.busy != true &&
-                    loaded?.draft != null &&
-                    loaded.draft.toReviewDraft() != summary
-            ) {
-                refresh(memberId)
-            }
-        }
+        if (!drafts.isVisible(memberId)) return
+        val loaded = mutable.value[memberId] ?: return
+        if (loaded.busy) return
+        val detail = loaded.draft?.toReviewDraft() ?: return
+        if (detail == summary) return
+        // The batch may already have reported this status before the header arrived.
+        val previous = existing?.summary ?: detail
+        val changed =
+            member?.status != summary.status || previous.withStatus(summary.status) != summary
+        refresh(memberId, if (changed) DraftRefresh.Change else DraftRefresh.Passive)
     }
 
     private fun markUndeliveredBatchReviewMembersFailed(
@@ -1885,7 +1882,7 @@ class MailDraftModel(
         for ((draftId, row) in mutableBatchMemberReviews.value[id].orEmpty()) {
             if (!row.rechecking) continue
             updateBatchMemberReview(id, draftId) { it.copy(recheck = null, failed = true) }
-            if (!observesDraft(draftId)) cancelRead(draftId, keepPending = false)
+            cancelUnobservedRead(draftId)
         }
         batchReviewStarted.remove(id)
         val stream = batchReviewStreams.remove(id) ?: return
@@ -1977,7 +1974,8 @@ class MailDraftModel(
 
     fun activate(ids: List<String>, reviewing: Boolean = false) {
         for (id in ids) {
-            if (drafts.activate(id)) refresh(id) else if (reviewing) refreshOnReviewEntry(id)
+            if (drafts.activate(id)) refresh(id, DraftRefresh.Passive)
+            else if (reviewing) refreshOnReviewEntry(id)
         }
     }
 
@@ -1986,13 +1984,12 @@ class MailDraftModel(
         if (
             !entry.busy &&
                 id !in draftReads &&
-                entry.error != Error.GmailReadTimeout &&
                 (entry.error == Error.ReadFailed ||
                     entry.error == Error.RateLimited ||
                     entry.error == Error.SendTemporarilyRejected ||
                     entry.draft?.status?.isInFlight == true)
         ) {
-            refresh(id)
+            refresh(id, DraftRefresh.Passive)
         }
     }
 
@@ -2000,7 +1997,7 @@ class MailDraftModel(
         for (id in ids) {
             resumedDrafts.enter(id)
             val wasPaused = pausedDrafts.remove(id)
-            if ((refresh || wasPaused) && id !in draftReads) refresh(id)
+            if ((refresh || wasPaused) && id !in draftReads) refresh(id, DraftRefresh.Passive)
         }
     }
 
@@ -2009,7 +2006,7 @@ class MailDraftModel(
             resumedDrafts.leave(id)
             if (id in resumedDrafts) continue
             if (drafts.isVisible(id)) pausedDrafts += id
-            if (!needsBatchRecheck(id)) cancelRead(id, keepPending = false)
+            cancelUnobservedRead(id)
         }
     }
 
@@ -2017,7 +2014,7 @@ class MailDraftModel(
         for (id in ids) {
             if (!drafts.deactivate(id)) continue
             pausedDrafts.remove(id)
-            if (!needsBatchRecheck(id)) cancelRead(id, keepPending = false)
+            cancelUnobservedRead(id)
             cancelGmailRead(id)
             mutable.update { entries ->
                 if (entries[id]?.busy != true) entries - id else entries
@@ -2025,7 +2022,13 @@ class MailDraftModel(
         }
     }
 
-    internal fun checkStatus(id: String) {
+    internal fun checkStatus(id: String) = refreshManually(id, mutableChecking)
+
+    internal fun retryTimedOutDraft(id: String) {
+        if (mutable.value[id]?.error == Error.GmailReadTimeout) refreshManually(id, mutableRetrying)
+    }
+
+    private fun refreshManually(id: String, progress: MutableStateFlow<Set<String>>) {
         if (
             !drafts.isVisible(id) ||
                 id in pausedDrafts ||
@@ -2035,26 +2038,14 @@ class MailDraftModel(
         ) {
             return
         }
-        mutableChecking.update { it + id }
-        refresh(id)
-        if (id !in draftReads) clearChecking(id)
+        progress.update { it + id }
+        refresh(id, DraftRefresh.Manual)
+        if (id !in draftReads) clearManualRefresh(id)
     }
 
-    internal fun retryTimedOutDraft(id: String) {
-        val current = mutable.value[id]
-        if (
-            !drafts.isVisible(id) ||
-                id in pausedDrafts ||
-                current?.busy == true ||
-                current?.error != Error.GmailReadTimeout ||
-                id in mutableRetrying.value ||
-                id in mutableChecking.value
-        ) {
-            return
-        }
-        mutableRetrying.update { it + id }
-        refresh(id)
-        if (id !in draftReads) clearRetrying(id)
+    private fun clearManualRefresh(id: String) {
+        mutableChecking.update { if (id in it) it - id else it }
+        mutableRetrying.update { if (id in it) it - id else it }
     }
 
     // A failed first load can have an entry but still need its first usable detail.
@@ -2074,14 +2065,31 @@ class MailDraftModel(
     private fun observesDraft(id: String): Boolean =
         drafts.isVisible(id) && id !in pausedDrafts || needsBatchRecheck(id)
 
-    fun refresh(id: String) {
-        if (!scope.isActive || !observesDraft(id)) return
-        if (mutable.value[id].defersRefresh) {
+    private enum class DraftRefresh {
+        Passive,
+        Change,
+        Manual,
+    }
+
+    fun onDraftChanged(id: String) = refresh(id, DraftRefresh.Change)
+
+    private fun refresh(id: String, intent: DraftRefresh) {
+        if (!scope.isActive) return
+        val entry = mutable.value[id]
+        if (entry?.error == Error.GmailReadTimeout) {
+            // A change survives a pause until a read settles it. A tap only requests one read.
+            when (intent) {
+                DraftRefresh.Passive -> if (!drafts.hasPending(id) || id in draftReads) return
+                DraftRefresh.Change -> if (drafts.isVisible(id)) drafts.requestPending(id)
+                DraftRefresh.Manual -> Unit
+            }
+        }
+        if (!observesDraft(id)) return
+        if (entry.defersRefresh) {
             drafts.requestPending(id)
             return
         }
-        drafts.clearPending(id)
-        draftReads.getOrPut(id) { DraftRead(id) }.request.refresh()
+        draftReads.getOrPut(id) { DraftRead(id) }.enqueue(intent)
     }
 
     private inner class DraftRead(private val id: String) {
@@ -2089,17 +2097,14 @@ class MailDraftModel(
         private val batchesWithDraftHeaders = mutableSetOf<String>()
         private val batchStatuses = EnumSet.noneOf(MailDraftStatus::class.java)
         private var approvalWaiter: CompletableDeferred<Unit>? = null
+        private var explicitRequestSinceDispatch = false
         val request =
             mailRead(
                 canRead = { observesDraft(id) && !mutable.value[id].defersRefresh },
-                read = {
-                    changedConnectorSlugs.clear()
-                    batchesWithDraftHeaders.clear()
-                    batchStatuses.clear()
-                    service.get(id)
-                },
+                read = ::read,
                 onSuccess = ::accept,
                 onFailure = { error ->
+                    drafts.clearPending(id)
                     if (id in gmailReviews.value) cancelGmailRead(id)
                     readFailure(id, error, fromDetailRead = true)
                     if (needsBatchRecheck(id)) {
@@ -2110,13 +2115,35 @@ class MailDraftModel(
                     }
                 },
                 onFinish = {
-                    if (draftReads.remove(id, this)) {
-                        clearChecking(id)
-                        clearRetrying(id)
-                    }
+                    if (draftReads.remove(id, this)) clearManualRefresh(id)
                     approvalWaiter?.cancel()
                 },
             )
+
+        fun enqueue(intent: DraftRefresh) {
+            if (intent != DraftRefresh.Passive) explicitRequestSinceDispatch = true
+            request.refresh()
+        }
+
+        private suspend fun read(): MailDraft {
+            explicitRequestSinceDispatch = false
+            changedConnectorSlugs.clear()
+            batchesWithDraftHeaders.clear()
+            batchStatuses.clear()
+            return try {
+                service.get(id)
+            } catch (error: ApiFailure.Http) {
+                // A resync queued during the GET must not retry a manual Gmail timeout.
+                if (
+                    error.isGmailDraftReadTimeout() &&
+                        !explicitRequestSinceDispatch &&
+                        unconfirmedReadError(id) == null
+                ) {
+                    request.takePending()
+                }
+                throw error
+            }
+        }
 
         suspend fun awaitForApproval() {
             val waiter = approvalWaiter ?: CompletableDeferred<Unit>().also { approvalWaiter = it }
@@ -2146,14 +2173,15 @@ class MailDraftModel(
             // A send can start and roll back between two DRAFT snapshots. Conversely,
             // a late SENDING response can predate a rollback or a confirmed send.
             if (!draft.status.isTerminal && batchStatuses.any { it != draft.status }) {
-                request.refresh()
+                onDraftChanged(id)
                 return
             }
             // Applying the draft releases the batch observer. Queue a matching change first.
-            if (draft.provider.connectorSlug in changedConnectorSlugs) request.refresh()
+            if (draft.provider.connectorSlug in changedConnectorSlugs) onDraftChanged(id)
             // Neither a draft nor temporary progress can settle a superseded check.
             if (!draft.status.isTerminal && request.pending && conflictsWithBatch(draft)) return
             if (recheckConflictingHeaders(draft)) return
+            drafts.clearPending(id)
             applyDraft(id, draft)
             if (!request.pending) approvalWaiter?.complete(Unit)
         }
@@ -2181,20 +2209,20 @@ class MailDraftModel(
                 }
     }
 
-    private fun cancelRead(id: String, keepPending: Boolean = true) {
-        val request = draftReads[id]?.request
-        // A write takes over queued invalidations until finishWrite. A retired observer drops them.
-        if (!keepPending) drafts.clearPending(id)
-        else if (request?.takePending() == true) drafts.requestPending(id)
-        request?.cancel()
+    private fun cancelUnobservedRead(id: String) {
+        if (observesDraft(id)) return
+        val paused = id in pausedDrafts
+        if (!paused) drafts.clearPending(id)
+        draftReads[id]?.request?.cancel(keepScheduledRetry = paused)
     }
 
-    private fun clearChecking(id: String) {
-        mutableChecking.update { if (id in it) it - id else it }
-    }
-
-    private fun clearRetrying(id: String) {
-        mutableRetrying.update { if (id in it) it - id else it }
+    private fun cancelRead(id: String) {
+        val request = draftReads[id]?.request ?: return
+        // A writer takes over queued changes until finishWrite. A batch status can supersede
+        // an in-flight GET, but a scheduled retry will already read the updated draft.
+        val writing = id in activeWrites
+        if (writing && request.takePending()) drafts.requestPending(id)
+        request.cancel(keepScheduledRetry = !writing && drafts.isVisible(id))
     }
 
     private fun acceptWriteDraft(id: String, draft: MailDraft) {
@@ -2360,7 +2388,8 @@ class MailDraftModel(
         }
         // acceptBatch can refresh a loaded draft, but the first read may still be in flight
         // when the batch learns about a bounce. Recheck once if that read missed it.
-        if (missingBounce && mutable.value[id]?.draft == null) draftReads[id]?.request?.refresh()
+        if (missingBounce && mutable.value[id]?.draft == null && id in draftReads)
+            onDraftChanged(id)
         pruneBatchReviewSelectionsForDraft(id)
         reconcileDraftReview(id)
     }
@@ -2394,27 +2423,27 @@ class MailDraftModel(
         summary: MailReviewDraft? = null,
     ) {
         val existing = mutable.value[id]
-        // A revised summary does not replace the user's retry of a timed-out body.
-        if (status == MailDraftStatus.DRAFT && existing?.error == Error.GmailReadTimeout) return
-        val reading = id in draftReads
-        if (reading) cancelRead(id)
-        val draft = existing?.draft
-        if (draft == null) {
-            // Replace obsolete reads and unknown outcomes, but keep a manual read retry available.
-            if (reading || existing?.error.isUnconfirmed) refresh(id)
+        val updatedDraft = existing?.draft?.withStatus(status, knownReview = summary?.gmailReview)
+        val changed =
+            summary != null && updatedDraft != null && updatedDraft.toReviewDraft() != summary
+        // A header that dismissed a confirmation can invalidate cached details. Keep a timed-out
+        // first load and any manual retry intact until the detail read settles.
+        if (status == MailDraftStatus.DRAFT && existing?.error == Error.GmailReadTimeout) {
+            if (changed) onDraftChanged(id)
             return
         }
-        val updatedDraft = draft.withStatus(status, knownReview = summary?.gmailReview)
-        val changed = summary != null && updatedDraft.toReviewDraft() != summary
+        val reading = id in draftReads
+        if (reading) cancelRead(id)
+        if (updatedDraft == null) {
+            // Replace obsolete reads and unknown outcomes, but keep a manual read retry available.
+            if (reading || existing?.error.isUnconfirmed) onDraftChanged(id)
+            return
+        }
         // A different review cannot make the old body safe to send or discard.
         val usable = updatedDraft.takeUnless { changed && status == MailDraftStatus.DRAFT }
         put(id, existing.copy(draft = usable, error = error))
-        if (changed) refresh(id)
+        if (changed) onDraftChanged(id)
     }
-
-    // Approval cards can appear before any draft is opened. Share the same per-provider read.
-    fun observeProviderMark(provider: MailDraftProvider): Flow<MailProviderMark?> =
-        icons.map { it[provider] }.distinctUntilChanged().onStart { readProviderMark(provider) }
 
     private fun readProviderMark(provider: MailDraftProvider) {
         if (marks.value.containsKey(provider) || !loadingMarks.add(provider)) return
@@ -2582,7 +2611,7 @@ class MailDraftModel(
     internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = true)
 
     internal fun delete(id: String, reviewed: MailDraft) {
-        dismissDeleteConfirmation(id)
+        dismissDraftConfirmation(id)
         mutate(id, reviewed, sending = false)
     }
 
@@ -2885,7 +2914,7 @@ class MailDraftModel(
                 publishBatchResult(batchId, result)
                 if (allowRefresh && currentCoroutineContext().isActive) {
                     for (id in refreshIds) {
-                        if (drafts.isVisible(id)) refresh(id)
+                        if (drafts.isVisible(id)) onDraftChanged(id)
                     }
                     val refreshBatchAfterSend =
                         result.queued == 0 &&
@@ -3195,7 +3224,7 @@ class MailDraftModel(
                 publishBatchResult(batchId, writes.result(rateLimited))
                 if (allowRefresh && currentCoroutineContext().isActive) {
                     for (id in refreshIds) {
-                        if (drafts.isVisible(id)) refresh(id)
+                        if (drafts.isVisible(id)) onDraftChanged(id)
                     }
                     val needsReviewStream =
                         (refreshIds.isNotEmpty() || batchReviewNeedsRefresh.remove(batchId)) &&
@@ -3339,7 +3368,7 @@ class MailDraftModel(
         }
         activeWrites.remove(id)
         pruneBatchReviewSelectionsForDraft(id)
-        if (drafts.takePending(id) && allowPendingRefresh) refresh(id)
+        if (drafts.takePending(id) && allowPendingRefresh) onDraftChanged(id)
     }
 
     private fun mutate(id: String, reviewed: MailDraft, sending: Boolean) {

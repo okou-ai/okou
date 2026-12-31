@@ -14,6 +14,10 @@ pub(super) enum Source {
     Exclude,
 }
 
+impl Source {
+    pub(super) const PRECEDENCE: [Self; 3] = [Self::Ignore, Self::GitIgnore, Self::Exclude];
+}
+
 struct Rule {
     source: Source,
     matcher: Gitignore,
@@ -69,7 +73,7 @@ impl Rules {
         }
         // Type takes precedence over proximity. Within a type the nearest
         // matching file wins, including explicit whitelists of hidden names.
-        for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
+        for source in Source::PRECEDENCE {
             for rule in self.0.iter().rev().filter(|rule| rule.source == source) {
                 let matched = rule.matcher.matched(path, directory);
                 if !matched.is_none() {

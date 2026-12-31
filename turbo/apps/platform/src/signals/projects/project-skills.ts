@@ -10,7 +10,7 @@ import { rootVersion$ } from "../root-signal.ts";
 
 const projectSkillsRevision$ = state(0);
 
-export const invalidateProjectSkills$ = command(({ set }) => {
+const invalidateProjectSkills$ = command(({ set }) => {
   set(projectSkillsRevision$, (current) => {
     return current + 1;
   });

@@ -145,7 +145,7 @@ export function formatShortId(id: string, head = 6): string {
   return `${id.slice(0, head)}…${id.slice(-4)}`;
 }
 
-export function formatConnectorSlug(slug: string): string {
+function formatConnectorSlug(slug: string): string {
   return slug
     .split(/[-_]+/u)
     .filter(Boolean)

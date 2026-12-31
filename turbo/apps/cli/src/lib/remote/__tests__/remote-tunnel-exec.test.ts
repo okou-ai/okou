@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { createConnection, createServer, type Socket } from "node:net";
 import {
@@ -21,6 +22,8 @@ import {
   target,
   endpointId,
 } from "../../../commands/__tests__/forwarding";
+import { randomUUID } from "node:crypto";
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { testContext } from "../../../test/cli-context";
 import {
   requestDaemon,
@@ -30,10 +33,10 @@ import {
 } from "../daemon";
 import { handleTunnelRsyncRequest } from "../tunnel-daemon";
 import { runDesktopRemoteExec } from "../exec-client";
-import { openCliTunnel, type CliTunnel } from "../tunnel";
+import { openCliTunnel, openThreadTunnel, type CliTunnel } from "../tunnel";
 
 const cli = testContext();
-const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
+const DEVICE_ID = "11111111-1111-4111-8111-111111111111";
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const encoder = new TextEncoder();
 
@@ -44,9 +47,59 @@ interface ExecCall {
 
 const REMOTE_STDOUT = "/tmp/okou-remote-host-501/job/stdout";
 
+type AgentPeer = (method: string, params: Record<string, unknown>) => unknown;
+
 /** What the node does with the exec request. */
 type NodeAnswer =
-  "result" | "rejected" | "reset" | "interrupted" | "echo" | "download";
+  | AgentPeer
+  | "result"
+  | "rejected"
+  | "reset"
+  | "interrupted"
+  | "echo"
+  | "download";
+
+async function serveAgent(
+  stream: TestStream,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  respond: AgentPeer,
+) {
+  const input = new ExecMessageDecoder();
+  let pending = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    for (const message of input.push(value)) {
+      if (message.type === EXEC_MESSAGE.STDIN_EOF) {
+        stream.send(
+          encodeExecMessage(
+            EXEC_MESSAGE.EXIT,
+            encodeJson({ code: 0, signal: null, timedOut: false }),
+          ),
+        );
+        stream.end();
+        return;
+      }
+      pending += Buffer.from(message.payload).toString();
+      if (!pending.endsWith("\n")) continue;
+      const { id, method, params } = JSON.parse(pending);
+      pending = "";
+      const result = respond(method, params);
+      if (result === undefined) {
+        stream.reset();
+        return;
+      }
+      const response = Buffer.from(
+        JSON.stringify({ jsonrpc: "2.0", id, result }) + "\n",
+      );
+      // A response may span multiple stdout messages.
+      stream.send(
+        encodeExecMessage(EXEC_MESSAGE.STDOUT, response.subarray(0, 6)),
+      );
+      stream.send(encodeExecMessage(EXEC_MESSAGE.STDOUT, response.subarray(6)));
+    }
+  }
+}
 
 function sendDownload(stream: TestStream) {
   const frame = encodeExecMessage(EXEC_MESSAGE.STDOUT, new Uint8Array(65536));
@@ -90,7 +143,7 @@ function startExecNode(
           version: 3,
           endpointId,
           nodeId: NODE_ID,
-          kind: "standalone",
+          kind: request.ticket === "peer" ? "sandbox" : "standalone",
           nodeVersion: "1.7.0",
           services: [
             request.ticket === "network" ? "svc:network" : "svc:control",
@@ -128,6 +181,11 @@ function startExecNode(
         const upgraded = encoder.encode(
           "HTTP/1.1 101 Switching Protocols\r\nUpgrade: okou-exec/1\r\n\r\n",
         );
+        const peer = answer();
+        if (typeof peer === "function") {
+          stream.send(upgraded);
+          return serveAgent(stream, reader, peer);
+        }
         if (answer() === "rejected") {
           const refusal = encoder.encode(
             JSON.stringify({
@@ -297,6 +355,290 @@ describe("okou remote exec over the node tunnel", () => {
     vi.restoreAllMocks();
   });
 
+  it("runs a Thread command with an exec-only grant and preserves its working directory", async () => {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      capturedRunToken(
+        ["sandbox-node:publish", "computer-use:shell:write"],
+        randomUUID(),
+      ),
+    );
+    const grants: unknown[] = [];
+    cli.use(
+      http.post(tickets, async ({ request }) => {
+        grants.push([
+          new URL(request.url).searchParams.get("service"),
+          await request.json(),
+        ]);
+        return HttpResponse.json({
+          ticket: "peer",
+          ticketExp: Math.floor(Date.now() / 1000) + 60,
+          target: { ...target(NODE_ID), runId: randomUUID() },
+        });
+      }),
+    );
+    tunnel = await openThreadTunnel(NODE_ID, "svc:exec", node.dial);
+    daemon = await serveRemoteDaemon(NODE_ID, tunnel, "thread-exec");
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const result = await cli.runCli([
+      "remote",
+      "exec",
+      "--thread-id",
+      NODE_ID,
+      "--reason",
+      "Check output",
+      "--cwd",
+      "/tmp",
+      "printf alpha",
+    ]);
+    expect(result.code).toBe(3);
+    expect(stdout).toHaveBeenCalledWith(Buffer.from("alpha\n"));
+    expect(stderr).toHaveBeenCalledWith(Buffer.from("err-a\n"));
+    expect(calls[0]?.body).toMatchObject({
+      script: "printf alpha",
+      cwd: "/tmp",
+    });
+    expect(grants).toEqual([
+      ["sandbox", { threadId: NODE_ID, target: "svc:exec" }],
+    ]);
+  });
+
+  const home = {
+    name: "home",
+    address: "t1b",
+    labels: { agent: "antigravity", okou: "home" },
+    argv: ["/usr/local/bin/agy", "--no-server"],
+    keep: false,
+    state: "live",
+    turn: 3,
+    status: { state: "idle" },
+  };
+
+  async function localAgent(peer: AgentPeer) {
+    const deviceId = desktop(cli);
+    answer = peer;
+    tunnel = await openCliTunnel({
+      dialV3: node.dial,
+      deviceId,
+      service: "control",
+      services: ["svc:exec"],
+    });
+    daemon = await serveRemoteDaemon(deviceId, tunnel, "control");
+    return (action: string, ...args: string[]) => {
+      return cli.runCli([
+        "remote",
+        "agent",
+        action,
+        "--device-id",
+        deviceId,
+        "--json",
+        ...args,
+      ]);
+    };
+  }
+
+  it.runIf(process.platform === "linux")(
+    "uses the login profile's Core and keeps startup I/O off the RPC stream",
+    async () => {
+      const dir = await cli.directory();
+      const tools = `${dir}/.local/share/okou/agent-tools`;
+      mkdirSync(tools, { recursive: true });
+      writeFileSync(
+        `${dir}/login`,
+        `#!/bin/sh
+test "$1 $2 $3" = "-l -i -c" || exit 1
+echo Welcome
+if read -r line; then exit 2; fi
+export XDG_STATE_HOME="$HOME/profile"
+exec /bin/sh -c "$4"
+`,
+        { mode: 0o700 },
+      );
+      writeFileSync(
+        `${tools}/herdr-core`,
+        `#!/bin/sh
+test "$1" = connect && test "$XDG_STATE_HOME" = "$HOME/profile" || exit 3
+exec /bin/cat
+`,
+        { mode: 0o700 },
+      );
+      const run = await localAgent(() => {
+        return { terminals: [] };
+      });
+      expect((await run("list")).code).toBe(0);
+      const { argv } = calls[0]!.body as { argv: [string, ...string[]] };
+      const input =
+        '{"jsonrpc":"2.0","id":1,"method":"terminal.list","params":{}}\n';
+      const result = spawnSync(argv[0], argv.slice(1), {
+        env: { HOME: dir, SHELL: `${dir}/login` },
+        input,
+        encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toBe(input);
+    },
+  );
+
+  it("lists only live local coding agents and reads a named screen", async () => {
+    const old = {
+      ...home,
+      labels: { agent: home.labels.agent, kantutani: NODE_ID },
+    };
+    const run = await localAgent((method, params) => {
+      if (method === "terminal.list")
+        return {
+          terminals: [
+            old,
+            { ...home, name: "shell", labels: {} },
+            { ...home, address: "peer/t1" },
+          ],
+        };
+      if (method === "terminal.get" && params.terminal === "home") return old;
+      if (
+        method === "terminal.read" &&
+        params.terminal === home.address &&
+        params.lines === 5
+      )
+        return { text: "Ready", complete: true };
+    });
+    const listed = await run("list");
+    expect(JSON.parse(listed.stdout)).toEqual([
+      { name: "home", agent: "antigravity", turn: 3, status: "idle" },
+    ]);
+    const status = await run("status", "--name", "home");
+    expect(JSON.parse(status.stdout)).toMatchObject({
+      name: "home",
+      status: "idle",
+    });
+    const read = await run("read", "--name", "home", "--lines", "5");
+    expect(JSON.parse(read.stdout)).toMatchObject({
+      text: "Ready",
+      complete: true,
+    });
+  });
+
+  it("sends plain text once over exec stdin and returns the completed turn screen", async () => {
+    const text = "hi '你好'\n$(example)";
+    const inputs: unknown[] = [];
+    const run = await localAgent((method, params) => {
+      if (method === "terminal.get" && params.terminal === "home")
+        return inputs.length
+          ? { ...home, status: { state: "done" }, turn: 4 }
+          : home;
+      if (method === "terminal.send") {
+        inputs.push(params);
+        return {
+          turn: 3,
+          started: true,
+          wait: {
+            terminal: home.address,
+            ended: true,
+            reason: "status",
+            turn: 4,
+            status: "done",
+          },
+        };
+      }
+      if (method === "terminal.read" && params.terminal === home.address)
+        return { text: "Hello!", complete: true };
+    });
+    const result = await run(
+      "send",
+      "--name",
+      "home",
+      "--text",
+      text,
+      "--wait",
+    );
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      sent: true,
+      name: "home",
+      turn: 4,
+      screen: "Hello!",
+      wait: { ended: true, status: "done" },
+    });
+    expect(inputs).toEqual([
+      { terminal: home.address, text, wait: true, if: "idle" },
+    ]);
+    expect(JSON.stringify(calls)).not.toContain("example");
+  });
+
+  it("reports a timeout without returning an earlier turn's screen", async () => {
+    const methods: string[] = [];
+    const run = await localAgent((method) => {
+      methods.push(method);
+      if (method === "terminal.get") return home;
+      if (method === "terminal.send") {
+        return {
+          turn: 3,
+          started: true,
+          wait: {
+            terminal: home.address,
+            ended: false,
+            reason: "timeout",
+            turn: 3,
+            status: "working",
+          },
+        };
+      }
+    });
+    const result = await run(
+      "send",
+      "--name",
+      "home",
+      "--text",
+      "hi",
+      "--wait",
+    );
+    const reply = JSON.parse(result.stdout);
+    expect(reply).toMatchObject({
+      sent: true,
+      wait: { ended: false, reason: "timeout" },
+    });
+    expect(reply).not.toHaveProperty("screen");
+    expect(methods).toEqual(["terminal.get", "terminal.send", "terminal.get"]);
+  });
+
+  it("withholds a screen when a name has been reused during the read", async () => {
+    let address = home.address;
+    const run = await localAgent((method) => {
+      if (method === "terminal.get") return { ...home, address };
+      address = "t99";
+      return { text: "previous work", complete: true };
+    });
+    const result = await run("read", "--name", "home");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("changed");
+    expect(result.stdout).toBe("");
+  });
+
+  it("never submits input to a blocked prompt", async () => {
+    const input: unknown[] = [];
+    const run = await localAgent((method, params) => {
+      if (method === "terminal.send") input.push(params);
+      return { ...home, status: { state: "blocked" } };
+    });
+    const result = await run("send", "--name", "home", "--text", "hi");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("blocked");
+    expect(input).toEqual([]);
+  });
+
+  it("does not repeat a send when the connection drops after input", async () => {
+    const inputs: unknown[] = [];
+    const run = await localAgent((method, params) => {
+      if (method === "terminal.get") return home;
+      inputs.push(params.text);
+      return undefined;
+    });
+    const result = await run("send", "--name", "home", "--text", "hi");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Do not resend");
+    expect(inputs).toEqual(["hi"]);
+  });
+
   it("uses one Control socket for resource and exec requests with a separate Network daemon", async () => {
     cli.use(
       http.post(tickets, ({ request }) => {
@@ -311,22 +653,22 @@ describe("okou remote exec over the node tunnel", () => {
     );
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec", "svc:fs", "svc:meta", "svc:resources"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
     const network = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "network",
       services: ["tcp"],
     });
-    const forward = await serveRemoteDaemon(CONNECTION_ID, network, "network");
+    const forward = await serveRemoteDaemon(DEVICE_ID, network, "network");
     try {
       expect(forward.socketPath).not.toBe(daemon.socketPath);
       const snapshot = () => {
-        return requestDaemon(CONNECTION_ID, {
+        return requestDaemon(DEVICE_ID, {
           type: "resources",
           reason: "Inspect CPU",
         });
@@ -334,7 +676,7 @@ describe("okou remote exec over the node tunnel", () => {
       const [first, result] = await Promise.all([
         snapshot(),
         runDesktopRemoteExec({
-          connectionId: CONNECTION_ID,
+          deviceId: DEVICE_ID,
           service: "control",
           command: "check",
           reason: "Verify shared connection",
@@ -356,12 +698,12 @@ describe("okou remote exec over the node tunnel", () => {
   it("runs the command through the Control service and keeps exec output, pid, and exit code", async () => {
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
     expect(tunnel.session.welcome.nodeId).toBe(NODE_ID);
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
 
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -379,7 +721,7 @@ describe("okou remote exec over the node tunnel", () => {
     });
 
     const outcome = await runDesktopRemoteExec({
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       command: "printf 'alpha\\n'; exit 3",
       cwd: "/tmp",
       reason: "Check exit codes",
@@ -438,11 +780,11 @@ describe("okou remote exec over the node tunnel", () => {
     );
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
 
     await vi.waitFor(
       () => {
@@ -460,7 +802,7 @@ describe("okou remote exec over the node tunnel", () => {
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
     const outcome = await runDesktopRemoteExec({
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       command: "true",
       reason: "Check the renewed ticket",
       socketPath: daemon.socketPath,
@@ -473,11 +815,11 @@ describe("okou remote exec over the node tunnel", () => {
   it("stops the daemon when the node closes the session, so the next command opens a new tunnel", async () => {
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
-    const first = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    const first = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
     daemon = first;
     await expect(pingDaemon(first.socketPath)).resolves.toBe(true);
 
@@ -494,11 +836,11 @@ describe("okou remote exec over the node tunnel", () => {
     // command.
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
     vi.spyOn(process.stdout, "write").mockImplementation(() => {
       return true;
     });
@@ -507,7 +849,7 @@ describe("okou remote exec over the node tunnel", () => {
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
     const outcome = await runDesktopRemoteExec({
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       command: "true",
       reason: "Run after the node restarted",
       socketPath: daemon.socketPath,
@@ -521,20 +863,20 @@ describe("okou remote exec over the node tunnel", () => {
    * serves the connection, and returns what the failing command printed.
    */
   async function runFailingExecCommand(...options: string[]) {
-    const connectionId = desktop(cli);
+    const deviceId = desktop(cli);
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId,
+      deviceId,
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(connectionId, tunnel, "control");
+    daemon = await serveRemoteDaemon(deviceId, tunnel, "control");
 
     return cli.runCli([
       "remote",
       "exec",
-      "--connection-id",
-      connectionId,
+      "--device-id",
+      deviceId,
       "--reason",
       "Check exit codes",
       ...options,
@@ -640,11 +982,11 @@ describe("okou remote exec over the node tunnel", () => {
     answer = "echo";
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "rsync");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "rsync");
 
     const received = await runRsyncSession(daemon.socketPath, "from-sandbox");
 
@@ -669,7 +1011,7 @@ describe("okou remote exec over the node tunnel", () => {
     answer = "download";
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
@@ -713,11 +1055,11 @@ describe("okou remote exec over the node tunnel", () => {
     answer = "rejected";
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "rsync");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "rsync");
 
     const received = await runRsyncSession(daemon.socketPath, "");
 
