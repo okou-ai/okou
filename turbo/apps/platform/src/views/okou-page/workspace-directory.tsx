@@ -84,7 +84,13 @@ import {
   SavedComputers,
 } from "./remote-device-directory.tsx";
 
-function DirectoryScroll({ children }: { readonly children: ReactNode }) {
+function DirectoryScroll({
+  children,
+  hasResults,
+}: {
+  readonly children: ReactNode;
+  readonly hasResults?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <PageScrollArea
@@ -92,14 +98,16 @@ function DirectoryScroll({ children }: { readonly children: ReactNode }) {
     >
       <SidebarList className="@container min-w-0 [&>button]:shrink-0 [&:not(:has(button))>p:only-of-type]:block">
         {children}
-        <p
-          role="status"
-          className="hidden px-3 py-6 text-center text-sm text-muted-foreground only:block"
-        >
-          {t(($) => {
-            return $.sidebar.noResults;
-          })}
-        </p>
+        {!hasResults && (
+          <p
+            role="status"
+            className="hidden px-3 py-6 text-center text-sm text-muted-foreground only:block"
+          >
+            {t(($) => {
+              return $.sidebar.noResults;
+            })}
+          </p>
+        )}
       </SidebarList>
     </PageScrollArea>
   );
@@ -594,7 +602,8 @@ function AgentRows() {
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const term = useGet(directorySearch$);
-  if (!rows.length && !pending.length && !term) {
+  const hasResults = rows.length > 0 || pending.length > 0;
+  if (!hasResults && !term) {
     return (
       <p
         role="status"
@@ -608,7 +617,7 @@ function AgentRows() {
   }
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
-      <DirectoryScroll>
+      <DirectoryScroll hasResults={hasResults}>
         {rows.map((row) => {
           const details = [row.computer, row.folderLabel]
             .filter(Boolean)
@@ -639,48 +648,35 @@ function AgentRows() {
           );
         })}
         {pending.map(({ id, name, reading }) => {
-          if (reading === "offline") {
-            return (
-              <div
-                key={id}
-                role="status"
-                className="flex h-8 items-center gap-2 px-3 text-sm text-muted-foreground"
-              >
-                <Laptop aria-hidden className="size-4 shrink-0" />
-                <span className="truncate">{name}</span>
-                <span className="ml-auto text-xs">
-                  {t(($) => {
-                    return $.localAgent.home.offline;
-                  })}
-                </span>
-              </div>
-            );
-          }
           const verify = reading === "verify";
+          const actionable = verify || reading === "disconnected";
+          const status = t(($) => {
+            if (reading === "offline") {
+              return $.localAgent.home.offline;
+            }
+            if (verify) {
+              return $.localAgent.home.verify;
+            }
+            return reading === "subscribing"
+              ? $.localAgent.home.syncing
+              : $.localAgent.home.retry;
+          });
+          const Icon = actionable ? RotateCw : Laptop;
           return (
-            <Button
+            <DirectoryRow
               key={id}
-              variant="quiet"
-              size="sm"
-              className="w-full justify-start font-normal"
-              disabled={reading === "subscribing"}
-              onClick={() => {
-                detach(retry(id, verify, signal), Reason.DomCallback);
-              }}
-            >
-              <RotateCw />
-              <span className="truncate">{name}</span>{" "}
-              <span className="ml-auto text-xs text-muted-foreground">
-                {t(($) => {
-                  if (verify) {
-                    return $.localAgent.home.verify;
-                  }
-                  return reading === "subscribing"
-                    ? $.localAgent.home.syncing
-                    : $.localAgent.home.retry;
-                })}
-              </span>
-            </Button>
+              icon={<Icon aria-hidden className="size-4" />}
+              title={name}
+              subtitle={status}
+              label={`${name} ${status}`}
+              onClick={
+                actionable
+                  ? () => {
+                      detach(retry(id, verify, signal), Reason.DomCallback);
+                    }
+                  : undefined
+              }
+            />
           );
         })}
       </DirectoryScroll>

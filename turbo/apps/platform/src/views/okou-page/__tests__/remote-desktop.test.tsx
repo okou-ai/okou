@@ -2603,6 +2603,25 @@ test("the Agent sidebar shows Offline and reloads only the computer that comes o
   ).toHaveLength(1);
 });
 
+test("the Agent sidebar shows no results only when a search hides the only offline computer", async () => {
+  agentComputers([liveAgent("Build", "web")], undefined, () => {
+    return "HOST_OFFLINE";
+  });
+  context.mocks.api(computerUseHostsContract.get, ({ respond }) => {
+    return respond(404, { error: { code: "NOT_FOUND", message: "Not found" } });
+  });
+  await openAgentSidebar();
+  await screen.findByText("Offline");
+  expect(screen.queryByText("No results found")).toBeNull();
+  const search = screen.getByPlaceholderText("Search agents");
+  await fill(search, "missing");
+  await expect(screen.findByText("No results found")).resolves.toBeVisible();
+  expect(screen.queryByText("Offline")).toBeNull();
+  await fill(search, "");
+  await screen.findByText("Offline");
+  expect(screen.queryByText("No results found")).toBeNull();
+});
+
 test("the Agent sidebar keeps an online Mac notification ahead of an offline response", async () => {
   const opened = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();

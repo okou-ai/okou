@@ -49,6 +49,8 @@ const refreshSignal$ = resetSignal();
 
 function createComputer(id: string, name: string) {
   const host$ = state<Host>({ id, name, reading: "subscribing" });
+  const ready$ = state(false);
+  const watching$ = state(false);
   return {
     id,
     host$: computed((get) => {
@@ -60,6 +62,9 @@ function createComputer(id: string, name: string) {
       });
     }),
     publish$: command(({ set }, reading: Host["reading"]) => {
+      if (reading === "subscribing") {
+        set(ready$, false);
+      }
       set(host$, (previous) => {
         return { ...previous, reading };
       });
@@ -88,8 +93,19 @@ function createComputer(id: string, name: string) {
         return false;
       },
     ),
-    ready$: state(false),
-    watching$: state(false),
+    ready$: computed((get) => {
+      return get(ready$);
+    }),
+    markReady$: command(({ set }) => {
+      set(ready$, true);
+    }),
+    beginWatching$: command(({ get, set }) => {
+      if (get(watching$)) {
+        return false;
+      }
+      set(watching$, true);
+      return true;
+    }),
     reset$: resetSignal(),
     resetPresence$: resetSignal(),
   };
@@ -288,16 +304,15 @@ export const agentHostOnline$ = command(({ get, set }, id: string) => {
     set(startComputer$, computer);
   } else if (reading === "subscribing") {
     // The offline response may still be in flight when presence arrives.
-    set(computer.ready$, true);
+    set(computer.markReady$);
   }
 });
 
 const watchAgentPresence$ = command(({ get, set }, computer: Computer) => {
   const directory = get(directory$);
-  if (!directory || get(computer.watching$)) {
+  if (!directory || !set(computer.beginWatching$)) {
     return;
   }
-  set(computer.watching$, true);
   const signal = set(computer.resetPresence$, directory.signal);
   set(
     setAblyLoop$,
@@ -316,7 +331,6 @@ const watchAgentPresence$ = command(({ get, set }, computer: Computer) => {
 const readComputer$ = command(
   async ({ get, set }, computer: Computer, signal: AbortSignal) => {
     set(computer.publish$, "subscribing");
-    set(computer.ready$, false);
     let failure: "disconnected" | "verify" | "offline" = "disconnected";
     using _subscription = {
       [Symbol.dispose]() {

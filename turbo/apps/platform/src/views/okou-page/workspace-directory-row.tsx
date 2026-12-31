@@ -103,6 +103,7 @@ export function DirectoryRow({
   icon,
   title,
   titlePrefix,
+  label,
   description,
   subtitle,
   selected,
@@ -116,14 +117,63 @@ export function DirectoryRow({
   readonly icon: ReactNode;
   readonly title: string;
   readonly titlePrefix?: ReactNode;
+  readonly label?: string;
   readonly description?: string;
   readonly subtitle?: ReactNode;
   readonly selected?: boolean;
   readonly disabled?: boolean;
-  readonly onClick: () => void;
+  readonly onClick: (() => void) | undefined;
   readonly actions?: ReactNode;
 }) {
   const titleReveal = useTitleReveal();
+  const lines = (
+    <>
+      <span
+        className={cn(
+          directoryLineClass,
+          SIDEBAR_IDENTITY_CLASS,
+          selected && "font-medium",
+        )}
+      >
+        <span
+          className={cn(
+            "relative flex size-6 shrink-0 items-center justify-center text-nav-copy-muted",
+            subtitle !== undefined &&
+              "overflow-hidden rounded-lg bg-nested-fill",
+          )}
+        >
+          {icon}
+        </span>
+        {titlePrefix}
+        <HoverScrollTitle title={title} />
+      </span>
+      {subtitle !== undefined && (
+        <span
+          className={cn(
+            directoryLineClass,
+            "col-span-2 pl-8 pr-2 text-nav-copy-muted",
+          )}
+        >
+          <span className="min-w-0 truncate">{subtitle}</span>
+        </span>
+      )}
+    </>
+  );
+  if (!onClick) {
+    return (
+      <div
+        {...titleReveal}
+        role="status"
+        className={cn(
+          "grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] text-sm leading-5 text-nav-copy",
+          SIDEBAR_ROW_GAP_CLASS,
+          "gap-x-0",
+        )}
+      >
+        {lines}
+      </div>
+    );
+  }
   // A local Project stacks its name and Git summary on the same row grid.
   // Directory metadata shares the item's action, including below the menu.
   return (
@@ -142,7 +192,7 @@ export function DirectoryRow({
         data-directory-item=""
         disabled={disabled}
         variant="quiet"
-        aria-label={title}
+        aria-label={label ?? title}
         aria-description={description}
         aria-current={selected ? "true" : undefined}
         className={cn(
@@ -152,35 +202,7 @@ export function DirectoryRow({
         )}
         onClick={onClick}
       >
-        <span
-          className={cn(
-            directoryLineClass,
-            SIDEBAR_IDENTITY_CLASS,
-            selected && "font-medium",
-          )}
-        >
-          <span
-            className={cn(
-              "relative flex size-6 shrink-0 items-center justify-center text-nav-copy-muted",
-              subtitle !== undefined &&
-                "overflow-hidden rounded-lg bg-nested-fill",
-            )}
-          >
-            {icon}
-          </span>
-          {titlePrefix}
-          <HoverScrollTitle title={title} />
-        </span>
-        {subtitle !== undefined && (
-          <span
-            className={cn(
-              directoryLineClass,
-              "col-span-2 pl-8 pr-2 text-nav-copy-muted",
-            )}
-          >
-            <span className="min-w-0 truncate">{subtitle}</span>
-          </span>
-        )}
+        {lines}
       </Button>
       {actions && (
         <div
