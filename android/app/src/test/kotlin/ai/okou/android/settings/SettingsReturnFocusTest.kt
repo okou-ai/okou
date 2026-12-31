@@ -232,6 +232,31 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     @KeyboardInput
+    fun personalInstructionsReturnsFocusInTheModeActiveWhenSettingsRegainsWindowFocus() {
+        InstructionsApiFixture().use { instructions ->
+            app.instructionsService = instructions.service
+            withSettingsSession { focus, setMode, _, _ ->
+                val label = "Personal instructions"
+                val window = compose.activity.window.decorView
+                for ((openMode, returnMode) in modeCombinations) {
+                    activateRow(focus, openMode, setMode, compose.settingsRow(label))
+                    waitTag("instructions_editor")
+                    // Keep the host window unfocused across dismissal and the input mode change.
+                    onIdle { window.dispatchWindowFocusChanged(false) }
+                    text("Cancel").performClick()
+                    waitGone(hasTestTag("personal_instructions"))
+                    text(label).assertIsNotFocused()
+                    onIdle { setMode(returnMode) }
+                    text(label).assertIsNotFocused()
+                    onIdle { window.dispatchWindowFocusChanged(true) }
+                    assertReturnFocus(label, returnMode, setMode)
+                }
+            }
+        }
+    }
+
+    @Test
+    @KeyboardInput
     fun settingsOverviewSignOutCancelCoversAllInputModesAndConfirmRetires() {
         withSettingsSession { focus, setMode, _, _ ->
             val signOut = compose.settingsRow("Sign out")

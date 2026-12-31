@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Job
@@ -148,23 +149,28 @@ fun WorkspaceSettingsContent(
         returnFocus.actionFor(destination, pages) {
             pageHasFocus || focused != null || emailFocused
         }
-    // Back can reactivate the same settings page before its exit finishes.
-    LaunchedWhileInteractive(destination, focusAction) {
-        if (focusAction == null) return@LaunchedWhileInteractive
-        if (
-            destination == SettingsDestination.Overview && inputMode.inputMode == InputMode.Keyboard
-        ) {
-            overview.revealForFocus(focusAction, pages)
-        }
-        returnFocus.consume(destination)
-        when (focusAction) {
-            SettingsFocusAction.Discard -> Unit
-            SettingsFocusAction.Email ->
-                emailFocus.restoreOrClearFocus(inputMode, focusManager, emailFocused)
-            is SettingsFocusAction.Row ->
-                rowFocus
-                    .getValue(focusAction.page)
-                    .restoreOrClearFocus(inputMode, focusManager, focused == focusAction.page)
+    // Personal instructions can close before the Settings window regains focus.
+    if (
+        focusAction != null &&
+            (focusAction == SettingsFocusAction.Discard || LocalWindowInfo.current.isWindowFocused)
+    ) {
+        LaunchedWhileInteractive(destination, focusAction) {
+            if (
+                destination == SettingsDestination.Overview &&
+                    inputMode.inputMode == InputMode.Keyboard
+            ) {
+                overview.revealForFocus(focusAction, pages)
+            }
+            returnFocus.consume(destination)
+            when (focusAction) {
+                SettingsFocusAction.Discard -> Unit
+                SettingsFocusAction.Email ->
+                    emailFocus.restoreOrClearFocus(inputMode, focusManager, emailFocused)
+                is SettingsFocusAction.Row ->
+                    rowFocus
+                        .getValue(focusAction.page)
+                        .restoreOrClearFocus(inputMode, focusManager, focused == focusAction.page)
+            }
         }
     }
     if (destination.screen == SettingsDestination.Overview) {
