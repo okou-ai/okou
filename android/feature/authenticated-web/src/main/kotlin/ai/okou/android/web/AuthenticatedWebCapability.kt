@@ -35,7 +35,7 @@ internal fun canOpenInAppAuthWeb(
 ): Boolean =
     isAuthenticatedWebViewVersionSupported(resolveVersionName()) && checkMultiProfileSupported()
 
-internal fun canOpenInAppAuthWeb(context: Context): Boolean =
+fun canOpenInAppAuthWeb(context: Context): Boolean =
     canOpenInAppAuthWeb(
         resolveVersionName = {
             try {

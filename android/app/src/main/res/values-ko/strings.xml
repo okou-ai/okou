@@ -30,8 +30,6 @@
     <string name="auth_create_workspace_failed">워크스페이스를 만들 수 없습니다.</string>
     <string name="settings_sign_out_title">Okou에서 로그아웃하시겠습니까?</string>
     <string name="settings_sign_out_body">이 기기에서 현재 계정만 로그아웃됩니다. 초안은 이 계정에 보관됩니다.</string>
-    <string name="authenticated_web_loading">페이지 불러오는 중…</string>
-    <string name="authenticated_web_load_failed">페이지를 불러오지 못했습니다</string>
     <string name="auth_restoring_session">세션 복원 중…</string>
     <string name="auth_choose_workspace_detail">워크스페이스 중 하나를 선택해 계속하세요.</string>
     <string name="auth_unavailable_detail">자동으로 다시 시도하는 중입니다. 연결을 확인하세요.</string>

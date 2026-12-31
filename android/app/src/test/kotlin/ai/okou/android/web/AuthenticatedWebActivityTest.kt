@@ -36,15 +36,15 @@ import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
+private const val EXPECTED_PROFILE_NAME = "okou-auth-web"
+
 class AuthenticatedWebTestApplication : TestOkouApplication() {
     private val testWebScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val transferCalls = CopyOnWriteArrayList<String>()
-    val cleared = CopyOnWriteArrayList<Pair<String, Boolean>>()
+    val profile by lazy { TestAuthenticatedWebProfile(authentication, testWebScope) }
     val createdWebViews = CopyOnWriteArrayList<WebView>()
     val webViewBackgroundColors = ConcurrentHashMap<WebView, Int>()
     val supportChecks = AtomicInteger(0)
-    var attachSucceeds: Boolean = true
-    var onTransferClear: () -> Unit = {}
     var onTransfer: suspend () -> Unit = {}
     var authenticatedWebSupportedValue: Boolean = true
 
@@ -54,25 +54,8 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
             return authenticatedWebSupportedValue
         }
 
-    override val authenticatedWebProfileStore: AuthenticatedWebProfileStore by lazy {
-        AuthenticatedWebProfileStore(
-            authentication = authentication,
-            backend =
-                object : AuthenticatedWebProfileBackend {
-                    override fun attachProfile(webView: WebView, profileName: String): Boolean =
-                        attachSucceeds
-
-                    override suspend fun clearProfileStorage(
-                        profileName: String,
-                        deleteIfUnused: Boolean,
-                    ) {
-                        cleared.add(profileName to deleteIfUnused)
-                        if (!deleteIfUnused) onTransferClear()
-                    }
-                },
-            scope = testWebScope,
-        )
-    }
+    override val authenticatedWebProfileStore: AuthenticatedWebProfileStore
+        get() = profile.store
 
     override val authenticatedWebSessionTransfer: AuthenticatedWebSessionTransfer =
         AuthenticatedWebSessionTransfer { _, _, destinationUrl ->
@@ -233,7 +216,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
                 assertFalse(activity.isFinishing)
                 if (index == 0) {
                     assertEquals(listOf(destination.toString()), app.transferCalls)
-                    assertEquals(listOf(AUTHENTICATED_WEB_PROFILE_NAME to false), app.cleared)
+                    assertEquals(listOf(EXPECTED_PROFILE_NAME to false), app.profile.cleared)
                 }
 
                 trigger()
@@ -405,11 +388,11 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val auth = app.authentication as TestAuthentication
         auth.state.value = testAuthenticationState("user-a", "sess-a")
-        app.onTransferClear = { app.authenticatedWebProfileStore.clearAllAsync() }
+        app.profile.onTransferClear = { app.authenticatedWebProfileStore.clearAllAsync() }
         withLaunchedActivity(app) { activity ->
             waitMainIdle(5_000) { activity.isFinishing }
             assertTrue(app.transferCalls.isEmpty())
-            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
+            assertEquals(EXPECTED_PROFILE_NAME to true, app.profile.cleared.last())
         }
     }
 
@@ -433,7 +416,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
                 assertEquals(signedIn, auth.state.value)
             }
             waitMainIdle(5_000) { activity.isFinishing }
-            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
+            assertEquals(EXPECTED_PROFILE_NAME to true, app.profile.cleared.last())
             assertNull(extract(app, pending))
         }
     }
@@ -479,7 +462,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
                 )
             }
             waitMainIdle(5_000) { activity.isFinishing }
-            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
+            assertEquals(EXPECTED_PROFILE_NAME to true, app.profile.cleared.last())
         }
     }
 
@@ -497,7 +480,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             auth.available = listOf(selected.copy(role = "org:admin"), other)
             runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
             assertNull(extract(app, pending))
-            assertEquals(listOf(AUTHENTICATED_WEB_PROFILE_NAME to true), app.cleared)
+            assertEquals(listOf(EXPECTED_PROFILE_NAME to true), app.profile.cleared)
         }
     }
 
@@ -519,16 +502,16 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
         ) { model, _ ->
             val opening = expectCurrent { checkNotNull(model.uiState.value.webSessionScope) }
             assertTrue(model.uiState.value.opening is OpeningWorkspace.Authorized)
-            assertTrue(store.prepareTransfer(opening))
+            assertTrue(app.profile.prepareTransfer(opening))
 
             runStep { organization.complete(testOrganization()) }
             assertEquals(SessionStage.Ready, model.uiState.value.stage)
             assertFalse(store.isCurrent(opening))
             val current = checkNotNull(model.uiState.value.webSessionScope)
-            assertFalse(store.prepareTransfer(current))
+            assertFalse(app.profile.prepareTransfer(current))
             auth.refreshedMembership = { admin.copy(role = "org:member") }
-            assertTrue(store.prepareTransfer(current))
-            assertEquals(1, app.cleared.count { it.second })
+            assertTrue(app.profile.prepareTransfer(current))
+            assertEquals(1, app.profile.cleared.count { it.second })
         }
     }
 
@@ -553,7 +536,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             auth.available = listOf(selected.copy(role = "org:viewer"))
             runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
             val intermediate = checkNotNull(model.uiState.value.webSessionScope)
-            assertFalse(store.prepareTransfer(intermediate))
+            assertFalse(app.profile.prepareTransfer(intermediate))
 
             // Clerk skips viewer. The replacement presentation already caches member.
             auth.available = listOf(selected)
@@ -562,8 +545,10 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             runStep { auth.state.value = initial.copy(membershipAccess = listOf(member)) }
             assertEquals(SessionStage.Ready, model.uiState.value.stage)
             assertFalse(store.isCurrent(intermediate))
-            assertTrue(store.prepareTransfer(checkNotNull(model.uiState.value.webSessionScope)))
-            assertEquals(2, app.cleared.count { it.second })
+            assertTrue(
+                app.profile.prepareTransfer(checkNotNull(model.uiState.value.webSessionScope)),
+            )
+            assertEquals(2, app.profile.cleared.count { it.second })
         }
     }
 
@@ -590,8 +575,9 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             assertNull(extract(app, original))
             val adminLaunch = launchIntent(app)
             auth.refreshedMembership = { admin }
-            val store = app.authenticatedWebProfileStore
-            assertTrue(store.prepareTransfer(checkNotNull(model.uiState.value.webSessionScope)))
+            assertTrue(
+                app.profile.prepareTransfer(checkNotNull(model.uiState.value.webSessionScope)),
+            )
             auth.available = listOf(member.copy(role = "org:admin"))
             runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
             assertEquals("org:admin", model.uiState.value.memberships.single().role)
@@ -610,7 +596,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             auth.refreshedMembership = { access }
             runStep { auth.state.value = initial }
             assertNotNull(extract(app, memberLaunch))
-            assertEquals(2, app.cleared.count { it.second })
+            assertEquals(2, app.profile.cleared.count { it.second })
 
             auth.available = listOf(member.copy(role = "org:viewer"))
             runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
@@ -628,25 +614,25 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
         val auth = app.signIn(initial)
         val store = app.authenticatedWebProfileStore
         val pending = launchIntent(app)
-        store.observeRole(OrganizationRole.MEMBER)
+        store.observeOrganizationRole(isAdmin = false)
         assertNull(extract(app, pending))
 
         withLaunchedActivity(app) { activity ->
             val retry = awaitTagNode("authenticated-web-retry")
             assertTrue(app.transferCalls.isEmpty())
-            store.observeRole(member.role)
+            store.observeChooserRole(member.role)
             auth.refreshedMembership = { member }
             retry.performClick()
             compose.waitUntil(5_000) { app.transferCalls.size == 1 }
             auth.state.value = initial.copy(membershipAccess = listOf(member))
             shadowOf(Looper.getMainLooper()).idle()
             assertFalse(activity.isFinishing)
-            assertEquals(1, app.cleared.count { it.second })
+            assertEquals(1, app.profile.cleared.count { it.second })
 
             val changed = member.copy(permissions = listOf("org:read"))
             auth.state.value = initial.copy(membershipAccess = listOf(changed))
             waitMainIdle(5_000) { activity.isFinishing }
-            assertEquals(2, app.cleared.count { it.second })
+            assertEquals(2, app.profile.cleared.count { it.second })
         }
     }
 
@@ -663,13 +649,13 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
         auth.state.value = initial.copy(membershipAccess = listOf(member))
         assertFalse(store.isCurrent(old))
         val current = store.sessionScope(identity)
-        store.observeRole(member.role)
-        store.observeRole(OrganizationRole.MEMBER)
+        store.observeChooserRole(member.role)
+        store.observeOrganizationRole(isAdmin = false)
         auth.refreshAction = { fail("Clerk already confirmed this role") }
-        assertTrue(store.prepareTransfer(current))
-        assertEquals(1, app.cleared.count { it.second })
+        assertTrue(app.profile.prepareTransfer(current))
+        assertEquals(1, app.profile.cleared.count { it.second })
 
-        store.observeRole("org:viewer")
+        store.observeChooserRole("org:viewer")
         assertFalse(store.isCurrent(current))
         auth.refreshedMembership = { member.copy(role = "org:viewer") }
         val changed = member.copy(permissions = listOf("org:read"))
@@ -678,15 +664,15 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             auth.refreshAction = { release.await() }
             val request = store.sessionScope(identity)
             val transfer =
-                async(start = CoroutineStart.UNDISPATCHED) { store.prepareTransfer(request) }
+                async(start = CoroutineStart.UNDISPATCHED) { app.profile.prepareTransfer(request) }
             assertFalse(transfer.isCompleted)
             auth.state.value = initial.copy(membershipAccess = memberships)
             release.complete(Unit)
             assertFalse(transfer.await())
             assertFalse(store.isCurrent(request))
-            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
+            assertEquals(EXPECTED_PROFILE_NAME to true, app.profile.cleared.last())
         }
-        assertEquals(1, app.cleared.count { !it.second })
+        assertEquals(1, app.profile.cleared.count { !it.second })
     }
 
     @Test
@@ -699,7 +685,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             auth.available = auth.available.filter { it.id != "org-a" }
             runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
             assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
-            assertEquals(listOf(AUTHENTICATED_WEB_PROFILE_NAME to true), app.cleared)
+            assertEquals(listOf(EXPECTED_PROFILE_NAME to true), app.profile.cleared)
             assertNull(extract(app, pending))
         }
     }
@@ -718,12 +704,12 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
                         membershipAccess = listOf(access, access.copy(workspaceId = "org-b")),
                     )
             }
-            assertTrue(app.cleared.isEmpty())
+            assertTrue(app.profile.cleared.isEmpty())
             runStep {
                 auth.state.value =
                     initial.copy(membershipAccess = listOf(access.copy(permissions = emptyList())))
             }
-            assertEquals(listOf(AUTHENTICATED_WEB_PROFILE_NAME to true), app.cleared)
+            assertEquals(listOf(EXPECTED_PROFILE_NAME to true), app.profile.cleared)
         }
     }
 
@@ -732,26 +718,26 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val auth = app.signIn()
         auth.signOutAction = { auth.state.value = AuthenticationState(initialized = true) }
-        val cleared = app.cleared
+        val cleared = app.profile.cleared
         check(auth, authenticatedWebProfileStore = app.authenticatedWebProfileStore) { model, _ ->
             expectCurrent { assertEquals(SessionStage.Ready, model.uiState.value.stage) }
             assertTrue(cleared.isEmpty())
 
             runStep { model.signOut(model.uiState.value.generation) }
             assertEquals(SessionStage.SignIn, model.uiState.value.stage)
-            assertTrue(cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) })
+            assertTrue(cleared.any { it == (EXPECTED_PROFILE_NAME to true) })
 
             runStep { auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b") }
             val clearCountBeforeReplace = cleared.size
             runStep { auth.state.value = testAuthenticationState("user-c", "sess-c", "org-b") }
             assertEquals(SessionStage.Ready, model.uiState.value.stage)
             assertEquals(clearCountBeforeReplace + 1, cleared.size)
-            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, cleared.last())
+            assertEquals(EXPECTED_PROFILE_NAME to true, cleared.last())
 
             cleared.clear()
             runStep { auth.state.value = AuthenticationState(initialized = true) }
             assertEquals(SessionStage.SignIn, model.uiState.value.stage)
-            assertTrue(cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) })
+            assertTrue(cleared.any { it == (EXPECTED_PROFILE_NAME to true) })
         }
     }
 }

@@ -5,13 +5,13 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.R
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.authenticatedweb.R
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.pageBottomInset
@@ -86,7 +86,7 @@ private enum class AuthenticatedWebLoadStage {
 }
 
 @Composable
-internal fun AuthenticatedWebScreen(
+fun AuthenticatedWebScreen(
     destinationUrl: HttpUrl,
     initialTitle: String,
     sessionScope: AuthenticatedWebSessionScope,
