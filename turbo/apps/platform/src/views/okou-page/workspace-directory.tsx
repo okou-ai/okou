@@ -2,7 +2,6 @@ import { AgentEmpty, AgentLauncher } from "./agent-launcher.tsx";
 import {
   openCatalogSession$,
   sidebarAgents$,
-  pendingAgentHosts$,
   retryCatalog$,
 } from "../../signals/agent-catalog.ts";
 import { AgentIcon, Status } from "./remote-agent.tsx";
@@ -596,20 +595,51 @@ function ArtifactRows() {
 function AgentRows() {
   const { t } = useTranslation();
   const rows = useGet(sidebarAgents$);
-  const pending = useGet(pendingAgentHosts$);
   const open = useSet(openCatalogSession$);
   const retry = useSet(retryCatalog$);
   const signal = useViewSignal();
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
-  const hasResults = rows.length > 0 || pending.length > 0;
-  if (!hasResults) {
+  if (!rows.length) {
     return <AgentEmpty />;
   }
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
-      <DirectoryScroll hasResults={hasResults}>
+      <DirectoryScroll hasResults>
         {rows.map((row) => {
+          if ("reading" in row) {
+            const { id, name, reading } = row;
+            const verify = reading === "verify";
+            const actionable = verify || reading === "disconnected";
+            const status = t(($) => {
+              if (reading === "offline") {
+                return $.localAgent.home.offline;
+              }
+              if (verify) {
+                return $.localAgent.home.verify;
+              }
+              return reading === "subscribing"
+                ? $.localAgent.home.syncing
+                : $.localAgent.home.retry;
+            });
+            const Icon = actionable ? RotateCw : Laptop;
+            return (
+              <DirectoryRow
+                key={id}
+                icon={<Icon aria-hidden className="size-4" />}
+                title={name}
+                subtitle={status}
+                label={`${name} ${status}`}
+                onClick={
+                  actionable
+                    ? () => {
+                        detach(retry(id, verify, signal), Reason.DomCallback);
+                      }
+                    : undefined
+                }
+              />
+            );
+          }
           const details = [row.computer, row.folderLabel]
             .filter(Boolean)
             .join(" · ");
@@ -635,38 +665,6 @@ function AgentRows() {
               onClick={() => {
                 open(row);
               }}
-            />
-          );
-        })}
-        {pending.map(({ id, name, reading }) => {
-          const verify = reading === "verify";
-          const actionable = verify || reading === "disconnected";
-          const status = t(($) => {
-            if (reading === "offline") {
-              return $.localAgent.home.offline;
-            }
-            if (verify) {
-              return $.localAgent.home.verify;
-            }
-            return reading === "subscribing"
-              ? $.localAgent.home.syncing
-              : $.localAgent.home.retry;
-          });
-          const Icon = actionable ? RotateCw : Laptop;
-          return (
-            <DirectoryRow
-              key={id}
-              icon={<Icon aria-hidden className="size-4" />}
-              title={name}
-              subtitle={status}
-              label={`${name} ${status}`}
-              onClick={
-                actionable
-                  ? () => {
-                      detach(retry(id, verify, signal), Reason.DomCallback);
-                    }
-                  : undefined
-              }
             />
           );
         })}

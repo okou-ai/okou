@@ -168,15 +168,6 @@ export const catalogComputers$ = computed((get) => {
   });
 });
 
-export const pendingAgentHosts$ = computed((get) => {
-  if (get(sidebarQuery$).trim()) {
-    return [];
-  }
-  return get(catalogComputers$).filter((host) => {
-    return typeof host.reading === "string";
-  });
-});
-
 export function catalogRows(h: Host) {
   const sessions = typeof h.reading === "string" ? [] : h.reading;
   return sessions.map((s) => {
@@ -221,8 +212,14 @@ export const searchAgents$ = command(({ set }, value: string) => {
 
 export const sidebarAgents$ = computed((get) => {
   const term = get(sidebarQuery$).trim().toLowerCase();
-  return get(localAgents$).filter((row) => {
-    return !term || matchesAgent(row, term);
+  if (term) {
+    return get(localAgents$).filter((row) => {
+      return matchesAgent(row, term);
+    });
+  }
+  // Replace each status in place, even when computers connect out of order.
+  return get(catalogComputers$).flatMap<Host | HostRow>((host) => {
+    return typeof host.reading === "string" ? [host] : catalogRows(host);
   });
 });
 

@@ -2812,10 +2812,12 @@ test("the Agent sidebar shows Offline and reloads only the computer that comes o
   expect(offline.closest('[role="status"]')).toHaveTextContent("Build Mac");
   expect(offline.closest("button")).toBeNull();
   const review = await findFastControl("button", "Review");
+  expect(offline).toAppearBefore(review);
   await checked.promise;
   online = true;
   context.mocks.ably.trigger(`localAgentHostOnline:${id}`);
-  await findFastControl("button", "Build");
+  const build = await findFastControl("button", "Build");
+  expect(build).toAppearBefore(review);
   expect(offline).not.toBeInTheDocument();
   expect(review).toBeVisible();
   expect(
