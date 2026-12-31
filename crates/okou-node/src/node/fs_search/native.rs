@@ -3,6 +3,7 @@
 use super::rules::{Rules, Source};
 use super::*;
 use ignore::gitignore::{Gitignore, GitignoreBuilder, gitconfig_excludes_path};
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, FileType};
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::os::unix::fs::MetadataExt;
@@ -42,7 +43,10 @@ impl WorkspaceFileIndex {
         // Another writer can add a subdirectory after the last walk. Check
         // the resolved parent against the walked root as well as checking
         // directory identities for aliases and rule dependencies.
-        let Some(destination) = path.parent().and_then(|dir| dir.canonicalize().ok()) else {
+        let (Some(name), Some(destination)) = (
+            path.file_name(),
+            path.parent().and_then(|dir| dir.canonicalize().ok()),
+        ) else {
             return self.invalidate();
         };
         let mut cache = self.cache.blocking_lock();
@@ -60,6 +64,10 @@ impl WorkspaceFileIndex {
                     .is_some_and(|scope| {
                         !destination.starts_with(&scope.root)
                             && !scope.directories.contains(&parent)
+                            && !scope
+                                .unbound_rules
+                                .iter()
+                                .any(|rule| rule.eq_ignore_ascii_case(name))
                     })
         });
     }
@@ -116,19 +124,26 @@ async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
 pub(super) struct Scope {
     root: PathBuf,
     directories: HashSet<(u64, u64)>,
+    unbound_rules: Vec<OsString>,
 }
 
-struct Dependencies(Option<HashSet<(u64, u64)>>);
+struct Dependencies(Option<Scope>);
 
 impl Dependencies {
-    fn directory(&mut self, path: &Path, required: bool) {
-        let Some(dirs) = &mut self.0 else { return };
+    fn directory(&mut self, path: &Path, rule: Option<&OsStr>) {
+        let Some(scope) = &mut self.0 else { return };
         match path.metadata() {
-            Ok(meta) if dirs.len() < 4096 => {
-                dirs.insert((meta.dev(), meta.ino()));
+            Ok(meta) if scope.directories.len() < 4096 => {
+                scope.directories.insert((meta.dev(), meta.ino()));
             }
-            // PUT cannot create a missing config or info directory.
-            Err(e) if !required && e.kind() == ErrorKind::NotFound => {}
+            // A different process can create this directory before PUT, possibly
+            // through an alias. Until then only the input name is known.
+            Err(e)
+                if e.kind() == ErrorKind::NotFound
+                    && let Some(name) = rule =>
+            {
+                scope.unbound_rules.push(name.to_owned());
+            }
             _ => self.0 = None,
         }
     }
@@ -159,7 +174,7 @@ impl Dependencies {
                 return;
             }
             if let Some(dir) = file.parent() {
-                self.directory(dir, false);
+                self.directory(dir, file.file_name());
             }
         }
     }
@@ -244,10 +259,7 @@ fn git_exclude(dir: &Path, deps: &mut Dependencies) -> Result<Option<BufReader<F
         return Ok(None);
     };
     if kind.is_dir() {
-        deps.directory(&git, true);
-        let info = git.join("info");
-        deps.directory(&info, false);
-        return open_rule(&info.join("exclude"), deps);
+        return open_rule(&git.join("info/exclude"), deps);
     }
 
     deps.0 = None;
@@ -271,7 +283,7 @@ fn git_exclude(dir: &Path, deps: &mut Dependencies) -> Result<Option<BufReader<F
 }
 
 fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool, deps: &mut Dependencies) -> bool {
-    deps.directory(dir, true);
+    deps.directory(dir, None);
     for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
         let result = match source {
             Source::Ignore => open_rule(&dir.join(".ignore"), deps),
@@ -298,7 +310,12 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
         return Arc::new(Snapshot::from_files(files, true));
     };
     let mut rules = Rules::default();
-    let mut deps = Dependencies(Some(HashSet::new()));
+    let mut deps = Dependencies(Some(Scope {
+        root: target.clone(),
+        directories: HashSet::new(),
+        // Git may initialize .git/info under any ancestor after this walk.
+        unbound_rules: vec!["exclude".into()],
+    }));
     let parents: Vec<_> = target.ancestors().skip(1).collect();
     for dir in parents.into_iter().rev() {
         if !add_rules(dir, &mut rules, &mut truncated, &mut deps) {
@@ -372,10 +389,7 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
     }
     let mut snapshot = Snapshot::from_files(files, truncated);
     if !truncated {
-        snapshot.scope = deps.0.map(|directories| Scope {
-            root: target,
-            directories,
-        });
+        snapshot.scope = deps.0;
     }
     Arc::new(snapshot)
 }

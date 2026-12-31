@@ -1368,7 +1368,6 @@ mod tests {
             return;
         };
         let ctx = context(&home);
-        fs::create_dir(home.join("rules")).unwrap();
         fs::create_dir_all(home.join("a/sub")).unwrap();
         fs::create_dir(home.join("b")).unwrap();
         std::os::unix::fs::symlink(home.join("a"), home.join("alias")).unwrap();
@@ -1408,8 +1407,15 @@ mod tests {
         assert_eq!(search("~/alias/sub").await, serde_json::json!([]));
         upload("~/b/another-note", b"").await;
         assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
-        upload("~/rules/global", b"*note\n").await;
+
+        // The configured parent did not exist during the last scan. Write
+        // through a different name both before and after it has been indexed.
+        fs::create_dir(home.join("rules")).unwrap();
+        std::os::unix::fs::symlink(home.join("rules"), home.join("other")).unwrap();
+        upload("~/other/global", b"*note\n").await;
         assert_eq!(search("~/b").await, serde_json::json!([]));
+        upload("~/other/global", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -1417,12 +1423,16 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path();
         let ctx = context(home);
-        for dir in ["linked", "repo/.git/info"] {
+        for dir in ["linked", "repo/.git/info", "parent/sub"] {
             fs::create_dir_all(home.join(dir)).unwrap();
         }
         fs::write(home.join("rules"), "").unwrap();
         std::os::unix::fs::symlink(home.join("rules"), home.join("linked/.ignore")).unwrap();
-        for (root, rule) in [("linked", "rules"), ("repo", "repo/.git/info/exclude")] {
+        for (root, rule) in [
+            ("linked", "rules"),
+            ("repo", "repo/.git/info/exclude"),
+            ("parent/sub", "parent/.git/info/exclude"),
+        ] {
             fs::write(home.join(root).join("note"), "").unwrap();
             let search = async || {
                 native(&ctx)
@@ -1431,6 +1441,8 @@ mod tests {
                     .unwrap()
             };
             assert_eq!(search().await["items"][0]["path"], "note");
+            // Git can initialize a repository above a warm workspace.
+            fs::create_dir_all(home.join(rule).parent().unwrap()).unwrap();
             let mut file = native(&ctx)
                 .open_write(format!("~/{rule}"), WriteMode::Replace)
                 .await
