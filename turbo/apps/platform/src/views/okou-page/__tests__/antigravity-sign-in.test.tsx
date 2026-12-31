@@ -18,7 +18,10 @@ import {
   findAction,
   getAction,
 } from "./connector-integrations-test-helpers.ts";
-import { providerGroup } from "./personal-account-settings-fixtures.ts";
+import {
+  antigravityAccount,
+  providerGroup,
+} from "./personal-account-settings-fixtures.ts";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
 
@@ -27,22 +30,6 @@ const browserUrl =
   "https://accounts.google.com/o/oauth2/v2/auth?client_id=agy&state=state-1";
 const redirect =
   "http://localhost:51121/oauth-callback?state=state-1&code=4/0AeaYSHB-code";
-function antigravityAccount(
-  overrides: Partial<ModelProviderResponse> = {},
-): ModelProviderResponse {
-  return {
-    id: "da000062-0000-4000-8000-000000000071",
-    type: "antigravity",
-    framework: "claude-code",
-    accountEmail: "pilot@gmail.com",
-    isActive: true,
-    needsReconnect: false,
-    lastRefreshErrorCode: null,
-    createdAt: "2026-11-25T00:00:00Z",
-    updatedAt: "2026-11-25T00:00:00Z",
-    ...overrides,
-  };
-}
 
 function serveSignIn() {
   const calls = {

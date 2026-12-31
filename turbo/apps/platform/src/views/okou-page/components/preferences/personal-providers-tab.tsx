@@ -1,7 +1,4 @@
-import type {
-  ModelProviderResponse,
-  PersonalSubscriptionProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import {
   Badge,
   Button,
@@ -74,7 +71,7 @@ import { SettingsGroupHeading } from "../settings/settings-list.tsx";
 import { ConnectorEntryStatus } from "../settings/connector-entry-card.tsx";
 import { ProviderIcon } from "../settings/provider-icons.tsx";
 import {
-  grokAccountsCard,
+  personalAccountCard,
   personalProviderTitle,
 } from "../settings/provider-ui-config.ts";
 import { formatSubscriptionCredits } from "../../subscription-credits-format.ts";
@@ -117,9 +114,8 @@ type SignIn = (type: SubscriptionLinkingProvider, accountId?: string) => void;
 function OAuthAccountGroupsSection() {
   const providersLoadable = useLastLoadable(settingsProviders$);
   const openSignIn = useSet(openPersonalSignIn$);
-  const antigravityEnabled = useLastLoadable(antigravitySignInEnabled$);
-  const canAddAntigravity =
-    antigravityEnabled.state === "hasData" && antigravityEnabled.data;
+  const antigravityEnabled =
+    useLastResolved(antigravitySignInEnabled$) === true;
   const setDisconnectDialog = useSet(setPersonalAccountDisconnectDialog$);
   const setResetDialog = useSet(setSettingsCodexResetDialog$);
   const pageSignal = useGet(pageSignal$);
@@ -132,13 +128,6 @@ function OAuthAccountGroupsSection() {
     );
   }
   const providers = providersLoadable.data;
-  const groupTypes: readonly PersonalSubscriptionProviderType[] =
-    canAddAntigravity ||
-    providers.some((provider) => {
-      return provider.type === "antigravity";
-    })
-      ? PERSONAL_SUBSCRIPTION_PROVIDERS
-      : SUBSCRIPTION_PROVIDERS;
 
   const signIn: SignIn = (type, accountId) => {
     detach(
@@ -157,15 +146,17 @@ function OAuthAccountGroupsSection() {
     <section className="flex flex-col gap-3">
       <PersonalModelsHeading />
       <TooltipProvider delay={100}>
-        {groupTypes.map((type) => {
-          const accounts = providers.filter((provider) => {
-            return provider.type === type;
-          });
-          const canAdd =
-            (type !== "antigravity" || canAddAntigravity) &&
-            accounts.every((account) => {
-              return account.hideAccountIdentity === true;
-            });
+        {PERSONAL_SUBSCRIPTION_PROVIDERS.map((type) => {
+          const card = personalAccountCard(
+            providers.filter((provider) => {
+              return provider.type === type;
+            }),
+            type !== "antigravity" || antigravityEnabled,
+          );
+          if (!card) {
+            return null;
+          }
+          const { accounts, canAdd } = card;
           const globalResetAt = accounts.find((account) => {
             return account.globalResetAt;
           })?.globalResetAt;
@@ -297,7 +288,7 @@ function ConnectPersonalAccountAction({
 }
 
 function GrokAccounts({ signIn }: { readonly signIn: SignIn }) {
-  const card = grokAccountsCard(
+  const card = personalAccountCard(
     useLastResolved(grokAccounts$),
     useLastResolved(grokSignInEnabled$) === true,
   );

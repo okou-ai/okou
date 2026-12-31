@@ -91,6 +91,7 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
   const linked = await providerGroup("Grok");
   await linked.findByText(account.label);
   expect(linked.getByText("Connected")).toBeInTheDocument();
+  expect(linked.queryByText("Connect account")).toBeNull();
   await screen.findByText("Grok connected");
   expect(linked.queryByText("No accounts connected.")).toBeNull();
   expect(completions).toStrictEqual(["session", "session"]);

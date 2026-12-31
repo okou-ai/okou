@@ -11,6 +11,23 @@ export const grokAccount = Object.freeze({
   isActive: true,
 });
 
+export function antigravityAccount(
+  overrides: Partial<ModelProviderResponse> = {},
+): ModelProviderResponse {
+  return {
+    id: "da000062-0000-4000-8000-000000000071",
+    type: "antigravity",
+    framework: "claude-code",
+    accountEmail: "pilot@gmail.com",
+    isActive: true,
+    needsReconnect: false,
+    lastRefreshErrorCode: null,
+    createdAt: "2026-11-25T00:00:00Z",
+    updatedAt: "2026-11-25T00:00:00Z",
+    ...overrides,
+  };
+}
+
 export function personalAccount(
   provider: "Claude" | "ChatGPT",
   index = 1,

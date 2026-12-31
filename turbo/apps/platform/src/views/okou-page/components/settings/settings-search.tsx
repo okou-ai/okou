@@ -13,10 +13,10 @@ import { useTranslation } from "react-i18next";
 import { brandName$ } from "../../../../signals/branding.ts";
 import { thisMac$ } from "../../../../signals/desktop-computer.ts";
 import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
+import { thirdPartySubscriptions$ } from "../../../../signals/external/third-party-subscriptions.ts";
 import { imagePreviewMode$ } from "../../../../signals/image-preview-mode.ts";
 import { availableLocalePreferences$ } from "../../../../signals/locale.ts";
 import { orgPlanCapabilities$ } from "../../../../signals/okou-page/org-plan-capabilities.ts";
-import { grokAccounts$ } from "../../../../signals/okou-page/settings/grok-device-auth.ts";
 import { dataRouterCatalog$ } from "../../../../signals/okou-page/settings/paid-tools-catalog.ts";
 import {
   openSettingsResult$,
@@ -38,7 +38,7 @@ import { isOrgAdmin$ } from "../../../../signals/org.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { PageScrollArea } from "../../../components/page-scroll-area.tsx";
-import { grokAccountsCard } from "./provider-ui-config.ts";
+import { personalAccountCard } from "./provider-ui-config.ts";
 import {
   settingsOnPage,
   type SettingsFacts,
@@ -73,7 +73,7 @@ function useSettingsFacts(searching: boolean): SettingsFacts {
       searching ? availableLocalePreferences$ : inactiveSearchFact$,
     ) ?? [];
   const accounts = useLastResolved(
-    searching ? grokAccounts$ : inactiveSearchFact$,
+    searching ? thirdPartySubscriptions$ : inactiveSearchFact$,
   );
   const platform = useGet(editableShortcutPlatform$);
   const shortcuts = useGet(shortcuts$);
@@ -94,9 +94,16 @@ function useSettingsFacts(searching: boolean): SettingsFacts {
       return locale !== "en-US";
     }),
     imagePreview: useGet(imagePreviewMode$) !== null,
+    antigravity:
+      personalAccountCard(
+        accounts?.subscriptions.filter((account) => {
+          return account.type === "antigravity";
+        }),
+        features?.[FeatureSwitchKey.GeminiAntigravity] === true,
+      ) !== null,
     grok:
-      grokAccountsCard(
-        accounts,
+      personalAccountCard(
+        accounts && (accounts.grokAccounts ?? []),
         features?.[FeatureSwitchKey.GrokSubscription] === true,
       ) !== null,
     families:
