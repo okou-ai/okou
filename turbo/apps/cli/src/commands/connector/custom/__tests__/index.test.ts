@@ -8,6 +8,7 @@ import { server } from "../../../../mocks/server";
 import {
   customConnector,
   customMcpConnector,
+  managedCustomConnector,
   stubCustomConnectors,
 } from "../../../__tests__/helpers/custom-connectors";
 import { customConnectorCommand } from "../index";
@@ -77,10 +78,11 @@ describe("okou connector custom readers", () => {
   it("reports saved-account membership and Chat allowance inside a Run", async () => {
     const connector = customConnector({});
     const mcp = customMcpConnector();
+    const managed = managedCustomConnector("teams");
     vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     server.use(
-      stubConnectedConnectors([], [connector, mcp]),
-      stubCustomConnectors([connector, mcp]),
+      stubConnectedConnectors([], [connector, managed, mcp]),
+      stubCustomConnectors([connector, managed, mcp]),
       stubRunConnectorAccountInventory({
         accounts: [
           {
@@ -115,6 +117,13 @@ describe("okou connector custom readers", () => {
           target: { kind: "custom", customConnectorId: connector.id },
           hasSavedAccounts: true,
           allowedInChat: true,
+        },
+        {
+          slug: managed.slug,
+          target: { kind: "custom", customConnectorId: managed.id },
+          integrationManaged: true,
+          hasSavedAccounts: true,
+          allowedInChat: false,
         },
         {
           kind: "mcp",
@@ -262,19 +271,16 @@ describe("okou connector custom readers", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("renders tagged HTTP connectors in list output", async () => {
+  it("lists managed and user-defined HTTP connectors", async () => {
     const connector = customConnector();
-    server.use(
-      http.get("http://localhost:3000/api/custom-connectors", () => {
-        return HttpResponse.json({
-          connectors: [connector],
-        });
-      }),
-    );
+    const managed = managedCustomConnector("feishu");
+    server.use(stubCustomConnectors([managed, connector]));
 
     await customConnectorCommand.parseAsync(["node", "okou", "list"]);
 
     const output = consoleLog.mock.calls.flat().join("\n");
+    expect(output).toContain(managed.slug);
+    expect(output).toContain(managed.id);
     expect(output).toContain("KIND");
     expect(output).toContain("SLUG");
     expect(output).toContain(connector.id);

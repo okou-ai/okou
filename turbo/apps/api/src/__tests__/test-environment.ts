@@ -3,7 +3,9 @@ const testApiCommit = "a".repeat(40);
 export const apiTestEnvironment = {
   TZ: "UTC",
   CLERK_SECRET_KEY: "sk_test_dummy_for_unit_tests",
-  CLERK_PUBLISHABLE_KEY: "pk_test_dummy_for_unit_tests",
+  // Other routes can initialize the shared Clerk SDK before the first MCP request.
+  CLERK_PUBLISHABLE_KEY:
+    "pk_test_" + Buffer.from("clerk.mcp.example.test$").toString("base64url"),
   SECRETS_ENCRYPTION_KEY:
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   OFFICIAL_RUNNER_SECRET:

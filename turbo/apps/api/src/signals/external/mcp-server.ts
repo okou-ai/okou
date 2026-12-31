@@ -76,7 +76,7 @@ import {
 } from "./mcp-thread-snapshot";
 
 interface McpChatAccess {
-  readonly authInfo?: ClerkMcpGrant["authInfo"];
+  readonly authInfo: ClerkMcpGrant["authInfo"];
   readonly scopes: readonly string[];
   readonly requestWebApi: (
     request: Request,
@@ -1293,9 +1293,7 @@ function createChatServer(
     { name: "okou", version: "1.0.0" },
     { capabilities: { tools: { listChanged: false } } },
   );
-  if (access.authInfo) {
-    clerkInstrumentServer(server, { tools: false });
-  }
+  clerkInstrumentServer(server, { tools: false });
   registerConnectTools(server, access, requestSignal);
   registerDeviceChatTools(server, access, requestSignal);
   registerReadTools(server, access, replies, requestSignal);

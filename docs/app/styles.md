@@ -1145,18 +1145,12 @@ which the App stylesheet declares at `:root`.
 The base `ChatCard` border keeps a whole pixel rather than the shared `border`
 hairline. A fractional border visibly repaints when card contents resolve, so a
 card would flicker at its edge as an image or an iframe lands; a whole pixel
-does not. Its color uses `border-border/70`, the same neutral stroke used by the
-transcript's mail-draft shell. That shell keeps the shared half-pixel width, so
-the stable `ChatCard` edge remains slightly heavier.
-
-The chat-card radius token resolves to 16px, one step below the 20px page-card
-radius. Mail-draft cards use the same token and a 16px horizontal inset; their
-vertical spacing stays with their own layout. Selected and disabled states may
-still tint or attenuate the neutral stroke.
+does not. Its color uses `border-border/70`. The chat-card radius token resolves
+to 16px, one step below the 20px page-card radius.
 
 A card that asks for an answer uses `ChatActionCard` and `ChatActionCardBody`
 from `chat-action-card.tsx`: permission, tool, Google, connector, account,
-device, browser, wallet, bank and plan requests. The frame has 16px on every
+device, browser, wallet, bank, email and plan requests. The frame has 16px on every
 side of a 40px header, with a 36px action row below it until the card is 640px
 wide. Every state fits the same two lines, so the cards share one height at a
 given width and an answer never moves the transcript:
@@ -1192,12 +1186,11 @@ compact horizontal frames at 640px. The browser input card retains its own
 520px breakpoint and reserved heights. At a fixed width, loading and settled
 states must keep the same mounted outer frame.
 
-Keep the component boundary with the behavior. Mail-draft cards own loading,
-error, reconnect, deleted and selected states, and actionable drafts retain a
-native `button`; connector actions have a separate state and confirmation flow.
-Reuse the shared geometry and stroke rule for these shells, and use `ChatCard`
-where its stable edge and shadow fit. `ChatActionCard` shares a frame, not
-behavior: each card still owns its states and commands.
+Mount the approval frame before the request type is known. Keep it through
+any second read, including single and batch email reviews. The skeleton and
+resolved content use the same icon, summary and action slots. A full-card
+mail button fills the frame and inherits its radius. It owns hover, focus
+and activation. The outer card owns the border, fill and shadow throughout.
 
 `cn()` merges the base with the caller's `className`, so a conflicting base
 utility is dropped rather than outranked and no layer ordering is involved. The

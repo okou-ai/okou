@@ -1,7 +1,6 @@
 //! One kantutani writer per local session. Each authorized stream gets its
 //! own subscription and input id, even when joining an existing writer.
-pub(crate) mod catalog;
-pub(crate) mod pairing;
+pub(crate) mod presence;
 use super::{Event, Session, View, output, read_json, write_json};
 use crate::node::{
     agent_tools,
@@ -67,14 +66,10 @@ enum Request {
         name: String,
         cwd: String,
     },
-    AttachExact {
-        name: String,
-        #[serde(rename = "instanceId")]
-        instance_id: Uuid,
-        permit: Uuid,
-    },
     Attach {
         name: String,
+        #[serde(rename = "instanceId")]
+        instance_id: Option<Uuid>,
     },
     Resume {
         name: String,
@@ -182,6 +177,73 @@ impl Tools {
             .collect())
     }
 
+    // Use the same private store and environment as the pinned kantutani
+    // executable. The helper verifies terminal ownership in its list call.
+    fn store(&self, name: &str) -> io::Result<PathBuf> {
+        if name.is_empty()
+            || name.len() > 32
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let read = |key: &str| {
+            self.shell
+                .vars
+                .as_ref()
+                .and_then(|vars| vars.get(key))
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os(key).map(PathBuf::from))
+        };
+        let root = if let Some(p) = read("KANTUTANI_HOME") {
+            p
+        } else if let Some(p) = read("XDG_STATE_HOME") {
+            p.join("kantutani")
+        } else {
+            read("HOME")
+                .ok_or(io::ErrorKind::NotFound)?
+                .join(".local/state/kantutani")
+        };
+        if !root.is_absolute() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(root.join(name))
+    }
+
+    fn instance(&self, row: &Entry) -> io::Result<Uuid> {
+        #[derive(Deserialize)]
+        struct Identity {
+            instance: Uuid,
+            address: String,
+        }
+        let path = self.store(row.name.as_str().ok_or(io::ErrorKind::InvalidData)?)?;
+        let stored: Identity =
+            serde_json::from_reader(std::fs::File::open(path.join("session.json"))?)?;
+        if Some(&stored.address) != row.address.as_ref() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(stored.instance)
+    }
+
+    async fn target(&self, name: &str) -> io::Result<(Uuid, String)> {
+        let row = self
+            .sessions()
+            .await?
+            .into_iter()
+            .find(|r| r.state != "ended" && r.name == name)
+            .ok_or(io::ErrorKind::NotFound)?;
+        let instance = row.instance_id.ok_or(io::ErrorKind::InvalidData)?;
+        let address = row
+            .address
+            .filter(|a| {
+                a.strip_prefix('t')
+                    .is_some_and(|s| s.parse::<u64>().is_ok())
+            })
+            .ok_or(io::ErrorKind::InvalidData)?;
+        Ok((instance, address))
+    }
+
     async fn sessions(&self) -> io::Result<Vec<Entry>> {
         let list = run(self.command("list")).await?;
         Ok(rows(&list)?
@@ -195,7 +257,8 @@ impl Tools {
                         .and_then(Value::as_str)
                         .unwrap_or("unknown")
                 };
-                Entry {
+                let mut row = Entry {
+                    instance_id: None,
                     address: s["address"].as_str().map(str::to_owned),
                     name: s["name"].clone(),
                     agent: s["agent"].clone(),
@@ -204,7 +267,13 @@ impl Tools {
                     // Interactive Codex and Antigravity can open native history without an ID.
                     resumable: s["native_id"].is_string()
                         || matches!(s["agent"].as_str(), Some("codex" | "antigravity")),
+                };
+                // A session can exit or be replaced between list and the store read.
+                // Only publish an exact link when both refer to the same terminal.
+                if state != "ended" {
+                    row.instance_id = self.instance(&row).ok();
                 }
+                row
             })
             .collect())
     }
@@ -212,6 +281,8 @@ impl Tools {
 
 #[derive(Clone, PartialEq, Serialize)]
 struct Entry {
+    #[serde(rename = "instanceId", skip_serializing_if = "Option::is_none")]
+    instance_id: Option<Uuid>,
     #[serde(skip)]
     address: Option<String>,
     name: Value,
@@ -415,7 +486,6 @@ struct Writer {
 
 #[derive(Default)]
 pub(super) struct Agents {
-    readers: Mutex<BTreeMap<Uuid, Weak<pairing::Browser>>>,
     install: Mutex<()>,
     writers: Mutex<BTreeMap<String, Writer>>,
     monitor: std::sync::Mutex<Weak<Monitor>>,
@@ -539,9 +609,8 @@ async fn change_session(
     directories: &crate::directories::DirectoryBrowser,
     agents: &Agents,
     request: Request,
-    authorized: &mut Option<Arc<pairing::Browser>>,
 ) -> io::Result<Option<(String, Arc<Session>)>> {
-    let (name, action) = match request {
+    let (name, mut cmd) = match request {
         Request::Start { name, agent, cwd } => {
             let dir = directories
                 .resolve_path(&cwd)
@@ -552,43 +621,25 @@ async fn change_session(
                 .arg("--cwd")
                 .arg(dir)
                 .arg("--name");
-            (name, Some(cmd))
+            (name, cmd)
         }
         Request::Resume { name } => {
             let mut cmd = tools.command("resume");
             cmd.args(["--interactive", "--"]);
-            (name, Some(cmd))
+            (name, cmd)
         }
-        Request::AttachExact {
-            name,
-            instance_id,
-            permit,
-        } => {
-            let peer = agents
-                .readers
-                .lock()
-                .await
-                .get(&permit)
-                .and_then(Weak::upgrade)
-                .ok_or(io::ErrorKind::PermissionDenied)?;
-            if !peer.active(peer.host) {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-            let session = agents.attach(tools, &name, Some(instance_id)).await?;
-            *authorized = Some(peer);
+        Request::Attach { name, instance_id } => {
+            let session = agents.attach(tools, &name, instance_id).await?;
             return Ok(Some((name, session)));
         }
-        Request::Attach { name } => (name, None),
         Request::Stop { name } => {
             agents.stop(tools, &name).await?;
             return Ok(None);
         }
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
-    if let Some(mut cmd) = action {
-        cmd.arg(&name);
-        run(cmd).await?;
-    }
+    cmd.arg(&name);
+    run(cmd).await?;
     let session = agents.attach(tools, &name, None).await?;
     Ok(Some((name, session)))
 }
@@ -618,9 +669,6 @@ async fn serve_tools(
 ) -> io::Result<()> {
     let (mut reader, mut out) = tokio::io::split(io);
     let mut viewer: Option<Viewer> = None;
-    let mut authorized: Option<Arc<pairing::Browser>> = None;
-    let mut review = tokio::time::interval(Duration::from_secs(5));
-    review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let monitor = agents.subscribe(&tools)?;
     let mut changes = monitor
         .changes
@@ -641,11 +689,6 @@ async fn serve_tools(
         let action = loop {
             tokio::select! {
                 request = &mut request => break request?,
-                _ = review.tick(), if authorized.is_some() => {
-                    if authorized.as_ref().is_some_and(|peer|!peer.active(peer.host)){
-                        return Err(io::ErrorKind::PermissionDenied.into());
-                    }
-                }
                 Some(result) = install.next() => {
                     catalog.agents = tools.installed().await?;
                     write_json(&mut out, &json!({
@@ -727,9 +770,9 @@ async fn serve_tools(
                 catalog.send(&mut out).await?;
             }
             other => {
-                let attach = matches!(other, Request::Attach { .. } | Request::AttachExact { .. });
+                let attach = matches!(other, Request::Attach { .. });
                 viewer = None;
-                match change_session(&tools, directories, agents, other, &mut authorized).await {
+                match change_session(&tools, directories, agents, other).await {
                     Ok(Some((name, session))) => {
                         viewer = Some(snapshot(&mut out, session, name).await?);
                     }
@@ -827,7 +870,7 @@ fi
         fs::write(&rows, r#"[{"state":"finished"}]"#).unwrap();
         let agents = Agents::default();
         let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
-        let observe = catalog::observe_tools(&agents, &tools, |value| send.send(value).unwrap());
+        let observe = presence::observe_tools(&agents, &tools, |value| send.send(value).unwrap());
         let verify = async {
             assert_eq!(receive.recv().await, Some(false));
             let mut events = tokio::fs::OpenOptions::new()
@@ -1108,7 +1151,8 @@ exec cat "$KANTUTANI_HC.events"
             let list = receive(&mut client, "agents").await;
             assert_eq!(list["sessions"][0]["state"], "blocked");
             assert!(list["sessions"][0].get("address").is_none());
-            let attach = json!({"type":"attach","name":"one"});
+            let instance = list["sessions"][0]["instanceId"].as_str().unwrap();
+            let attach = json!({"type":"attach","name":"one","instanceId":instance});
             write_json(&mut client, &attach).await.unwrap();
             let first = receive(&mut client, "snapshot").await;
             displayed(&mut client, "attached t1").await;
@@ -1343,7 +1387,8 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
                         json!({"type":"start","agent":agent,"name":"demo","cwd":"~"})
                     } else {
                         assert_eq!(list["sessions"][0]["name"], "demo");
-                        json!({"type":"attach","name":"demo"})
+                        let instance = list["sessions"][0]["instanceId"].as_str().unwrap();
+                        json!({"type":"attach","name":"demo","instanceId":instance})
                     };
                     write_json(&mut client, &request).await.unwrap();
                     let view = receive(&mut client, "snapshot").await;

@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { authMeRoutes } from "../auth-me";
 import { orgReadRoutes } from "../org-read";
@@ -45,15 +44,7 @@ async function member(orgId = staffOrg) {
   return { store, identity, headers };
 }
 
-const modes = ["false", "true"] as const;
-describe.each(modes)("Debug MCP Staff (Clerk=%s)", (enabled) => {
-  beforeEach(() => {
-    mockEnv("MCP_CLERK_ENABLED", enabled);
-    mockEnv(
-      "CLERK_PUBLISHABLE_KEY",
-      "pk_test_" + Buffer.from("clerk.mcp.example.test$").toString("base64url"),
-    );
-  });
+describe("Debug MCP Staff identity", () => {
   it("debug-mcp-001 returns only the member's identity and rejects the same grant after removal", async () => {
     const { store, identity, headers } = await member();
     const request = { headers: headers() };

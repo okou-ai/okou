@@ -39,6 +39,7 @@ import {
 } from "./connector-page-test-helpers.ts";
 import { findButton } from "./chat-run-test-fixtures.ts";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { findAction } from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
@@ -1084,6 +1085,42 @@ function managedWorkspace(
     configuredFieldKeys: [],
   });
 }
+
+test("Connected counts only connectors with a visible directory card", async () => {
+  const managed = managedWorkspace("2026-03-01T00:00:00.000Z");
+  const visible = customConnector({ slug: "_feishu-reports" });
+  const connectors = [managed, visible];
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors });
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(
+        200,
+        connectors.map(({ id, displayName }) => {
+          return {
+            target: { kind: "custom" as const, customConnectorId: id },
+            label: displayName,
+            integrationManaged: id === managed.id,
+            icon: null,
+            hasPermissions: false,
+            accounts: [],
+          };
+        }),
+      );
+    },
+  );
+  await setupPage({ context, path: "/connectors?scope=connected" });
+  await screen.findByText(visible.displayName);
+  expect(screen.getByTestId("connectors-scope-connected")).toHaveTextContent(
+    /^Connected\s*1$/u,
+  );
+  expect(screen.getByTestId("connectors-scope-custom")).toHaveTextContent(
+    /^Custom\s*1$/u,
+  );
+  expect(screen.queryByText(managed.displayName)).toBeNull();
+});
 
 test("Preserve the feishu managed default connection lifecycle", async () => {
   const server = { connector: managedWorkspace("2026-03-01T00:00:00.000Z") };

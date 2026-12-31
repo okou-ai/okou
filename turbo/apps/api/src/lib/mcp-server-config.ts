@@ -21,10 +21,6 @@ export const MCP_DEFAULT_SCOPES = [
 
 export const DEBUG_MCP_RESOURCE = "https://debug.okou.ai/mcp";
 
-export function clerkMcpEnabled(): boolean {
-  return env("MCP_CLERK_ENABLED") === "true";
-}
-
 function configuredUrl(value: string): URL {
   const url = new URL(value);
   if (

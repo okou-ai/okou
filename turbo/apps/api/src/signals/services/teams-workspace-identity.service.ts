@@ -1,12 +1,14 @@
 import { command, computed, type Computed } from "ccstate";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation";
-import { and, eq, isNotNull, or } from "drizzle-orm";
+import { connectors } from "@okouai/db/runtime/connector";
+import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
+import { and, eq, exists } from "drizzle-orm";
 
 import { db$, writeDb$ } from "../external/db";
-import { isUniqueViolation } from "../../lib/pg-errors";
-import { settle } from "../utils";
-interface TeamsAccountOwner {
+import { connectorMutation } from "./connector-mutation";
+
+export interface TeamsAccountOwner {
   readonly orgId: string;
   readonly userId: string;
 }
@@ -43,87 +45,6 @@ export function teamsAccountConnection(
   });
 }
 
-/** Only call with the tenant and object ID verified by Microsoft OAuth. */
-export const connectTeamsAccount$ = command(
-  async (
-    { set },
-    args: TeamsAccountOwner & {
-      readonly tenantId: string;
-      readonly aadObjectId: string;
-      readonly displayName: string | null;
-      readonly principalName: string | null;
-    },
-    signal: AbortSignal,
-  ) => {
-    const db = set(writeDb$);
-    const current = await db
-      .select()
-      .from(teamsOrgConnections)
-      .where(
-        or(
-          and(
-            eq(teamsOrgConnections.teamsTenantId, args.tenantId),
-            eq(teamsOrgConnections.teamsAadObjectId, args.aadObjectId),
-          ),
-          teamsAccountOwnerCondition(args),
-        ),
-      );
-    signal.throwIfAborted();
-    const message =
-      "Disconnect your current Teams account before connecting another identity or organization.";
-    if (
-      current.some((row) => {
-        return (
-          row.userId !== args.userId ||
-          row.orgId !== args.orgId ||
-          row.teamsTenantId !== args.tenantId ||
-          row.teamsAadObjectId !== args.aadObjectId
-        );
-      })
-    ) {
-      return { kind: "forbidden", message } as const;
-    }
-    const written = await settle(
-      db
-        .insert(teamsOrgConnections)
-        .values({
-          orgId: args.orgId,
-          userId: args.userId,
-          teamsTenantId: args.tenantId,
-          teamsAadObjectId: args.aadObjectId,
-          teamsUserDisplayName: args.displayName,
-          teamsUserPrincipalName: args.principalName,
-        })
-        .onConflictDoUpdate({
-          target: [
-            teamsOrgConnections.teamsAadObjectId,
-            teamsOrgConnections.teamsTenantId,
-          ],
-          targetWhere: isNotNull(teamsOrgConnections.teamsAadObjectId),
-          set: {
-            orgId: args.orgId,
-            teamsUserDisplayName: args.displayName,
-            teamsUserPrincipalName: args.principalName,
-          },
-          setWhere: teamsAccountOwnerCondition(args),
-        })
-        .returning({ id: teamsOrgConnections.id }),
-      signal,
-    );
-    if (!written.ok) {
-      if (isUniqueViolation(written.error, "idx_teams_org_connections_owner")) {
-        return { kind: "forbidden", message } as const;
-      }
-      throw written.error;
-    }
-    const [connection] = written.value;
-    if (!connection) {
-      return { kind: "forbidden", message } as const;
-    }
-    return { kind: "ok" } as const;
-  },
-);
-
 /** Account-owned connections survive installation removal. */
 export const removeTeamsInstallation$ = command(
   async ({ set }, tenantId: string, signal: AbortSignal) => {
@@ -149,18 +70,70 @@ export const deleteTeamsOwnerAccounts$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    await db
-      .delete(teamsOrgConnections)
-      .where(
-        owner.kind === "user"
-          ? eq(teamsOrgConnections.userId, owner.userId)
-          : and(
-              owner.kind === "owner"
-                ? eq(teamsOrgConnections.userId, owner.userId)
-                : undefined,
-              eq(teamsOrgConnections.orgId, owner.orgId),
-            ),
-      );
+    const removed = db.$with("removed_teams_members").as(
+      db
+        .delete(teamsOrgConnections)
+        .where(
+          owner.kind === "user"
+            ? eq(teamsOrgConnections.userId, owner.userId)
+            : and(
+                owner.kind === "owner"
+                  ? eq(teamsOrgConnections.userId, owner.userId)
+                  : undefined,
+                eq(teamsOrgConnections.orgId, owner.orgId),
+              ),
+        )
+        .returning({
+          orgId: teamsOrgConnections.orgId,
+          userId: teamsOrgConnections.userId,
+        }),
+    );
+    // Credential rows cascade from the member account. Keep the organization definition.
+    const files = db.$with("removed_teams_files").as(
+      db
+        .delete(connectors)
+        .where(
+          exists(
+            db
+              .select({ id: orgCustomConnectorOauthConfigs.connectorId })
+              .from(removed)
+              .innerJoin(
+                orgCustomConnectorOauthConfigs,
+                eq(orgCustomConnectorOauthConfigs.orgId, removed.orgId),
+              )
+              .where(
+                and(
+                  eq(orgCustomConnectorOauthConfigs.providerAdapter, "teams"),
+                  eq(connectors.orgId, removed.orgId),
+                  eq(connectors.userId, removed.userId),
+                  eq(
+                    connectors.customConnectorId,
+                    orgCustomConnectorOauthConfigs.connectorId,
+                  ),
+                ),
+              ),
+          ),
+        )
+        .returning({
+          streamSeq: connectorMutation(true).as("stream_seq"),
+          customConnectorId: connectors.customConnectorId,
+          orgId: connectors.orgId,
+          userId: connectors.userId,
+        }),
+    );
+    const [account] = await db
+      .with(removed, files)
+      .select({
+        userId: removed.userId,
+        customConnectorId: files.customConnectorId,
+      })
+      .from(removed)
+      .leftJoin(
+        files,
+        and(eq(removed.orgId, files.orgId), eq(removed.userId, files.userId)),
+      )
+      .limit(1);
     signal.throwIfAborted();
+    return account;
   },
 );

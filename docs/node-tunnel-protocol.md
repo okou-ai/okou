@@ -1401,69 +1401,20 @@ Devices via `?since=`. A host is added on its first live session and
 removed on its last exit or revocation. Older hosts must upgrade to report
 this bit. Discovery never probes the whole device directory.
 
-The host shares a local session monitor across discovery and subscribers.
-The server can observe whether a device has live sessions and when that
-changes. Names, counts, folders, tools and per-session status stay in the
-encrypted channel. Hosts no longer advertise `node.agent.v1` or
-`node.agent.catalog.v1`. Registration discards legacy advertisements.
-The compatibility flags on directory responses describe permission to
-attempt an encrypted request, without reporting the installed software.
+The host shares its session monitor with the Agent service. The API can
+observe whether a computer has any live sessions and when that changes.
+Session names, folders, tools and per-session status travel inside the
+iroh Control connection. Registration ignores legacy tool advertisements.
 
-The desktop workspace Agent switch lists sessions from paired hosts.
-Search stays local. Selecting a row or using Command+Shift+Up/Down opens
-that exact instance in the right panel. Pairing actions are excluded from
-keyboard navigation.
-Home merges sessions into a single list ordered by status across computers.
-`LocalCodingAgents` controls only rendering above the home composer. It
-does not control capabilities, discovery, subscription, stream admission,
-the Agent tab, standalone windows or MCP.
-
-In Devices, open the computer's menu and choose **Pair browser**. Run
-`okou-node agent-pair <connection-id> <browser-public-key>` on the computer
-and copy its public key back to that browser. Check the computer before
-doing this. A server ticket alone cannot enroll a new key. The same command
-with `--revoke` withdraws the local approval. Forgetting a computer in the
-browser removes its local key. This does not revoke any other browser or
-change the user's independent remote-control permission.
-
-While it has live sessions a connected host requests a catalog admission
-through its authenticated `v3-access` route with `catalog: true`. The visible
-browser uses `POST /api/remote-devices/agent-catalog/subscriptions` for
-each paired host in its projection. Home, Devices and the Agent switch
-share the same viewer for that host across navigation. Each viewer and host
-connects to the account's in-memory WebSocket relay using a
-short-lived, single-use subprotocol ticket. Admissions expire after five
-minutes. During planned host renewal, the browser retains visible rows
-without allowing new attachments until it has a fresh permit. An actual
-disconnect removes the rows. A viewer follows the admitted computer IDs
-within its own organization and account. When consuming a host ticket, the
-relay checks that its endpoint still owns the online registration. It rejects
-the ticket if the peer changed during that check. A new endpoint can serve the
-existing viewer after a fresh authenticated subscription.
-The relay has no history or offline delivery. It can observe device
-membership, presence, traffic sizes and timing.
-
-Browser and host authenticate messages using RFC 9180 Auth mode with
-DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM. Each subscription has
-a fresh challenge. Responses bind that challenge, the host endpoint, a
-temporary viewer permit, epoch, revision and chunk sequence. Start with a
-snapshot, apply consecutive status changes and request a new snapshot on
-a gap. Live rows include the immutable instance, tool, name, last folder
-component and status. The directory omits terminal bytes, prompts, full
-paths, native resume IDs and ended sessions. The browser keeps session
-rows in memory only. Pairing keys belong to the browser, organization,
-user and computer, independently of login sessions.
-
-Opening a row still requires a fresh Control connection and a signed
-`agent` grant. The browser pins the endpoint from the authenticated directory.
-The request `attachExact` carries `name`, `instanceId` and `permit`. The host
-checks current browser approval and the instance under the native input
-lock. It refuses stale selections without falling back to a name. The
-Home panel and standalone window use the instance UUID as a URL selector.
-URLs can correlate visits to the same instance. They carry no session name,
-permit or terminal content. Each window obtains its own permit from the
-paired computer. This assumes trusted browser code and devices and does
-not alter other remote services or local agents' own model-provider traffic.
+A visible browser opens a regular `agent` stream for each active personal
+computer using the same permissions and reverification as the Agent panel.
+It sends only `list`. Home, Devices, the sidebar and composer share the live
+rows in memory. Search is local. Hiding the page, leaving the account or
+losing the last session on a computer releases the corresponding streams.
+Opening a session uses a separate authorized stream on the same Control
+connection. It resolves the instance UUID from the panel's own list.
+The URL can correlate visits to the same instance but needs no session name
+or folder. Hosts without instance IDs still support the ordinary Agent panel.
 
 #### Local Agent sessions
 
@@ -1496,7 +1447,12 @@ The host runs one fixed installer at a time without a PTY or stdin.
 Disconnecting drops the running installer process group. The CLI handles
 authentication inside the session after the user starts it.
 
-Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
+A live session can include an immutable UUID in `instanceId`. For an exact
+selection, send it with `attach`. The host checks it against the active writer
+or under the native input lock before opening a writer. A stale reference
+cannot select a replacement session with the same name.
+
+Send `start` (agent, name, cwd), `attach` (name, optional instanceId), or `resume` (name) to open a
 viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
 name, cols and rows, followed by the visible grid and live terminal output.
 Viewers of one session share a single native attachment. Use the current

@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.78.2](https://github.com/okou-ai/okou/compare/cli-v11.78.1...cli-v11.78.2) (2026-12-31)
+
+
+### Refactoring
+
+* retire legacy approval flows in favor of chat actions ([#61628](https://github.com/okou-ai/okou/issues/61628)) ([482cb96](https://github.com/okou-ai/okou/commit/482cb967bcc5e6df3d4bd22bfeffc509d0551153))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.138.0
+    * @okouai/connectors bumped to 3.42.0
+    * @okouai/core bumped to 8.1078.0
+    * @okouai/pi-agent-runtime bumped to 1.59.121
+
 ## [11.78.1](https://github.com/okou-ai/okou/compare/cli-v11.78.0...cli-v11.78.1) (2026-12-31)
 
 
