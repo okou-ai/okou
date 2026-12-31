@@ -27,6 +27,7 @@ import {
 } from "../panel-routes.ts";
 import { computerCatalog$ } from "../remote-device-directory.ts";
 import { panelRouteParams$, panelRouter } from "../route.ts";
+import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { currentRightThread$ } from "./chat-thread-pane-state.ts";
 import {
   imageFullscreen$,
@@ -169,7 +170,14 @@ const panelTitle$ = computed(async (get) => {
   }
   if (type === "chat") {
     const thread = get(currentRightThread$);
-    return thread ? get(thread.threadMeta$)?.title : undefined;
+    // The sidebar already knows the title before the chat pane mounts.
+    const id = params.get("pnl_threadId");
+    return (
+      (thread && thread.threadId === id
+        ? get(thread.threadMeta$)?.title
+        : undefined) ??
+      (id ? get(chatThreadMetaMap$).get(id)?.title : undefined)
+    );
   }
   if (type === "device" || isNodeTab(type)) {
     const id = params.get("pnl_connectionId");

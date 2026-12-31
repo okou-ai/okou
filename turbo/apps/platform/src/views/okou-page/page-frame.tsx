@@ -399,7 +399,8 @@ function PanelContent({
         <div
           className={cn(
             "absolute top-0 right-2 z-30 flex items-center gap-0.5 mac-control:[app-region:no-drag]",
-            titlebar ? "h-12" : "h-14",
+            // Match the chat header's divider even at fractional display scales.
+            titlebar ? "h-12" : "h-14 border-b border-transparent",
           )}
         >
           <WorkspacePanelToggle pressed />

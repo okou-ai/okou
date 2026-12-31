@@ -193,12 +193,18 @@ function TabMenu({ tabs }: { readonly tabs: readonly PanelTab[] }) {
   );
 }
 
-function shortTitle(title: string) {
-  // Preserve the distinguishing suffix of names such as dgx-spark-1/2.
-  const chars = Array.from(title);
-  return chars.length <= 6
-    ? title
-    : chars.slice(0, 3).join("") + "…" + chars.slice(-2).join("");
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function ShortTitle({ title }: { readonly title: string }) {
+  // Let the browser fit the prefix while keeping device numbers legible.
+  const parts = Array.from(graphemes.segment(title));
+  const suffix = parts.at(-2)?.index ?? 0;
+  return (
+    <span className="flex max-w-full whitespace-nowrap">
+      <span className="truncate">{title.slice(0, suffix)}</span>
+      <span className="shrink-0">{title.slice(suffix)}</span>
+    </span>
+  );
 }
 
 function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
@@ -230,7 +236,7 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
           focusable={false}
           className="h-full overscroll-y-contain"
         >
-          <ScrollArea.Content>
+          <ScrollArea.Content style={{ minWidth: 0 }}>
             <TabsList
               variant="plain"
               aria-label={t(($) => {
@@ -263,9 +269,7 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
                           }}
                         >
                           <Icon aria-hidden />
-                          <span className="max-w-full truncate">
-                            {shortTitle(tab.title)}
-                          </span>
+                          <ShortTitle title={tab.title} />
                         </TabsTrigger>
                       }
                     >
