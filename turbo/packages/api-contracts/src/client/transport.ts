@@ -47,6 +47,7 @@ function isBodyInit(value: unknown): value is NonNullable<RequestInit["body"]> {
     value instanceof Blob ||
     value instanceof FormData ||
     value instanceof URLSearchParams ||
+    value instanceof ReadableStream ||
     value instanceof ArrayBuffer ||
     ArrayBuffer.isView(value)
   );
@@ -206,13 +207,18 @@ function createClientMethod<R extends ClientRoute>(
     const body = createRequestBody(requestInput.body);
     const headers = mergeHeaders(config, requestInput, body.contentType);
     const fetcher = config.api ?? trpcRestFetchApi;
+    // Fetch requires half-duplex mode for a streaming request body.
+    const fetchOptions =
+      body.body instanceof ReadableStream
+        ? { ...requestInput.fetchOptions, duplex: "half" as const }
+        : requestInput.fetchOptions;
     const result = await fetcher({
       path: url.toString(),
       method: route.method,
       headers,
       body: body.body,
       route,
-      fetchOptions: requestInput.fetchOptions,
+      fetchOptions,
     });
 
     if (

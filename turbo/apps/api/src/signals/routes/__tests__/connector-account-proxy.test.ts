@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   connectorAccountsContract,
   type ConnectorAccountMutationIntent,
-  type ConnectorAccountProxyBody,
+  type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { CustomConnectorHeaderInjection } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
@@ -53,17 +53,10 @@ const accounts = setupApp({ context, routes: connectorAccountRoutes })(
 );
 const raw = setupRawAppRequest({ context, routes: connectorAccountRoutes });
 
-const pulls = {
-  connectorSlug: "github",
-  method: "GET",
-  url: "https://api.github.com/repos/owner/repo/pulls?state=open&labels=a%2Bb",
-} as const;
-const write = {
-  connectorSlug: "slack",
-  method: "POST",
-  url: "https://slack.com/api/chat.postMessage",
-  body: { channel: "C1", text: "Hello" },
-} as const;
+const pullsUrl =
+  "https://api.github.com/repos/owner/repo/pulls?state=open&labels=a%2Bb";
+const messageUrl = "https://slack.com/api/chat.postMessage";
+const message = { channel: "C1", text: "Hello" } as const;
 const slack = { kind: "builtin", connectorSlug: "slack" } as const;
 const github = { kind: "builtin", connectorSlug: "github" } as const;
 
@@ -182,10 +175,10 @@ test("connector-account-proxy-001 checks the switch on every session and CLI req
     }),
   );
   function list(headers: { authorization?: string }) {
-    return accounts.proxy({
-      headers,
+    return accounts.proxyGet({
       params,
-      body: pulls,
+      query: github,
+      headers: { ...headers, "x-okou-target-url": pullsUrl },
       extraHeaders: { cookie: "session=local", "X-Client-Trace": "okou-only" },
     });
   }
@@ -193,10 +186,10 @@ test("connector-account-proxy-001 checks the switch on every session and CLI req
   await accept(list(cli), [404]);
   await enable(owner);
   await accept(
-    accounts.proxy({
-      headers: session,
+    accounts.proxyGet({
       params: { connectionId: randomUUID() },
-      body: pulls,
+      query: github,
+      headers: { ...session, "x-okou-target-url": pullsUrl },
     }),
     [404],
   );
@@ -216,7 +209,7 @@ test("connector-account-proxy-001 checks the switch on every session and CLI req
   await enable(owner, false);
   await accept(list(cli), [404]);
   await accept(list(session), [404]);
-  expect(calls).toStrictEqual([pulls.url, pulls.url]);
+  expect(calls).toStrictEqual([pullsUrl, pullsUrl]);
 });
 
 test("connector-account-proxy-002 enforces Slack writes up to the exact expiry and observes revocation with the same CLI token", async () => {
@@ -227,10 +220,11 @@ test("connector-account-proxy-002 enforces Slack writes up to the exact expiry a
   await enable(owner);
   const headers = await cliHeaders(owner);
   const send = () => {
-    return accounts.proxy({
-      headers,
+    return accounts.proxyPost({
       params: { connectionId: id },
-      body: write,
+      query: slack,
+      headers: { ...headers, "x-okou-target-url": messageUrl },
+      body: message,
     });
   };
   const messages: unknown[] = [];
@@ -269,7 +263,7 @@ test("connector-account-proxy-002 enforces Slack writes up to the exact expiry a
     grants: [],
   });
   await accept(send(), [403]);
-  expect(messages).toStrictEqual([write.body, write.body, write.body]);
+  expect(messages).toStrictEqual([message, message, message]);
 });
 
 test("connector-account-proxy-003 rejects mismatched identity, workspace, connector and Runner credentials", async () => {
@@ -283,7 +277,11 @@ test("connector-account-proxy-003 rejects mismatched identity, workspace, connec
   ]) {
     await enable(other);
     const otherAccount = await accept(
-      accounts.proxy({ params, headers: bdd.authenticate(other), body: pulls }),
+      accounts.proxyGet({
+        params,
+        query: github,
+        headers: { ...bdd.authenticate(other), "x-okou-target-url": pullsUrl },
+      }),
       [404],
     );
     expect(otherAccount.body).toMatchObject({
@@ -291,7 +289,12 @@ test("connector-account-proxy-003 rejects mismatched identity, workspace, connec
     });
   }
   await accept(
-    accounts.proxy({ params, headers: bdd.authenticate(owner), body: write }),
+    accounts.proxyPost({
+      params,
+      query: slack,
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": messageUrl },
+      body: message,
+    }),
     [404],
   );
   const chat = await publicChatActor(context, {
@@ -305,10 +308,13 @@ test("connector-account-proxy-003 rejects mismatched identity, workspace, connec
     execution.sandboxToken,
   ]) {
     await accept(
-      accounts.proxy({
+      accounts.proxyGet({
         params,
-        body: pulls,
-        headers: { authorization: `Bearer ${value}` },
+        query: github,
+        headers: {
+          authorization: `Bearer ${value}`,
+          "x-okou-target-url": pullsUrl,
+        },
       }),
       [403],
     );
@@ -319,56 +325,79 @@ test("connector-account-proxy-004 rejects destination, credential and decision o
   const owner = actor();
   const { id } = await connect(owner, "github");
   await enable(owner);
-  const path = "/api/connector-accounts/" + id + "/proxy";
+  const path = `/api/connector-accounts/${id}/proxy?kind=builtin&connectorSlug=github`;
   const headers = bdd.authenticate(owner);
-  for (const override of [
-    { url: "https://other.example.test/" },
-    { url: "//other.example.test" },
-    { url: "http://api.github.com/user" },
-    { url: "https://slack.com/api/team.info" },
-    { url: "https://other.example.test@api.github.com/user" },
-    { customConnectorId: randomUUID() },
-    { url: "https://api.github.com/a/%2e%2e/user" },
-    { url: "https://api.github.com/user#fragment" },
-    { url: "https://api.github.com/user?access_token=override" },
-    { method: "POST", body: { token: "override" } },
-    { headers: { aUtHoRiZaTiOn: "override" } },
-    { headers: { Cookie: "session=override" } },
-    { headers: { "X-API-Key": "override" } },
-    { headers: { Host: "other.example.test" } },
-    { headers: { "X-Forwarded-Host": "other.example.test" } },
-    { headers: { "X-HTTP-Method-Override": "DELETE" } },
-    { headers: { "Transfer-Encoding": "chunked" } },
-    { headers: { "Content-Length": "42" } },
-    { headers: { "X-Amz-Security-Token": "override" } },
-    { headers: { "Invalid Name": "value" } },
-    { headers: { "X-Trace": "value\r\nX-Other: value" } },
-    { headers: { "If-Match": "one", "if-match": "two" } },
-    { userId: owner.userId },
-    { permission: "allow" },
+  const target = { ...headers, "x-okou-target-url": pullsUrl };
+  for (const url of [
+    "https://other.example.test/",
+    "//other.example.test",
+    "http://api.github.com/user",
+    "https://slack.com/api/team.info",
+    "https://other.example.test@api.github.com/user",
+    "https://api.github.com/a/%2e%2e/user",
+    "https://api.github.com/user#fragment",
+    "https://api.github.com/user?access_token=override",
   ]) {
     await accept(
-      raw(path, {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify({ ...pulls, ...override }),
+      accounts.proxyGet({
+        headers: { ...headers, "x-okou-target-url": url },
+        query: github,
+        params: { connectionId: id },
       }),
       [400],
     );
   }
-  const text = await raw(path, {
-    method: "POST",
-    headers: { ...headers },
-    body: JSON.stringify(pulls),
-  });
-  expect(text.status).toBe(400);
+  for (const name of [
+    "aUtHoRiZaTiOn",
+    "Cookie",
+    "X-API-Key",
+    "Host",
+    "X-Forwarded-Host",
+    "X-HTTP-Method-Override",
+    "Transfer-Encoding",
+    "Content-Length",
+    "X-Amz-Security-Token",
+    "Content-Type",
+    "X-Okou-Target-URL",
+    "Invalid_Name",
+  ]) {
+    await accept(
+      accounts.proxyGet({
+        headers: target,
+        query: github,
+        params: { connectionId: id },
+        extraHeaders: { ["X-Okou-Forward-" + name]: "override" },
+      }),
+      [400],
+    );
+  }
+  const reserved = await accept(
+    accounts.proxyPost({
+      headers: target,
+      query: github,
+      params: { connectionId: id },
+      body: { token: "override" },
+    }),
+    [400],
+  );
+  expect(reserved.body).toMatchObject({ error: { code: "BAD_REQUEST" } });
+  for (const extra of [
+    "customConnectorId=" + randomUUID(),
+    "userId=" + owner.userId,
+    "permission=allow",
+  ]) {
+    await accept(
+      raw(path + "&" + extra, { method: "GET", headers: target }),
+      [400],
+    );
+  }
+  await accept(raw(path, { method: "POST", headers: { ...headers } }), [400]);
 });
 
 test("connector-account-proxy-005 matches Slack permissions only within the registered URL prefix", async () => {
   const owner = actor();
   const { id } = await connect(owner, "slack");
   await enable(owner);
-  const headers = bdd.authenticate(owner);
   const calls: string[] = [];
   server.use(
     http.get("https://slack.com/api/:name", ({ request }) => {
@@ -377,10 +406,10 @@ test("connector-account-proxy-005 matches Slack permissions only within the regi
     }),
   );
   function read(url: string) {
-    return accounts.proxy({
-      headers,
+    return accounts.proxyGet({
       params: { connectionId: id },
-      body: { connectorSlug: "slack", method: "GET", url },
+      query: slack,
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": url },
     });
   }
   await accept(read("https://slack.com/team.info"), [400]);
@@ -429,10 +458,10 @@ test("connector-account-proxy-006 falls back to the GitHub catalog permission wh
     }),
   );
   const response = await accept(
-    accounts.proxy({
-      headers: bdd.authenticate(owner),
+    accounts.proxyGet({
       params: { connectionId: id },
-      body: pulls,
+      query: github,
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": pullsUrl },
     }),
     [429],
   );
@@ -451,12 +480,15 @@ test("connector-account-proxy-007 never follows redirects or retries a failed wr
   const { id } = await connect(owner, "github");
   await enable(owner);
   const headers = bdd.authenticate(owner);
-  const body = {
-    connectorSlug: "github",
-    method: "POST",
-    url: "https://api.github.com/repos/owner/repo/issues",
+  const request = {
+    params: { connectionId: id },
+    query: github,
+    headers: {
+      ...headers,
+      "x-okou-target-url": "https://api.github.com/repos/owner/repo/issues",
+    },
     body: { title: "Report" },
-  } as const;
+  };
   let attempts = 0;
   server.use(
     http.post("https://api.github.com/repos/owner/repo/issues", () => {
@@ -472,18 +504,12 @@ test("connector-account-proxy-007 never follows redirects or retries a failed wr
         : HttpResponse.error();
     }),
   );
-  const redirect = await accept(
-    accounts.proxy({ params: { connectionId: id }, headers, body }),
-    [307],
-  );
+  const redirect = await accept(accounts.proxyPost(request), [307]);
   expect(redirect.headers.has("location")).toBeFalsy();
   expect(redirect.headers.get("content-type")).toBe("text/html");
   expect(redirect.headers.get("x-content-type-options")).toBe("nosniff");
   expect(redirect.headers.get("content-security-policy")).toContain("sandbox");
-  const failed = await accept(
-    accounts.proxy({ params: { connectionId: id }, headers, body }),
-    [502],
-  );
+  const failed = await accept(accounts.proxyPost(request), [502]);
   expect(failed.body).toMatchObject({
     error: { message: "Connector API request failed" },
   });
@@ -494,16 +520,19 @@ test("connector-account-proxy-007 never follows redirects or retries a failed wr
 async function proxyStream(
   owner: ApiTestUser,
   connectionId: string,
-  body: ConnectorAccountProxyBody,
+  query: ConnectorAccountTarget,
+  url: string,
 ) {
   const response = await createAppWithRoutes({
     signal: context.signal,
     routes: connectorAccountRoutes,
-  }).request(`/api/connector-accounts/${connectionId}/proxy`, {
-    method: "POST",
-    headers: { ...bdd.authenticate(owner), "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  }).request(
+    `/api/connector-accounts/${connectionId}/proxy?${new URLSearchParams(query)}`,
+    {
+      method: "GET",
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": url },
+    },
+  );
   expect(response.status).toBe(200);
   return response.body!;
 }
@@ -550,7 +579,9 @@ test("connector-account-proxy-008 stops a credential echoed across response chun
       return chunkedJson('{"reflected":"Bearer github-access-', 'code-42"}');
     }),
   );
-  const received = await readUntilInterruption(proxyStream(owner, id, pulls));
+  const received = await readUntilInterruption(
+    proxyStream(owner, id, github, pullsUrl),
+  );
   expect('{"reflected":"Bearer '.startsWith(received)).toBeTruthy();
 });
 
@@ -574,13 +605,12 @@ async function connectGitlab(key: string) {
     return save(value, { intent: "reconnect", connectionId: id });
   }
   function read() {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return accounts.proxyGet({
       params: { connectionId: id },
-      body: {
-        connectorSlug: target.connectorSlug,
-        method: "GET",
-        url: gitlabUserUrl,
+      query: target,
+      headers: {
+        ...bdd.authenticate(owner),
+        "x-okou-target-url": gitlabUserUrl,
       },
     });
   }
@@ -627,10 +657,10 @@ test("connector-account-proxy-010 binds a Basic template to the selected account
     }),
   );
   function read(url: string) {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return accounts.proxyGet({
       params: { connectionId: id },
-      body: { connectorSlug: "jira", method: "GET", url },
+      query: { kind: "builtin", connectorSlug: "jira" },
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": url },
     });
   }
   await accept(read("https://other.atlassian.net/rest/api/3/myself"), [400]);
@@ -660,15 +690,16 @@ test("connector-account-proxy-011 checks the exact registered API and permission
     }),
   );
   function read(url: string, headers?: Record<string, string>) {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return accounts.proxyGet({
       params: { connectionId: id },
-      body: { connectorSlug: "notion", method: "GET", url, headers },
+      query: { kind: "builtin", connectorSlug: "notion" },
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": url },
+      extraHeaders: headers,
     });
   }
   await accept(
     read("https://api.notion.com/v1/blocks/1", {
-      "Notion-Version": "2022-06-28",
+      "X-Okou-Forward-Notion-Version": "2022-06-28",
     }),
     [200],
   );
@@ -703,13 +734,12 @@ test("connector-account-proxy-012 denies before refresh and uses the refreshed t
     }),
   );
   function read() {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return accounts.proxyGet({
       params: { connectionId: id },
-      body: {
-        connectorSlug: "google-drive",
-        url: "https://www.googleapis.com/drive/v3/files",
-        method: "GET",
+      query: target,
+      headers: {
+        ...bdd.authenticate(owner),
+        "x-okou-target-url": "https://www.googleapis.com/drive/v3/files",
       },
     });
   }
@@ -736,7 +766,11 @@ test("connector-account-proxy-012 denies before refresh and uses the refreshed t
 const searchBase = "https://search.example.test/search";
 const searchUrl = searchBase + "/find";
 
-async function connectSearch(key: string, prefix = searchBase + "/") {
+async function connectSearch(
+  key: string,
+  prefix = searchBase + "/",
+  headerInjections: CustomConnectorHeaderInjection[] = [],
+) {
   const owner = actor();
   context.mocks.dns.resolve4.mockResolvedValue(["93.184.216.34"]);
   context.mocks.dns.resolve6.mockResolvedValue([]);
@@ -748,7 +782,7 @@ async function connectSearch(key: string, prefix = searchBase + "/") {
     fields: [
       { key: "secret", label: "Provider key", kind: "secret", required: true },
     ],
-    headerInjections: [],
+    headerInjections,
     queryInjections: [{ name: "api_key", valueTemplate: "{{secrets.secret}}" }],
     prefixTemplates: [prefix],
   });
@@ -766,20 +800,17 @@ async function connectSearch(key: string, prefix = searchBase + "/") {
   function reconnect(value: string) {
     return save(value, { intent: "reconnect", connectionId });
   }
-  function request(url: string) {
-    return { customConnectorId: custom.id, method: "GET", url } as const;
-  }
   function read(url = searchUrl, id = connectionId) {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return accounts.proxyGet({
       params: { connectionId: id },
-      body: request(url),
+      query: target,
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": url },
     });
   }
   function stream(url: string) {
-    return proxyStream(owner, connectionId, request(url));
+    return proxyStream(owner, connectionId, target, url);
   }
-  return { owner, target, read, stream, reconnect };
+  return { owner, connectionId, target, read, stream, reconnect };
 }
 
 test("connector-account-proxy-013 restricts custom query injection to the owning account and declared prefix", async () => {
@@ -840,12 +871,14 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
   ].join("");
   let calls = 0;
   server.use(
-    http.post(base + "/", ({ request }) => {
+    http.post(base + "/", async ({ request }) => {
       expect(request.headers.get("authorization")).toContain(
         "/us-east-1/sts/aws4_request",
       );
       // The two STS rules have the same base and different signing templates.
-      const action = new URL(request.url).searchParams.get("Action");
+      const action =
+        new URL(request.url).searchParams.get("Action") ??
+        (await request.formData()).get("Action");
       calls++;
       if (action === "GetSessionToken") {
         expect(request.headers.has("x-amz-security-token")).toBeFalsy();
@@ -871,29 +904,25 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
     headers?: Record<string, string>,
     action = "GetCallerIdentity",
   ) {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return accounts.proxyPost({
       params: { connectionId: id },
-      body: {
-        connectorSlug: "aws",
-        url: base + "/?Action=" + action + "&Version=2011-06-15",
-        method: "POST",
-        headers,
+      query: { kind: "builtin", connectorSlug: "aws" },
+      headers: {
+        ...bdd.authenticate(owner),
+        "x-okou-target-url":
+          base + "/?Action=" + action + "&Version=2011-06-15",
       },
+      extraHeaders: headers,
     });
   }
-  const target = { "X-Amz-Target": "DynamoDB_20120810.GetItem" };
+  const target = { "X-Okou-Forward-X-Amz-Target": "DynamoDB_20120810.GetItem" };
   function getItem() {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return accounts.proxyPost({
       params: { connectionId: id },
-      body: {
-        connectorSlug: "aws",
-        url: dynamo,
-        method: "POST",
-        headers: { ...target, "Content-Type": "application/x-amz-json-1.0" },
-        body: { TableName: "example" },
-      },
+      query: { kind: "builtin", connectorSlug: "aws" },
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": dynamo },
+      extraHeaders: { ...target, "Content-Type": "application/x-amz-json-1.0" },
+      body: { TableName: "example" },
     });
   }
   for (const [action, xml] of [
@@ -909,8 +938,25 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
       Buffer.from(await new Response(sts.body).arrayBuffer()),
     ).toStrictEqual(Buffer.from(xml));
   }
+  function signedForm(url: string) {
+    return accounts.proxyPost({
+      params: { connectionId: id },
+      query: { kind: "builtin", connectorSlug: "aws" },
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": url },
+      body: new URLSearchParams({
+        Action: "GetCallerIdentity",
+        Version: "2011-06-15",
+      }),
+    });
+  }
+  const form = await accept(signedForm(base), [200]);
+  if (!(form.body instanceof ReadableStream)) {
+    throw new Error("Expected signed form response bytes");
+  }
+  await expect(new Response(form.body).text()).resolves.toBe(identity);
+  await accept(signedForm(base + "/?Action=GetSessionToken"), [400]);
   await accept(send(target), [403]);
-  await accept(send({ "x-amz-acl": "private" }), [403]);
+  await accept(send({ "X-Okou-Forward-x-amz-acl": "private" }), [403]);
   await accept(getItem(), [200]);
   await access.applyPermissions(owner, {
     target: { kind: "builtin", connectorSlug: "aws" },
@@ -925,7 +971,8 @@ test("connector-account-proxy-014 signs the allowed AWS operation and rejects a 
   });
   await accept(send(), [403]);
   await accept(getItem(), [403]);
-  expect(calls).toBe(3);
+  await accept(signedForm(base), [403]);
+  expect(calls).toBe(4);
 });
 
 test("connector-account-proxy-015 applies the selected API's path authentication and preserves repeated query keys", async () => {
@@ -953,23 +1000,19 @@ test("connector-account-proxy-015 applies the selected API's path authentication
     }),
   );
   function read(url: string, headers?: Record<string, string>) {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return accounts.proxyGet({
       params: { connectionId: id },
-      body: {
-        connectorSlug: "test-subdomain",
-        method: "GET",
-        url,
-        headers: {
-          "X-Client-Trace": "public-only",
-          "Content-Type": "application/json",
-          ...headers,
-        },
+      query: { kind: "builtin", connectorSlug: "test-subdomain" },
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": url },
+      extraHeaders: {
+        "X-Okou-Forward-X-Client-Trace": "public-only",
+        "Content-Type": "application/json",
+        ...headers,
       },
     });
   }
   const url = base + "/items?tag=one&tag=two";
-  await accept(read(url, { "If-Match": "one", "if-match": "two" }), [400]);
+  await accept(read(url, { "X-Okou-Forward-Host": "not-allowed" }), [400]);
   const result = await accept(read(url), [200]);
   expect(result.body).toStrictEqual({ items: ["first"] });
   await accept(read(base + "?tag=one&tag=two"), [200]);
@@ -993,13 +1036,12 @@ test("connector-account-proxy-016 refuses an MCP-only account with no HTTP permi
     }),
   );
   await accept(
-    accounts.proxy({
-      headers: bdd.authenticate(owner),
+    accounts.proxyPost({
       params: { connectionId: id },
-      body: {
-        connectorSlug: "manual-mcp",
-        method: "POST",
-        url: "https://manual-mcp.example.test/",
+      query: { kind: "builtin", connectorSlug: "manual-mcp" },
+      headers: {
+        ...bdd.authenticate(owner),
+        "x-okou-target-url": "https://manual-mcp.example.test/",
       },
     }),
     [403],
@@ -1069,15 +1111,14 @@ async function connectOAuthRelay(
   );
   const connectionId = account.id;
   function send() {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return accounts.proxyPost({
       params: { connectionId },
-      body: {
-        customConnectorId: custom.id,
-        method: "POST",
-        url: base + "/chat.postMessage",
-        body: write.body,
+      query: { kind: "custom", customConnectorId: custom.id },
+      headers: {
+        ...bdd.authenticate(owner),
+        "x-okou-target-url": base + "/chat.postMessage",
       },
+      body: message,
     });
   }
   function setWriteAllowed(allowed: boolean) {
@@ -1182,11 +1223,24 @@ test.each(["slack", "github"] as const)(
       http.post("https://slack.com/api/chat.postMessage", provider),
       http.get("https://api.github.com/repos/owner/repo/pulls", provider),
     );
-    const result = await accounts.proxy({
-      headers: bdd.authenticate(owner),
-      params: { connectionId: id },
-      body: isWrite ? write : pulls,
-    });
+    const result = await (isWrite
+      ? accounts.proxyPost({
+          params: { connectionId: id },
+          query: slack,
+          headers: {
+            ...bdd.authenticate(owner),
+            "x-okou-target-url": messageUrl,
+          },
+          body: message,
+        })
+      : accounts.proxyGet({
+          params: { connectionId: id },
+          query: github,
+          headers: {
+            ...bdd.authenticate(owner),
+            "x-okou-target-url": pullsUrl,
+          },
+        }));
     expect(now()).toBe(start + 3_600_000);
     expect(result.status).toBe(isWrite ? 403 : 200);
     expect(calls).toBe(isWrite ? 0 : 1);
@@ -1239,40 +1293,30 @@ test("connector-account-proxy-021 preserves provider write statuses, empty bodie
     }),
   );
   const created = await accept(
-    accounts.proxy({
-      headers,
+    accounts.proxyPost({
       params,
-      body: {
-        connectorSlug: "github",
-        method: "POST",
-        url,
-        body: { name: "bug" },
-      },
+      query: github,
+      headers: { ...headers, "x-okou-target-url": url },
+      body: { name: "bug" },
     }),
     [201],
   );
   expect(created.body).toStrictEqual({ id: 7 });
   expect(created.headers.get("location")).toBe(url + "/bug");
-  const label = { connectorSlug: "github", url: url + "/bug" };
+  const label = {
+    params,
+    query: github,
+    headers: { ...headers, "x-okou-target-url": url + "/bug" },
+  };
   const accepted = await accept(
-    accounts.proxy({
-      headers,
-      params,
-      body: { ...label, method: "PATCH", body: { color: "ff0000" } },
-    }),
+    accounts.proxyPatch({ ...label, body: { color: "ff0000" } }),
     [202],
   );
   expect(accepted.headers.get("content-type")).toBe("application/json");
   expect(accepted.body).toBeUndefined();
-  const deleted = await accept(
-    accounts.proxy({ headers, params, body: { ...label, method: "DELETE" } }),
-    [204],
-  );
+  const deleted = await accept(accounts.proxyDelete(label), [204]);
   expect(deleted.body).toBeUndefined();
-  const missing = await accept(
-    accounts.proxy({ headers, params, body: { ...label, method: "GET" } }),
-    [404],
-  );
+  const missing = await accept(accounts.proxyGet(label), [404]);
   expect(missing.body).toStrictEqual({ message: "Not Found" });
 });
 
@@ -1301,10 +1345,11 @@ async function connectVersionedApi(
     url: string,
     headers?: Record<string, string>,
   ) => {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return (method === "GET" ? accounts.proxyGet : accounts.proxyDelete)({
       params: { connectionId },
-      body: { customConnectorId: custom.id, method, url, headers },
+      query: { kind: "custom", customConnectorId: custom.id },
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": url },
+      extraHeaders: headers,
     });
   };
 }
@@ -1329,13 +1374,15 @@ test("connector-account-proxy-022 forwards the caller's version and beta without
   const url = base + "/v1/agents/agent_1";
   await accept(
     send("GET", url, {
-      "anthropic-version": "2023-06-01",
-      "anthropic-beta": "managed-agents-2026-04-01",
+      "X-Okou-Forward-anthropic-version": "2023-06-01",
+      "X-Okou-Forward-anthropic-beta": "managed-agents-2026-04-01",
     }),
     [200],
   );
   await accept(
-    send("DELETE", url, { "anthropic-beta": "agent-api-2026-03-01" }),
+    send("DELETE", url, {
+      "X-Okou-Forward-anthropic-beta": "agent-api-2026-03-01",
+    }),
     [200],
   );
   await accept(send("GET", url), [200]);
@@ -1363,10 +1410,10 @@ test("connector-account-proxy-023 keeps business headers and gives configured he
   );
   await accept(
     send("GET", base + "/v1/users/me", {
-      "x-account": "override",
-      "X-API-Version": "v1",
-      "X-Client-Trace": "trace-123",
-      "If-Match": '"revision-1"',
+      "X-Okou-Forward-x-account": "override",
+      "X-Okou-Forward-X-API-Version": "v1",
+      "X-Okou-Forward-X-Client-Trace": "trace-123",
+      "X-Okou-Forward-If-Match": '"revision-1"',
     }),
     [200],
   );
@@ -1464,13 +1511,12 @@ test("connector-account-proxy-027 completes OAuth refresh when the requesting cl
   );
 
   function read(signal?: AbortSignal) {
-    return accounts.proxy({
-      headers: bdd.authenticate(owner),
+    return accounts.proxyGet({
       params: { connectionId: id },
-      body: {
-        connectorSlug: "google-drive",
-        url: "https://www.googleapis.com/drive/v3/files",
-        method: "GET",
+      query: { kind: "builtin", connectorSlug: "google-drive" },
+      headers: {
+        ...bdd.authenticate(owner),
+        "x-okou-target-url": "https://www.googleapis.com/drive/v3/files",
       },
       fetchOptions: { signal },
     });
@@ -1552,13 +1598,13 @@ test("connector-account-proxy-029 preserves quoted Drive queries on equivalent H
     "https://WWW.googleapis.com:443",
   ]) {
     await accept(
-      accounts.proxy({
-        headers: bdd.authenticate(owner),
+      accounts.proxyGet({
         params: { connectionId: id },
-        body: {
-          connectorSlug: "google-drive",
-          method: "GET",
-          url: origin + "/drive/v3/files?q=" + encodeURIComponent(query),
+        query: { kind: "builtin", connectorSlug: "google-drive" },
+        headers: {
+          ...bdd.authenticate(owner),
+          "x-okou-target-url":
+            origin + "/drive/v3/files?q=" + encodeURIComponent(query),
         },
       }),
       [200],
@@ -1597,11 +1643,11 @@ test("connector-account-proxy-030 exposes provider pagination without handing th
   );
   const origin = "https://app.okou.ai";
   const { headers, body } = await accept(
-    accounts.proxy({
-      headers: bdd.authenticate(owner),
-      extraHeaders: { origin },
+    accounts.proxyGet({
       params: { connectionId: id },
-      body: pulls,
+      query: github,
+      headers: { ...bdd.authenticate(owner), "x-okou-target-url": pullsUrl },
+      extraHeaders: { origin },
     }),
     [200],
   );
@@ -1760,3 +1806,281 @@ test.each(["builtin", "custom"] as const)(
     expect(calls).toStrictEqual(["new-key"]);
   },
 );
+
+test("connector-account-proxy-034 forwards native form and JSON bytes and checks credential fields before dispatch", async () => {
+  const { owner, connectionId, target } =
+    await connectSearch("search-form-key");
+  const received: { type: string | null; body: string }[] = [];
+  server.use(
+    http.post(searchUrl, async ({ request }) => {
+      expect(new URL(request.url).searchParams.getAll("api_key")).toStrictEqual(
+        ["search-form-key"],
+      );
+      received.push({
+        type: request.headers.get("content-type"),
+        body: await request.text(),
+      });
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  function post(
+    body: string | URLSearchParams | FormData,
+    contentType?: string,
+  ) {
+    return accounts.proxyPost({
+      params: { connectionId },
+      query: target,
+      headers: {
+        ...bdd.authenticate(owner),
+        "x-okou-target-url": searchUrl,
+        "content-type": contentType,
+      },
+      body,
+    });
+  }
+  const form = new URLSearchParams([
+    ["tag", "first"],
+    ["tag", "second"],
+    ["q", "你好 +&"],
+  ]);
+  await accept(post(form), [200]);
+  const encoded = "q=hello%20world&flag=&tag=a&tag=b";
+  await accept(post(encoded, "application/x-www-form-urlencoded"), [200]);
+  const json = ' { "quantity" : 1.00, "name": "example" }\n';
+  await accept(post(json, "application/vendor+json"), [200]);
+  await accept(post("not JSON", "application/json"), [400]);
+  await accept(post('{"API_KEY":"caller"}', "application/vendor+json"), [400]);
+  await accept(
+    post("q=ok&%61ccess_token=caller", "application/x-www-form-urlencoded"),
+    [400],
+  );
+  await accept(
+    post("tag=1&Api_Key=caller", "application/x-www-form-urlencoded"),
+    [400],
+  );
+  const invalid = new FormData();
+  invalid.append("q", "test");
+  invalid.append("api_key", "caller");
+  await accept(post(invalid), [400]);
+  await accept(post("not a form", "multipart/form-data"), [400]);
+  expect(received).toStrictEqual([
+    {
+      type: "application/x-www-form-urlencoded;charset=UTF-8",
+      body: form.toString(),
+    },
+    { type: "application/x-www-form-urlencoded", body: encoded },
+    { type: "application/vendor+json", body: json },
+  ]);
+});
+
+test("connector-account-proxy-035 preserves multipart fields, file bytes and caller boundaries", async () => {
+  const { owner, connectionId, target } = await connectSearch("file-form-key");
+  const params = { connectionId };
+  const headers = {
+    ...bdd.authenticate(owner),
+    "x-okou-target-url": searchUrl,
+  };
+  const bytes = new Uint8Array([0, 127, 128, 255]);
+  const file = new Blob([bytes], { type: "application/octet-stream" });
+  const form = new FormData();
+  form.append("tag", "first");
+  form.append("file", file, "payload.bin");
+  form.append("tag", "second");
+  const type = "multipart/form-data; boundary=caller-boundary";
+  const wire =
+    '--caller-boundary\r\nContent-Disposition: form-data; name="q"\r\n\r\nsearch\r\n--caller-boundary--\r\n';
+  server.use(
+    http.post(searchUrl, async ({ request }) => {
+      const data = await request.formData();
+      const upload = data.get("file");
+      if (!(upload instanceof File)) {
+        throw new Error("Expected a file part");
+      }
+      return HttpResponse.json({
+        name: upload.name,
+        type: upload.type,
+        tags: data.getAll("tag"),
+        bytes: Array.from(new Uint8Array(await upload.arrayBuffer())),
+      });
+    }),
+    http.patch(searchUrl, async ({ request }) => {
+      return HttpResponse.json({
+        type: request.headers.get("content-type"),
+        body: await request.text(),
+      });
+    }),
+  );
+  const uploaded = await accept(
+    accounts.proxyPost({ params, headers, query: target, body: form }),
+    [200],
+  );
+  expect(uploaded.body).toStrictEqual({
+    name: "payload.bin",
+    type: file.type,
+    tags: ["first", "second"],
+    bytes: Array.from(bytes),
+  });
+  const exact = await accept(
+    accounts.proxyPatch({
+      params,
+      query: target,
+      headers: { ...headers, "content-type": type },
+      body: wire,
+    }),
+    [200],
+  );
+  expect(exact.body).toStrictEqual({ type, body: wire });
+});
+
+test("connector-account-proxy-036 streams binary request bytes before the caller finishes uploading", async () => {
+  const owner = actor();
+  const { id } = await connect(owner, "github");
+  await enable(owner);
+  const url = "https://api.github.com/upload";
+  const first = createDeferredPromise<void>(context.signal);
+  server.use(
+    http.put(url, async ({ request }) => {
+      expect(request.headers.get("content-type")).toBe(
+        "application/octet-stream",
+      );
+      expect(request.headers.get("authorization")).toBe(
+        "Bearer github-access-code-42",
+      );
+      const bytes: number[] = [];
+      for await (const part of request.body!) {
+        if (bytes.length === 0) {
+          first.resolve();
+        }
+        bytes.push(...part);
+      }
+      return HttpResponse.json(bytes);
+    }),
+  );
+  const stream = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = stream.writable.getWriter();
+  const response = accounts.proxyPut({
+    params: { connectionId: id },
+    query: github,
+    headers: {
+      ...bdd.authenticate(owner),
+      "x-okou-target-url": url,
+      "content-type": "application/octet-stream",
+    },
+    body: stream.readable,
+  });
+  const chunk = new Uint8Array([0, 1, 128, 255]);
+  await writer.write(chunk);
+  await first.promise;
+  await writer.write(new Uint8Array([32, 0, 200]));
+  await writer.close();
+  expect((await accept(response, [200])).body).toStrictEqual([
+    ...chunk,
+    32,
+    0,
+    200,
+  ]);
+});
+
+test("connector-account-proxy-037 permits proxy preflight headers only on this path for trusted origins", async () => {
+  const path = "/api/connector-accounts/" + randomUUID() + "/proxy";
+  const origin = "https://app.okou.ai";
+  function preflight(url: string, source: string) {
+    return raw(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: source,
+        "access-control-request-method": "PUT",
+        "access-control-request-headers":
+          "content-type, X-Okou-Target-URL, X-Okou-Forward-Notion-Version, x-unrelated",
+      },
+    });
+  }
+  const { headers } = await accept(preflight(path, origin), [204]);
+  expect(headers.get("access-control-allow-origin")).toBe(origin);
+  const allowed = headers
+    .get("access-control-allow-headers")
+    ?.toLowerCase()
+    .split(/,\s*/u);
+  expect(allowed).toStrictEqual(
+    expect.arrayContaining([
+      "content-type",
+      "x-okou-target-url",
+      "x-okou-forward-notion-version",
+    ]),
+  );
+  expect(allowed).not.toContain("x-unrelated");
+  const outside = await accept(
+    preflight(path, "https://app.example.test"),
+    [204],
+  );
+  expect(outside.headers.has("access-control-allow-origin")).toBeFalsy();
+  const unrelated = await accept(
+    preflight("/api/connector-accounts/connections", origin),
+    [204],
+  );
+  const other = unrelated.headers
+    .get("access-control-allow-headers")
+    ?.toLowerCase();
+  expect(other).not.toContain("x-okou-forward-");
+  expect(other).not.toContain("x-okou-target-url");
+});
+
+test("connector-account-proxy-038 checks the actual byte count of streamed forms before sending", async () => {
+  const owner = actor();
+  const { id } = await connect(owner, "slack");
+  await enable(owner);
+  const chunk = new Uint8Array(1024 * 1024);
+  let sent = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(chunk);
+      if (++sent === 17) {
+        controller.close();
+      }
+    },
+  });
+  const result = await accept(
+    accounts.proxyPost({
+      params: { connectionId: id },
+      query: slack,
+      headers: {
+        ...bdd.authenticate(owner),
+        "x-okou-target-url": messageUrl,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: stream,
+    }),
+    [413],
+  );
+  expect(result.body).toMatchObject({ error: { code: "PAYLOAD_TOO_LARGE" } });
+});
+
+test("connector-account-proxy-039 requires a fixed content type to match the inspected body", async () => {
+  const { owner, connectionId, target } = await connectSearch(
+    "fixed-type-key",
+    searchBase + "/",
+    [{ name: "Content-Type", valueTemplate: "application/json" }],
+  );
+  const calls: string[] = [];
+  server.use(
+    http.post(searchUrl, async ({ request }) => {
+      calls.push(await request.text());
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  function post(type: string) {
+    return accounts.proxyPost({
+      params: { connectionId },
+      query: target,
+      headers: {
+        ...bdd.authenticate(owner),
+        "x-okou-target-url": searchUrl,
+        "content-type": type,
+      },
+      body: '{"q":"example"}',
+    });
+  }
+  await accept(post("text/plain"), [400]);
+  await accept(post("application/json; charset=utf-8"), [200]);
+  expect(calls).toStrictEqual(['{"q":"example"}']);
+});

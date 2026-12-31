@@ -1,10 +1,11 @@
-import type { ConnectorAccountProxyBody } from "@okouai/api-contracts/contracts/connector-accounts";
+import type { HttpMethod } from "@okouai/api-contracts/contracts/trpc-contract";
 import { AWS_S3_PERMISSION_HEADER_NAMES } from "@okouai/connectors/firewall-expander";
 import type { FirewallAwsDiagnosticContext } from "@okouai/connectors/firewall-rule-matcher";
 import type { FirewallApi } from "@okouai/connectors/firewall-types";
 import { AwsV4Signer } from "aws4fetch";
 import type { resolveTemplates } from "../services/agent-webhook-firewall-auth.service";
 import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fetch.service";
+import { matchesConnectorContentType } from "./connector-api-request";
 
 type ResolvedAuth = ReturnType<typeof resolveTemplates>;
 
@@ -50,22 +51,28 @@ function isProxyControlledRequestHeader(name: string): boolean {
 
 export function connectorRequestHeaders(
   api: FirewallApi,
-  { headers, body }: ConnectorAccountProxyBody,
+  headers: Headers,
+  hasBody: boolean,
 ): Headers | null {
   // Templates may supply credentials and fixed business headers, but cannot
   // change the authorized destination, method or framing after the check.
-  for (const key of Object.keys(api.auth.headers ?? {})) {
-    if (isProxyControlledRequestHeader(key.toLowerCase())) {
+  for (const [key, value] of Object.entries(api.auth.headers ?? {})) {
+    const name = key.toLowerCase();
+    if (isProxyControlledRequestHeader(name)) {
+      return null;
+    }
+    if (
+      hasBody &&
+      name === "content-type" &&
+      !matchesConnectorContentType(headers.get(name), value)
+    ) {
       return null;
     }
   }
 
-  const seen = new Set<string>();
   const outbound = new Headers();
-  for (const [key, value] of Object.entries(headers ?? {})) {
-    const name = key.toLowerCase();
+  for (const [name, value] of headers) {
     if (
-      seen.has(name) ||
       isProxyControlledRequestHeader(name) ||
       name === "cookie" ||
       name === "origin" ||
@@ -77,18 +84,13 @@ export function connectorRequestHeaders(
     ) {
       return null;
     }
-    seen.add(name);
-    // Like mitmproxy, only carry representation metadata over a private
-    // auth.base rewrite. This proxy always serializes uncompressed JSON.
+    // Only representation metadata may cross a private auth.base rewrite.
     if (!api.auth.base || name === "content-type") {
       outbound.set(name, value);
     }
   }
   if (!outbound.has("user-agent")) {
     outbound.set("User-Agent", "Okou");
-  }
-  if (body !== undefined && !outbound.has("content-type")) {
-    outbound.set("Content-Type", "application/json");
   }
   return outbound;
 }
@@ -98,7 +100,16 @@ export function connectorRequestHeaders(
 export function awsRequestContext(
   url: URL,
   headers: Headers,
-): FirewallAwsDiagnosticContext {
+  formActions: readonly (string | File)[],
+): FirewallAwsDiagnosticContext | null {
+  const actions = [...url.searchParams.getAll("Action"), ...formActions];
+  const [action] = actions;
+  if (
+    actions.length > 1 ||
+    (action !== undefined && typeof action !== "string")
+  ) {
+    return null;
+  }
   const { service } = new AwsV4Signer({
     url: url.href,
     headers,
@@ -107,7 +118,7 @@ export function awsRequestContext(
   });
   return {
     sigv4Service: service,
-    action: url.searchParams.get("Action") ?? undefined,
+    action,
     target: headers.get("x-amz-target") ?? undefined,
     query: [...url.searchParams].map(([key, value]) => {
       return {
@@ -246,8 +257,15 @@ export async function prepareConnectorApiRequest(
     api,
     relativePath,
     headers: outbound,
-  }: { url: URL; api: FirewallApi; relativePath: string; headers: Headers },
-  input: ConnectorAccountProxyBody,
+    method,
+  }: {
+    url: URL;
+    api: FirewallApi;
+    relativePath: string;
+    headers: Headers;
+    method: HttpMethod;
+  },
+  body: ArrayBuffer | ReadableStream<Uint8Array> | null,
   auth: ResolvedAuth,
   credentials: readonly string[],
   signal: AbortSignal,
@@ -258,8 +276,6 @@ export async function prepareConnectorApiRequest(
     relativePath,
     signal,
   );
-  const { method } = input;
-  const body = JSON.stringify(input.body);
   const redact = [...credentials];
   for (const [name, value] of Object.entries(auth.headers)) {
     outbound.set(name, value);
@@ -284,6 +300,7 @@ export async function prepareConnectorApiRequest(
     method,
     headers: signed?.headers ?? outbound,
     body,
+    ...(body instanceof ReadableStream ? { duplex: "half" } : {}),
     redirect: "manual",
     credentials: "omit",
     signal,

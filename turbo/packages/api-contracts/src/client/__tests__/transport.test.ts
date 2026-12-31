@@ -336,11 +336,11 @@ const ordinaryDescriptor: ClientDescriptor<typeof ordinary> = {
 };
 
 describe.each([
-  { name: "full contract", get: ordinary.get, proxy: fullAccounts.proxy },
+  { name: "full contract", get: ordinary.get, proxy: fullAccounts.proxyPost },
   {
     name: "descriptor",
     get: ordinaryDescriptor.get,
-    proxy: connectorAccountsContract.proxy,
+    proxy: connectorAccountsContract.proxyPost,
   },
 ])("response handling with $name", ({ get, proxy }) => {
   const baseUrl = "https://api.example.test";
@@ -348,6 +348,54 @@ describe.each([
     { get, proxy },
     { baseUrl, throwOnUnknownStatus: true },
   );
+
+  it("sends the target in a header and keeps native form and stream bodies", async () => {
+    const target = "https://api.example.org/upload?tag=a&tag=b";
+    const server = setupServer(
+      http.post(baseUrl + proxy.path, async ({ request }) => {
+        const url = new URL(request.url);
+        expect([...url.searchParams]).toStrictEqual([
+          ["kind", "builtin"],
+          ["connectorSlug", "github"],
+        ]);
+        expect(request.headers.get("x-okou-target-url")).toBe(target);
+        const type = request.headers.get("content-type");
+        if (type?.startsWith("multipart/form-data; boundary=")) {
+          const fields = await request.formData();
+          return HttpResponse.json(fields.getAll("name"));
+        }
+        expect(type).toBe("application/octet-stream");
+        return HttpResponse.json(
+          Array.from(new Uint8Array(await request.arrayBuffer())),
+        );
+      }),
+    );
+    server.listen({ onUnhandledRequest: "error" });
+    try {
+      const common = {
+        params: { connectionId: "00000000-0000-4000-8000-000000276861" },
+        headers: { "x-okou-target-url": target },
+        query: { kind: "builtin", connectorSlug: "github" },
+      } as const;
+      const form = new FormData();
+      form.append("name", "a");
+      form.append("name", "b");
+      const fields = await client.proxy({ ...common, body: form });
+      expect(fields.body).toStrictEqual(["a", "b"]);
+      const bytes = new Uint8Array([0, 128, 255]);
+      const file = await client.proxy({
+        ...common,
+        headers: {
+          ...common.headers,
+          "content-type": "application/octet-stream",
+        },
+        body: new Blob([bytes]).stream(),
+      });
+      expect(file.body).toStrictEqual(Array.from(bytes));
+    } finally {
+      server.close();
+    }
+  });
 
   it("follows redirects on ordinary routes with a default response", async () => {
     const server = setupServer(
@@ -406,12 +454,8 @@ describe.each([
       try {
         const response = await client.proxy({
           params: { connectionId: "00000000-0000-4000-8000-000000276861" },
-          headers: {},
-          body: {
-            connectorSlug: "github",
-            method: "GET",
-            url: "https://api.github.com/user",
-          },
+          query: { kind: "builtin", connectorSlug: "github" },
+          headers: { "x-okou-target-url": "https://api.github.com/user" },
         });
         expectTypeOf(response.status).toEqualTypeOf<number>();
         expectTypeOf(response.body).toBeUnknown();

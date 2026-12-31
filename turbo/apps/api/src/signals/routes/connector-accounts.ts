@@ -520,10 +520,15 @@ const accountAuth = {
 } as const;
 
 export const connectorAccountRoutes: readonly RouteEntry[] = [
-  {
-    route: connectorAccountsContract.proxy,
-    handler: connectorAccountProxy$,
-  },
+  ...[
+    connectorAccountsContract.proxyGet,
+    connectorAccountsContract.proxyPost,
+    connectorAccountsContract.proxyPut,
+    connectorAccountsContract.proxyPatch,
+    connectorAccountsContract.proxyDelete,
+  ].map((route) => {
+    return { route, handler: connectorAccountProxy$ };
+  }),
   {
     route: connectorAccountsContract.oauthCompletion,
     handler: authRoute(accountAuth, oauthCompletionInner$),

@@ -1,7 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
+import { CONNECTOR_PROXY_TARGET_HEADER } from "@okouai/api-contracts/contracts/client-headers";
+import type { HttpMethod } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   connectorAccountsContract,
-  type ConnectorAccountProxyBody,
+  type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { isSensitiveAwsDiagnosticQueryKey } from "@okouai/connectors/firewall-expander";
 import {
@@ -26,8 +28,14 @@ import {
 import { now, nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { request$, setResHeader$ } from "../context/hono";
-import { bodyResultOf, pathParamsOf } from "../context/request";
+import { request$, route$, setResHeader$ } from "../context/hono";
+import { pathParamsOf, queryOf } from "../context/request";
+import {
+  bufferConnectorBody,
+  providerRequestHeaders,
+  readConnectorPayload,
+  type ConnectorPayload,
+} from "../external/connector-api-request";
 import {
   awsRequestContext,
   connectorRequestHeaders,
@@ -59,22 +67,30 @@ import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fe
 import { safeUrlParse, settle } from "../utils";
 
 const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
-const route = connectorAccountsContract.proxy;
+// All five methods share the same path and account query.
+const route = connectorAccountsContract.proxyGet;
 
-function parseProviderUrl(input: ConnectorAccountProxyBody) {
-  const url = safeUrlParse(input.url);
+interface ProxyInput {
+  readonly method: HttpMethod;
+  readonly url: string;
+  readonly headers: Headers;
+  readonly payload: ConnectorPayload;
+}
+
+function parseProviderUrl(raw: string) {
+  const url = safeUrlParse(raw);
   if (
     !url ||
     url.username ||
     url.password ||
-    input.url.includes("#") ||
-    (input.method === "GET" && input.body !== undefined)
+    !/^https:\/\//iu.test(raw) ||
+    raw.includes("#")
   ) {
     return null;
   }
   // Fetch may normalize the host and encode query values. Its path must
   // still be the exact path the firewall checks on the original URL.
-  if (rawPathFromUrl(input.url) !== url.pathname) {
+  if (rawPathFromUrl(raw) !== url.pathname) {
     return null;
   }
   return url;
@@ -83,7 +99,7 @@ function parseProviderUrl(input: ConnectorAccountProxyBody) {
 function overridesCredentials(
   api: FirewallApi,
   url: URL,
-  { body }: ConnectorAccountProxyBody,
+  bodyKeys: readonly string[],
 ) {
   const reserved = new Set([
     "token",
@@ -93,7 +109,6 @@ function overridesCredentials(
       return key.toLowerCase();
     }),
   ]);
-  const bodyKeys = body && typeof body === "object" ? Object.keys(body) : [];
   return [...url.searchParams.keys(), ...bodyKeys].some((key) => {
     return (
       reserved.has(key.toLowerCase()) ||
@@ -105,7 +120,7 @@ function overridesCredentials(
 const proxyAccount$ = command(
   async (
     { get, set },
-    input: ConnectorAccountProxyBody,
+    input: ConnectorAccountTarget,
     connectionId: string,
     signal: AbortSignal,
   ) => {
@@ -207,13 +222,14 @@ function policyDue(nextRefreshAt: string | null | undefined) {
 }
 
 const authorize$ = command(
-  async (
-    { get, set },
-    input: ConnectorAccountProxyBody,
-    signal: AbortSignal,
-  ) => {
+  async ({ get, set }, input: ProxyInput, signal: AbortSignal) => {
     const { connectionId } = get(pathParamsOf(route));
-    const account = await set(proxyAccount$, input, connectionId, signal);
+    const account = await set(
+      proxyAccount$,
+      get(queryOf(route)),
+      connectionId,
+      signal,
+    );
     signal.throwIfAborted();
     if (!account) {
       return notFound("Connector account not found");
@@ -223,22 +239,26 @@ const authorize$ = command(
       return denied;
     }
     const invalid = badRequestMessage("Invalid connector API request");
-    const url = parseProviderUrl(input);
+    const url = parseProviderUrl(input.url);
     if (!url) {
       return invalid;
     }
 
     const { firewall, policy } = account;
+    const aws = firewall.apis.some((api) => {
+      return api.auth.awsSigv4;
+    })
+      ? awsRequestContext(url, input.headers, input.payload.actions)
+      : undefined;
+    if (aws === null) {
+      return invalid;
+    }
     const match = matchCredentialedFirewallRequest({
       firewall,
       policy,
       method: input.method,
       url: input.url,
-      aws: firewall.apis.some((api) => {
-        return api.auth.awsSigv4;
-      })
-        ? awsRequestContext(url, new Headers(input.headers))
-        : undefined,
+      aws,
     });
     if (match.kind === "invalid") {
       return invalid;
@@ -249,11 +269,15 @@ const authorize$ = command(
     const { api, relativePath } = match;
     if (
       relativePath.startsWith("//") ||
-      overridesCredentials(api, url, input)
+      overridesCredentials(api, url, input.payload.keys)
     ) {
       return invalid;
     }
-    const headers = connectorRequestHeaders(api, input);
+    const headers = connectorRequestHeaders(
+      api,
+      input.headers,
+      input.payload.body !== null,
+    );
     if (!headers) {
       return invalid;
     }
@@ -265,7 +289,8 @@ const authorize$ = command(
     return {
       account,
       connectionId,
-      target: { api, url, relativePath, headers },
+      target: { api, url, relativePath, headers, method: input.method },
+      hashPayload: Boolean(api.auth.awsSigv4) && aws?.sigv4Service !== "s3",
       features,
     };
   },
@@ -294,7 +319,7 @@ function dispatchBinding({ account, target }: Access) {
 }
 
 const validateDestination$ = command(
-  async ({ set }, input: ConnectorAccountProxyBody, signal: AbortSignal) => {
+  async ({ set }, input: ProxyInput, signal: AbortSignal) => {
     const access = await set(authorize$, input, signal);
     if ("status" in access) {
       return access;
@@ -324,11 +349,7 @@ const validateDestination$ = command(
 );
 
 const authorizeCredentials$ = command(
-  async (
-    { get, set },
-    input: ConnectorAccountProxyBody,
-    signal: AbortSignal,
-  ) => {
+  async ({ get, set }, input: ProxyInput, signal: AbortSignal) => {
     const access = await set(validateDestination$, input, signal);
     if ("status" in access) {
       return access;
@@ -409,18 +430,24 @@ const proxy$ = command(
     if (!isFeatureEnabled(FeatureSwitchKey.ConnectorApiProxy, features)) {
       return notFound("Not found");
     }
+    const method = get(route$).method;
+    const url = request.header(CONNECTOR_PROXY_TARGET_HEADER);
+    const headers = providerRequestHeaders(request.raw.headers);
+    const encoding = request.header("content-encoding");
     if (
-      request.header("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !==
-      "application/json"
+      request.method !== method ||
+      !url ||
+      !headers ||
+      (method === "GET" && request.raw.body) ||
+      (encoding && encoding.toLowerCase() !== "identity")
     ) {
-      return badRequestMessage("Expected application/json");
+      return badRequestMessage("Invalid connector API request");
     }
-    const parsed = await get(bodyResultOf(route));
-    signal.throwIfAborted();
-    if (!parsed.ok) {
-      return parsed.response;
+    const payload = await readConnectorPayload(request.raw, signal);
+    if ("status" in payload) {
+      return payload;
     }
-    const input = parsed.data;
+    const input = { method, url, headers, payload };
     const prepared = await set(authorizeCredentials$, input, signal);
     if ("status" in prepared) {
       return prepared;
@@ -435,10 +462,18 @@ const proxy$ = command(
       secrets: material.secrets,
       vars: material.vars,
     });
+    let { body } = payload;
+    if (body instanceof ReadableStream && access.hashPayload) {
+      const bytes = await bufferConnectorBody(request.raw, signal);
+      if ("status" in bytes) {
+        return bytes;
+      }
+      body = bytes;
+    }
     const outbound = await settle(
       prepareConnectorApiRequest(
         access.target,
-        input,
+        body,
         auth,
         material.credentials,
         signal,
