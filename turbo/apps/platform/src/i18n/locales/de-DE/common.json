@@ -6292,20 +6292,25 @@
         "codex": {
           "connectedToast": "ChatGPT verbunden",
           "connectTitle": "Codex verbinden",
-          "deviceCode": "Gerätecode",
           "expired": "Die Codex-Verbindungssitzung ist abgelaufen. Beginnen Sie erneut, um es erneut zu versuchen.",
           "freePlanRejected": "Kostenlose ChatGPT-Pläne können Codex nicht über {{brandName}} nutzen. Führen Sie ein Upgrade auf Plus oder Pro durch und versuchen Sie es erneut.",
-          "instructions": "Kopieren Sie zunächst den Gerätecode mit der Kopierschaltfläche und öffnen Sie dann die Genehmigungsseite. Fügen Sie dann den Gerätecode in OpenAI ein, wenn Sie dazu aufgefordert werden. Genehmigen Sie abschließend den Zugriff und lassen Sie dieses Dialogfeld geöffnet, während {{brandName}} die Verbindung herstellt.",
           "invalidTokenFormat": "Codex hat ein Login-Token-Format erstellt, das {{brandName}} nicht erkennt. Aktualisieren Sie Codex und versuchen Sie es erneut.",
-          "openApproval": "Genehmigungsseite öffnen",
           "reconnectAction": "Verbinden Sie ChatGPT erneut",
           "reconnectTitle": "Codex erneut verbinden",
           "regionUnavailable": "Dieses Abonnement ist in deiner aktuellen Region nicht verfügbar.",
           "signIn": "Melden Sie sich mit ChatGPT an"
         },
+        "deviceCode": {
+          "instructions": "Kopieren Sie zunächst den Gerätecode mit der Kopierschaltfläche und öffnen Sie dann die Genehmigungsseite. Fügen Sie dann den Gerätecode in {{provider}} ein, wenn Sie dazu aufgefordert werden. Genehmigen Sie abschließend den Zugriff und lassen Sie dieses Dialogfeld geöffnet, während {{brandName}} die Verbindung herstellt.",
+          "label": "Gerätecode",
+          "openApproval": "Genehmigungsseite öffnen"
+        },
         "grok": {
+          "connectedToast": "Grok verbunden",
           "connectTitle": "Verbinden Sie Grok",
-          "reconnectTitle": "Verbinden Sie Grok erneut"
+          "reconnectAction": "Verbinden Sie Grok erneut",
+          "reconnectTitle": "Verbinden Sie Grok erneut",
+          "signIn": "Melden Sie sich mit Grok an"
         },
         "planUsageNotice": "Aufgaben, die über dieses Abo laufen, zählen zu dessen Nutzungslimit und verbrauchen keine Okou-Credits.",
         "subscriptionScopeNotice": "Dein Abo wird nur für deine eigenen Aufgaben auf deinem Okou-Cloud-Computer verwendet.",

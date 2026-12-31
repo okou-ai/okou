@@ -6340,20 +6340,25 @@
         "codex": {
           "connectedToast": "ChatGPT connesso",
           "connectTitle": "Connetti Codex",
-          "deviceCode": "Codice dispositivo",
           "expired": "La sessione di connessione Codex è scaduta. Ricomincia per riprovare.",
           "freePlanRejected": "I piani gratuiti ChatGPT non possono utilizzare Codex tramite {{brandName}}. Passa a Plus o Pro e riprova.",
-          "instructions": "Per prima cosa copia il codice del dispositivo con il pulsante di copia, quindi apri la pagina di approvazione. Quindi incolla il codice del dispositivo in OpenAI quando richiesto. Infine, approva l'accesso e mantieni aperta questa finestra di dialogo mentre {{brandName}} termina la connessione.",
           "invalidTokenFormat": "Codex ha prodotto un formato di token di accesso che {{brandName}} non riconosce. Aggiorna Codex e riprova.",
-          "openApproval": "Apri la pagina di approvazione",
           "reconnectAction": "Riconnetti ChatGPT",
           "reconnectTitle": "Riconnetti Codex",
           "regionUnavailable": "Questo abbonamento non è disponibile nella tua area geografica attuale.",
           "signIn": "Accedi con ChatGPT"
         },
+        "deviceCode": {
+          "instructions": "Per prima cosa copia il codice del dispositivo con il pulsante di copia, quindi apri la pagina di approvazione. Quindi incolla il codice del dispositivo in {{provider}} quando richiesto. Infine, approva l'accesso e mantieni aperta questa finestra di dialogo mentre {{brandName}} termina la connessione.",
+          "label": "Codice dispositivo",
+          "openApproval": "Apri la pagina di approvazione"
+        },
         "grok": {
+          "connectedToast": "Grok connesso",
           "connectTitle": "Connetti Grok",
-          "reconnectTitle": "Riconnetti Grok"
+          "reconnectAction": "Riconnetti Grok",
+          "reconnectTitle": "Riconnetti Grok",
+          "signIn": "Accedi con Grok"
         },
         "planUsageNotice": "Le attività eseguite con questo piano rientrano nei suoi limiti di utilizzo e non consumano crediti Okou.",
         "subscriptionScopeNotice": "Il tuo abbonamento viene usato solo per eseguire le tue attività sul tuo computer cloud Okou.",

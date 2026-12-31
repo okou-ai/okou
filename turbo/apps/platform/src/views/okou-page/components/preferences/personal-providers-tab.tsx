@@ -48,7 +48,6 @@ import {
 } from "../../../../signals/okou-page/settings/antigravity-device-auth.ts";
 import { openClaudeCodeDeviceAuthDialogPersonal$ } from "../../../../signals/okou-page/settings/claude-code-device-auth.ts";
 import {
-  changeGrokAccount$,
   grokAccounts$,
   grokSignInEnabled$,
   openGrokSignIn$,
@@ -305,7 +304,9 @@ function GrokAccounts() {
   const enabled = useLastLoadable(grokSignInEnabled$);
   const open = useSet(openGrokSignIn$);
   const setDisconnect = useSet(setPersonalAccountDisconnectDialog$);
-  const [activation, change] = useLoadableSet(changeGrokAccount$);
+  const [activation, activate] = useLoadableSet(
+    activatePersonalOAuthCredentialAccount$,
+  );
   const pageSignal = useGet(pageSignal$);
   if (result.state !== "hasData") {
     return null;
@@ -338,14 +339,15 @@ function GrokAccounts() {
                 isActive={account.isActive}
                 onActivate={() => {
                   detach(
-                    change("activate", account.id, pageSignal),
+                    activate({ type: "grok", id: account.id }, pageSignal),
                     Reason.DomCallback,
                   );
                 }}
               />
-              <span className="min-w-0 text-sm font-medium text-foreground wrap-anywhere">
-                {account.label}
-              </span>
+              <OAuthAccountIdentity
+                identity={account.label}
+                needsReconnect={false}
+              />
             </div>
             <div className={ACCOUNT_MENU_CLASS}>
               <OAuthAccountMenu
@@ -562,6 +564,23 @@ function personalProviderTitle(
   }
 }
 
+function useAccountCreditBalance(account: SettingsAccount) {
+  const numberFormat = useGet(numberFormat$);
+  const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
+  const credits = account.subscriptionCredits;
+  if (
+    account.needsReconnect ||
+    !credits ||
+    (!credits.unlimited && credits.balance === null)
+  ) {
+    return undefined;
+  }
+  return formatSubscriptionCredits(account, {
+    number: numberFormat,
+    twoDecimalMax: twoDecimalMaxFormat,
+  })?.text;
+}
+
 function OAuthAccountTableRow({
   account,
   fallbackIndex,
@@ -582,7 +601,7 @@ function OAuthAccountTableRow({
   const pageSignal = useGet(pageSignal$);
   const actionPending = activation.state === "loading";
   const onActivate = () => {
-    detach(activate(account.id, pageSignal), Reason.DomCallback);
+    detach(activate(account, pageSignal), Reason.DomCallback);
   };
   const usage = fallbackSubscriptionUsage(account);
   const hasUsage = !account.needsReconnect && usage !== null;
@@ -597,6 +616,7 @@ function OAuthAccountTableRow({
       },
       { number: fallbackIndex },
     );
+  const creditBalance = useAccountCreditBalance(account);
   const plan = formatSubscriptionPlan(account);
   const detail =
     visibleIdentity === null || visibleWorkspace === visibleIdentity
@@ -619,7 +639,8 @@ function OAuthAccountTableRow({
           onActivate={onActivate}
         />
         <OAuthAccountIdentity
-          account={account}
+          needsReconnect={account.needsReconnect}
+          creditBalance={creditBalance}
           detail={detail}
           identity={visibleIdentity}
           updatedAt={
@@ -866,36 +887,26 @@ function OAuthAccountActivateButton({
 }
 
 function OAuthAccountIdentity({
-  account,
-  detail,
   identity,
+  detail,
+  needsReconnect,
+  creditBalance,
   updatedAt,
 }: {
-  readonly updatedAt: string | null | undefined;
-  readonly account: ModelProviderResponse;
-  readonly detail: string | null | undefined;
   readonly identity: string | null;
+  readonly detail?: string | null;
+  readonly needsReconnect: boolean;
+  readonly creditBalance?: string;
+  readonly updatedAt?: string | null;
 }) {
   const { t } = useTranslation();
-  const numberFormat = useGet(numberFormat$);
-  const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
-  const statusLabel = account.needsReconnect
+  const statusLabel = needsReconnect
     ? t(($) => {
         return $.settings.models.personal.status.stale;
       })
     : t(($) => {
         return $.settings.models.personal.status.connected;
       });
-  const credits = account.subscriptionCredits;
-  const creditBalance =
-    !account.needsReconnect &&
-    credits &&
-    (credits.unlimited || credits.balance !== null)
-      ? formatSubscriptionCredits(account, {
-          number: numberFormat,
-          twoDecimalMax: twoDecimalMaxFormat,
-        })
-      : null;
 
   return (
     <div className="min-w-0">
@@ -930,11 +941,9 @@ function OAuthAccountIdentity({
       >
         <ConnectorEntryStatus
           label={
-            creditBalance === null
-              ? statusLabel
-              : `${statusLabel} · ${creditBalance.text}`
+            creditBalance ? `${statusLabel} · ${creditBalance}` : statusLabel
           }
-          tone={account.needsReconnect ? "warning" : "success"}
+          tone={needsReconnect ? "warning" : "success"}
           className="text-pretty @max-2xl:gap-1 [&>span]:whitespace-normal"
         />
         {updatedAt && now() - Date.parse(updatedAt) >= STALE_USAGE_MS && (

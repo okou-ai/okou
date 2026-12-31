@@ -1,5 +1,6 @@
 import { grokDeviceAuthContract } from "@okouai/api-contracts/client/grok-device-auth";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed } from "ccstate";
 
 import { i18n } from "../../../i18n/index.ts";
@@ -143,6 +144,11 @@ export const startGrokSignIn$ = command(
     const connected = await set(dialog.run$, signIn$, signal);
     signal.throwIfAborted();
     if (connected) {
+      toast.success(
+        i18n.t(($) => {
+          return $.settings.models.deviceAuth.grok.connectedToast;
+        }),
+      );
       set(dialog.clear$);
       set(reloadThirdPartySubscriptions$);
     }

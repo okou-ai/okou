@@ -6268,20 +6268,25 @@
         "codex": {
           "connectedToast": "ChatGPT 已連線",
           "connectTitle": "連線 Codex",
-          "deviceCode": "裝置碼",
           "expired": "Codex 連線會話已過期。請重新開始並重試。",
           "freePlanRejected": "免費版 ChatGPT 套餐無法透過 {{brandName}} 使用 Codex。請升級到 Plus 或 Pro 後重試。",
-          "instructions": "先使用複製按鈕複製裝置碼，再開啟授權頁面。然後按 OpenAI 的提示貼上裝置碼。最後確認授權，並在 {{brandName}} 完成連線前保持這個對話方塊開啟。",
           "invalidTokenFormat": "Codex 返回的登入令牌格式 {{brandName}} 無法識別。請更新 Codex 後重試。",
-          "openApproval": "開啟授權頁面",
           "reconnectAction": "重新連線 ChatGPT",
           "reconnectTitle": "重新連線 Codex",
           "regionUnavailable": "你所在的地區無法使用此訂閱。",
           "signIn": "使用 ChatGPT 登入"
         },
+        "deviceCode": {
+          "instructions": "先使用複製按鈕複製裝置碼，再開啟授權頁面。然後按 {{provider}} 的提示貼上裝置碼。最後確認授權，並在 {{brandName}} 完成連線前保持這個對話方塊開啟。",
+          "label": "裝置碼",
+          "openApproval": "開啟授權頁面"
+        },
         "grok": {
+          "connectedToast": "Grok 已連線",
           "connectTitle": "連線 Grok",
-          "reconnectTitle": "重新連線 Grok"
+          "reconnectAction": "重新連線 Grok",
+          "reconnectTitle": "重新連線 Grok",
+          "signIn": "使用 Grok 登入"
         },
         "planUsageNotice": "使用此訂閱執行任務會占用訂閱額度，不會消耗 Okou 點數。",
         "subscriptionScopeNotice": "這份訂閱僅用於在你的 Okou 雲電腦上執行你自己的任務。",

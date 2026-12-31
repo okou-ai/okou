@@ -9,6 +9,7 @@ import {
   grokOperation$,
   startGrokSignIn$,
 } from "../../../../signals/okou-page/settings/grok-device-auth.ts";
+import { brandName$ } from "../../../../signals/branding.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
@@ -21,14 +22,14 @@ export function GrokDeviceAuthDialog() {
   const { t } = useTranslation();
   const dialog = useGet(grokDialog$);
   const close = useSet(closeGrokDialog$);
-  const title =
-    dialog.mode === "reconnect"
-      ? t(($) => {
-          return $.settings.models.deviceAuth.grok.reconnectTitle;
-        })
-      : t(($) => {
-          return $.settings.models.deviceAuth.grok.connectTitle;
-        });
+  const reconnect = dialog.mode === "reconnect";
+  const title = reconnect
+    ? t(($) => {
+        return $.settings.models.deviceAuth.grok.reconnectTitle;
+      })
+    : t(($) => {
+        return $.settings.models.deviceAuth.grok.connectTitle;
+      });
   return (
     <DeviceAuthDialogShell
       open={dialog.open}
@@ -37,12 +38,13 @@ export function GrokDeviceAuthDialog() {
       title={title}
       variant="device-code"
     >
-      <GrokDeviceAuthBody title={title} />
+      <GrokDeviceAuthBody reconnect={reconnect} />
     </DeviceAuthDialogShell>
   );
 }
 
-function GrokDeviceAuthBody({ title }: { readonly title: string }) {
+function GrokDeviceAuthBody({ reconnect }: { readonly reconnect: boolean }) {
+  const brandName = useGet(brandName$);
   const { t } = useTranslation();
   const flow = useGet(grokFlow$);
   const operationState = useLoadableState(grokOperation$);
@@ -59,7 +61,15 @@ function GrokDeviceAuthBody({ title }: { readonly title: string }) {
                 return $.connectors.connectDialog.errors.failed;
               })
         }
-        label={title}
+        label={
+          reconnect
+            ? t(($) => {
+                return $.settings.models.deviceAuth.grok.reconnectAction;
+              })
+            : t(($) => {
+                return $.settings.models.deviceAuth.grok.signIn;
+              })
+        }
         onStart={() => {
           detach(retry(pageSignal), Reason.DomCallback);
         }}
@@ -70,7 +80,18 @@ function GrokDeviceAuthBody({ title }: { readonly title: string }) {
     return <Skeleton className="h-40 w-full" />;
   }
   return (
-    <DeviceCodePanel userCode={flow.verificationCode}>
+    <DeviceCodePanel
+      userCode={flow.verificationCode}
+      instructions={t(
+        ($) => {
+          return $.settings.models.deviceAuth.deviceCode.instructions;
+        },
+        { brandName, provider: "xAI" },
+      )}
+      codeLabel={t(($) => {
+        return $.settings.models.deviceAuth.deviceCode.label;
+      })}
+    >
       <a
         className={buttonVariants()}
         href={flow.browserUrl}
@@ -78,7 +99,7 @@ function GrokDeviceAuthBody({ title }: { readonly title: string }) {
         rel="noopener noreferrer"
       >
         {t(($) => {
-          return $.connectors.connectDialog.device.openPage;
+          return $.settings.models.deviceAuth.deviceCode.openApproval;
         })}
       </a>
     </DeviceCodePanel>

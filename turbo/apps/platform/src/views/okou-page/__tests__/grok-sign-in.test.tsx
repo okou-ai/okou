@@ -82,12 +82,18 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
     expect.stringContaining("/settings/icons/grok-"),
   );
   await within(dialog).findByText("TEST-CODE");
-  const link = await findAction("link", "Open verification page", dialog);
+  expect(within(dialog).getByText("Device code")).toBeInTheDocument();
+  expect(
+    within(dialog).getByText(/paste the device code into xAI/u),
+  ).toBeInTheDocument();
+  const link = await findAction("link", "Open approval page", dialog);
   expect(link).toHaveAttribute("href", browserUrl);
   expect(starts).toStrictEqual([{ scope: "personal", mode: "add" }]);
   release.resolve();
   const linked = await providerGroup("Grok");
   await linked.findByText(account.label);
+  expect(linked.getByText("Connected")).toBeInTheDocument();
+  await screen.findByText("Grok connected");
   expect(linked.queryByText("No accounts connected.")).toBeNull();
   expect(completions).toStrictEqual(["session", "session"]);
   expect(dialog).not.toBeInTheDocument();
@@ -210,7 +216,7 @@ test("grok-sign-in-004 retries a failed poll with a new sign-in and shows a subs
   await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
     "Connection failed. Start again to retry.",
   );
-  click(getAction("button", "Connect Grok", dialog));
+  click(getAction("button", "Sign in with Grok", dialog));
   await within(dialog).findByText(
     "Connection was denied. Start again to retry.",
   );
@@ -267,4 +273,36 @@ test("grok-sign-in-006 shows the same expiry message when the server ends sign-i
   await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
     "Connection session expired. Start again to retry.",
   );
+});
+
+test("grok-sign-in-007 switching a linked account confirms the new selection with the switch off", async () => {
+  const second = {
+    id: "da000062-0000-4000-8000-000000000072",
+    label: "second@example.com",
+  };
+  let activeId: string = account.id;
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      subscriptions: [],
+      grokAccounts: [account, second].map((item) => {
+        return { ...item, isActive: item.id === activeId };
+      }),
+    });
+  });
+  context.mocks.api(grokDeviceAuthContract.activate, ({ params, respond }) => {
+    activeId = params.id;
+    return respond(204);
+  });
+  await openModels(false);
+  const group = await providerGroup("Grok");
+  click(group.button("Use: second@example.com"));
+  await screen.findByText("Active account switched");
+  await waitFor(() => {
+    expect(group.button("Active: second@example.com")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+  expect(group.button("Use: tester@example.com")).toBeEnabled();
+  expect(group.getAllByText("Connected")).toHaveLength(2);
 });

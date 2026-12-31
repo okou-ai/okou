@@ -6340,20 +6340,25 @@
         "codex": {
           "connectedToast": "ChatGPT connecté",
           "connectTitle": "Connecter Codex",
-          "deviceCode": "Code de l'appareil",
           "expired": "La session de connexion Codex a expiré. Recommencez pour réessayer.",
           "freePlanRejected": "Les plans gratuits ChatGPT ne peuvent pas utiliser Codex via {{brandName}}. Passez à Plus ou Pro et réessayez.",
-          "instructions": "Copiez d'abord le code de l'appareil avec le bouton de copie, puis ouvrez la page d'approbation. Ensuite, collez le code de l'appareil dans OpenAI lorsqu'il est demandé. Enfin, approuvez l'accès et gardez cette fenêtre ouverte pendant que {{brandName}} termine la connexion.",
           "invalidTokenFormat": "Codex a produit un jeton de connexion dans un format que {{brandName}} ne reconnaît pas. Mettez à jour Codex et réessayez.",
-          "openApproval": "Ouvrir la page d'approbation",
           "reconnectAction": "Reconnecter ChatGPT",
           "reconnectTitle": "Reconnecter Codex",
           "regionUnavailable": "Cet abonnement n’est pas disponible dans votre région actuelle.",
           "signIn": "Se connecter avec ChatGPT"
         },
+        "deviceCode": {
+          "instructions": "Copiez d'abord le code de l'appareil avec le bouton de copie, puis ouvrez la page d'approbation. Ensuite, collez le code de l'appareil dans {{provider}} lorsqu'il est demandé. Enfin, approuvez l'accès et gardez cette fenêtre ouverte pendant que {{brandName}} termine la connexion.",
+          "label": "Code de l'appareil",
+          "openApproval": "Ouvrir la page d'approbation"
+        },
         "grok": {
+          "connectedToast": "Grok connecté",
           "connectTitle": "Connecter Grok",
-          "reconnectTitle": "Reconnecter Grok"
+          "reconnectAction": "Reconnecter Grok",
+          "reconnectTitle": "Reconnecter Grok",
+          "signIn": "Se connecter avec Grok"
         },
         "planUsageNotice": "Les tâches exécutées avec cet abonnement sont décomptées de son quota et ne consomment pas de crédits Okou.",
         "subscriptionScopeNotice": "Votre abonnement sert uniquement à exécuter vos tâches sur votre ordinateur cloud Okou.",

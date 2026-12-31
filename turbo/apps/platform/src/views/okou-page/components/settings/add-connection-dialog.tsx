@@ -439,7 +439,15 @@ function OAuthDeviceAuthCodePanel({
 }) {
   const { t } = useTranslation();
   return (
-    <DeviceCodePanel userCode={state.approval.userCode}>
+    <DeviceCodePanel
+      userCode={state.approval.userCode}
+      instructions={t(($) => {
+        return $.connectors.connectDialog.device.description;
+      })}
+      codeLabel={t(($) => {
+        return $.connectors.connectDialog.device.verificationCode;
+      })}
+    >
       {state.errorMessage && (
         <ErrorAlert compact message={state.errorMessage} />
       )}
