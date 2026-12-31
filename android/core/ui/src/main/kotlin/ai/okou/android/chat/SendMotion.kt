@@ -687,7 +687,7 @@ suspend fun LazyListState.glideTo(index: Int, itemHeight: (Int) -> Int? = { null
             val budget = jumpRemaining
             if (prior != null && budget != null) {
                 val first = layoutInfo.visibleItemsInfo.firstOrNull()
-                if (first?.index != prior.index && first?.key == prior.key) {
+                if (first != null && first.index != prior.index && first.key == prior.key) {
                     // Growth can already have consumed the gap before the row moved.
                     val stride =
                         prior.hiddenStride(
@@ -696,8 +696,12 @@ suspend fun LazyListState.glideTo(index: Int, itemHeight: (Int) -> Int? = { null
                             layoutInfo.mainAxisItemSpacing,
                             budget,
                         )
-                    if (stride > 0f) {
-                        hiddenStride = stride
+                    val rows = first.index - index
+                    if (rows > 0 && stride > 0f) {
+                        // A single tall reply can fill the old gap. Share at most one screen
+                        // across the new gap when estimating heights we haven't measured.
+                        hiddenStride =
+                            minOf(stride, layoutInfo.viewportSize.height.toFloat() / rows)
                         jumpRemaining = null
                     }
                 }

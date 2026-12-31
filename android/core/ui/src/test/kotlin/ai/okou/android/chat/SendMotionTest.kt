@@ -185,23 +185,57 @@ internal class SendMotionTest : CoreUiContentFixture() {
         checkGlideWithNewRows(replyHeight = 320.dp)
     }
 
-    private fun checkGlideWithNewRows(replyHeight: Dp) {
+    @Test
+    fun farGlideDoesNotTreatNewRowsAsCopiesOfAMeasuredTallReply() {
         var added by mutableIntStateOf(0)
+        showListWithArrivals({ added }) { if (it == 0) 410.dp else 40.dp }
+        val (end, reply) = compose.runOnIdle { state.layoutInfo.visibleItemsInfo.take(2) }
+        compose.updateAndSettle { scope.launch { state.scrollToItem(30) } }
+        compose.withManualClock {
+            compose.runOnIdle {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    state.glideTo(0) {
+                        when (it) {
+                            0 -> end.size
+                            added + 1 -> reply.size
+                            else -> null
+                        }
+                    }
+                }
+            }
+            compose.drawFrame()
+            compose.runOnIdle { added = 3 }
+            compose.mainClock.advanceTimeBy(112)
+            // Halfway through the glide the old reply should still cross the reading edge.
+            assertEquals(4, state.firstVisibleItemIndex)
+            assertTrue(state.firstVisibleItemScrollOffset > reply.size / 4)
+        }
+        compose.waitForIdle()
+        assertEquals(0, state.firstVisibleItemIndex)
+        assertEquals(0, state.firstVisibleItemScrollOffset)
+    }
+
+    private fun showListWithArrivals(added: () -> Int, rowHeight: (Int) -> Dp) {
         compose.setOkouContent {
             state = rememberLazyListState()
             scope = rememberCoroutineScope()
-            val extra = added
+            val extra = added()
             LazyColumn(Modifier.size(320.dp, 480.dp), state = state, reverseLayout = true) {
                 item(key = "end") { Box(Modifier.fillMaxWidth().height(16.dp)) }
                 items(40 + extra, key = { it - extra }) {
-                    val height =
-                        when (it - extra) {
-                            -1 -> replyHeight
-                            12 -> 1300.dp
-                            else -> 36.dp
-                        }
-                    Box(Modifier.fillMaxWidth().height(height))
+                    Box(Modifier.fillMaxWidth().height(rowHeight(it - extra)))
                 }
+            }
+        }
+    }
+
+    private fun checkGlideWithNewRows(replyHeight: Dp) {
+        var added by mutableIntStateOf(0)
+        showListWithArrivals({ added }) {
+            when (it) {
+                -1 -> replyHeight
+                12 -> 1300.dp
+                else -> 36.dp
             }
         }
         val end = compose.runOnIdle { state.layoutInfo.visibleItemsInfo.first().size }
