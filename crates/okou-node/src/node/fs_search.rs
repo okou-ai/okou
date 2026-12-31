@@ -46,15 +46,19 @@ struct Snapshot {
     items: Vec<SearchItem>,
     truncated: bool,
     built_at: Instant,
+    #[cfg(not(target_os = "android"))]
+    scope: Option<native::Scope>,
 }
 
 impl Snapshot {
-    fn from_files(files: Vec<String>, truncated: bool) -> Arc<Self> {
-        Arc::new(Self {
+    fn from_files(files: Vec<String>, truncated: bool) -> Self {
+        Self {
             items: build_items(files),
             truncated,
             built_at: Instant::now(),
-        })
+            #[cfg(not(target_os = "android"))]
+            scope: None,
+        }
     }
 }
 
@@ -80,9 +84,8 @@ struct Cache {
 }
 
 impl Cache {
-    // A write can change ignore rules or be visible through multiple mounts
-    // and aliases. Retire all snapshots but keep scan IDs monotonic so a late
-    // scan cannot publish into a newly admitted root.
+    // Keep scan IDs monotonic across all evictions so a late scan cannot
+    // publish into a newly admitted root.
     fn invalidate(&mut self) {
         self.entries.clear();
     }

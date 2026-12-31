@@ -112,6 +112,8 @@ struct Opened {
     reason: Option<Value>,
     #[serde(default)]
     changed: bool,
+    #[serde(default, rename = "independentMounts")]
+    independent_mounts: Vec<String>,
     #[serde(default)]
     created: bool,
     version: Option<String>,
@@ -234,6 +236,20 @@ fn open(file: &impl Operation, request: Value) -> files::Result<Opened> {
     check_reply(file.begin(request))
 }
 
+fn apply_change(file: &impl Operation, request: Value) -> files::Result<Opened> {
+    let reply = file.begin(request);
+    // An error can follow partial progress. If the bridge reply was lost,
+    // neither the outcome nor any independent selection is known.
+    let keep = match &reply {
+        Ok(result) if !result.changed => return check_reply(reply),
+        Ok(result) => result.independent_mounts.as_slice(),
+        Err(_) => &[],
+    };
+    file.index().retain_mounts(keep);
+    file.pages().retain_mounts(keep);
+    check_reply(reply)
+}
+
 fn check_reply(reply: io::Result<Opened>) -> files::Result<Opened> {
     let mut opened = reply.map_err(|_| unavailable())?;
     let status = match (
@@ -354,14 +370,7 @@ impl<T: Operation> Backend for Saf<T> {
 
     async fn mutate(self, change: Mutation) -> files::Result<Option<DirectoryResult>> {
         self.call(move |file| {
-            let reply = file.begin(json!(change));
-            // Another writer can supply the last directory after we created its ancestors.
-            // A lost bridge reply also leaves the outcome uncertain.
-            if reply.as_ref().map_or(true, |result| result.changed) {
-                file.index().invalidate();
-                file.pages().invalidate();
-            }
-            let opened = check_reply(reply)?;
+            let opened = apply_change(file, json!(change))?;
             opened
                 .body
                 .map(|body| {
@@ -417,9 +426,7 @@ impl<T: Operation> Writer for Saf<T> {
     async fn commit(self) -> files::Result<Option<String>> {
         self.call(|file| {
             // A final grant or destination check can return a structured conflict.
-            let committed = open(file, json!({"op": "commit"}))?;
-            file.index().invalidate();
-            file.pages().invalidate();
+            let committed = apply_change(file, json!({"op": "commit"}))?;
             Ok(committed.version)
         })
         .await

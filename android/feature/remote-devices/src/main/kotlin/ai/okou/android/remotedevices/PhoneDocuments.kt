@@ -315,11 +315,11 @@ internal class DocumentTree(
             ?: throw IOException("Cannot open document")
     }
 
-    fun mode(systemWrite: Boolean, rootDocument: PhoneDocument): FolderMode {
+    fun access(systemWrite: Boolean, rootDocument: PhoneDocument): Pair<FolderMode, LocalRoot?> {
         if (!systemWrite || rootDocument.flags and Document.FLAG_DIR_SUPPORTS_CREATE == 0)
-            return FolderMode.ReadOnly
-        return if (localDirectory(rootDocument)?.use { true } == true) FolderMode.Writable
-        else FolderMode.NoAtomicWrite
+            return FolderMode.ReadOnly to null
+        val dir = localDirectory(rootDocument) ?: return FolderMode.NoAtomicWrite to null
+        return dir.use { FolderMode.Writable to it.localRoot() }
     }
 
     private fun localDirectory(parent: PhoneDocument): PhoneDirectory? {
@@ -596,6 +596,11 @@ internal class PhoneDirectory(
     val move: (File, File, PhoneMove) -> String?,
 ) : AutoCloseable by handle {
     private val openedAt = readLocation()
+
+    fun localRoot(): LocalRoot? {
+        val location = File(openedAt)
+        return if (location.isAbsolute) LocalRoot(location.toPath(), identity) else null
+    }
 
     // A descriptor keeps referring to the same directory after it or an ancestor moves.
     // Only compare the kernel's names. All operations still use the pinned descriptor.

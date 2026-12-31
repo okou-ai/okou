@@ -84,14 +84,11 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
         val source = "/$a/folder/sub/note"
         val destination = "/$b/note"
         fun replace() =
-            session
-                .transfer()
-                .open("rename") {
-                    put("source", source)
-                    put("destination", destination)
-                    put("overwrite", true)
-                }
-                .status
+            session.transfer().open("rename") {
+                put("source", source)
+                put("destination", destination)
+                put("overwrite", true)
+            }
         fun remove(path: String) =
             session.transfer().open("remove", path) { put("recursive", true) }.status
         try {
@@ -106,6 +103,10 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 assertEquals(200, result.status)
                 assertEquals(created, result.getValue("created").jsonPrimitive.boolean)
                 assertEquals(created, "changed" in result)
+                if (created) {
+                    val kept = result.getValue("independentMounts").jsonArray
+                    assertEquals(listOf(b), kept.map { it.jsonPrimitive.content })
+                }
             }
             val exists = session.transfer().open("mkdir", "/$a/folder")
             assertEquals(409, exists.status)
@@ -121,7 +122,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertEquals("existing", root.resolve("busy").readText())
             val file = root.resolve("folder/sub/note").apply { writeText("new") }
             val old = other.resolve("note").apply { writeText("old") }
-            assertEquals(501, replace())
+            assertEquals(501, replace().status)
             otherDevice = 1L
             assertEquals(409, session.transfer().rename(source, destination).status)
             val listing = session.transfer().open("entries", "/$b").body
@@ -132,7 +133,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             phone.setReadOnly(b, true)
             val fresh = cached().getValue("entries").jsonArray.single().jsonObject
             assertTrue(fresh.getValue("readOnly").jsonPrimitive.boolean)
-            assertEquals(403, replace())
+            assertEquals(403, replace().status)
             assertEquals("old", old.readText())
             assertEquals("new", file.readText())
             phone.setReadOnly(b, false)
@@ -156,11 +157,13 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 onRootQuery = null
                 phone.resolver.releasePersistableUriPermission(secondUri, flags)
             }
-            assertEquals(403, replace())
+            assertEquals(403, replace().status)
             assertEquals("old", old.readText())
             assertEquals("new", file.readText())
             phone.resolver.takePersistableUriPermission(secondUri, flags)
-            assertEquals(200, replace())
+            val moved = replace()
+            assertEquals(200, moved.status)
+            assertTrue(moved.getValue("independentMounts").jsonArray.isEmpty())
             assertFalse(file.exists())
             assertEquals("new", old.readText())
             file.writeText("nested")
@@ -179,6 +182,10 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 session.transfer().open("remove", "/$a/folder") { put("recursive", true) }
             assertEquals(403, interrupted.status)
             assertTrue(interrupted.getValue("changed").jsonPrimitive.boolean)
+            assertEquals(
+                b,
+                interrupted.getValue("independentMounts").jsonArray.single().jsonPrimitive.content,
+            )
             assertFalse(file.exists())
             assertTrue(root.resolve("folder/sub").isDirectory)
             phone.resolver.takePersistableUriPermission(firstUri, flags)
@@ -188,6 +195,30 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
         } finally {
             phone.deactivate()
         }
+    }
+
+    @Test
+    fun onlyDisjointLocalSelectionsSurviveAChange() {
+        fun entry(id: String, path: String?, inode: Long) =
+            FolderEntry(
+                PhoneFolder(id, "content://storage/tree/$id", id, false),
+                FolderMode.Writable,
+                path?.let { LocalRoot(File(it).toPath(), 1L to inode) },
+            )
+        val folders =
+            FolderState(
+                listOf(
+                    entry("a", "/work/a", 1),
+                    entry("alias", "/link", 1),
+                    entry("outer", "/work", 2),
+                    entry("inner", "/work/a/src", 3),
+                    entry("b", "/work/ab", 4),
+                    entry("provider", null, 5),
+                ),
+            )
+        assertEquals(listOf("b"), folders.independentMounts("a", null))
+        assertTrue(folders.independentMounts("a", "b").isEmpty())
+        assertTrue(folders.independentMounts("provider", null).isEmpty())
     }
 
     private fun withWritableFolder(
@@ -443,6 +474,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 assertEquals(200, upload.write(text.encodeToByteArray()))
                 val saved = upload.open("commit")
                 assertEquals(200, saved.status)
+                assertTrue(saved.getValue("changed").jsonPrimitive.boolean)
                 assertEquals("published", saved.getValue("version").jsonPrimitive.content)
                 upload.cancel()
                 assertEquals(text, root.resolve("note.txt").readText())

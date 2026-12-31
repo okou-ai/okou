@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -30,6 +31,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /** The native host receives a distinct object per online session, including after pause. */
 @Keep
@@ -66,12 +68,15 @@ private fun reply(
     body: JsonObject? = null,
     length: Long? = null,
     reason: String? = null,
-    changed: Boolean = false,
+    independentMounts: List<String>? = null,
     created: Boolean? = null,
     version: String? = null,
 ): ByteArray = buildJsonObject {
     put("status", status)
-    if (changed) put("changed", true)
+    if (independentMounts != null) {
+        put("changed", true)
+        putJsonArray("independentMounts") { independentMounts.forEach { add(it) } }
+    }
     if (created != null) put("created", created)
     if (version != null) put("version", version)
     if (reason != null) put("reason", reason)
@@ -155,7 +160,7 @@ internal class PhoneFileTransfer(
     private var remaining: Long? = null
     private var readBuffer: ByteArray? = null
     private var parent = emptyList<String>()
-    private var changed = false
+    private var firstChange: FolderState? = null
 
     // An open descriptor can still be rejected by the host's range check.
     // Track its mount for revocation before publishing any transfer activity.
@@ -290,8 +295,14 @@ internal class PhoneFileTransfer(
                     is FileOperationFailure -> error.status to error.reason
                     else -> status(error) to null
                 }
-            reply(code, reason = reason, changed = changed)
+            reply(code, reason = reason, independentMounts = independentMounts())
         }
+
+    // A recursive operation may span several commits and a selection change.
+    // Only keep other mounts when the same selection still covers all changes.
+    private fun independentMounts() = firstChange?.let {
+        if (it === owner.state.value) it.independentMounts(mount, destinationMount) else emptyList()
+    }
 
     private fun <T> commit(operation: () -> T): T {
         checkGrant()
@@ -300,7 +311,7 @@ internal class PhoneFileTransfer(
             checkSession()
             owner.selectedFolder(mount, writing = true)
             destinationMount?.let { owner.selectedFolder(it, writing = true) }
-            operation().also { changed = true }
+            operation().also { if (firstChange == null) firstChange = owner.state.value }
         }
     }
 
@@ -353,7 +364,7 @@ internal class PhoneFileTransfer(
                     return reply(
                         200,
                         fileMetadata(path, false),
-                        changed = changed,
+                        independentMounts = independentMounts(),
                         created = created,
                     )
                 }
@@ -372,7 +383,7 @@ internal class PhoneFileTransfer(
             }
             // As with PUT, report a successful commit even if cancellation races
             // the response. Rust must retire the old search results.
-            return reply(200, changed = changed)
+            return reply(200, independentMounts = independentMounts())
         }
 
         if (op == "entries")
@@ -504,7 +515,8 @@ internal class PhoneFileTransfer(
         upload.write.finish()
         val tree = treeFor(folder)
         tree.verifyParent(tree.resolve(parent), upload)
-        return reply(200, version = commit(upload::commit))
+        val version = commit(upload::commit)
+        return reply(200, version = version, independentMounts = independentMounts())
     }
 
     fun revoke() = close(revoked = true)

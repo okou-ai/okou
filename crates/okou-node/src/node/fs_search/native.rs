@@ -2,9 +2,10 @@
 
 use super::rules::{Rules, Source};
 use super::*;
-use ignore::gitignore::Gitignore;
+use ignore::gitignore::{Gitignore, GitignoreBuilder, gitconfig_excludes_path};
 use std::fs::{File, FileType};
 use std::io::{self, BufRead, BufReader, ErrorKind};
+use std::os::unix::fs::MetadataExt;
 use tokio::sync::Mutex;
 use walkdir::WalkDir;
 
@@ -30,9 +31,37 @@ impl WorkspaceFileIndex {
         }
     }
 
-    /// Called on the blocking worker that commits the upload.
     pub(crate) fn invalidate(&self) {
         self.cache.blocking_lock().invalidate();
+    }
+
+    pub(crate) fn invalidate_upload(&self, path: &Path, parent: (u64, u64)) {
+        if self.cache.blocking_lock().entries.is_empty() {
+            return;
+        }
+        // Another writer can add a subdirectory after the last walk. Check
+        // the resolved parent against the walked root as well as checking
+        // directory identities for aliases and rule dependencies.
+        let Some(destination) = path.parent().and_then(|dir| dir.canonicalize().ok()) else {
+            return self.invalidate();
+        };
+        let mut cache = self.cache.blocking_lock();
+        // Only completed snapshots have known dependencies. Fence outstanding
+        // scans even for retained roots, including overlapping cold searches.
+        let next = cache.sequence + 1;
+        cache.entries.retain(|root, entry| {
+            entry.min_scan = next;
+            entry.refreshing = false;
+            !path.starts_with(root)
+                && entry
+                    .snapshot
+                    .as_ref()
+                    .and_then(|snapshot| snapshot.scope.as_ref())
+                    .is_some_and(|scope| {
+                        !destination.starts_with(&scope.root)
+                            && !scope.directories.contains(&parent)
+                    })
+        });
     }
 
     pub async fn search(self: &Arc<Self>, root: &Path, query: &str, limit: usize) -> SearchResult {
@@ -77,7 +106,84 @@ async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
     let root = root.to_path_buf();
     tokio::task::spawn_blocking(move || scan_with_walker(&root, max_files))
         .await
-        .unwrap_or_else(|_| Snapshot::from_files(Vec::new(), true))
+        .unwrap_or_else(|_| Arc::new(Snapshot::from_files(Vec::new(), true)))
+}
+
+// A PUT replaces a directory entry. Record the identities of directories
+// visited by the walk or consulted for rules, including ancestors. An alias
+// or a bind mount then matches the same pinned parent. Empty directories
+// don't count against the file limit, so bound this evidence separately.
+pub(super) struct Scope {
+    root: PathBuf,
+    directories: HashSet<(u64, u64)>,
+}
+
+struct Dependencies(Option<HashSet<(u64, u64)>>);
+
+impl Dependencies {
+    fn directory(&mut self, path: &Path, required: bool) {
+        let Some(dirs) = &mut self.0 else { return };
+        match path.metadata() {
+            Ok(meta) if dirs.len() < 4096 => {
+                dirs.insert((meta.dev(), meta.ino()));
+            }
+            // PUT cannot create a missing config or info directory.
+            Err(e) if !required && e.kind() == ErrorKind::NotFound => {}
+            _ => self.0 = None,
+        }
+    }
+
+    // Global Git settings and the excludes file can live outside the workspace.
+    fn global_inputs(&mut self, excludes: &Path) {
+        let Ok(home) = crate::config::home_dir() else {
+            self.0 = None;
+            return;
+        };
+        let configured = |name| {
+            std::env::var_os(name)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+        };
+        let xdg = configured("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+        for file in [
+            home.join(".gitconfig"),
+            xdg.join("git/config"),
+            configured("GIT_CONFIG_SYSTEM").unwrap_or_else(|| "/etc/gitconfig".into()),
+            excludes.to_owned(),
+        ]
+        .into_iter()
+        .chain(configured("GIT_CONFIG_GLOBAL"))
+        {
+            if !file.is_absolute() || rule_type(&file, self).is_err() {
+                self.0 = None;
+                return;
+            }
+            if let Some(dir) = file.parent() {
+                self.directory(dir, false);
+            }
+        }
+    }
+
+    // Resolve core.excludesFile once for both the matcher and its dependencies.
+    // Like Gitignore::global, retain valid patterns even after a parse error.
+    fn global_rules(&mut self) -> Gitignore {
+        let (Ok(cwd), Some(file)) = (std::env::current_dir(), gitconfig_excludes_path()) else {
+            self.0 = None;
+            return Gitignore::empty();
+        };
+        self.global_inputs(&file);
+        if !file.is_file() {
+            return Gitignore::empty();
+        }
+        let mut builder = GitignoreBuilder::new(cwd);
+        if builder.add(file).is_some() {
+            self.0 = None;
+        }
+        builder.build().unwrap_or_else(|_| {
+            self.0 = None;
+            Gitignore::empty()
+        })
+    }
 }
 
 enum RuleError {
@@ -93,10 +199,14 @@ impl From<io::Error> for RuleError {
 
 // A missing rule is normal. Once the entry exists, a broken link or a
 // failure opening the file makes the scan incomplete.
-fn rule_type(path: &Path) -> io::Result<Option<FileType>> {
+fn rule_type(path: &Path, deps: &mut Dependencies) -> io::Result<Option<FileType>> {
     match path.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Ok(meta) if meta.is_symlink() => Ok(Some(path.metadata()?.file_type())),
+        Ok(meta) if meta.is_symlink() => {
+            // The link target may be replaced through an unrelated path.
+            deps.0 = None;
+            Ok(Some(path.metadata()?.file_type()))
+        }
         result => result.map(|meta| Some(meta.file_type())),
     }
 }
@@ -122,21 +232,25 @@ fn open_regular(path: &Path, kind: FileType) -> Result<BufReader<File>, RuleErro
     Ok(BufReader::new(file))
 }
 
-fn open_rule(path: &Path) -> Result<Option<BufReader<File>>, RuleError> {
-    rule_type(path)?
+fn open_rule(path: &Path, deps: &mut Dependencies) -> Result<Option<BufReader<File>>, RuleError> {
+    rule_type(path, deps)?
         .map(|kind| open_regular(path, kind))
         .transpose()
 }
 
-fn git_exclude(dir: &Path) -> Result<Option<BufReader<File>>, RuleError> {
+fn git_exclude(dir: &Path, deps: &mut Dependencies) -> Result<Option<BufReader<File>>, RuleError> {
     let git = dir.join(".git");
-    let Some(kind) = rule_type(&git)? else {
+    let Some(kind) = rule_type(&git, deps)? else {
         return Ok(None);
     };
     if kind.is_dir() {
-        return open_rule(&git.join("info/exclude"));
+        deps.directory(&git, true);
+        let info = git.join("info");
+        deps.directory(&info, false);
+        return open_rule(&info.join("exclude"), deps);
     }
 
+    deps.0 = None;
     // Each Git pointer is relative to its containing directory. A separate
     // gitdir owns its own exclusions unless a worktree names a common one.
     let Some(line) = open_regular(&git, kind)?.lines().next().transpose()? else {
@@ -146,22 +260,23 @@ fn git_exclude(dir: &Path) -> Result<Option<BufReader<File>>, RuleError> {
         return Ok(None);
     };
     let git_dir = dir.join(git_dir);
-    let common = match open_rule(&git_dir.join("commondir"))? {
+    let common = match open_rule(&git_dir.join("commondir"), deps)? {
         Some(marker) => {
             let line = marker.lines().next().ok_or(RuleError::Unreadable)??;
             git_dir.join(line)
         }
         None => git_dir,
     };
-    open_rule(&common.join("info/exclude"))
+    open_rule(&common.join("info/exclude"), deps)
 }
 
-fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool) -> bool {
+fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool, deps: &mut Dependencies) -> bool {
+    deps.directory(dir, true);
     for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
         let result = match source {
-            Source::Ignore => open_rule(&dir.join(".ignore")),
-            Source::GitIgnore => open_rule(&dir.join(".gitignore")),
-            Source::Exclude => git_exclude(dir),
+            Source::Ignore => open_rule(&dir.join(".ignore"), deps),
+            Source::GitIgnore => open_rule(&dir.join(".gitignore"), deps),
+            Source::Exclude => git_exclude(dir, deps),
         };
         match result {
             Ok(Some(reader)) => rules.add(dir, source, reader, truncated),
@@ -180,16 +295,17 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut files = Vec::new();
     let mut truncated = false;
     let Ok(target) = root.canonicalize() else {
-        return Snapshot::from_files(files, true);
+        return Arc::new(Snapshot::from_files(files, true));
     };
     let mut rules = Rules::default();
+    let mut deps = Dependencies(Some(HashSet::new()));
     let parents: Vec<_> = target.ancestors().skip(1).collect();
     for dir in parents.into_iter().rev() {
-        if !add_rules(dir, &mut rules, &mut truncated) {
-            return Snapshot::from_files(files, true);
+        if !add_rules(dir, &mut rules, &mut truncated, &mut deps) {
+            return Arc::new(Snapshot::from_files(files, true));
         }
     }
-    let (global, _) = Gitignore::global();
+    let global = deps.global_rules();
     // Match global rules against the original path relative to the CWD,
     // even when the workspace itself is a link.
     let linked = root != target;
@@ -239,7 +355,7 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
         }
         if directory {
             before_dir.push(rules.len());
-            if !add_rules(path, &mut rules, &mut truncated) {
+            if !add_rules(path, &mut rules, &mut truncated, &mut deps) {
                 walker.skip_current_dir();
             }
         } else if entry.file_type().is_file() {
@@ -254,7 +370,14 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
             }
         }
     }
-    Snapshot::from_files(files, truncated)
+    let mut snapshot = Snapshot::from_files(files, truncated);
+    if !truncated {
+        snapshot.scope = deps.0.map(|directories| Scope {
+            root: target,
+            directories,
+        });
+    }
+    Arc::new(snapshot)
 }
 
 #[cfg(test)]
@@ -302,6 +425,33 @@ mod tests {
             .await
             .lookup(root, stale, Some(&mut |id| refresh = Some(id)));
         refresh.expect("expected a background refresh")
+    }
+
+    #[tokio::test]
+    async fn a_refresh_cannot_publish_after_an_upload_into_a_new_subdirectory() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let refresh = begin_refresh(&index, root).await;
+        // This directory was absent from the warm snapshot. Only the pending
+        // refresh has seen it.
+        let sub = root.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("note"), "").unwrap();
+        let old = scan(root, index.max_files).await;
+        std::fs::write(sub.join(".ignore"), "note").unwrap();
+        let meta = sub.metadata().unwrap();
+        let writer = index.clone();
+        tokio::task::spawn_blocking(move || {
+            writer.invalidate_upload(&sub.join(".ignore"), (meta.dev(), meta.ino()))
+        })
+        .await
+        .unwrap();
+        index.cache.lock().await.publish(root, refresh, old);
+        assert_eq!(
+            index.search(root, "", 10).await.items,
+            [item("old.txt", "file")]
+        );
     }
 
     #[tokio::test]

@@ -316,7 +316,7 @@ fn a_scan_started_before_commit_cannot_replace_the_fresh_snapshot() {
             10,
             workspace(1),
             |_| {
-                index.invalidate();
+                index.retain_mounts(&["m2".into()]);
                 let fresh = index.search(
                     "/m1",
                     "",

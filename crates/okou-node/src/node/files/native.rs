@@ -128,6 +128,7 @@ fn scan(
     if cached.is_some() && cached == stamp.as_deref() {
         return Ok(stamp);
     }
+    listing.directory = Some((meta.dev(), meta.ino()));
     let prefix_len = root.join("").as_os_str().len();
     for item in fs::read_dir(root)? {
         let item = item?;
@@ -1273,14 +1274,15 @@ impl Upload {
         self.file.flush().await?;
         let file = self.file.into_std().await;
         run_change(move |cancelled| {
+            let parent = (self.stage.directory.dev, self.stage.directory.ino);
             let version = self
                 .stage
                 .publish(&file, &self.path, self.mode, attributes, cancelled)?;
             let Some(host) = self.host else {
                 return Ok(version);
             };
-            host.index.invalidate();
-            host.pages.invalidate();
+            host.index.invalidate_upload(&self.path, parent);
+            host.pages.invalidate_upload(parent);
             append_activity_record(&PipeActivityRecord {
                 id: uuid::Uuid::new_v4().to_string(),
                 kind: "upload",
@@ -1337,6 +1339,105 @@ mod tests {
         Native {
             ctx,
             labels: ActivityLabels::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn uploads_refresh_aliases_and_inherited_rules_but_keep_independent_searches() {
+        // A developer's linked Git config can legitimately prevent reuse.
+        // Give this process its own config without mutating other tests' HOME.
+        const CHILD: &str = "OKOU_NODE_UPLOAD_SEARCH_HOME";
+        let Some(home) = std::env::var_os(CHILD).map(PathBuf::from) else {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            fs::write(
+                root.join(".gitconfig"),
+                "[core]\nexcludesfile = ~/rules/global\n",
+            )
+            .unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "node::files::native::tests::uploads_refresh_aliases_and_inherited_rules_but_keep_independent_searches"])
+                .env(CHILD, root)
+                .env("HOME", root)
+                .env_remove("XDG_CONFIG_HOME")
+                .env_remove("GIT_CONFIG_GLOBAL")
+                .env("GIT_CONFIG_SYSTEM", root.join("system.gitconfig"))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        };
+        let ctx = context(&home);
+        fs::create_dir(home.join("rules")).unwrap();
+        fs::create_dir_all(home.join("a/sub")).unwrap();
+        fs::create_dir(home.join("b")).unwrap();
+        std::os::unix::fs::symlink(home.join("a"), home.join("alias")).unwrap();
+        let search = async |path: &str| {
+            native(&ctx)
+                .search(path.into(), "note".into(), 10)
+                .await
+                .unwrap()["items"]
+                .clone()
+        };
+        let upload = async |path: &str, contents| {
+            let mut file = native(&ctx)
+                .open_write(path.into(), WriteMode::Replace)
+                .await
+                .unwrap();
+            file.append(Bytes::from_static(contents)).await.unwrap();
+            file.commit().await.unwrap();
+        };
+        for root in ["~/a", "~/a/sub", "~/alias/sub", "~/b"] {
+            assert_eq!(search(root).await, serde_json::json!([]));
+        }
+        // An external change distinguishes a warm result from a new traversal.
+        fs::write(home.join("b/note"), "").unwrap();
+        upload("~/alias/sub/note", b"hello").await;
+        assert_eq!(search("~/a").await[0]["path"], "sub/note");
+        assert_eq!(search("~/a/sub").await[0]["path"], "note");
+        assert_eq!(search("~/alias/sub").await[0]["path"], "note");
+        assert_eq!(search("~/b").await, serde_json::json!([]));
+
+        // Another application can create a directory after the walk. The
+        // next node upload there must be visible even through a root alias.
+        fs::create_dir(home.join("a/sub/new")).unwrap();
+        upload("~/a/sub/new/note", b"hello").await;
+        assert_eq!(search("~/alias/sub").await.as_array().unwrap().len(), 2);
+
+        upload("~/a/.gitignore", b"note\n").await;
+        assert_eq!(search("~/alias/sub").await, serde_json::json!([]));
+        upload("~/b/another-note", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+        upload("~/rules/global", b"*note\n").await;
+        assert_eq!(search("~/b").await, serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn uploads_can_change_rules_outside_the_walk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let ctx = context(home);
+        for dir in ["linked", "repo/.git/info"] {
+            fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        fs::write(home.join("rules"), "").unwrap();
+        std::os::unix::fs::symlink(home.join("rules"), home.join("linked/.ignore")).unwrap();
+        for (root, rule) in [("linked", "rules"), ("repo", "repo/.git/info/exclude")] {
+            fs::write(home.join(root).join("note"), "").unwrap();
+            let search = async || {
+                native(&ctx)
+                    .search(format!("~/{root}"), "note".into(), 10)
+                    .await
+                    .unwrap()
+            };
+            assert_eq!(search().await["items"][0]["path"], "note");
+            let mut file = native(&ctx)
+                .open_write(format!("~/{rule}"), WriteMode::Replace)
+                .await
+                .unwrap();
+            file.append(Bytes::from_static(b"note\n")).await.unwrap();
+            file.commit().await.unwrap();
+            assert_eq!(search().await["items"], serde_json::json!([]));
         }
     }
 
