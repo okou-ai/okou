@@ -53,14 +53,21 @@ const preferences = {
   webviewTag: false,
   devTools: false,
 };
-// Keep the safe area stable when the workspace sheet takes over the title bar.
+// The 48 CSS px toolbar zooms with the page. The native controls stay
+// 14 pt on macOS Tahoe and later, 12 pt on earlier releases.
+const buttonSize = parseInt(process.getSystemVersion(), 10) >= 26 ? 14 : 12;
+function windowButtonPosition(zoom) {
+  return {
+    x: Math.round(18 * Math.max(1, zoom)),
+    y: Math.max(0, Math.round((48 * zoom - buttonSize) / 2)),
+  };
+}
 const chatTitleBar = {
   titleBarStyle: "hidden",
-  titleBarOverlay: { height: 46 },
-  trafficLightPosition: { x: 10, y: 19 },
+  // Let Electron derive the safe area from the native button margins.
+  titleBarOverlay: true,
+  trafficLightPosition: windowButtonPosition(1),
 };
-// Center the 14 pt buttons in the 48 pt workspace toolbar.
-const workspaceButtons = { x: 18, y: 17 };
 
 function installWindowState(win, trusted, origin, connector, ready) {
   const contents = win.webContents;
@@ -211,13 +218,8 @@ function openChat(config, reply, reportFailure) {
     destroy();
     reply(reason);
   }
-  let workspaceTitlebar = false;
-  function setWorkspaceTitlebar(enabled) {
-    if (enabled === workspaceTitlebar || win.isDestroyed()) return;
-    workspaceTitlebar = enabled;
-    win.setWindowButtonPosition(
-      enabled ? workspaceButtons : chatTitleBar.trafficLightPosition,
-    );
+  function syncWindowButtons() {
+    win.setWindowButtonPosition(windowButtonPosition(contents.zoomFactor));
   }
   let wantsWindow = false;
   let wantsSettings = false;
@@ -240,7 +242,6 @@ function openChat(config, reply, reportFailure) {
     config,
     () => {
       connector.reset();
-      setWorkspaceTitlebar(false);
       setVersion(null);
     },
     (reason, cause, resume) => {
@@ -339,6 +340,7 @@ function openChat(config, reply, reportFailure) {
   const updateMenu = installApplicationMenu(win, origin, {
     ready: isReady,
     settings: settingsMenuItem(openSettings),
+    onZoom: syncWindowButtons,
     canRetry,
     retry,
     updates: () => reply('{"action":"updates"}'),
@@ -357,6 +359,8 @@ function openChat(config, reply, reportFailure) {
     sendComputer();
     setVersion(version);
     if (signInOrigin) {
+      // Chromium restores the origin's zoom before the first verified page.
+      if (contents.zoomFactor !== 1) syncWindowButtons();
       signInOrigin = null;
       contents.navigationHistory.clear();
       reply("ready");
@@ -373,10 +377,6 @@ function openChat(config, reply, reportFailure) {
   });
   ipcMain.on("chat:failed", (event, reason) => {
     if (!exiting) page.failed(event, reason);
-  });
-  ipcMain.on("chat:workspace-titlebar", (event, enabled) => {
-    if (isReady() && trusted(event) && typeof enabled === "boolean")
-      setWorkspaceTitlebar(enabled);
   });
   ipcMain.on("chat:account", (event, action, organizationId) => {
     if (!isReady() || !trusted(event)) return;

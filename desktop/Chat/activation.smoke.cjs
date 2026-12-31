@@ -162,14 +162,29 @@ async function checkReload(win, setStatus, sendThread) {
   };
   const verify = () =>
     contents.executeJavaScript('window.okouDesktop.verify("user","org")');
+  const item = (id) => Menu.getApplicationMenu().getMenuItemById(id);
   const original = win.getWindowButtonPosition();
-  const moved = once(contents.ipc, "chat:workspace-titlebar");
-  await contents.executeJavaScript(
-    "window.okouDesktop.setWorkspaceTitlebar(true)",
-  );
-  await moved;
-  assert.deepEqual(win.getWindowButtonPosition(), { x: 18, y: 17 });
+  const radius = parseInt(process.getSystemVersion(), 10) >= 26 ? 7 : 6;
+  assert.deepEqual(original, { x: 18, y: 24 - radius });
+
+  // A non-default zoom makes even a transient reset to startup geometry visible.
+  item("zoomIn").click({}, win, contents);
+  const zoomed = win.getWindowButtonPosition();
+  assert.ok(contents.zoomFactor > 1);
+  assert.equal(zoomed.y + radius, Math.round(24 * contents.zoomFactor));
   setStatus(200);
+  const started = once(contents, "did-start-navigation");
+  const loaded = once(contents, "did-finish-load");
+  item("refresh").click();
+  await started;
+  assert.deepEqual(win.getWindowButtonPosition(), zoomed);
+  await loaded;
+  assert.deepEqual(win.getWindowButtonPosition(), zoomed);
+  assert.ok(await verify());
+  assert.deepEqual(win.getWindowButtonPosition(), zoomed);
+  item("zoomOut").click({}, win, contents);
+  assert.deepEqual(win.getWindowButtonPosition(), original);
+
   win.close();
   await reload();
   assert.deepEqual(win.getWindowButtonPosition(), original);
