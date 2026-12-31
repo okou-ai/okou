@@ -11,7 +11,14 @@ import {
   Play,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button, ButtonGroup, cn, ScrollArea, ToggleButton } from "@okouai/ui";
+import {
+  Button,
+  ButtonGroup,
+  cn,
+  ScrollArea,
+  Skeleton,
+  ToggleButton,
+} from "@okouai/ui";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import {
@@ -500,22 +507,33 @@ function MediaFrame({
                 return $.artifacts.access.title;
               })}
           </span>
+        ) : item.kind === "image" ? (
+          <>
+            {src && (
+              <GalleryImage
+                item={item}
+                selection={selection}
+                src={src}
+                placeholder={placeholder}
+                crop={crop && !item.layout}
+                mixed={mixed}
+              />
+            )}
+            {!display && !placeholder && (
+              <Skeleton
+                aria-hidden="true"
+                data-testid="gallery-image-loading"
+                className="pointer-events-none absolute inset-0 rounded-[inherit] motion-safe:animate-none"
+              >
+                <span className="absolute inset-0 from-transparent from-25% via-gray-0/80 to-transparent to-75% motion-safe:animate-image-sweep motion-safe:bg-linear-110 dark:via-on-filled/10" />
+              </Skeleton>
+            )}
+          </>
         ) : !src ? (
           <span className="grid h-full place-items-center text-muted-foreground">
             <Loader2 className="animate-spin" size={18} />
           </span>
-        ) : (
-          item.kind === "image" && (
-            <GalleryImage
-              item={item}
-              selection={selection}
-              src={src}
-              placeholder={placeholder}
-              crop={crop && !item.layout}
-              mixed={mixed}
-            />
-          )
-        )}
+        ) : null}
       </MediaPreviewLink>
     </>
   );
