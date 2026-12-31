@@ -67,7 +67,7 @@ const crossRequestStateOwners = {
   "src/lib/request-runtime.ts": ["requestRuntime"],
   "src/lib/s3-client.ts": ["nodeS3Transport", "nodeClient"],
   "src/lib/secret-kms-client.ts": ["secretKmsClient", "testSecretKmsClient"],
-  "src/lib/time.ts": ["getMockedNow", "scopedMockNow", "getMockedMonotonicNow"],
+  "src/lib/time.ts": ["getMockedNow", "scopedMockNow"],
   "src/signals/auth/tokens.ts": ["getJwtKey"],
   "src/signals/autonomy-budget-limit.ts": ["maxAutonomyBudget"],
   "src/signals/context/request-io.ts": ["invocation"],

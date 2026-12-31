@@ -55,7 +55,3 @@ export function getApiCallbackOrigin(): string {
   }
   return apiSiblingOriginForAppUrl(new URL(env("APP_URL"))) ?? backendOrigin;
 }
-
-export function getOAuthApiOrigin(_request: Request): string {
-  return getApiCallbackOrigin();
-}

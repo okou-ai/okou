@@ -108,7 +108,6 @@ class GcpFcmAuthError extends Error {
   constructor(
     readonly stage: "mtls" | "sts" | "impersonation",
     readonly status: number,
-    readonly temporary = false,
     readonly reason:
       | ProviderTransportReason
       | "http"
@@ -157,7 +156,7 @@ async function readTokenResponse(
     signal.throwIfAborted();
     const reason = providerTransportReason(error);
     if (reason) {
-      throw new GcpFcmAuthError(stage, 503, true, reason);
+      throw new GcpFcmAuthError(stage, 503, reason);
     }
   };
   const response = await onRejection(accept(pending, [200]), (error) => {
@@ -169,7 +168,6 @@ async function readTokenResponse(
       throw new GcpFcmAuthError(
         stage,
         error.status,
-        error.status === 429 || error.status >= 500,
         "http",
         retryAfterMs(error.response.headers.get("Retry-After")),
       );
@@ -232,7 +230,7 @@ function stsRequest(
 ): () => Promise<Response> {
   const binding = currentRequestRuntime()?.gcpMtls;
   if (!binding) {
-    throw new GcpFcmAuthError("mtls", 503, false, "missing_identity");
+    throw new GcpFcmAuthError("mtls", 503, "missing_identity");
   }
   return () => {
     return binding.fetch(MTLS_STS_URL, {

@@ -39,7 +39,7 @@ import {
 } from "../services/teams-connect.service";
 import { bestEffort, safeJsonParse, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
-import { getOAuthApiOrigin } from "../../lib/oauth-origin";
+import { getApiCallbackOrigin } from "../../lib/oauth-origin";
 import { requiredAuthContext$ } from "../auth/auth-context";
 import {
   checkOAuthCallbackActor$,
@@ -367,7 +367,7 @@ const startTeamsConsent$ = command(
 
 const connectOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
   const request = get(request$).raw;
-  const origin = getOAuthApiOrigin(request);
+  const origin = getApiCallbackOrigin();
   const credentials = microsoftCredentials();
   if (!credentials) {
     return jsonErrorMessageResponse(

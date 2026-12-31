@@ -27,20 +27,11 @@ enum Level {
   Error = "error",
 }
 
-const LOG_LEVEL_PRIORITY: Readonly<Record<Level, number>> = {
-  [Level.Debug]: 0,
-  [Level.Info]: 1,
-  [Level.Warn]: 2,
-  [Level.Error]: 3,
-};
-
 interface Logger {
   readonly debug: LogMethod;
   readonly info: LogMethod;
   readonly warn: LogMethod;
   readonly error: LogMethod;
-  readonly shouldLog: (level: Level) => boolean;
-  level: Level;
 }
 
 class LoggerRegistry {
@@ -94,10 +85,6 @@ function isDebugEnabled(name: string): boolean {
   return debugPatterns().some((pattern) => {
     return matchesDebugPattern(name, pattern);
   });
-}
-
-function getInitialLevel(name: string): Level {
-  return isDebugEnabled(name) ? Level.Debug : Level.Info;
 }
 
 function formatArgs(
@@ -456,12 +443,14 @@ export async function flushLogs(): Promise<void> {
 // ── Logger creation ──────────────────────────────────────────────────────
 
 function createLogger(name: string): Logger {
+  const debugEnabled = isDebugEnabled(name);
+
   function log(level: Level, args: unknown[]): void {
-    const shouldLog = loggerInstance.shouldLog(level);
+    const shouldLog = level !== Level.Debug || debugEnabled;
     if (currentRequestRuntime()) {
       // Match the existing Axiom info threshold while retaining opt-in debug
       // console output. Emit only once: the runtime owns export and delivery.
-      if (level !== Level.Debug || shouldLog) {
+      if (shouldLog) {
         const fields = extractFields(args);
         writeNativeTelemetry(
           `vm0-web-logs-${env("AXIOM_DATASET_SUFFIX")}`,
@@ -486,13 +475,7 @@ function createLogger(name: string): Logger {
     logToAxiom(level, name, args);
   }
 
-  const loggerInstance: Logger = {
-    level: getInitialLevel(name),
-    shouldLog(level: Level): boolean {
-      return (
-        LOG_LEVEL_PRIORITY[level] >= LOG_LEVEL_PRIORITY[loggerInstance.level]
-      );
-    },
+  return {
     debug: (...args: unknown[]) => {
       log(Level.Debug, args);
     },
@@ -506,8 +489,6 @@ function createLogger(name: string): Logger {
       log(Level.Error, args);
     },
   };
-
-  return loggerInstance;
 }
 
 export function logger(name: string): Logger {

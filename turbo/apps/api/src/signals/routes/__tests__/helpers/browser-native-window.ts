@@ -431,11 +431,7 @@ export function createNativeWindowProvider(context: TestContext) {
       sendResult(command.id, result);
     };
     client.addEventListener("message", (event) => {
-      detach(
-        reply(event),
-        Mechanism.Deferred,
-        "External native CDP fixture reply",
-      );
+      detach(reply(event), Mechanism.Deferred);
     });
     state.onSocketConnection?.(client);
   });

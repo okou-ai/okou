@@ -37,7 +37,6 @@ export async function sendTeamsRunStartIndicator(
         serviceUrl: args.activity.serviceUrl,
         conversationId: args.activity.conversationId,
         activityId,
-        tenantId: args.activity.tenantId,
         reactionType: TEAMS_THINKING_REACTION_TYPE,
       },
       signal,

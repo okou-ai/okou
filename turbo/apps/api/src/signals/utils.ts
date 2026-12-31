@@ -14,8 +14,6 @@ const NORMALIZED_THROWN_MESSAGE_MAX_LENGTH = 4096;
 
 class PromiseTracker {
   collected = new Set<Promise<unknown>>();
-  mechanisms = new Map<Promise<unknown>, Mechanism>();
-  descriptions = new Map<Promise<unknown>, string>();
 }
 
 const tracker = singleton(() => {
@@ -398,11 +396,7 @@ export function awaitWithSignal<T>(
   return promise;
 }
 
-export function detach(
-  promise: Promise<unknown>,
-  mechanism: Mechanism,
-  description?: string,
-): void {
+export function detach(promise: Promise<unknown>, mechanism: Mechanism): void {
   // Attach a rejection handler the moment work is detached so a background
   // failure is logged and never escalates to an unhandledRejection. The
   // original promise is what gets tracked: clearAllDetached re-awaits it in
@@ -419,10 +413,6 @@ export function detach(
 
   if (IN_VITEST) {
     tracker().collected.add(promise);
-    tracker().mechanisms.set(promise, mechanism);
-    if (description) {
-      tracker().descriptions.set(promise, description);
-    }
   }
 }
 
@@ -502,8 +492,6 @@ async function collectAllDetachedErrors(): Promise<readonly unknown[]> {
     const pending = [...tracker().collected];
     for (const promise of pending) {
       tracker().collected.delete(promise);
-      tracker().mechanisms.delete(promise);
-      tracker().descriptions.delete(promise);
     }
 
     for (const promise of pending) {

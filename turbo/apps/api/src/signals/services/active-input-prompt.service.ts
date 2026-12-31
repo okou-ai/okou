@@ -336,7 +336,6 @@ const materializeActiveInputPrompt$ = command(
           .limit(1);
     signal.throwIfAborted();
     const templatePrompt = resolveThreadGenerationTemplates({
-      explicit: projection.primaryTemplate,
       explicitTemplates: projection.templates,
       workflowAsSkills: isFeatureEnabled(
         FeatureSwitchKey.WorkflowAsSkills,

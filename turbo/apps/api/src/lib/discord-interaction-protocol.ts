@@ -5,14 +5,7 @@ import type {
   DiscordCommandInteraction,
   DiscordComponentInteraction,
 } from "@okouai/api-contracts/contracts/discord-interactions";
-import {
-  literal,
-  number,
-  object,
-  union,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import { literal, number, object, type infer as zInfer } from "zod";
 
 import { now } from "./time";
 
@@ -32,12 +25,9 @@ export interface DiscordInteractionActor {
 const pickerStateSchema = object({
   action: literal("org"),
   page: number().int().min(0).max(4_294_967_295),
-  // Organization selection happens before a DM has selected its binding.
-  connectionId: union([uuid(), literal("-")]),
 });
 
 export type DiscordPickerState = zInfer<typeof pickerStateSchema>;
-export type DiscordPickerAction = DiscordPickerState["action"];
 
 export function verifyDiscordInteractionSignature(args: {
   readonly publicKey: string;
@@ -138,13 +128,7 @@ export function createDiscordPickerCustomId(
   }
 
   const expiresAt = Math.floor(now() / 1000) + PICKER_LIFETIME_SECONDS;
-  const connection =
-    state.connectionId === "-"
-      ? "-"
-      : Buffer.from(state.connectionId.replaceAll("-", ""), "hex").toString(
-          "base64url",
-        );
-  const payload = `okou:1:${state.action}:${state.page.toString(36)}:${expiresAt.toString(36)}:${connection}`;
+  const payload = `okou:1:${state.action}:${state.page.toString(36)}:${expiresAt.toString(36)}:-`;
   const mac = pickerMac({
     payload,
     actor: args.actor,
@@ -163,18 +147,17 @@ export function parseDiscordPickerCustomId(args: {
   }
 
   const match =
-    /^okou:1:(org):([0-9a-z]{1,7}):([0-9a-z]{1,11}):(-|[A-Za-z0-9_-]{22}):([A-Za-z0-9_-]{22})$/.exec(
+    /^okou:1:(org):([0-9a-z]{1,7}):([0-9a-z]{1,11}):-:([A-Za-z0-9_-]{22})$/.exec(
       args.customId,
     );
   if (!match) {
     return null;
   }
-  const [, action, pageText, expiryText, connectionText, signature] = match;
+  const [, action, pageText, expiryText, signature] = match;
   if (
     action === undefined ||
     pageText === undefined ||
     expiryText === undefined ||
-    connectionText === undefined ||
     signature === undefined
   ) {
     return null;
@@ -200,17 +183,9 @@ export function parseDiscordPickerCustomId(args: {
     return null;
   }
 
-  const connectionHex = Buffer.from(connectionText, "base64url").toString(
-    "hex",
-  );
-  const connectionId =
-    connectionText === "-"
-      ? "-"
-      : `${connectionHex.slice(0, 8)}-${connectionHex.slice(8, 12)}-${connectionHex.slice(12, 16)}-${connectionHex.slice(16, 20)}-${connectionHex.slice(20)}`;
   const state = pickerStateSchema.safeParse({
     action,
     page: Number.parseInt(pageText, 36),
-    connectionId,
   });
   return state.success ? state.data : null;
 }

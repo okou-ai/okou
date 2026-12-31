@@ -15,20 +15,26 @@ import {
 
 type SlackBlocks = SlackAnyBlock[];
 
-interface AppHomeOptions {
-  readonly appUrl?: string;
-  readonly isLinked: boolean;
-  readonly isInstalled?: boolean;
-  readonly userId?: string;
-  readonly userEmail?: string;
-  readonly loginUrl?: string;
-  readonly botUserId: string;
-  readonly subtitle?: string;
-}
-
-function appUrl(override?: string): string {
-  return override ?? env("APP_URL");
-}
+type AppHomeOptions =
+  | {
+      readonly isInstalled: false;
+      readonly subtitle?: string;
+    }
+  | {
+      readonly isInstalled?: true;
+      readonly isLinked: false;
+      readonly loginUrl: string;
+      readonly botUserId: string;
+      readonly subtitle?: string;
+    }
+  | {
+      readonly isInstalled?: true;
+      readonly isLinked: true;
+      readonly userId?: string;
+      readonly userEmail?: string;
+      readonly botUserId: string;
+      readonly subtitle?: string;
+    };
 
 function commandsMrkdwn(): string {
   const { assistantName } = BRAND_PRESENTATION;
@@ -118,25 +124,17 @@ function buildAppHomeNotInstalledBlocks(baseAppUrl: string): SlackBlocks {
   ];
 }
 
-function buildAppHomeDisconnectedBlocks(loginUrl?: string): SlackBlocks {
-  if (loginUrl) {
-    return buildConnectButtonBlocks(
-      ":x: *Account not connected*",
-      loginUrl,
-      "home_login_prompt",
-    );
-  }
-  return [
-    {
-      type: "section",
-      text: { type: "mrkdwn", text: ":x: *Account not connected*" },
-    },
-  ];
+function buildAppHomeDisconnectedBlocks(loginUrl: string): SlackBlocks {
+  return buildConnectButtonBlocks(
+    ":x: *Account not connected*",
+    loginUrl,
+    "home_login_prompt",
+  );
 }
 
-function buildAppHomeUsageBlocks(options: AppHomeOptions): SlackBlocks {
+function buildAppHomeUsageBlocks(botUserId: string): SlackBlocks {
   const { assistantName } = BRAND_PRESENTATION;
-  const botMention = officialSlackBotMention(options.botUserId);
+  const botMention = officialSlackBotMention(botUserId);
   return [
     {
       type: "section",
@@ -184,7 +182,7 @@ function buildAppHomeUsageBlocks(options: AppHomeOptions): SlackBlocks {
 
 export function buildAppHomeView(options: AppHomeOptions): SlackView {
   const blocks = buildAppHomeHeaderBlocks(options.subtitle);
-  const baseAppUrl = appUrl(options.appUrl);
+  const baseAppUrl = env("APP_URL");
 
   if (options.isInstalled === false) {
     return {
@@ -217,7 +215,7 @@ export function buildAppHomeView(options: AppHomeOptions): SlackView {
       { type: "divider" },
       buildWorkspaceSettingsBlock(baseAppUrl),
       { type: "divider" },
-      ...buildAppHomeUsageBlocks(options),
+      ...buildAppHomeUsageBlocks(options.botUserId),
     ],
   };
 }

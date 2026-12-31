@@ -80,7 +80,6 @@ const refreshSlackAppHome$ = command(
         args.slackUserId,
         buildAppHomeView({
           botUserId: args.installation.botUserId,
-          appUrl: env("APP_URL"),
           isLinked: false,
           loginUrl: buildSlackConnectUrl(
             args.installation.slackWorkspaceId,
@@ -95,7 +94,6 @@ const refreshSlackAppHome$ = command(
       args.slackUserId,
       buildAppHomeView({
         botUserId: args.installation.botUserId,
-        appUrl: env("APP_URL"),
         isLinked: true,
         userId: connection.userId,
         userEmail: await getPrimaryUserEmail(

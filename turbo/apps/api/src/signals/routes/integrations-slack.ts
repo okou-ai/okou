@@ -12,7 +12,6 @@ import { and, eq } from "drizzle-orm";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
-import { request$ } from "../context/hono";
 import { slackOrgStatus } from "../services/slack-data.service";
 import { resolveSlackReadInstallation$ } from "../services/slack-read-access.service";
 import { publishOrgAdminSignal$ } from "../services/integration-oauth-callback";
@@ -34,7 +33,7 @@ import {
 } from "../external/realtime";
 import { decryptPersistentSecretValue } from "../services/crypto.utils";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
-import { getOAuthApiOrigin } from "../../lib/oauth-origin";
+import { getApiCallbackOrigin } from "../../lib/oauth-origin";
 import { buildAppHomeView } from "../../lib/slack-webhook-blocks";
 import {
   buildDownloadFileHeaders,
@@ -50,7 +49,7 @@ import {
 const slackStatusInput$ = computed((get) => {
   const auth = get(organizationAuthContext$);
   return {
-    apiOrigin: getOAuthApiOrigin(get(request$).raw),
+    apiOrigin: getApiCallbackOrigin(),
     orgId: auth.orgId,
     userId: auth.userId,
     orgRole: auth.orgRole,
@@ -158,9 +157,7 @@ const uninstallSlackIntegration$ = command(
         ),
       );
       const view = buildAppHomeView({
-        isLinked: false,
         isInstalled: false,
-        botUserId: "",
         subtitle:
           "Connect your AI agents to Slack and interact with them through messages.",
       });

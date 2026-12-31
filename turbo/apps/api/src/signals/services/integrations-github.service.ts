@@ -9,11 +9,10 @@ import { githubUserLinks } from "@okouai/db/schema/github-user-link";
 import { and, eq } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { request$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
 import { publishMemberSignal$ } from "../external/realtime";
 import { env, optionalEnv } from "../../lib/env";
-import { getOAuthApiOrigin } from "../../lib/oauth-origin";
+import { getApiCallbackOrigin } from "../../lib/oauth-origin";
 import {
   buildGithubAppInstallUrl$,
   startGithubUserOAuth$,
@@ -186,7 +185,7 @@ export const connectGithubUser$ = command(
 export const getGithubInstallation$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const apiOrigin = getOAuthApiOrigin(get(request$).raw);
+    const apiOrigin = getApiCallbackOrigin();
     const callbackOrigin = apiOrigin;
     const providerCallbackOrigin = apiOrigin;
     set(writeDb$);
