@@ -36,6 +36,24 @@ class CachedAutoModelApplication : DraftModelRootApplication() {
 @Config(application = DraftModelRootApplication::class)
 internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     @Test
+    fun defaultModelSheetSurvivesRecreationAfterClosingItsEffortMenu() {
+        val _ = startDraftApp()
+        waitDesc("Settings")
+        compose.openChatListSettings()
+        awaitMatch(hasText("Default model") and isEnabled()).assertIsDisplayed().performClick()
+        chooseValue("chat-model-effort", "Medium")
+        val model = node(modelRow("GPT 5.6 Sol")).assertIsDisplayed()
+
+        // The sheet still owns the Models group after its nested menu closes.
+        withQualifiers("en-rUS-w400dp-h280dp-land-notnight", recreate = ::recreate) {
+            model.assertIsDisplayed()
+            modelPickerBack().clickAndExpect { waitGone(hasTestTag("model-picker")) }
+            text("Signed in").assertIsDisplayed()
+            text("Default model").assertIsNotDisplayed()
+        }
+    }
+
+    @Test
     fun returningToADraftModelRestoresItsEffortAndResetsSpeed() {
         val _ = startDraftApp()
         clickThrough(text("New Message"), input())
