@@ -1076,21 +1076,49 @@ test("Inline, table, and nested mail links keep their labels and open email deta
   expect(location.pathname).toBe(chatPath);
 });
 
+async function visitOtherChatMail(
+  panel: HTMLElement,
+  otherId: string,
+  message: string,
+) {
+  await closeMail(panel);
+  const otherMail = new URLSearchParams({
+    pnl_type: "mail",
+    pnl_threadId: crypto.randomUUID(),
+    pnl_mailId: otherId,
+  });
+  window.history.pushState(null, "", RUN_PATH + "?" + otherMail.toString());
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  const other = await screen.findByTestId("mail-draft-sidebar");
+  await within(other).findByText("Other chat content");
+  expect(within(other).queryByText(message)).toBeNull();
+  await closeMail(other);
+}
+
 test.each([
-  ["DENY_ONCE", "Send to reviewer@example.com?"],
+  ["DENY_ONCE", "in place", "Send to reviewer@example.com?"],
+  ["DENY_ONCE", "after visiting another chat", "Send to reviewer@example.com?"],
   [
     "ALLOW_ONCE",
+    "in place",
     "To: reviewer@example.com\n\nSubject: Release review\n\nBody:\nPlease check the dates.",
   ],
 ] as const)(
-  "the Gmail panel requires a fresh send action after %s ends a review",
-  async (choice, message) => {
+  "the Gmail panel requires a fresh send action after %s ends a review %s",
+  async (choice, route, message) => {
     const id = crypto.randomUUID();
     const draft = gmailDraft({
       subject: "Release review",
       body: "Please check the dates.",
     });
-    const drafts = new Map([[id, draft]]);
+    const otherId = crypto.randomUUID();
+    const drafts = new Map([
+      [id, draft],
+      [
+        otherId,
+        gmailDraft({ subject: "Other draft", body: "Other chat content" }),
+      ],
+    ]);
     mockMailDrafts(drafts);
     const requestId = crypto.randomUUID();
     const calls: unknown[] = [];
@@ -1146,7 +1174,7 @@ test.each([
       featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
     });
     await readyChat();
-    const panel = await openMail("Open draft email: Release review");
+    let panel = await openMail("Open draft email: Release review");
     click(action("Send", panel));
     await confirmMailAction();
     await within(panel).findByText(
@@ -1155,6 +1183,11 @@ test.each([
     expect(
       within(panel).getByText(/Please check the dates\./u),
     ).toBeInTheDocument();
+    if (route === "after visiting another chat") {
+      await visitOtherChatMail(panel, otherId, message);
+      panel = await openMail("Open draft email: Release review");
+      await within(panel).findByText(message);
+    }
     expect(calls).toHaveLength(1);
     click(action(choice === "DENY_ONCE" ? "Deny" : "Allow once", panel));
     await waitFor(() => {

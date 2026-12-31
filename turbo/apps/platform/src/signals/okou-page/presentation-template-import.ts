@@ -120,8 +120,15 @@ export const importPresentationTemplateDeck$ = command(
     signal.throwIfAborted();
     // Leave the creation picker on file selection, before starting the upload.
     set(signals.create.setMode$, null);
-    await set(signals.draft.uploadAttachment$, file, signal);
+    const uploading = set(signals.draft.uploadAttachment$, file, signal);
+    const pending = set(signals.draft.readSnapshot$);
+    await uploading;
     signal.throwIfAborted();
+    // An edit during upload takes precedence. Leave the deck attached for
+    // the member to send explicitly, without changing the new message.
+    if (!set(signals.draft.matchesSnapshot$, pending)) {
+      return false;
+    }
     // A creation task opened during upload must not add its instructions to
     // the import. Clear it without moving focus back to the editor.
     if (get(signals.create.mode$) !== null) {
@@ -129,8 +136,12 @@ export const importPresentationTemplateDeck$ = command(
     }
     set(signals.draft.setDraftInput$, customTemplateImportPrompt());
 
+    const ready = set(signals.draft.readSnapshot$);
     const action = await get(signals.submission.primaryAction$);
     signal.throwIfAborted();
+    if (!set(signals.draft.matchesSnapshot$, ready)) {
+      return false;
+    }
     return await set(
       signals.submission.submitCurrentInput$,
       action,

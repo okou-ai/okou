@@ -1,3 +1,4 @@
+import type { MediaQuote } from "../../lib/media-quote.ts";
 import { command, type Command } from "ccstate";
 import type {
   UserMessageDocument,
@@ -119,8 +120,12 @@ export function createComposerTemplatePreviewConfirmation({
       { set },
       value: GenerationTemplateRequest,
       builtInAttachment: ComposerTemplateAttachment | undefined,
+      theme: { readonly slug: string; readonly id: string } | undefined,
       signal: AbortSignal,
     ) => {
+      if (theme) {
+        set(templates.setPresentationTemplateTheme$, theme.slug, theme.id);
+      }
       set(templates.setTemplatePreviewFinalFocus$, editor.view.dom);
       const selecting = set(
         selectTemplateAndSave$,
@@ -310,6 +315,20 @@ export function createComposerDraftActions(
       await set(saveDraft$, signal);
     },
   );
+  const addQuotedMedia$ = command(
+    async ({ set }, quote: MediaQuote, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      set(draft.addQuotedMedia$, quote);
+      await set(saveDraft$, signal);
+    },
+  );
+  const removeQuotedMedia$ = command(
+    async ({ set }, url: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      set(draft.removeQuotedMedia$, url);
+      await set(saveDraft$, signal);
+    },
+  );
   const clearVoiceClips$ = command(async ({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     set(draft.clearVoiceClips$);
@@ -317,6 +336,8 @@ export function createComposerDraftActions(
   });
   return {
     pasteMessage$,
+    addQuotedMedia$,
+    removeQuotedMedia$,
     transferFiles$: createFileTransferCommand(draft, editor, saveDraft$),
     retryAttachment$,
     removeAttachment$,

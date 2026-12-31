@@ -559,3 +559,27 @@ test("chat-composer-presentation-import-003 a deck import keeps its own instruct
   expect(guidance).toContain("okou user-template publish");
   expect(guidance).not.toContain("Create a document.");
 });
+
+test("editing during a deck upload retains the new message and leaves sending to the member", async () => {
+  const sent = captureTemplateSubmission(context);
+  const { file, fileId } = uploadedDeck("pending.pptx");
+  const started = context.mocks.deferred<void>();
+  const upload = context.mocks.deferred<void>();
+  context.mocks.http.put("https://mock-upload.r2.test/" + fileId, async () => {
+    started.resolve();
+    await upload.promise;
+    return new HttpResponse(null, { status: 200 });
+  });
+
+  await setupPage({ context, path: "/" });
+  await importDeck(file);
+  await started.promise;
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this follow-up");
+  upload.resolve();
+  await waitFor(() => {
+    expect(getNamedButton("Send")).toBeEnabled();
+  });
+  expect(editor).toHaveTextContent("Keep this follow-up");
+  expect(sent.settled()).toBeFalsy();
+});

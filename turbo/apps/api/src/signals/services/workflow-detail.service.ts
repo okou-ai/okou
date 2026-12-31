@@ -45,6 +45,10 @@ function detailFileMetadata(
   return { files, fileContents };
 }
 
+export function workflowFilesVersion(attachments: WorkflowAttachments | null) {
+  return attachments?.kind === "bundle" ? attachments.contentHash : "empty";
+}
+
 export const workflowDetail$ = command(
   async (
     { get, set },
@@ -143,6 +147,7 @@ export const workflowDetail$ = command(
       recap: workflow.recap,
       files,
       fileContents,
+      filesVersion: workflowFilesVersion(workflow.attachments),
       automations: [...automations],
     };
   },

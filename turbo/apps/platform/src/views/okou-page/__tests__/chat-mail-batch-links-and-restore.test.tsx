@@ -748,6 +748,39 @@ test("an inline bare mail batch URL followed by CJK punctuation stays clickable 
   await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
 });
 
+test("a draft notice refreshes a batch card after an unsuccessful summary read", async () => {
+  const id = batchMailId(1);
+  const url = batchMailUrl(context, [id], "Partner outreach");
+  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+  let available = false;
+  context.mocks.api(mailContract.getBatch, ({ respond }) => {
+    if (!available) {
+      return respond(503, {
+        error: { code: "INTERNAL_SERVER_ERROR", message: "Batch unavailable" },
+      });
+    }
+    return respond(200, {
+      title: "Restored review",
+      drafts: [{ mailDraftId: id, provider: "gmail", status: "draft" }],
+    });
+  });
+  installCapabilityChat({ events: completedConversation(url) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  await screen.findByText("Batch unavailable");
+  available = true;
+  notifyDraftChanged(context, id);
+  await expect(
+    screen.findByText("Restored review"),
+  ).resolves.toBeInTheDocument();
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test("Ably mailDraftChanged reloads a batch card only when the changed draft belongs to that batch", async () => {
   const memberId = batchMailId(1);
   const unrelatedId = batchMailId(99);

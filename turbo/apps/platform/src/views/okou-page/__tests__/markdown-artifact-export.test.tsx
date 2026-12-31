@@ -240,7 +240,7 @@ test("Markdown artifact PDF exports preserve Unicode subscripts and superscripts
   expect(text).toContain("ν₁=1;mol⁻¹");
 });
 
-function mockExportWorker() {
+function mockExportWorker(options?: { readonly rejectFirst: boolean }) {
   for (const url of [
     platformMessagePdfFontUrls.regular,
     platformMessagePdfFontUrls.bold,
@@ -249,7 +249,12 @@ function mockExportWorker() {
       return HttpResponse.arrayBuffer(new ArrayBuffer(8));
     });
   }
+  let rejectNext = options?.rejectFirst;
   context.mocks.browser.dedicatedWorker((message) => {
+    if (rejectNext) {
+      rejectNext = false;
+      return Promise.resolve({ ok: false, failure: "render_rejection" });
+    }
     const request = message as DocumentExportRequest;
     const output = "kind" in request ? EXPORTS[1] : EXPORTS[0];
     return Promise.resolve({
@@ -323,40 +328,33 @@ test.each(EXPORTS)(
   },
 );
 
-test("a rejected Markdown worker shows the error on the closed menu and permits retry", async () => {
-  const browser = context.mocks.browser.blobDownload();
-  let attempts = 0;
-  context.mocks.browser.dedicatedWorker(() => {
-    attempts++;
-    if (attempts === 1) {
-      return Promise.resolve({ ok: false, failure: "render_rejection" });
-    }
-    return Promise.resolve({
-      ok: true,
-      blob: new Blob([EXPORTS[1].bytes], { type: EXPORTS[1].contentType }),
-    });
-  });
-  const menu = await openExportMenu("pro");
-  click(await findNamedMenuItem("Download as DOCX", menu));
-  const failure = await screen.findByText(
-    "Export failed. Select an export option to try again.",
-  );
-  expect(failure).toBeInTheDocument();
-  expect(browser.downloads).toHaveLength(0);
+test.each(EXPORTS)(
+  "a rejected Markdown $label export shows an error that clears after a successful DOCX export",
+  async ({ label }) => {
+    const browser = context.mocks.browser.blobDownload();
+    mockExportWorker({ rejectFirst: true });
+    const menu = await openExportMenu("pro");
+    click(await findNamedMenuItem(`Download as ${label}`, menu));
+    const failure = await screen.findByText(
+      "Export failed. Select an export option to try again.",
+    );
+    expect(failure).toBeInTheDocument();
+    expect(browser.downloads).toHaveLength(0);
 
-  const sidebar = screen.getByTestId("artifact-sidebar");
-  click(await findNamedButton("Download artifact", sidebar));
-  click(
-    await findNamedMenuItem(
-      "Download as DOCX",
-      await screen.findByRole("menu"),
-    ),
-  );
-  await waitFor(() => {
-    expect(browser.downloads).toHaveLength(1);
-    expect(failure).not.toBeInTheDocument();
-  });
-});
+    const sidebar = screen.getByTestId("artifact-sidebar");
+    click(await findNamedButton("Download artifact", sidebar));
+    click(
+      await findNamedMenuItem(
+        "Download as DOCX",
+        await screen.findByRole("menu"),
+      ),
+    );
+    await waitFor(() => {
+      expect(browser.downloads).toHaveLength(1);
+      expect(failure).not.toBeInTheDocument();
+    });
+  },
+);
 
 test("closing the Markdown preview cancels a pending document export without an error", async () => {
   const browser = context.mocks.browser.blobDownload();

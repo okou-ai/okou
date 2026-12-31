@@ -127,8 +127,10 @@ vi.mock("ghostty-web", () => {
         this.canvas.textContent = "";
         this.url = undefined;
       }
-      resize(cols: number) {
+      resize(cols: number, rows: number) {
         this.cols = cols;
+        this.canvas.style.width = `${cols * 9}px`;
+        this.canvas.style.height = `${rows * 16}px`;
       }
       clear() {}
       dispose() {}
@@ -239,7 +241,9 @@ async function replyToAgent(
   if (request.type === "list") {
     await publish(agentCatalog("idle"));
   } else if (
-    (request.type === "attach" || request.type === "start") &&
+    (request.type === "attach" ||
+      request.type === "start" ||
+      request.type === "resume") &&
     "name" in request
   ) {
     await publish({
@@ -2056,7 +2060,7 @@ test("Mac Desktop only connects again on request when access returns", async () 
   arrangeDesktop();
   await setupPage({ context, path: "/computers" });
   click(await findFastControl("link", /Build Mac/));
-  await chooseDeviceTool("Dashboard", "New desktop");
+  click(await findFastControl("button", "New desktop"));
   await screen.findByLabelText("Remote input");
   expect(open).not.toHaveBeenCalled();
   update({ computersAvailable: false });
@@ -2504,6 +2508,241 @@ test("Escape leaves full screen while focus stays on the panel's corner button",
   await leaveWithEscape();
 });
 
+async function openAgentSidebar() {
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  context.mocks.browser.visibilityState("visible");
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  click(await findFastControl("button", "Agent"));
+}
+
+test("Agent sidebar installs on the selected computer and opens only the confirmed session instance", async () => {
+  const computer = crypto.randomUUID();
+  mockDevice(computer, false, true);
+  const session = liveAgent("atlas", "atlas", "idle");
+  const launched = context.mocks.deferred<void>();
+  const requests: unknown[] = [];
+  let installed = false;
+  let running = false;
+  arrangeDesktop({
+    ids: [],
+    requests,
+    agent: true,
+    async agentReply(request, publish) {
+      function list() {
+        return publish({
+          type: "agents",
+          agents: installed ? ["codex"] : [],
+          canInstall: true,
+          sessions: running ? [session] : [],
+        });
+      }
+      if (request.type === "list") {
+        await list();
+      } else if (request.type === "install") {
+        installed = true;
+        await publish({
+          type: "installResult",
+          success: true,
+          agents: ["codex"],
+        });
+      } else if (request.type === "start") {
+        await launched.promise;
+        running = true;
+        await replyToAgent(request, publish);
+        await list();
+      } else {
+        await replyToAgent(request, publish);
+      }
+    },
+  });
+  await openAgentSidebar();
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this draft");
+  click(await findFastControl("button", "New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  click(await findFastControl("button", /Build Mac/, dialog));
+  click(await findFastControl("button", "Install Codex", dialog));
+  const folder = await within(dialog).findByLabelText("Working folder");
+  await fill(folder, "/projects/atlas");
+  click(await findFastControl("button", "Start session", dialog));
+  await waitFor(() => {
+    expect(requests).toContainEqual({
+      type: "start",
+      agent: "codex",
+      name: "atlas",
+      cwd: "/projects/atlas",
+    });
+  });
+  expect(
+    new URLSearchParams(location.search).has("pnl_connectionId"),
+  ).toBeFalsy();
+  launched.resolve();
+  await screen.findByLabelText("Terminal input");
+  expect(new URLSearchParams(location.search).get("pnl_agentRef")).toBe(
+    session.instanceId,
+  );
+  expect(requests).toContainEqual({
+    type: "attach",
+    name: "atlas",
+    instanceId: session.instanceId,
+  });
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Keep this draft",
+  );
+});
+
+test("Agent sidebar keeps the form when an instance is missing and waits for a fresh confirmation on retry", async () => {
+  mockDevice(crypto.randomUUID(), false, true);
+  const other = liveAgent("docs", "docs", "idle");
+  arrangeDesktop({
+    ids: [],
+    requests: [],
+    agent: true,
+    async agentReply(request, publish) {
+      const catalog = { type: "agents", agents: ["codex"] };
+      if (request.type === "list") {
+        await publish({ ...catalog, sessions: [] });
+      } else if (request.type === "start" && "name" in request) {
+        if (request.name === "atlas") {
+          await replyToAgent(request, publish);
+          await publish({
+            ...catalog,
+            sessions: [
+              { ...liveAgent("atlas", "atlas"), instanceId: undefined },
+            ],
+          });
+          return;
+        }
+        // Another client claimed this name before the host processed our start.
+        await publish({ ...catalog, sessions: [other] });
+        await publish({ type: "unavailable" });
+        await publish({ ...catalog, sessions: [other] });
+      }
+    },
+  });
+  await openAgentSidebar();
+  const search = await screen.findByPlaceholderText("Search sessions");
+  await fill(search, "notes");
+  click(await findFastControl("button", "New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  click(await findFastControl("button", /Build Mac/, dialog));
+  const folder = await within(dialog).findByLabelText("Working folder");
+  const start = await findFastControl("button", "Start session", dialog);
+  await fill(folder, "/projects/atlas");
+  click(start);
+  await within(dialog).findByRole("alert");
+  expect(folder).toHaveValue("/projects/atlas");
+  expect(start).toBeEnabled();
+  await fill(folder, "/projects/docs");
+  click(start);
+  await within(dialog).findByRole("alert");
+  expect(folder).toHaveValue("/projects/docs");
+  expect(search).toHaveValue("notes");
+  expect(
+    new URLSearchParams(location.search).has("pnl_connectionId"),
+  ).toBeFalsy();
+});
+
+test("Agent sidebar isolates folders across computers and keeps a rejected launch editable", async () => {
+  const id = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  mockDevice(id, false, true, other);
+  arrangeDesktop({
+    ids: [],
+    requests: [],
+    agent: true,
+    agentForHost(host) {
+      return async (request, publish) => {
+        if (request.type === "start") {
+          await publish({ type: "unavailable" });
+        }
+        await publish({
+          type: "agents",
+          agents: [host === id ? "codex" : "claude"],
+          sessions: [],
+        });
+      };
+    },
+  });
+  await openAgentSidebar();
+  click(await findFastControl("button", "New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  click(await findFastControl("button", /Build Mac/, dialog));
+  await fill(
+    await within(dialog).findByLabelText("Working folder"),
+    "/private/one",
+  );
+  click(await findFastControl("button", "Change", dialog));
+  click(await findFastControl("button", /Desk/, dialog));
+  const folder = await within(dialog).findByLabelText("Working folder");
+  expect(folder).toHaveValue("");
+  expect(
+    within(dialog).getByRole("combobox", { name: "Agent" }),
+  ).toHaveTextContent("Claude Code");
+  const start = await findFastControl("button", "Start session", dialog);
+  expect(start).toBeDisabled();
+  await fill(folder, "/projects/two");
+  click(start);
+  await within(dialog).findByRole("alert");
+  expect(folder).toHaveValue("/projects/two");
+  expect(start).toBeEnabled();
+  click(await findFastControl("button", "Cancel", dialog));
+  await findFastControl("button", "New session");
+  expect(new URLSearchParams(location.search).get("sb_type")).toBe("agents");
+});
+
+test("Agent sidebar separates ended history from search and restores on the original computer", async () => {
+  const id = crypto.randomUUID();
+  mockDevice(id, false, true);
+  const active = liveAgent("auth-check", "atlas");
+  const past = { ...active, state: "ended" };
+  const requests: unknown[] = [];
+  let resumed = false;
+  arrangeDesktop({
+    ids: [],
+    requests,
+    agent: true,
+    async agentReply(request, publish) {
+      if (request.type === "resume") {
+        resumed = true;
+        await replyToAgent(request, publish);
+      }
+      if (request.type === "attach") {
+        await replyToAgent(request, publish);
+        return;
+      }
+      await publish({
+        type: "agents",
+        agents: ["codex"],
+        sessions: resumed
+          ? [active]
+          : [past, { ...past, name: "no-record", resumable: false }],
+      });
+    },
+  });
+  await openAgentSidebar();
+  const search = await screen.findByPlaceholderText("Search sessions");
+  await fill(search, "auth-check");
+  await screen.findByText("No matching sessions");
+  click(await findFastControl("button", "Session history"));
+  const dialog = await screen.findByRole("dialog", { name: "Session history" });
+  click(await findFastControl("button", /Build Mac/, dialog));
+  await within(dialog).findByText("auth-check");
+  const disabled = await findFastControl("button", "Resume no-record", dialog);
+  expect(disabled).toBeDisabled();
+  click(await findFastControl("button", "Resume auth-check", dialog));
+  await screen.findByLabelText("Terminal input");
+  expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(id);
+  expect(search).toHaveValue("");
+  expect(requests).toContainEqual({ type: "resume", name: "auth-check" });
+});
+
 test("Agent switches between filtered live instances and retires only the device that lost its last session", async () => {
   const first = liveAgent("one", "private-source");
   const last = liveAgent("two", "private-source");
@@ -2522,7 +2761,7 @@ test("Agent switches between filtered live instances and retires only the device
   click(await findFastControl("button", "Agent"));
   const tab = await findFastControl("button", "Agent");
   expect(tab).toHaveAttribute("aria-keyshortcuts", "Alt+2");
-  const search = await screen.findByPlaceholderText("Search agents");
+  const search = await screen.findByPlaceholderText("Search sessions");
   await findFastControl("button", "Review");
   await fill(search, "private-source");
   expect(location.search).not.toContain("private-source");
@@ -4137,6 +4376,12 @@ test("returning to a retained shell fits the space that changed while its tab wa
   await waitFor(() => {
     expect(keyboard.closest("[inert]")).not.toBeNull();
   });
+  // The preview clips the original 168 x 55 grid at its native cell size.
+  expect(viewport).toHaveStyle({ overflow: "clip" });
+  expect(viewport.querySelector("canvas")).toHaveStyle({
+    width: "1512px",
+    height: "880px",
+  });
   fit.mockReturnValue(undefined);
   fireEvent.resize(window);
   fit.mockReturnValue(small);
@@ -4208,6 +4453,8 @@ test("A cold Dashboard waits for the shell snapshot and refreshes without replac
   fireEvent.input(input, { target: { value: "no input in preview" } });
   fireEvent.resize(window);
   await publish({ type: "list", ids: [shell], titles: { [shell]: "Updated" } });
+  const preview = await findFastControl("button", "Terminal", panel);
+  await within(preview).findByText("Updated");
   click(title);
   await findFastControl("menuitem", "Updated");
   expect(within(panel).getByLabelText("Terminal input")).toBe(input);
@@ -4246,9 +4493,10 @@ test("An empty dashboard creates exactly one shell when requested", async () => 
     path: "/computers?pnl_type=node&pnl_deviceId=" + id,
   });
   await findFastControl("button", "Dashboard");
-  expect(queryFastControl("button", "Terminal")).toBeNull();
+  const create = await findFastControl("button", "New terminal");
+  expect(create).toHaveTextContent("Terminal");
   expect(requests).toStrictEqual([]);
-  await chooseDeviceTool("Dashboard", "New terminal");
+  click(create);
   await findFastControl("button", "Stop control");
   const keyboard = await screen.findByLabelText("Terminal input");
   fireEvent.input(keyboard, { target: { value: "a" } });
@@ -4305,7 +4553,9 @@ test("The dashboard previews shells read-only and remembers the selected shell",
   expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
     connectionId,
   );
-  click(await findFastControl("button", "Terminal"));
+  const preview = await findFastControl("button", "Terminal");
+  expect(preview).toHaveTextContent("Logs");
+  click(preview);
   await findFastControl("button", "Logs");
   expect(screen.getByLabelText("Terminal input")).toBe(keyboard);
   click(await findFastControl("button", "Logs"));
@@ -4351,6 +4601,7 @@ test.each([true, false])(
       ]);
     });
     await findFastControl("button", "Dashboard");
+    await findFastControl("button", "New terminal");
     expect(new URLSearchParams(location.search).has("pnl_tool")).toBeFalsy();
     expect(listRequests).toBe(listBeforeDetach ? 1 : 3);
     expect(

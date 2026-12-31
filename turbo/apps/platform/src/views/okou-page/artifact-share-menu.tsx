@@ -503,17 +503,18 @@ function ArtifactPeoplePermissions({
 }
 
 function useArtifactPeopleOperations(session: ArtifactShareSession) {
-  const [sharing, share] = useLoadableSet(session.people.share$);
-  const [removing, remove] = useLoadableSet(session.people.remove$);
+  const [sharing, mutateRecipient] = useLoadableSet(
+    session.people.mutateRecipient$,
+  );
   const signal = useViewSignal();
   return {
-    busy: sharing.state === "loading" || removing.state === "loading",
-    failed: sharing.state === "hasError" || removing.state === "hasError",
+    busy: sharing.state === "loading",
+    failed: sharing.state === "hasError",
     onShare: (email: string | ShareRecipientInput) => {
-      detach(share(email, signal), Reason.DomCallback);
+      detach(mutateRecipient({ share: email }, signal), Reason.DomCallback);
     },
     onRemove: (id: ShareRecipientKey) => {
-      detach(remove(id, signal), Reason.DomCallback);
+      detach(mutateRecipient({ remove: id }, signal), Reason.DomCallback);
     },
   };
 }

@@ -697,12 +697,11 @@ function BrowserAddress({
     blockedSubmission && (!canSubmit || navigating) ? blockedSubmission : null;
   const notifySubmission = useSet(signals.notifyAddressSubmit$);
   function submit(action: BrowserAddressAction) {
-    if (canSubmit && !navigating) {
-      notifySubmission(null);
-      onSubmit(action);
-    } else {
-      notifySubmission(navigating ? "opening" : "preparing");
+    if (navigating) {
+      notifySubmission("opening");
+      return;
     }
+    onSubmit(action);
   }
   return (
     <>

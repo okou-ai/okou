@@ -11,7 +11,7 @@ import {
   remoteDeviceDirectory$,
   deviceAccessAllowed,
 } from "../../signals/remote-devices.ts";
-import { now } from "../../lib/time.ts";
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { FolderDeviceMenu } from "../projects/folder-device-menu.tsx";
 import { LocalFolderStatusDot } from "../projects/composer-project.tsx";
 
@@ -32,6 +32,7 @@ export function DeviceReference({
   readonly access?: ComposerSignals["folderAccess"];
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
+  const time = useDeviceAccessTime();
   const device = devices?.find((item) => {
     return item.id === part.deviceId;
   });
@@ -51,7 +52,7 @@ export function DeviceReference({
       {device && connection && (
         <LocalFolderStatusDot
           status={
-            deviceAccessAllowed(device, now()) ? "allowed" : "needs-access"
+            deviceAccessAllowed(device, time) ? "allowed" : "needs-access"
           }
         />
       )}

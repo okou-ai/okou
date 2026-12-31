@@ -1181,7 +1181,7 @@ function TemplatePreviewPage({
   signals,
 }: {
   item: PresentationTemplateItem;
-  onSelect: (item: PresentationTemplateItem, colorSystemId?: string) => void;
+  onSelect: (item: PresentationTemplateItem, themeId?: string) => void;
   signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -1195,7 +1195,6 @@ function TemplatePreviewPage({
     signals.template.openedTemplateActiveSlideHasBeats$,
   );
   const advanceBeat = useSet(signals.template.advanceOpenedTemplateBeat$);
-  const setTheme = useSet(signals.template.setPresentationTemplateTheme$);
   const selectDetailPreview = useSet(signals.template.selectOpenedTemplate$);
   const visibleDetailPreview = templateDetailPreviewMatchesItem(
     detailPreview,
@@ -1398,15 +1397,7 @@ function TemplatePreviewPage({
             },
           )}
           onClick={() => {
-            if (selectedTheme) {
-              setTheme(item.slug, selectedTheme.id);
-              onSelect(
-                item,
-                presentationTemplateColorSystemId(selectedTheme.id),
-              );
-            } else {
-              onSelect(item);
-            }
+            onSelect(item, selectedTheme?.id);
           }}
         >
           {t(($) => {
@@ -2179,7 +2170,10 @@ function BuiltInTemplatePreviewDialog({
   onChange,
 }: {
   readonly signals: ComposerSignals;
-  readonly onChange: (value: GenerationTemplateRequest) => void;
+  readonly onChange: (
+    value: GenerationTemplateRequest,
+    theme?: { slug: string; id: string },
+  ) => void;
 }) {
   const { t } = useTranslation();
   const open = useGet(signals.template.templatePreviewOpen$);
@@ -2287,8 +2281,16 @@ function BuiltInTemplatePreviewDialog({
         ) : previewItem ? (
           <TemplatePreviewPage
             item={previewItem}
-            onSelect={(item, colorSystemId) => {
-              onChange(toPresentationGenerationTemplate(item, colorSystemId));
+            onSelect={(item, themeId) => {
+              onChange(
+                toPresentationGenerationTemplate(
+                  item,
+                  themeId
+                    ? presentationTemplateColorSystemId(themeId)
+                    : undefined,
+                ),
+                themeId ? { slug: item.slug, id: themeId } : undefined,
+              );
             }}
             signals={signals}
           />
@@ -2372,12 +2374,16 @@ function MountedComposerTemplatePreviewSlot({
   );
   const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
-  const select = (value: GenerationTemplateRequest) => {
+  const select = (
+    value: GenerationTemplateRequest,
+    theme?: { slug: string; id: string },
+  ) => {
     // The dialog restores focus after its exit animation, later than insertion.
     detach(
       confirmTemplatePreview(
         value,
         selectedComposerTemplateAttachment(value, builtinCatalog),
+        theme,
         viewSignal,
       ),
       Reason.DomCallback,
@@ -2818,6 +2824,7 @@ function voiceActionFailureMessage(
 
 function VoiceDraftFooter({
   signals,
+  actions,
   status: draftStatus,
   recordingAvailable,
   recordedDurationMs,
@@ -2825,6 +2832,7 @@ function VoiceDraftFooter({
   children,
 }: {
   signals: ComposerSignals;
+  actions: ComposerActions;
   status: ComposerVoiceInputStatus | undefined;
   recordingAvailable: boolean;
   recordedDurationMs: number;
@@ -2834,9 +2842,7 @@ function VoiceDraftFooter({
   const capture = useGet(signals.voice.capture$);
   const invocation = useGet(signals.voice.invocation$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
-  const [sendOperation, sendRecording] = useLoadableSet(
-    signals.submission.sendRecording$,
-  );
+  const { sendOperation, sendRecording } = actions;
   const action = invocation?.action;
   const current = action === "uploading" ? sendOperation : operation;
   const failure =
@@ -2847,11 +2853,13 @@ function VoiceDraftFooter({
       : current.state === "hasError"
         ? voiceActionFailureMessage(action, current.error)
         : undefined;
-  const starting = operation.state === "loading" && action === "starting";
+  // The root-owned send can outlive the recording tray and even this view.
+  const active = invocation?.active ? invocation.action : undefined;
+  const starting = active === "starting";
   const status =
-    sendOperation.state === "loading"
+    active === "uploading"
       ? "sending"
-      : operation.state === "loading" && !starting
+      : active === "discarding"
         ? "discarding"
         : draftStatus;
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
@@ -3779,6 +3787,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
 function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
   const quotedMedia = useGet(signals.draft.quotedMedia$);
   const removeQuotedMedia = useSet(signals.draft.removeQuotedMedia$);
+  const rootSignal = useGet(rootSignal$);
   const { t } = useTranslation();
 
   if (quotedMedia.length === 0) {
@@ -3819,7 +3828,10 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
             <IconTooltipButton
               type="button"
               onClick={() => {
-                removeQuotedMedia(item.url);
+                detach(
+                  removeQuotedMedia(item.url, rootSignal),
+                  Reason.DomCallback,
+                );
               }}
               className={ATTACHMENT_REMOVE_BADGE_CLASS}
               aria-label={t(
@@ -4005,6 +4017,7 @@ function ComposerFooter({
     >
       <VoiceDraftFooter
         signals={signals}
+        actions={actions}
         status={status}
         recordingAvailable={Boolean(voiceDraft?.recording)}
         recordedDurationMs={

@@ -74,7 +74,10 @@ export function PanelTitle({
     props: {
       "data-slot": "panel-title",
       ...props,
-      className: cn("min-w-0 truncate text-sm font-medium", className),
+      className: cn(
+        "min-w-0 truncate text-sm leading-4.5 font-medium",
+        className,
+      ),
     },
   });
 }
@@ -83,7 +86,10 @@ export function PanelSubtitle({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       data-slot="panel-subtitle"
-      className={cn("mt-0.5 truncate text-xs text-muted-foreground", className)}
+      className={cn(
+        "mt-px truncate text-[11px] leading-3.5 text-muted-foreground",
+        className,
+      )}
       {...props}
     />
   );

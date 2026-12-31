@@ -20,6 +20,7 @@ import { apiClient$ } from "../../api-client.ts";
 import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fallback.ts";
 import { isSupportedLocale } from "../../../i18n/resources.ts";
 import { accept } from "../../../lib/accept.ts";
+import { resetSignal } from "../../utils.ts";
 
 import { installedApp$ } from "../shortcut-display-mode.ts";
 import { customShortcutsEnabled$ } from "../../external/feature-switch.ts";
@@ -125,13 +126,20 @@ export const userPreferences$ = computed(async (get) => {
   return preferences;
 });
 
+// All composers share the workspace preference. Start the new selection
+// immediately and retire any earlier format request before its next await.
+const replaceFormatWrite$ = resetSignal();
+
 export const updateUserPreference$ = command(
   async (
     { get, set },
     update: UpdateUserPreferencesRequest,
-    signal: AbortSignal,
+    parent: AbortSignal,
   ) => {
+    parent.throwIfAborted();
     const format = update.presentationFormat;
+    const signal =
+      format === undefined ? parent : set(replaceFormatWrite$, parent);
     const guardSession =
       update.shortcuts !== undefined ||
       update.imagePreviewMode !== undefined ||
