@@ -14,6 +14,40 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.16.0](https://github.com/okou-ai/okou/compare/app-v1.15.1...app-v1.16.0) (2026-12-31)
+
+
+### Features
+
+* **app:** move the right panel tabs into a row on top ([#61825](https://github.com/okou-ai/okou/issues/61825)) ([ae44c54](https://github.com/okou-ai/okou/commit/ae44c5400b21ed3d3ca3e33c99028ff4f7df0be9))
+* **app:** start and resume local agent sessions from the sidebar ([#61791](https://github.com/okou-ai/okou/issues/61791)) ([58d7386](https://github.com/okou-ai/okou/commit/58d73865c084e5ea763a3bcd76b60dc4d065f595))
+* review google workspace actions missing from official mcp tools ([#61810](https://github.com/okou-ai/okou/issues/61810)) ([4ab3a19](https://github.com/okou-ai/okou/commit/4ab3a19c0f374afcddc3c5a9f2825731c662e4ac))
+
+
+### Bug Fixes
+
+* **app:** align device dashboard rows with the workspace header ([#61804](https://github.com/okou-ai/okou/issues/61804)) ([01dcaaa](https://github.com/okou-ai/okou/commit/01dcaaa1126c21d069ec8a6d607c7b068862697f))
+* **app:** keep device dashboard terminals readable at the cursor ([#61805](https://github.com/okou-ai/okou/issues/61805)) ([1ebc158](https://github.com/okou-ai/okou/commit/1ebc1583a1651ac801362459b4fc568d080d6e2f))
+* **app:** keep workspace tabs stable across page and chat switches ([#61782](https://github.com/okou-ai/okou/issues/61782)) ([0a3e998](https://github.com/okou-ai/okou/commit/0a3e9983d6156e3b093934ccd7cbd4b1586654ed))
+* **app:** preserve panel tab undo and chat header tooltips ([#61756](https://github.com/okou-ai/okou/issues/61756)) ([56b0156](https://github.com/okou-ai/okou/commit/56b01568567d4f917d823e2fabda96173f64dbc6))
+* **chat:** release voice composers on optimistic send ([#61794](https://github.com/okou-ai/okou/issues/61794)) ([d5ba074](https://github.com/okou-ai/okou/commit/d5ba074da61fe194733ec433ead7094b24999168))
+* close the retired device approval path and remove stale approval clients ([#61795](https://github.com/okou-ai/okou/issues/61795)) ([32ca78b](https://github.com/okou-ai/okou/commit/32ca78b87265bb639538d14666381d52c758339c))
+* scope platform actions and drafts to their owners ([#61144](https://github.com/okou-ai/okou/issues/61144)) ([6be973c](https://github.com/okou-ai/okou/commit/6be973c1bdbe56b74e27cf7cc641fb96a720b00b))
+
+
+### Refactoring
+
+* retire the built-in connector sync feature switch ([#61811](https://github.com/okou-ai/okou/issues/61811)) ([8d694bb](https://github.com/okou-ai/okou/commit/8d694bb63d65a36580516d3064a6f910cebabd1d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.1.0
+    * @okouai/core bumped to 8.1079.2
+    * @okouai/ui bumped to 1.41.0
+
 ## [1.15.1](https://github.com/okou-ai/okou/compare/app-v1.15.0...app-v1.15.1) (2026-12-31)
 
 
