@@ -182,7 +182,8 @@ fun appUpdateSettings(
     install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
 ): UpdateSettings {
-    val ui = ApkPresentation(state, installProgress)
+    // The app host builds these slots even when Settings is closed.
+    val ui by lazy { ApkPresentation(state, installProgress) }
     return UpdateSettings(
         row = {
             val status =
@@ -191,17 +192,18 @@ fun appUpdateSettings(
             UpdateSettingsRow(state.installedVersion, status, ui.available, detailsOpen, open)
         },
         feedback = { snackbar ->
+            val ready = ui.ready
             UpdateFeedback(
                 snackbar,
                 detailsOpen,
                 ui.transferring,
                 ui.notice?.let { stringResource(it) },
                 stringResource(
-                    if (ui.ready != null) R.string.updates_ready else UiR.string.okou_action_open,
+                    if (ready != null) R.string.updates_ready else UiR.string.okou_action_open,
                 ),
-                ready = ui.ready != null,
+                ready = ready != null,
             ) {
-                if (ui.ready != null) install(ui.ready) else open()
+                if (ready != null) install(ready) else open()
             }
         },
     )

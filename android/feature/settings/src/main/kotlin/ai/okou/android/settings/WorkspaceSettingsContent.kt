@@ -23,6 +23,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,7 +87,7 @@ fun SettingsPageActions(
 fun WorkspaceSettingsContent(
     destination: SettingsDestination,
     progress: @Composable () -> Unit,
-    scroll: ScrollState,
+    developerOptionsPosition: ScrollState,
     settings: WorkspaceSettingsModel?,
     defaultModel: DefaultModelSettings?,
     preferences: MemberPreferencesModel?,
@@ -244,6 +245,9 @@ fun WorkspaceSettingsContent(
             modelUsage?.state?.collectAsStateWithLifecycle()?.value
                 ?: remember { ModelUsageState() }
         } else null
+    val scroll =
+        if (destination == SettingsDestination.DeveloperOptions) developerOptionsPosition
+        else rememberScrollState()
     // Measuring a short placeholder or empty redirecting body against the saved ScrollState would
     // clamp its restored offset before access and content return.
     val holdSavedScroll =

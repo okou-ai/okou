@@ -31,7 +31,6 @@ import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.settingsTitle
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -87,7 +86,6 @@ internal typealias SettingsPageContent =
     (
         SettingsDestination,
         progress: @Composable () -> Unit,
-        scroll: ScrollState,
         open: (SettingsDestination) -> Unit,
         close: () -> Unit,
         openChat: suspend (String) -> String?,
@@ -109,10 +107,6 @@ internal fun WorkspaceSettingsScreenHost(
     }
     val visit = retainLivePageContent(state.licensesVisit != null, state.licensesVisit)
     val selectedLicense = visit?.detail
-    val scroll =
-        if (destination == SettingsDestination.DeveloperOptions)
-            state.chrome.developerOptionsPosition
-        else rememberScrollState()
     // Settings is a grouped page, as the iOS settings sheet: white cards on the grouped ground.
     Column(Modifier.fillMaxSize().pageGround(LocalOkouColors.current.groupedBackground)) {
         WorkspaceSettingsTopBar(
@@ -130,6 +124,7 @@ internal fun WorkspaceSettingsScreenHost(
                     state.actions.openSettingsPage(SettingsDestination.OpenSourceLicenseDetail)
                 }
             SettingsDestination.OpenSourceLicenseDetail -> {
+                val scroll = rememberScrollState()
                 if (selectedLicense == null) {
                     OpenSourceLicensesReadStatus(visit?.result?.isFailure == true)
                 } else {
@@ -146,7 +141,6 @@ internal fun WorkspaceSettingsScreenHost(
                 settingsContent(
                     destination,
                     { settingsProgress(destination) },
-                    scroll,
                     state.actions::openSettingsPage,
                     onBack,
                     state.conversationActions::openUsageChat,

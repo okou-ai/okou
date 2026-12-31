@@ -84,6 +84,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -227,6 +228,7 @@ internal fun SessionRoot(
                     models.updates?.let { WorkspaceRealtimeLifecycle(it) }
                     val snackbar = remember { SnackbarHostState() }
                     val overviewPosition = rememberLazyListState()
+                    val developerOptionsPosition = rememberScrollState()
                     val signOutReturn = rememberSavedBoolean()
                     val settingsReturn =
                         SettingsReturnFocus(
@@ -290,13 +292,8 @@ internal fun SessionRoot(
                             models = models,
                             host =
                                 OkouAppHost(
-                                    settingsContent = {
-                                        destination,
-                                        progress,
-                                        scroll,
-                                        open,
-                                        close,
-                                        openChat ->
+                                    settingsContent = { destination, progress, open, close, openChat
+                                        ->
                                         val unavailable =
                                             state.stage == SessionStage.Unavailable &&
                                                 !state.working
@@ -315,7 +312,7 @@ internal fun SessionRoot(
                                         WorkspaceSettingsContent(
                                             destination = destination,
                                             progress = progress,
-                                            scroll = scroll,
+                                            developerOptionsPosition = developerOptionsPosition,
                                             settings = settingsModel,
                                             defaultModel = models.defaultModel,
                                             preferences = models.memberPreferences,
