@@ -79,6 +79,48 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     }
 
     @Test
+    fun standardPopAfterCancelledPreviewStartsFromRest() {
+        renderOnPage1()
+        val origin = pageLeft(1)
+        drag(0.5f)
+        assertTrue(pageLeft(1) > origin)
+        cancelBack()
+        assertLeftMatchesBounds(1, expectedLeft = origin.dp)
+
+        withManualClock {
+            applyOnIdle { backStack = listOf(0) }
+            compose.drawFrames(PageSettleFrames)
+            assertEquals(origin, pageLeft(1, unmerged = true), 0.5f)
+            compose.advanceAndSettle(144)
+            val offset = pageLeft(1, unmerged = true) - origin
+            assertTrue(
+                "Expected the top page to slide out, offset=$offset",
+                offset > 0f && offset < containerWidth.value,
+            )
+            assertEquals(Color.Blue, capturePixels().sample(0.98f))
+        }
+        assertLeftMatchesBounds(0, expectedLeft = origin.dp)
+    }
+
+    @Test
+    fun reversingAPushRestoresPredictiveBackOnTheReturningPage() {
+        renderOnPage1()
+        val origin = pageLeft(1)
+        withManualClock {
+            applyOnIdle { backStack = listOf(0, 1, 2) }
+            compose.advanceAndSettle(160)
+            assertTrue(pageLeft(1, unmerged = true) < origin)
+            applyOnIdle { backStack = listOf(0, 1) }
+        }
+        assertLeftMatchesBounds(1, expectedLeft = origin.dp)
+        pageNode(2, unmerged = true).assertDoesNotExist()
+        drag(0.5f)
+        assertEquals(origin + containerWidth.value / 2, pageLeft(1), 1f)
+        cancelBack()
+        assertLeftMatchesBounds(1, expectedLeft = origin.dp)
+    }
+
+    @Test
     fun aSecondGestureCanTakeOverWhenBackLeavesTheStackUnchanged() {
         backStack = listOf(0, 1)
         render(ignoreBack = true)
