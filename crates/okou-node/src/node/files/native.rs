@@ -782,6 +782,25 @@ impl StagedFile {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    fn publish_tree_prepared_synced(
+        mut self,
+        target: &Path,
+        expected: &local::FileVersion,
+        cancelled: &CancellationToken,
+    ) -> Result<()> {
+        check_active(cancelled)?;
+        check_parent(target, &self.directory)?;
+        local::publish_tree_prepared(
+            self.directory.handle.as_fd(),
+            Path::new(&self.name),
+            target,
+            expected,
+        )?;
+        self.published = true;
+        Ok(())
+    }
+
     fn publish_tree(
         self,
         file: &fs::File,
@@ -1180,6 +1199,13 @@ pub(super) fn publish_group(
                 let (stage, mut file) =
                     StagedFile::create(dest.directory, Mode::RUSR | Mode::WUSR)?;
                 std::io::Write::write_all(&mut file, &bytes)?;
+                if let Some(old_stat) = dest.existing.as_ref()
+                    && let Err(err) =
+                        local::preserve_access_for_tree(&dest.path, file.as_fd(), old_stat)
+                {
+                    check_parent(&dest.path, &stage.directory)?;
+                    return Err(err);
+                }
                 file.set_modified(attrs.modified)?;
                 StagedGroupItem::Named {
                     file,
@@ -1218,14 +1244,19 @@ pub(super) fn publish_group(
                     existing,
                     attrs,
                 } => {
-                    stage.publish_tree_synced(
-                        &file,
-                        &path,
-                        existing.as_ref(),
-                        attrs,
-                        creation_mask,
-                        cancelled,
-                    )?;
+                    if let Some(expected) = existing {
+                        drop(file);
+                        stage.publish_tree_prepared_synced(&path, &expected, cancelled)?;
+                    } else {
+                        stage.publish_tree_synced(
+                            &file,
+                            &path,
+                            None,
+                            attrs,
+                            creation_mask,
+                            cancelled,
+                        )?;
+                    }
                 }
             }
         }
@@ -2151,5 +2182,130 @@ mod tests {
         let active = CancellationToken::new();
         remove_tree(&sub, None, &active, || {}).unwrap();
         assert!(!sub.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn publish_group_pre_fsync_preserve_access_catches_chmod_unlink_and_parent_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_400);
+        let cancelled = CancellationToken::new();
+
+        // Case 1: concurrent chmod after inspection changes ctime -> VersionMismatch.
+        let sub1 = dir.path().join("chmod_race");
+        fs::create_dir(&sub1).unwrap();
+        let target1 = sub1.join("file.txt");
+        fs::write(&target1, b"original").unwrap();
+        fs::set_permissions(&target1, fs::Permissions::from_mode(0o640)).unwrap();
+        let wd1 = WriteDirectory::pin(&target1).unwrap();
+        let d1 = Destination::inspect_in(target1.clone(), wd1).unwrap();
+        fs::set_permissions(&target1, fs::Permissions::from_mode(0o444)).unwrap();
+        let err = publish_group(
+            vec![(
+                d1,
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"overwrite"),
+            )]
+            .into_iter(),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            Error::PreconditionFailed(Conflict::VersionMismatch)
+        ));
+        assert_eq!(fs::read(&target1).unwrap(), b"original");
+        assert_eq!(target1.metadata().unwrap().mode() & 0o777, 0o444);
+        assert_eq!(fs::read_dir(&sub1).unwrap().count(), 1);
+        fs::set_permissions(&target1, fs::Permissions::from_mode(0o600)).unwrap();
+
+        // Case 2: concurrent unlink after inspection -> VersionMismatch (not NotFound).
+        let sub2 = dir.path().join("unlink_race");
+        fs::create_dir(&sub2).unwrap();
+        let target2 = sub2.join("gone.txt");
+        fs::write(&target2, b"original").unwrap();
+        let wd2 = WriteDirectory::pin(&target2).unwrap();
+        let d2 = Destination::inspect_in(target2.clone(), wd2).unwrap();
+        fs::remove_file(&target2).unwrap();
+        let err = publish_group(
+            vec![(
+                d2,
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"overwrite"),
+            )]
+            .into_iter(),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            Error::PreconditionFailed(Conflict::VersionMismatch)
+        ));
+        assert!(!target2.exists());
+        assert_eq!(fs::read_dir(&sub2).unwrap().count(), 0);
+
+        // Case 3a: concurrent parent move away without replacement -> NotFound.
+        let sub3 = dir.path().join("moved_parent");
+        let moved = dir.path().join("moved_elsewhere");
+        fs::create_dir(&sub3).unwrap();
+        let target3 = sub3.join("note.txt");
+        fs::write(&target3, b"original").unwrap();
+        let wd3 = WriteDirectory::pin(&target3).unwrap();
+        let d3 = Destination::inspect_in(target3.clone(), wd3).unwrap();
+        fs::rename(&sub3, &moved).unwrap();
+        let err = publish_group(
+            vec![(
+                d3,
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"overwrite"),
+            )]
+            .into_iter(),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::NotFound(_)));
+        assert_eq!(fs::read(moved.join("note.txt")).unwrap(), b"original");
+        assert_eq!(fs::read_dir(&moved).unwrap().count(), 1);
+
+        // Case 3b: concurrent parent move and replacement -> DirectoryChanged.
+        let sub4 = dir.path().join("replaced_parent");
+        let moved4 = dir.path().join("replaced_elsewhere");
+        fs::create_dir(&sub4).unwrap();
+        let target4 = sub4.join("note.txt");
+        fs::write(&target4, b"original").unwrap();
+        let wd4 = WriteDirectory::pin(&target4).unwrap();
+        let d4 = Destination::inspect_in(target4.clone(), wd4).unwrap();
+        fs::rename(&sub4, &moved4).unwrap();
+        fs::create_dir(&sub4).unwrap();
+        let err = publish_group(
+            vec![(
+                d4,
+                FileAttributes {
+                    modified,
+                    mode: Mode::from_raw_mode(0o644),
+                },
+                Bytes::from_static(b"overwrite"),
+            )]
+            .into_iter(),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::Conflict(Conflict::DirectoryChanged)));
+        assert_eq!(fs::read(moved4.join("note.txt")).unwrap(), b"original");
+        assert_eq!(fs::read_dir(&sub4).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&moved4).unwrap().count(), 1);
     }
 }

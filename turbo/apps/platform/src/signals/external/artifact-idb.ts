@@ -91,8 +91,8 @@ export async function openArtifactCache(
     return typeof saved === "object" ? saved : undefined;
   }
   async function saveFavorites(
-    previous: FavoriteCheckpoint | null | undefined,
-    next: FavoriteCheckpoint | null,
+    previous: FavoriteCheckpoint | undefined,
+    next: FavoriteCheckpoint,
   ) {
     signal.throwIfAborted();
     const tx = db.transaction("metadata", "readwrite");
@@ -104,16 +104,11 @@ export async function openArtifactCache(
       const latest = typeof saved === "object" ? saved : undefined;
       if (
         latest?.throughSeq !== previous?.throughSeq &&
-        (!latest || !next || latest.throughSeq >= next.throughSeq)
+        (!latest || latest.throughSeq >= next.throughSeq)
       ) {
         return latest;
       }
-      // A pre-stream server cannot maintain a saved cursor across rollback.
-      if (next) {
-        await tx.store.put(next, "favorites");
-      } else {
-        await tx.store.delete("favorites");
-      }
+      await tx.store.put(next, "favorites");
       return next;
     }
   }

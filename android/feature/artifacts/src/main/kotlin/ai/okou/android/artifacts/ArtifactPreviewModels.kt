@@ -177,7 +177,7 @@ class ArtifactPreviewVisit(
             entries +
                 page.items
                     .filter {
-                        it.kind != ArtifactKind.Unavailable && it.id !in retired && ids.add(it.id)
+                        it.id !in retired && ids.add(it.id)
                     }
                     .map(ArtifactItem::previewEntry)
         nextCursor = page.nextCursor
@@ -212,13 +212,12 @@ fun List<ArtifactItem>.artifactVisit(
     query: ArtifactQuery? = null,
     cursor: String? = null,
 ): ArtifactPreviewVisit? {
-    val available = filterNot { it.kind == ArtifactKind.Unavailable }
-    val start = available.indexOfFirst { it.id == selectedId }
+    val start = indexOfFirst { it.id == selectedId }
     return if (start < 0) null
     else {
         ArtifactPreviewVisit(
             query?.chatThreadId,
-            available.map(ArtifactItem::previewEntry),
+            map(ArtifactItem::previewEntry),
             start,
             query,
             cursor,

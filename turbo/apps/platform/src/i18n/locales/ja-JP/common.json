@@ -226,7 +226,6 @@
       "markdownExportFailed": "エクスポートに失敗しました。形式を選んで再試行してください。",
       "more": "その他のアーティファクトアクション",
       "nextImage": "次の画像アーティファクト",
-      "openInSidebar": "サイドバーで開く",
       "openNewWindow": "新しいウィンドウで開く",
       "openSplitView": "分割ビューで開く",
       "previousImage": "前の画像アーティファクト",
@@ -324,14 +323,12 @@
     "favorites": {
       "add": "お気に入りに追加",
       "added": "お気に入りに追加しました",
-      "continueBrowsing": "お気に入りを引き続き閲覧するには、さらに読み込んでください。",
       "emptyDescription": "アーティファクトのその他の操作メニューからお気に入りに追加すると、ここに表示されます。",
       "emptyTitle": "お気に入りはまだありません",
       "favorited": "お気に入りに追加済み",
       "remove": "お気に入りから削除",
       "removed": "お気に入りから削除しました",
       "title": "お気に入り",
-      "unavailable": "利用できないアーティファクト",
       "view": "お気に入りを表示"
     },
     "fileBadges": {
@@ -1404,9 +1401,12 @@
     "approval": {
       "allow": "許可",
       "approved": "許可済み",
+      "backToChat": "チャットに戻る",
       "cancelled": "キャンセル済み",
       "changed": "選択肢が変更されました。再度確認してください。",
+      "checkStatus": "状態を確認",
       "completed": "完了",
+      "deferred": "ファイルはリクエストされていません。このリンクは再度開けます。",
       "denied": "拒否済み",
       "deny": "拒否",
       "details": "詳細",
@@ -1418,12 +1418,16 @@
       "devicesOffline": "オフラインのためアクセスは許可されませんでした",
       "devicesPartial": "{{total}} 台中 {{granted}} 台へのアクセスを許可しました · 残りはオフラインです",
       "expired": "期限切れ",
-      "failed": "送信できません。再試行してください。",
+      "linkReview": "Link で確認",
       "loading": "読み込み中…",
+      "notNow": "後で",
       "queued": "タスクをキューに追加しました",
+      "resetCredit": "リセットを1回使用",
       "review": "確認",
+      "settings": "設定を開く",
       "title": "承認リクエスト",
-      "unavailable": "リクエストを読み込めません。"
+      "unavailable": "リクエストを読み込めません。",
+      "uncertain": "結果を確認できません。状態を確認してください。"
     },
     "attachments": {
       "attach": "添付する",
@@ -2387,7 +2391,7 @@
       "refreshDraft": "下書きを再読み込み",
       "refreshStatus": "状態を更新",
       "reviewUnavailable": "このワークスペースではメールを確認できません。",
-      "sendingDescription": "送信を確認できませんでした。再試行する前に Outlook をご確認ください。",
+      "sendingDescription": "送信を確認できませんでした。再試行する前に {{provider}} をご確認ください。",
       "sentToast": "メールを送信しました",
       "status": {
         "bounced": "配信失敗",
@@ -2444,7 +2448,6 @@
       "allowFile": "このファイルでは常に許可",
       "allowRecipient": "この宛先では常に許可",
       "allowTool": "このツールを常に許可",
-      "cancelled": "キャンセル済み",
       "connectorDenyTitle": "{{connectorName}} でのこの操作をブロックしますか？",
       "denied": "拒否済み",
       "deny": "拒否する",
@@ -6471,7 +6474,7 @@
         },
         "description": "新しいチャットの初期設定とメッセージの送信方法を選択します。",
         "imagePreview": {
-          "description": "画像のツールバーで表示方法を切り替えると、この設定も変わります。",
+          "description": "チャットのメッセージ内で画像をクリックしたときの表示方法を選びます。",
           "dialog": "ダイアログ",
           "sidebar": "サイドバー",
           "title": "画像のプレビュー方法"

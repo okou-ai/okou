@@ -65,7 +65,7 @@ class ChatResourcesWorkflowInvalidationTest {
                 }
             try {
                 api.onPath("/api/workflows") { MockResponse().setResponseCode(403) }
-                model.query(chatB, debounce = false)
+                model.query(chatB)
                 val deniedB = model.observeCatalog(chatB).first { it.workflows.denied }
                 assertNull(deniedB.workflows.confirmed)
                 assertFalse(deniedB.workflows.failed)
@@ -92,7 +92,7 @@ class ChatResourcesWorkflowInvalidationTest {
                     retryAttempts.incrementAndGet()
                     MockResponse().setResponseCode(503)
                 }
-                model.query(chatA, debounce = false)
+                model.query(chatA)
                 val failedA = model.observeCatalog(chatA).first { it.workflows.failed }
                 assertFalse(failedA.workflows.checking)
                 assertNull(failedA.workflows.confirmed)
@@ -170,7 +170,7 @@ class ChatResourcesWorkflowInvalidationTest {
                     // Start a second read on chat A and hold it while chat B receives 403.
                     changes.emit(ArtifactCatalogChange(workflowThreads = setOf(TEST_CHAT_PERSONAL)))
                     startedOldRead.await()
-                    model.query(chatB, debounce = false)
+                    model.query(chatB)
                     val deniedB = model.observeCatalog(chatB).first { it.workflows.denied }
                     assertNull(deniedB.workflows.confirmed)
                     assertNull(cache.storedWorkflows)
@@ -304,7 +304,7 @@ class ChatResourcesWorkflowInvalidationTest {
             assertNull(lost.relatedChats.confirmed)
             assertEquals(RelatedChatReadFailure.Temporary, lost.relatedChats.failure)
 
-            model.query(chatB, debounce = false)
+            model.query(chatB)
             val retained =
                 model.observeCatalog(chatB).first { it.relatedChats.refreshFailure != null }
             assertEquals(saved, retained.relatedChats.confirmed)
@@ -343,12 +343,12 @@ class ChatResourcesWorkflowInvalidationTest {
             assertNull(reopened.relatedChats.confirmed)
             assertEquals("file", reopened.page?.items?.single()?.id)
 
-            model.query(chatB, debounce = false)
+            model.query(chatB)
             model.observeCatalog(chatB).first { it.relatedChats.confirmed != null }
             assertEquals(RelatedChatReadFailure.AccessLost, catalog.value.relatedChats.failure)
 
             api.onPath("$path/children") { createdChatResponse(TEST_CHAT_IN_PROJECT, "Fresh") }
-            model.query(chatA, debounce = false)
+            model.query(chatA)
             val partial = catalog.first { it.relatedChats.refreshFailure != null }
             assertEquals(RelatedChatReadFailure.AccessLost, partial.relatedChats.failure)
             assertNull(partial.relatedChats.confirmed)
@@ -372,7 +372,7 @@ class ChatResourcesWorkflowInvalidationTest {
             )
             api.onPath("$path/children") { MockResponse().setResponseCode(503) }
             api.onPath("$path/communications") { MockResponse().setResponseCode(503) }
-            model.query(chatA, debounce = false)
+            model.query(chatA)
             val offline = catalog.first {
                 it.relatedChats.failure != null || it.relatedChats.refreshFailure != null
             }
@@ -430,7 +430,7 @@ class ChatResourcesWorkflowInvalidationTest {
                 stored
             }
             completeOnExit(restoreGate.release) {
-                model.query(chatA, debounce = false)
+                model.query(chatA)
                 restoreGate.started.await()
                 assertNull(catalog.value.relatedChats.confirmed)
                 assertTrue(catalog.value.relatedChats.unavailable(originId))
@@ -461,7 +461,7 @@ class ChatResourcesWorkflowInvalidationTest {
             }
             api.onPath(otherPath) { MockResponse().setResponseCode(503) }
             releaseLatches(releaseRead) {
-                model.query(chatA, debounce = false)
+                model.query(chatA)
                 readStarted.await()
                 val inFlight = catalog.first { it.relatedChats.checking }
                 assertNull(inFlight.relatedChats.confirmed)
@@ -545,7 +545,7 @@ class ChatResourcesWorkflowInvalidationTest {
             assertTrue(catalog.value.relatedChats.unavailable(originId))
 
             failLoad = true
-            model.query(chatA, debounce = false)
+            model.query(chatA)
             val failed = catalog.first {
                 it.relatedChats.failure == RelatedChatReadFailure.Temporary
             }
@@ -558,7 +558,7 @@ class ChatResourcesWorkflowInvalidationTest {
         // Fill both in-memory caches so reopening the original chat requires a disk read.
         repeat(8) { index ->
             val other = ArtifactQuery(chatThreadId = "10000000-1000-4000-8000-00000000000$index")
-            query(other, debounce = false)
+            query(other)
             observeCatalog(other).first {
                 it.page != null && it.relatedChats.confirmed != null && !it.relatedChats.checking
             }

@@ -226,7 +226,6 @@
       "markdownExportFailed": "Export failed. Select an export option to try again.",
       "more": "More artifact actions",
       "nextImage": "Next image artifact",
-      "openInSidebar": "Open in sidebar",
       "openNewWindow": "Open in a new window",
       "openSplitView": "Open in split view",
       "previousImage": "Previous image artifact",
@@ -324,14 +323,12 @@
     "favorites": {
       "add": "Add to favorites",
       "added": "Added to favorites",
-      "continueBrowsing": "Load more to keep browsing your favorites.",
       "emptyDescription": "Save artifacts from their more menu to find them here.",
       "emptyTitle": "No favorites yet",
       "favorited": "Favorited",
       "remove": "Remove from favorites",
       "removed": "Removed from favorites",
       "title": "Favorites",
-      "unavailable": "Unavailable artifact",
       "view": "View favorites"
     },
     "fileBadges": {
@@ -1404,9 +1401,12 @@
     "approval": {
       "allow": "Allow",
       "approved": "Approved",
+      "backToChat": "Back to chat",
       "cancelled": "Cancelled",
       "changed": "Options changed. Review before approving.",
+      "checkStatus": "Check status",
       "completed": "Completed",
+      "deferred": "No files requested. You can reopen this link.",
       "denied": "Denied",
       "deny": "Deny",
       "details": "Details",
@@ -1418,12 +1418,16 @@
       "devicesOffline": "No access granted · Offline",
       "devicesPartial": "Allowed access to {{granted}} of {{total}} devices · Others offline",
       "expired": "Expired",
-      "failed": "Could not submit. Try again.",
+      "linkReview": "Review on Link",
       "loading": "Loading request…",
+      "notNow": "Not now",
       "queued": "Task queued",
+      "resetCredit": "Use 1 reset credit",
       "review": "Review",
+      "settings": "Open settings",
       "title": "Approval request",
-      "unavailable": "Unable to load this request."
+      "unavailable": "Unable to load this request.",
+      "uncertain": "Decision unconfirmed. Check the request status."
     },
     "attachments": {
       "attach": "Attach",
@@ -2400,7 +2404,7 @@
       "refreshDraft": "Refresh draft",
       "refreshStatus": "Refresh status",
       "reviewUnavailable": "This review is unavailable in this workspace.",
-      "sendingDescription": "Sending could not be confirmed. Check Outlook before trying again.",
+      "sendingDescription": "Sending could not be confirmed. Check {{provider}} before trying again.",
       "sentToast": "Email sent",
       "status": {
         "bounced": "Bounced",
@@ -2457,7 +2461,6 @@
       "allowFile": "Always allow this file",
       "allowRecipient": "Always allow for this recipient",
       "allowTool": "Always allow this tool",
-      "cancelled": "Cancelled",
       "connectorDenyTitle": "Block this action in {{connectorName}}?",
       "denied": "Denied",
       "deny": "Deny",
@@ -6496,7 +6499,7 @@
         },
         "description": "Choose defaults for new chats and how messages are sent.",
         "imagePreview": {
-          "description": "Changing the view in the image toolbar also updates this setting.",
+          "description": "Choose how images open when you click them in chat messages.",
           "dialog": "Dialog",
           "sidebar": "Sidebar",
           "title": "Image preview"

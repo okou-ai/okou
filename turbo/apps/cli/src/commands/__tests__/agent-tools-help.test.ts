@@ -103,10 +103,6 @@ describe("agent-facing operational CLI help", () => {
     expect(check).toContain(
       "generating an approval link does not grant access",
     );
-
-    const request = await helpFor(connectorCommand, ["permission-request"]);
-    expect(request).toContain("Use one approval link per turn");
-    expect(request).toContain("verbatim with all query parameters");
   });
 
   it("explains independent chat runs and durable workflow automation", async () => {

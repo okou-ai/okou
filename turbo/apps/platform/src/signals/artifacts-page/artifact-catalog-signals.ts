@@ -20,7 +20,6 @@ import type {
   ArtifactCatalogKind,
   ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactPreviewKind } from "./artifact-location.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onRef } from "../utils.ts";
 import {
@@ -193,14 +192,7 @@ export const cancelArtifactCatalogQuery$ = command(({ set }) => {
 });
 export const reloadArtifactCatalog$ = pageCatalog.reload$;
 
-// Realtime invalidation already refreshes the directory. Only a user retry
-// should start another sync after the first checkpoint request failed.
-export const retryArtifactCatalog$ = command(({ get, set }) => {
-  if (get(artifactLibraryCollection$) === "favorites") {
-    set(reloadArtifactCatalog$);
-  }
-  set(retryDirectory$);
-});
+export const retryArtifactCatalog$ = retryDirectory$;
 
 export const mountedArtifactDetails$ = pageCatalog.mountedDetails$;
 export const artifactLibraryResults$ = pageCatalog.list$;
@@ -280,7 +272,6 @@ export const openArtifactFromTrigger$ = command(
       panelParams({
         type: "artifact",
         artifactId: artifact.id,
-        previewKind: artifactPreviewKind(artifact),
         artifactSource:
           get(pageCatalog.collection$) === "favorites" ? "favorite" : undefined,
       }),

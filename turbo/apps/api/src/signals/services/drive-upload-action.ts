@@ -134,9 +134,12 @@ export const driveUploadDialog$ = command(
     { set },
     owner: ActionOwner,
     args: Request["arguments"],
-    threadId: string,
+    threadId: string | null,
     signal: AbortSignal,
   ): Promise<ChatActionDialog | undefined> => {
+    if (!threadId) {
+      return;
+    }
     const featureSwitchContext = await set(driveUploadContext$, owner, signal);
     if (!featureSwitchContext) {
       return;

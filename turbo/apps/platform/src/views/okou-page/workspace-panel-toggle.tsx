@@ -10,7 +10,6 @@ import {
   chatPanelToggle$,
   toggleWorkspacePanel$,
 } from "../../signals/chat-page/workspace-panel-shortcut.ts";
-import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CHAT_HEADER_OPEN_CLASS } from "./chat-header-icon-button.tsx";
@@ -63,15 +62,10 @@ export function WorkspacePanelToggle({
   );
 }
 
-// Image previews also reuse the panel header inside a dismissible dialog.
-export function WorkspacePanelClose({
-  image,
-  ...props
-}: ComponentProps<typeof PanelClose> & { readonly image?: boolean }) {
+export function WorkspacePanelClose(props: ComponentProps<typeof PanelClose>) {
   const action = useGet(chatPanelToggle$);
-  const preview = useGet(imagePreviewMode$);
   const fullscreen = useGet(panelFullscreen$);
-  if (!action || (image && preview === "dialog")) {
+  if (!action) {
     return <PanelClose {...props} />;
   }
   if (fullscreen) {

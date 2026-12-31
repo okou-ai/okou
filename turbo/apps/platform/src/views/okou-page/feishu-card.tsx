@@ -74,6 +74,7 @@ import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES, type RoutePath } from "../../signals/route-paths.ts";
 import { writeToClipboard } from "../../signals/okou-page/clipboard.ts";
 import {
+  channelDetail$,
   feishuCustomEnabled$,
   FEISHU_SETUP_STEPS,
   feishuPlatform$,
@@ -992,6 +993,7 @@ function FeishuSetupWizardFooter({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
+  const inSettings = !!useGet(channelDetail$);
   const isFirstStep = step === "create";
   const firstStepLabel = readOnly
     ? t(($) => {
@@ -1009,27 +1011,31 @@ function FeishuSetupWizardFooter({
   });
   return (
     <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border pb-safe-or-4 pt-4">
-      <Button
-        type="button"
-        variant="neutral"
-        disabled={saving}
-        onClick={isFirstStep ? onClose : onBack}
-      >
-        {isFirstStep ? (
-          firstStepLabel
-        ) : (
-          <span className="inline-flex items-center gap-2">
-            <ArrowLeft size={16} />
-            {t(($) => {
-              return $.connectors.providerSettings.feishuLark.steps.back;
-            })}
-          </span>
-        )}
-      </Button>
+      {!(inSettings && readOnly && isFirstStep) && (
+        <Button
+          type="button"
+          variant="neutral"
+          disabled={saving}
+          onClick={isFirstStep ? onClose : onBack}
+        >
+          {isFirstStep ? (
+            firstStepLabel
+          ) : (
+            <span className="inline-flex items-center gap-2">
+              <ArrowLeft size={16} />
+              {t(($) => {
+                return inSettings && readOnly
+                  ? $.featureGuide.previous
+                  : $.connectors.providerSettings.feishuLark.steps.back;
+              })}
+            </span>
+          )}
+        </Button>
+      )}
       <Button
         type="submit"
         variant="default"
-        className="min-w-28"
+        className="ml-auto min-w-28"
         disabled={!canContinue}
       >
         {saving ? <Loader2 size={16} className="animate-spin" /> : null}
@@ -2023,6 +2029,7 @@ function feishuSettingsHasError(...states: readonly string[]): boolean {
 export function FeishuSettingsPage() {
   const { t } = useTranslation();
   const platform = useGet(feishuPlatform$);
+  const channel = useGet(channelDetail$);
   const customEnabled = useLastResolved(feishuCustomEnabled$) ?? false;
   const dataLoadable = useLastLoadable(feishuOrgData$);
   const botsLoadable = useLastLoadable(feishuInstallations$);
@@ -2048,18 +2055,25 @@ export function FeishuSettingsPage() {
         })}
         backPath={ROUTES.works}
         backLabel={t(($) => {
-          return $.connectors.providerSettings.feishuLark.backToIntegrations;
+          return channel
+            ? $.appShell.sidebar.rail.works
+            : $.connectors.providerSettings.feishuLark.backToIntegrations;
         })}
       />
       <main className="flex-1 overflow-auto px-4 pb-safe-or-8 pt-3 sm:px-6">
         <div className="mx-auto flex max-w-[900px] flex-col gap-4">
-          <FeishuBotsCard
-            bots={bots}
-            isAdmin={isAdmin}
-            loading={loading}
-            hasError={hasError}
-          />
-          {customEnabled ? <FeishuUninstallDialog bots={bots} /> : null}
+          {/* Leave the FAQ mounted, but close portaled bot actions on setup navigation. */}
+          {!channel?.bot && (
+            <>
+              <FeishuBotsCard
+                bots={bots}
+                isAdmin={isAdmin}
+                loading={loading}
+                hasError={hasError}
+              />
+              {customEnabled ? <FeishuUninstallDialog bots={bots} /> : null}
+            </>
+          )}
           {customEnabled ? <FeishuSetupFaq /> : null}
         </div>
       </main>

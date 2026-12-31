@@ -252,7 +252,6 @@ export function ArtifactSidebarContent({
         title={title}
         subtitle={subtitle}
         titleLink={titleLink}
-        image={kind === "image"}
         onBack={onBack}
         onClose={onClose}
         fullscreen={
@@ -318,14 +317,12 @@ export function ArtifactSidebarContent({
 }
 
 export function PendingArtifactPanel({
-  image,
   attachmentId,
   onBack,
   onClose,
   fullscreenState,
   children,
 }: {
-  readonly image?: boolean;
   readonly attachmentId?: string;
   readonly onBack?: () => void;
   readonly onClose: () => void;
@@ -349,7 +346,6 @@ export function PendingArtifactPanel({
     >
       <ArtifactSidebarHeader
         title={title}
-        image={image}
         onBack={onBack}
         onClose={onClose}
         fullscreen={
@@ -395,7 +391,6 @@ function ArtifactSidebarHeader({
   title,
   subtitle,
   titleLink,
-  image,
   fullscreen,
   openWindow,
   onBack,
@@ -405,7 +400,6 @@ function ArtifactSidebarHeader({
   readonly title: string;
   readonly subtitle?: string;
   readonly titleLink?: ArtifactTitleLink | null;
-  readonly image?: boolean;
   readonly fullscreen: ReactNode;
   readonly openWindow: ReactNode;
   readonly onBack?: () => void;
@@ -434,7 +428,6 @@ function ArtifactSidebarHeader({
         openWindow={openWindow}
         close={
           <WorkspacePanelClose
-            image={image}
             onClick={onClose}
             aria-label={t(($) => {
               return $.artifacts.actions.closeArtifact;

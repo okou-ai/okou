@@ -147,7 +147,8 @@ fn compress_chunk(
     block::compress_to_scratch(encoder, data, scratch)
 }
 
-enum Phase {
+#[derive(Clone, Copy)]
+pub(super) enum Phase {
     SendingData,
     WritingCommit,
     AwaitingReceipt,
@@ -212,14 +213,14 @@ where
     }
 }
 
-fn check_receipt(reply: io::Result<Receipt>) -> Result<(), TransferError> {
+pub(super) fn check_receipt(reply: io::Result<Receipt>) -> Result<(), TransferError> {
     match reply {
         Ok(Receipt::Status(status)) if status == COMMITTED => Ok(()),
         other => Err(receipt_error(Phase::AwaitingReceipt, other)),
     }
 }
 
-fn receipt_error(phase: Phase, reply: io::Result<Receipt>) -> TransferError {
+pub(super) fn receipt_error(phase: Phase, reply: io::Result<Receipt>) -> TransferError {
     match reply {
         Ok(Receipt::Failure { failed })
             if failed.get("code").is_some_and(Value::is_string)

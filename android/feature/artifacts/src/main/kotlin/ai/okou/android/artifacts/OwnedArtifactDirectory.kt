@@ -33,7 +33,8 @@ internal fun ArtifactSyncPage.applyTo(
     ) {
         throw ApiFailure.IncompatibleResponse()
     }
-    val relations = favorites?.applyTo(previous?.favorites)
+    val relations =
+        favorites?.applyTo(previous?.favorites) ?: throw ApiFailure.IncompatibleResponse()
     if (!reset && previous != null && previous.throughSeq == throughSeq) {
         return if (relations === previous.favorites) previous
         else previous.copy(favorites = relations)
@@ -225,7 +226,10 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
                 ArtifactFilter.Websites -> ArtifactKind.Website
                 ArtifactFilter.Favorites -> null
             }
-        val source = if (query.filter == ArtifactFilter.Favorites) checkNotNull(favorites) else rows
+        val source =
+            if (query.filter == ArtifactFilter.Favorites)
+                favorites ?: throw ApiFailure.IncompatibleResponse()
+            else rows
         val matches =
             source
                 .asSequence()

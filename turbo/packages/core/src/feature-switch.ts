@@ -138,17 +138,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ChatMediaGallery]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Show images and videos in place with a thumbnail gallery in chat replies.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ImagePreviewMode]: {
     maintainer: "ming@okou.ai",
     description:
-      "Open chat images in a dialog or the sidebar and remember the last view.",
+      "Choose whether images in chat messages open in a dialog or the sidebar.",
     enabled: true,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
@@ -169,7 +162,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Read built-in connector accounts and permissions from a local directory.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.RemoteDeviceLocalSync]: {
     maintainer: "ethan@okou.ai",

@@ -226,7 +226,6 @@
       "markdownExportFailed": "내보내기에 실패했습니다. 형식을 선택해 다시 시도하세요.",
       "more": "추가 아티팩트 작업",
       "nextImage": "다음 이미지 아티팩트",
-      "openInSidebar": "사이드바에서 열기",
       "openNewWindow": "새 창에서 열기",
       "openSplitView": "분할 뷰로 열기",
       "previousImage": "이전 이미지 아티팩트",
@@ -324,14 +323,12 @@
     "favorites": {
       "add": "즐겨찾기에 추가",
       "added": "즐겨찾기에 추가되었습니다",
-      "continueBrowsing": "즐겨찾기를 계속 둘러보려면 더 불러오세요.",
       "emptyDescription": "각 아티팩트의 추가 작업 메뉴에서 즐겨찾기에 추가하면 여기에 표시됩니다.",
       "emptyTitle": "아직 즐겨찾기가 없습니다",
       "favorited": "즐겨찾기에 추가됨",
       "remove": "즐겨찾기에서 제거",
       "removed": "즐겨찾기에서 제거되었습니다",
       "title": "즐겨찾기",
-      "unavailable": "사용할 수 없는 아티팩트",
       "view": "즐겨찾기 보기"
     },
     "fileBadges": {
@@ -1404,9 +1401,12 @@
     "approval": {
       "allow": "허용",
       "approved": "허용됨",
+      "backToChat": "채팅으로 돌아가기",
       "cancelled": "취소됨",
       "changed": "옵션이 변경되었습니다. 다시 검토하세요.",
+      "checkStatus": "상태 확인",
       "completed": "완료됨",
+      "deferred": "요청한 파일이 없습니다. 이 링크를 다시 열 수 있습니다.",
       "denied": "거부됨",
       "deny": "거부",
       "details": "세부 정보",
@@ -1418,12 +1418,16 @@
       "devicesOffline": "오프라인으로 인해 접근 권한이 부여되지 않았어요",
       "devicesPartial": "기기 {{total}}대 중 {{granted}}대에 대한 접근을 허용했어요 · 나머지는 오프라인이에요",
       "expired": "만료됨",
-      "failed": "제출하지 못했습니다. 다시 시도하세요.",
+      "linkReview": "Link에서 확인",
       "loading": "불러오는 중…",
+      "notNow": "나중에",
       "queued": "작업 대기 중",
+      "resetCredit": "재설정 1회 사용",
       "review": "검토",
+      "settings": "설정 열기",
       "title": "승인 요청",
-      "unavailable": "요청을 불러올 수 없습니다."
+      "unavailable": "요청을 불러올 수 없습니다.",
+      "uncertain": "결과가 확인되지 않았습니다. 상태를 확인하세요."
     },
     "attachments": {
       "attach": "첨부",
@@ -2387,7 +2391,7 @@
       "refreshDraft": "임시보관 메일 새로고침",
       "refreshStatus": "상태 새로 고침",
       "reviewUnavailable": "이 워크스페이스에서는 이메일을 검토할 수 없습니다.",
-      "sendingDescription": "전송 여부를 확인하지 못했습니다. 다시 시도하기 전에 Outlook을 확인하세요.",
+      "sendingDescription": "전송 여부를 확인하지 못했습니다. 다시 시도하기 전에 {{provider}}을 확인하세요.",
       "sentToast": "이메일이 전송되었습니다",
       "status": {
         "bounced": "반송됨",
@@ -2444,7 +2448,6 @@
       "allowFile": "이 파일에 항상 허용",
       "allowRecipient": "이 수신자에게 항상 허용",
       "allowTool": "이 도구 항상 허용",
-      "cancelled": "취소됨",
       "connectorDenyTitle": "{{connectorName}}에서 이 작업을 차단할까요?",
       "denied": "거부됨",
       "deny": "거부",
@@ -6471,7 +6474,7 @@
         },
         "description": "새 채팅의 기본값과 메시지 전송 방식을 선택하세요.",
         "imagePreview": {
-          "description": "이미지 도구 모음에서 보기 방식을 바꾸면 이 설정도 변경됩니다.",
+          "description": "채팅 메시지에서 이미지를 클릭할 때 표시할 방식을 선택하세요.",
           "dialog": "대화 상자",
           "sidebar": "사이드바",
           "title": "이미지 미리보기 방식"

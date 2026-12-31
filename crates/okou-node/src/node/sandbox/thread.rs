@@ -2,7 +2,7 @@
 use super::{Node, Registration};
 use crate::directories::DirectoryBrowser;
 use crate::node::{
-    context::{NodeContext, NodeContextOptions, NodeKind},
+    context::{NodeContext, NodeContextOptions, NodeKind, SandboxStop},
     host_runtime::{self, Endpoint, Host, Relays},
     iroh::identity::{IrohIdentity, IrohTransportRegistration},
     policy::PolicyError,
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -43,6 +43,7 @@ pub(crate) struct Services {
     pub(super) dispatch: Dispatch,
     pub(crate) subject: String,
     pub(super) stopped: CancellationToken,
+    pub(in crate::node) stop_reason: OnceLock<SandboxStop>,
     local: Mutex<HashMap<String, Arc<Local>>>,
     presence: watch::Sender<Value>,
     attached: AtomicBool,
@@ -74,11 +75,19 @@ impl Services {
                 subject: format!("{}:{}", dispatch.org_id, dispatch.user_id),
                 dispatch,
                 stopped: CancellationToken::new(),
+                stop_reason: OnceLock::new(),
                 local: Mutex::default(),
                 presence: watch::channel(presence_data()).0,
                 attached: AtomicBool::new(false),
             })
         })
+    }
+
+    pub(in crate::node) fn stop(&self, reason: SandboxStop) {
+        // The Guest pipe, Run socket and inbound host can race. Record the first
+        // cause before cancelling any publisher or waking a tunnel session.
+        self.stop_reason.get_or_init(|| reason);
+        self.stopped.cancel();
     }
 
     pub(super) fn publish(
@@ -418,7 +427,8 @@ impl Host for ThreadHost {
         HostFailure::new("endpoint")
     }
     async fn drain(&self) {
-        self.node.services.stopped.cancel();
+        // A Guest exit has already recorded its cause before cancelling the host.
+        self.node.services.stop(SandboxStop::HostFailure);
     }
     async fn unregister(&self, _: Option<&String>, failure: Option<&mut HostFailure>) {
         // A slow API must not delay the safe diagnostic sent to the Guest.

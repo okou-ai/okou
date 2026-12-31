@@ -130,8 +130,8 @@ test("chat-navigation-artifact-sidebar-007 the embedded thumbnail transforms the
   expect(source.origin + source.pathname).toBe(url);
   expect(Object.fromEntries(source.searchParams)).toMatchObject({
     thumbnail: "1",
-    width: "400",
-    height: "360",
+    width: "1080",
+    height: "2048",
     fit: "scale-down",
     quality: "85",
   });

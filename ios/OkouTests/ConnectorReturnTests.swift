@@ -82,7 +82,7 @@ final class ConnectorReturnTests: XCTestCase {
       }
       let api = ChatActionClient(client: http.client, id: id, threadID: storeThreadID)
       let view = try await api.read()
-      XCTAssertEqual(view.allowsInlineApproval, !required)
+      XCTAssertFalse(view.allowsInlineApproval)
       XCTAssertEqual(view.dialog.groups?.first?.items.first?.label, "Mac")
     }
   }

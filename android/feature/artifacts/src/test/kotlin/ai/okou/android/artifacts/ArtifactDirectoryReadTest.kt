@@ -41,7 +41,7 @@ class ArtifactDirectoryReadTest {
                         "upserts":[{"threadId":"$TEST_CHAT_PERSONAL","artifact":{
                         "id":"10000000-1000-4000-8000-000000000010","kind":"file","title":"Photo",
                         "thumbnail":null,"createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z"}}],
-                        "deletes":[]}""",
+                        "deletes":[],"favorites":{"reset":true,"more":false,"throughSeq":0,"upserts":[],"deletes":[]}}""",
                     )
             }
             service.refreshDirectory("me", "org")
@@ -84,17 +84,17 @@ class ArtifactDirectoryReadTest {
             }
             service.refreshDirectory("me", "org")
             assertEquals("Photo", service.page(ArtifactQuery(), null).items.single().title)
-            assertEquals(false, service.favoriteStatus(listOf(id))[id])
+            assertEquals(false, service.localFavorites?.containsKey(id))
             assertTrue(service.page(query, null).items.isEmpty())
             assertEquals(1, api.server.requestCount)
             service.refreshDirectory("me", "org")
-            assertEquals(true, service.favoriteStatus(listOf(id))[id])
+            assertEquals(true, service.localFavorites?.containsKey(id))
             assertEquals(id, service.page(query, null).items.single().id)
             assertEquals(3, api.server.requestCount)
 
             // A confirmed write requests a delta even when realtime delivery is unavailable.
             val change =
-                async(start = CoroutineStart.UNDISPATCHED) { service.favoriteChanges.first() }
+                async(start = CoroutineStart.UNDISPATCHED) { service.directoryChanges.first() }
             api.commandResponse = { request ->
                 check(request.method == "DELETE")
                 check(request.requestUrl?.encodedPath == "/api/artifact-favorites/$id")
@@ -117,7 +117,7 @@ class ArtifactDirectoryReadTest {
             }
             service.refreshDirectory("me", "org")
             assertTrue(service.page(query, null).items.isEmpty())
-            assertEquals(false, service.favoriteStatus(listOf(id))[id])
+            assertEquals(false, service.localFavorites?.containsKey(id))
             assertEquals(5, api.server.requestCount)
         }
     }

@@ -193,6 +193,37 @@ describe("createIrohWasmDialer", () => {
     });
   }
 
+  it.each([
+    ["node_shutdown", "openBiStream"],
+    ["publication_withdrawn", "openBiStream"],
+    ["peer_closed", "openBiStream"],
+    ["node_shutdown", "waitClosed"],
+    ["publication_withdrawn", "waitClosed"],
+    ["peer_closed", "waitClosed"],
+  ])(
+    "classifies %s when %s settles first during control open",
+    async (cause, first) => {
+      const conn = connection(makeMockBiStream([]).stream);
+      conn.openBiStream = () => {
+        if (first === "openBiStream")
+          return Promise.reject(`iroh-wasm open_bi failed: ${cause}`);
+        return new Promise<WasmBiStreamLike>(() => {});
+      };
+      if (first === "waitClosed") {
+        conn.waitClosed = async () => {
+          return `iroh-wasm connection closed: ${cause}`;
+        };
+      }
+      const result = connectBrowser(conn);
+      if (cause === "peer_closed") {
+        await expect(result).rejects.toBeInstanceOf(NodeTunnelError);
+      } else {
+        await expect(result).resolves.toBe(cause);
+      }
+      expect(conn.close).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each(
     ["node_shutdown", "publication_withdrawn"].flatMap((cause) => {
       return [

@@ -43,8 +43,7 @@ export const previewAndShareDesktopFile$ = command(
     preview: (() => unknown) | undefined,
     signal: AbortSignal,
   ) => {
-    // Sharing uses the saved preview mode. Only an explicit preview choice
-    // should change the member's preference.
+    // Share follows the saved preference without forcing the panel.
     await preview?.();
     signal.throwIfAborted();
     const sidebar = getArtifactShareScope("sidebar");

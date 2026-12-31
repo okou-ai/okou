@@ -48,10 +48,7 @@ internal fun artifactMenuActions(
             hasActions = true,
             panelOpen = confirmation != null,
             onOpen = {
-                if (
-                    item.kind != ArtifactKind.Unavailable &&
-                        (link != null || item.isOwner == null || actions.favorite(item) == null)
-                ) {
+                if (link != null || item.isOwner == null || actions.favorite(item) == null) {
                     lookup?.cancel()
                     resolved = null
                     failed = false
@@ -88,10 +85,7 @@ internal fun artifactMenuActions(
                             },
                         )
                     }
-                    if (
-                        favorite == null ||
-                            (target.isOwner == null && item.kind != ArtifactKind.Unavailable)
-                    ) {
+                    if (favorite == null || target.isOwner == null) {
                         add(
                             WorkspaceMenuItem(
                                 stringResource(

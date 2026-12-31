@@ -226,7 +226,6 @@
       "markdownExportFailed": "Ekspor gagal. Pilih format untuk mencoba lagi.",
       "more": "Aksi artefak lainnya",
       "nextImage": "Artefak gambar berikutnya",
-      "openInSidebar": "Buka di bilah sisi",
       "openNewWindow": "Buka di jendela baru",
       "openSplitView": "Buka dalam tampilan terbagi",
       "previousImage": "Artefak gambar sebelumnya",
@@ -324,14 +323,12 @@
     "favorites": {
       "add": "Tambahkan ke favorit",
       "added": "Ditambahkan ke favorit",
-      "continueBrowsing": "Muat lebih banyak untuk terus menelusuri favorit Anda.",
       "emptyDescription": "Simpan artefak ke favorit melalui menu opsi lainnya untuk menemukannya di sini.",
       "emptyTitle": "Belum ada favorit",
       "favorited": "Ditandai sebagai favorit",
       "remove": "Hapus dari favorit",
       "removed": "Dihapus dari favorit",
       "title": "Favorit",
-      "unavailable": "Artefak tidak tersedia",
       "view": "Lihat favorit"
     },
     "fileBadges": {
@@ -1404,9 +1401,12 @@
     "approval": {
       "allow": "Izinkan",
       "approved": "Disetujui",
+      "backToChat": "Kembali ke chat",
       "cancelled": "Dibatalkan",
       "changed": "Opsi berubah. Tinjau kembali.",
+      "checkStatus": "Periksa status",
       "completed": "Selesai",
+      "deferred": "Tidak ada file yang diminta. Anda dapat membuka tautan ini lagi.",
       "denied": "Ditolak",
       "deny": "Tolak",
       "details": "Detail",
@@ -1418,12 +1418,16 @@
       "devicesOffline": "Tidak ada akses yang diberikan · Luring",
       "devicesPartial": "Akses ke {{granted}} dari {{total}} perangkat diizinkan · Sisanya luring",
       "expired": "Kedaluwarsa",
-      "failed": "Gagal mengirim. Coba lagi.",
+      "linkReview": "Tinjau di Link",
       "loading": "Memuat…",
+      "notNow": "Nanti saja",
       "queued": "Tugas dalam antrean",
+      "resetCredit": "Gunakan 1 kredit reset",
       "review": "Tinjau",
+      "settings": "Buka pengaturan",
       "title": "Permintaan persetujuan",
-      "unavailable": "Permintaan tidak tersedia."
+      "unavailable": "Permintaan tidak tersedia.",
+      "uncertain": "Keputusan belum dikonfirmasi. Periksa status."
     },
     "attachments": {
       "attach": "Lampirkan",
@@ -2387,7 +2391,7 @@
       "refreshDraft": "Muat ulang draf",
       "refreshStatus": "Perbarui status",
       "reviewUnavailable": "Tinjauan ini tidak tersedia di ruang kerja ini.",
-      "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa Outlook sebelum mencoba lagi.",
+      "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa {{provider}} sebelum mencoba lagi.",
       "sentToast": "Email terkirim",
       "status": {
         "bounced": "Dikembalikan",
@@ -2444,7 +2448,6 @@
       "allowFile": "Selalu izinkan untuk file ini",
       "allowRecipient": "Selalu izinkan untuk penerima ini",
       "allowTool": "Selalu izinkan alat ini",
-      "cancelled": "Dibatalkan",
       "connectorDenyTitle": "Blokir tindakan ini di {{connectorName}}?",
       "denied": "Ditolak",
       "deny": "Tolak",
@@ -6471,7 +6474,7 @@
         },
         "description": "Pilih default untuk chat baru dan cara pesan dikirim.",
         "imagePreview": {
-          "description": "Mengubah tampilan di bilah alat gambar juga akan memperbarui pengaturan ini.",
+          "description": "Pilih cara gambar dibuka saat Anda mengekliknya di pesan obrolan.",
           "dialog": "Kotak dialog",
           "sidebar": "Bilah sisi",
           "title": "Pratinjau gambar"

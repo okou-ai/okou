@@ -202,7 +202,7 @@ describe("/api/user-preferences", () => {
       locale: "ja-JP",
       supportedLocales: SUPPORTED_USER_LOCALES,
       sendMode: "enter",
-      imagePreviewMode: "dialog",
+      imagePreviewMode: "sidebar",
       cloudBrowserEnabledByDefault: true,
       theme: null,
       colorTheme: null,
@@ -273,26 +273,26 @@ describe("/api/user-preferences", () => {
     const member = { orgId: newOrg(), userId: newUser() };
     signIn(member.userId, member.orgId, "org:member");
     await initialize({ locale: "en-US" });
-    expect((await save({ imagePreviewMode: "sidebar" })).imagePreviewMode).toBe(
-      "sidebar",
+    expect((await save({ imagePreviewMode: "dialog" })).imagePreviewMode).toBe(
+      "dialog",
     );
     await save({ theme: "dark" });
-    expect((await read()).imagePreviewMode).toBe("sidebar");
+    expect((await read()).imagePreviewMode).toBe("dialog");
 
     signIn(newUser(), member.orgId);
     expect((await initialize({ locale: "en-US" })).imagePreviewMode).toBe(
-      "dialog",
+      "sidebar",
     );
     signIn(member.userId, newOrg());
     expect((await initialize({ locale: "en-US" })).imagePreviewMode).toBe(
-      "dialog",
+      "sidebar",
     );
 
     signIn(member.userId, member.orgId, "org:member");
-    expect((await read()).imagePreviewMode).toBe("sidebar");
-    await save({ imagePreviewMode: "dialog" });
+    expect((await read()).imagePreviewMode).toBe("dialog");
+    await save({ imagePreviewMode: "sidebar" });
     await expect(read()).resolves.toMatchObject({
-      imagePreviewMode: "dialog",
+      imagePreviewMode: "sidebar",
       theme: "dark",
     });
   });
@@ -301,14 +301,14 @@ describe("/api/user-preferences", () => {
     const member = { orgId: newOrg(), userId: newUser() };
     signIn(member.userId, member.orgId);
     await initialize({ locale: "en-US" });
-    await save({ imagePreviewMode: "sidebar" });
+    await save({ imagePreviewMode: "dialog" });
     await updateFeatureSwitchesForUser(context, member, {
       [FeatureSwitchKey.ImagePreviewMode]: false,
     });
-    await expect(rejectSave({ imagePreviewMode: "dialog" })).resolves.toContain(
-      "Image preview mode",
-    );
-    expect((await read()).imagePreviewMode).toBe("sidebar");
+    await expect(
+      rejectSave({ imagePreviewMode: "sidebar" }),
+    ).resolves.toContain("Image preview mode");
+    expect((await read()).imagePreviewMode).toBe("dialog");
   });
 
   it("keeps the Recents height when a workspace member folds the panel", async () => {

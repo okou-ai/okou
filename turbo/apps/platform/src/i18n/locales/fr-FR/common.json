@@ -227,7 +227,6 @@
       "markdownExportFailed": "Échec de l’exportation. Sélectionnez un format pour réessayer.",
       "more": "Plus d'actions sur l'artéfact",
       "nextImage": "Artéfact d'image suivant",
-      "openInSidebar": "Ouvrir dans la barre latérale",
       "openNewWindow": "Ouvrir dans une nouvelle fenêtre",
       "openSplitView": "Ouvrir en vue partagée",
       "previousImage": "Artéfact d'image précédent",
@@ -325,14 +324,12 @@
     "favorites": {
       "add": "Ajouter aux favoris",
       "added": "Ajouté aux favoris",
-      "continueBrowsing": "Chargez plus d’éléments pour continuer à parcourir vos favoris.",
       "emptyDescription": "Enregistrez des artéfacts dans vos favoris depuis leur menu d’actions supplémentaires pour les retrouver ici.",
       "emptyTitle": "Aucun favori pour le moment",
       "favorited": "Dans les favoris",
       "remove": "Retirer des favoris",
       "removed": "Retiré des favoris",
       "title": "Favoris",
-      "unavailable": "Artéfact indisponible",
       "view": "Afficher les favoris"
     },
     "fileBadges": {
@@ -1411,9 +1408,12 @@
     "approval": {
       "allow": "Autoriser",
       "approved": "Autorisée",
+      "backToChat": "Retour au chat",
       "cancelled": "Annulée",
       "changed": "Options modifiées. Vérifiez-les.",
+      "checkStatus": "Vérifier le statut",
       "completed": "Terminée",
+      "deferred": "Aucun fichier demandé. Vous pouvez rouvrir ce lien.",
       "denied": "Refusée",
       "deny": "Refuser",
       "details": "Détails",
@@ -1425,12 +1425,16 @@
       "devicesOffline": "Aucun accès accordé · Hors ligne",
       "devicesPartial": "Accès autorisé à {{granted}} appareils sur {{total}} · Les autres sont hors ligne",
       "expired": "Expirée",
-      "failed": "Échec de l’envoi. Réessayez.",
+      "linkReview": "Vérifier sur Link",
       "loading": "Chargement…",
+      "notNow": "Plus tard",
       "queued": "Tâche en attente",
+      "resetCredit": "Utiliser 1 réinitialisation",
       "review": "Vérifier",
+      "settings": "Ouvrir les réglages",
       "title": "Demande d’autorisation",
-      "unavailable": "Demande indisponible."
+      "unavailable": "Demande indisponible.",
+      "uncertain": "Décision non confirmée. Vérifiez le statut."
     },
     "attachments": {
       "attach": "Joindre",
@@ -2426,7 +2430,7 @@
       "refreshDraft": "Actualiser le brouillon",
       "refreshStatus": "Actualiser le statut",
       "reviewUnavailable": "Cette vérification n’est pas disponible dans cet espace de travail.",
-      "sendingDescription": "L’envoi n’a pas pu être confirmé. Vérifiez Outlook avant de réessayer.",
+      "sendingDescription": "L’envoi n’a pas pu être confirmé. Vérifiez {{provider}} avant de réessayer.",
       "sentToast": "E-mail envoyé",
       "status": {
         "bounced": "Non remis",
@@ -2483,7 +2487,6 @@
       "allowFile": "Toujours autoriser pour ce fichier",
       "allowRecipient": "Toujours autoriser pour ce destinataire",
       "allowTool": "Toujours autoriser cet outil",
-      "cancelled": "Annulée",
       "connectorDenyTitle": "Bloquer cette action dans {{connectorName}} ?",
       "denied": "Refusé",
       "deny": "Refuser",
@@ -6547,7 +6550,7 @@
         },
         "description": "Choisissez les paramètres par défaut des nouvelles discussions et le mode d’envoi des messages.",
         "imagePreview": {
-          "description": "Changer de vue dans la barre d’outils de l’image met aussi à jour ce réglage.",
+          "description": "Choisissez comment ouvrir les images lorsque vous cliquez dessus dans une conversation.",
           "dialog": "Boîte de dialogue",
           "sidebar": "Barre latérale",
           "title": "Aperçu des images"

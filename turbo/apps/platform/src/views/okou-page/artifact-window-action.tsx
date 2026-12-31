@@ -3,7 +3,9 @@ import { PanelOpenWindow } from "@okouai/ui";
 import {
   artifactWindowHref$,
   fileWindowPath,
+  imageWindowPath,
 } from "../../signals/artifacts-page/artifact-window.ts";
+import type { ImageLocation } from "../../signals/chat-page/image-panel.ts";
 import { useGet } from "ccstate-react";
 
 import { useTranslation } from "react-i18next";
@@ -58,14 +60,18 @@ export function ArtifactWindowAction({
   url,
   shareUrl,
   publication = false,
+  image,
 }: {
   readonly url: string;
   readonly publication?: boolean;
+  readonly image?: ImageLocation;
   readonly shareUrl?: string | null;
 }) {
   const { t } = useTranslation();
   const changes = useGet(hostedSiteUrlChanges$);
-  const address = independentAddress(url, publication, shareUrl);
+  const address =
+    independentAddress(url, publication, shareUrl) ??
+    (image && authenticatedWebFile(url) ? imageWindowPath(image) : null);
   const label = t(($) => {
     return $.artifacts.actions.openNewWindow;
   });

@@ -260,15 +260,53 @@ function createActionResource(descriptor: ActionDescriptor) {
       signal,
     );
   });
+  const decide$ = command(
+    (
+      { get, set },
+      view: ChatActionView,
+      body: ChatActionDecision,
+      signal: AbortSignal,
+    ) => {
+      const submit = async () => {
+        const response = await accept(
+          get(apiClient$)(chatActionsContract).decide({
+            params,
+            body,
+            fetchOptions: { signal },
+          }),
+          [200, 202, 404, 409],
+          signal,
+          { showErrorToast: false },
+        );
+        signal.throwIfAborted();
+        if (response.status === 200) {
+          // A fast Drive worker can publish the next receipt before the POST returns.
+          // Let the pending read refresh instead of caching an older checkpoint.
+          if (!view.dialog.driveUpload || response.body.status !== "pending") {
+            set(saved$, validateAction(descriptor, response.body));
+          }
+        } else if (response.status === 404) {
+          set(saved$, null);
+        }
+        return response;
+      };
+      // Always invalidate the pending read. A confirmed response is already
+      // cached. Otherwise the next view comes from GET, including after a lost reply.
+      return submit().finally(() => {
+        if (!signal.aborted) {
+          set(reload$, (version) => {
+            return version + 1;
+          });
+        }
+      });
+    },
+  );
   return {
     view$,
-    params,
+    decide$,
     invalidate$,
     subscribeDrive$,
     watchReturn$: watchReturn(reload$),
-    save$: command(({ set }, receipt: ChatActionView | null) => {
-      set(saved$, receipt);
-    }),
   };
 }
 
@@ -290,7 +328,7 @@ function withReviewedPolicy(
 
 export function createChatActionSignals(descriptor: ActionDescriptor) {
   const action = createActionResource(descriptor);
-  const { view$, params } = action;
+  const { view$ } = action;
   const selected$ = state<ComputerAccessDuration | undefined>(undefined);
   const details$ = state<object | null>(null);
   const changed$ = state(false);
@@ -330,38 +368,20 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
       if (!body) {
         return;
       }
-      const response = await accept(
-        get(apiClient$)(chatActionsContract).decide({
-          params,
-          body,
-          fetchOptions: { signal },
-        }),
-        [200, 202, 404, 409],
-        signal,
-        { showErrorToast: false },
-      );
+      const response = await set(action.decide$, view, body, signal);
       signal.throwIfAborted();
       if (response.status === 202) {
         openHandoff(view, decision, response.body.url);
         return;
       }
-      if (response.status === 404) {
-        set(action.save$, null);
-        set(details$, null);
-        return;
-      }
       if (response.status === 409) {
-        set(action.invalidate$);
-        set(changed$, true);
         set(selected$, undefined);
-        set(details$, view.dialog.driveUpload ? null : surface);
+        const current = await get(view$);
+        signal.throwIfAborted();
+        const pending = current?.status === "pending";
+        set(changed$, pending);
+        set(details$, pending && !view.dialog.driveUpload ? surface : null);
         return;
-      }
-      // A fast worker can publish the next receipt before the POST returns.
-      if (view.dialog.driveUpload && response.body.status === "pending") {
-        set(action.invalidate$);
-      } else {
-        set(action.save$, validateAction(descriptor, response.body));
       }
       set(changed$, false);
       set(details$, null);
@@ -376,6 +396,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
     // A return to chat only triggers another authenticated read.
     watchReturn$: action.watchReturn$,
     ...guardDecision(submit$),
+    reload$: action.invalidate$,
     details$: computed((get) => {
       return get(details$);
     }),

@@ -104,7 +104,6 @@ internal class ArtifactApiFixture(
     @Volatile var workspaceId = api.identity.workspaceId
     @Volatile var removedCatalogIds: Set<String> = emptySet()
     @Volatile var favoriteIds: Set<String> = emptySet()
-    @Volatile var syncFavorites = false
     @Volatile var editorIds: Set<String> = emptySet()
     var downloadGranted = true
     val syncReads = java.util.concurrent.atomic.AtomicInteger()
@@ -133,33 +132,11 @@ internal class ArtifactApiFixture(
         api.interceptCommand { request ->
             when (val path = checkNotNull(request.requestUrl).encodedPath) {
                 "/api/artifacts/sync" -> sync(request)
-                "/api/artifact-favorites/status" -> {
-                    val ids =
-                        checkNotNull(request.requestUrl?.queryParameter("artifactIds")).split(",")
-                    val statuses = buildJsonObject { ids.forEach { put(it, it in favoriteIds) } }
-                    """{"favorites":$statuses}""".toJsonResponse()
-                }
                 "/api/artifact-favorites" -> {
-                    if (request.method == "POST") {
-                        val id = parseJsonObject(request.body.readUtf8()).str("artifactId")
-
-                        favoriteIds = setOf(id) + favoriteIds
-                        """{"artifactId":"$id","favorited":true}""".toJsonResponse()
-                    } else {
-                        val favorites = favoriteIds.map { id ->
-                            val item = allItems.first { it.id == id }
-                            buildJsonObject {
-                                put("artifactId", id)
-                                put("createdAt", checklist.date)
-                                put(
-                                    "artifact",
-                                    if (id in removedCatalogIds) JsonNull else wire(item),
-                                )
-                            }
-                        }
-                        """{"favorites":${JsonArray(favorites)},"nextCursor":null}"""
-                            .toJsonResponse()
-                    }
+                    check(request.method == "POST")
+                    val id = parseJsonObject(request.body.readUtf8()).str("artifactId")
+                    favoriteIds = setOf(id) + favoriteIds
+                    """{"artifactId":"$id","favorited":true}""".toJsonResponse()
                 }
                 "/api/host/sites/fixture/preview" -> {
                     assertEquals("fixture.okou.app", request.requestUrl?.queryParameter("hostname"))
@@ -300,7 +277,7 @@ internal class ArtifactApiFixture(
             put("more", false)
             put("deletes", JsonArray(emptyList()))
             put("upserts", JsonArray(rows))
-            if (syncFavorites && request.requestUrl?.queryParameter("favoritesSince") != null) {
+            if (request.requestUrl?.queryParameter("favoritesSince") != null) {
                 putJsonObject("favorites") {
                     put("reset", true)
                     put("throughSeq", syncReads.get())

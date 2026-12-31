@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   panelRouter,
   panelSearchParams$,
@@ -33,7 +31,7 @@ export const imageLocation$ = computed((get) => {
 export type ImageLocation = NonNullable<ReturnType<typeof imageLocation$.read>>;
 
 const readGalleryCandidates$ = command(
-  async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
+  async ({ set }, location: ImageLocation, signal: AbortSignal) => {
     const { threadId, groupId, imageId } = location;
     const range = {
       dataKey: { kind: "chat-event", threadId },
@@ -45,11 +43,7 @@ const readGalleryCandidates$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const mediaGalleryEnabled = (await get(featureSwitches$))[
-      FeatureSwitchKey.ChatMediaGallery
-    ];
-    signal.throwIfAborted();
-    const cached = galleryCandidates(rows, groupId, mediaGalleryEnabled);
+    const cached = galleryCandidates(rows, groupId);
     if (cached.candidates.has(imageId)) {
       return cached;
     }
@@ -60,7 +54,7 @@ const readGalleryCandidates$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return galleryCandidates(rowsAfterSync, groupId, mediaGalleryEnabled);
+    return galleryCandidates(rowsAfterSync, groupId);
   },
 );
 
@@ -116,8 +110,8 @@ export const readGallery$ = command(
   },
 );
 
-type Gallery = Awaited<ReturnType<typeof readGallery$.write>>;
-const gallery$ = state<Promise<Gallery> | null>(null);
+export type ImageGallery = Awaited<ReturnType<typeof readGallery$.write>>;
+const gallery$ = state<Promise<ImageGallery> | null>(null);
 export const imageGallery$ = computed((get) => {
   return get(gallery$);
 });
@@ -125,7 +119,7 @@ export const imageFullscreen$ = computed((get) => {
   return get(fullscreen$);
 });
 export function selectGalleryEntry(
-  images: Gallery | null | undefined,
+  images: ImageGallery | null | undefined,
   imageId: string,
 ) {
   const index =
@@ -136,8 +130,8 @@ export function selectGalleryEntry(
     current: images?.[index]?.ref,
     thumbnails:
       images && images.length > 1 && index >= 0 ? { images, index } : undefined,
-    previous: images?.[index - 1]?.id,
-    next: index < 0 ? undefined : images?.[index + 1]?.id,
+    previous: images?.[index - 1],
+    next: index < 0 ? undefined : images?.[index + 1],
   };
 }
 export type ImageGalleryThumbnails = NonNullable<

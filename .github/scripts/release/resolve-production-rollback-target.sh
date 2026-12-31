@@ -51,7 +51,7 @@ artifact_floor=$(git show "$policy_main:.github/rollback-floors/user-artifact-ap
 if [[ ! "$artifact_floor" =~ ^[0-9a-f]{40}$ ]] || [[ "$(git cat-file -t "$artifact_floor")" != commit ]]; then
   fail "Invalid UserArtifact API requirement."
 fi
-git merge-base --is-ancestor "$artifact_floor" "$TARGET_COMMIT" || fail "API target predates UserArtifact event capture ($artifact_floor)."
+git merge-base --is-ancestor "$artifact_floor" "$TARGET_COMMIT" || fail "API target predates UserArtifact replay ($artifact_floor)."
 
 # A newer API may still reference an older Runner release.
 # shellcheck source=../runner/runner-image-target.sh

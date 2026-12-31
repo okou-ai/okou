@@ -405,6 +405,8 @@ mod tests {
             "publication_withdrawn"
         );
         assert_eq!(application_close_cause(403, b"shutdown"), "node_shutdown");
+        assert_eq!(application_close_cause(0, b""), "peer_closed");
+        assert_eq!(application_close_cause(0, b"link closed"), "peer_closed");
         assert_eq!(application_close_cause(0, b"shutdown"), "peer_closed");
         assert_eq!(
             application_close_cause(403, b"publication_withdrawn"),

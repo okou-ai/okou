@@ -4,8 +4,7 @@ import {
   serveArtifactDirectory,
 } from "../../../mocks/artifact-snapshot.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { openArtifactCache } from "../../../signals/external/artifact-idb.ts";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
@@ -95,54 +94,48 @@ test("A directory refresh survives token renewal and stops when the account chan
   expect(screen.queryByText(file.title)).not.toBeInTheDocument();
 });
 
-test("A delayed Favorites response cannot replace the reopened list", async () => {
+test("A directory-only checkpoint stays readable while Favorites waits for its first snapshot", async () => {
   const reading = delayedRead();
   const plan = artifact({ title: "Work plan.txt" });
   const saved = artifact({
     id: crypto.randomUUID(),
     title: "Updated favorite.txt",
   });
-  const old = { ...saved, title: "Superseded favorite.txt" };
-  let current = old;
-
-  serveArtifactDirectory(context, [plan]);
-  context.mocks.api(artifactFavoritesContract.list, async ({ respond }) => {
-    const item = current;
-    if (item === old) {
-      await reading.hold();
-    }
-    return respond(200, {
-      favorites: [
-        { artifactId: item.id, createdAt: item.createdAt, artifact: item },
-      ],
-      nextCursor: null,
-    });
+  const userId = "test-user-123";
+  const orgId = "org_default";
+  const cache = await openArtifactCache({ userId, orgId }, context.signal);
+  await cache.save(undefined, {
+    userId,
+    orgId,
+    throughSeq: 1,
+    rows: [{ artifact: plan, threadId: null }],
+  });
+  cache.close();
+  context.mocks.api(artifactSyncContract.read, async ({ query, respond }) => {
+    expect(query.favoritesSince).toBe(-1);
+    await reading.hold();
+    return respond(200, artifactSnapshot([plan, saved], null, [saved.id]));
   });
 
   await setupArtifactCatalogPage(context);
   await findArtifactAction(plan.title);
+  await reading.started;
   const toggle = () => {
     click(getButtonByName("Favorites", getCatalogMain()));
   };
   toggle();
   await screen.findByRole("status", { name: "Loading artifacts" });
-  await reading.started;
-  current = saved;
+  expect(screen.queryByText("No favorites yet")).not.toBeInTheDocument();
   toggle();
   await findArtifactAction(plan.title);
-
-  toggle();
-  await findArtifactAction(saved.title);
   await reading.finish();
-  expect(screen.getByText(saved.title)).toBeVisible();
-  toggle();
-  await findArtifactAction(plan.title);
+  await findArtifactAction(saved.title);
+  expect(screen.getByText(plan.title)).toBeInTheDocument();
   toggle();
   await expect(findArtifactAction(saved.title)).resolves.toBeEnabled();
-  expect(screen.queryByText(old.title)).not.toBeInTheDocument();
-  expect(new URLSearchParams(location.search).get("collection")).toBe(
-    "favorites",
-  );
+  await waitFor(() => {
+    expect(screen.queryByText(plan.title)).not.toBeInTheDocument();
+  });
 });
 
 async function openSidebarPreview() {
@@ -163,12 +156,8 @@ async function openSidebarPreview() {
     );
   });
 
-  // Sidebar focus tests need the catalog to stay interactive during preview.
-  await setupPage({
-    context,
-    path: "/artifacts",
-    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: false },
-  });
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
+  await setupPage({ context, path: "/artifacts" });
   const trigger = await findArtifactAction(image.title);
   click(trigger);
   const preview = await screen.findByTestId("artifact-sidebar");

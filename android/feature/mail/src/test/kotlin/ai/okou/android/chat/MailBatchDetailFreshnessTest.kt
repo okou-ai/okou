@@ -530,9 +530,9 @@ class MailBatchRecheckRecoveryTest {
         fixture[firstMailId] = seen
         model.selectBatchDraft(mailBatchId, firstMailId)
         activateReviewing(firstMailId)
-        model.openDeleteConfirmation(firstMailId, seen)
-        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
-        withHeldRead({ model.answerDeleteConfirmation(firstMailId, dialog, confirmed = true) }) {
+        model.openDraftConfirmation(firstMailId, seen, MailDraftModel.Write.Delete)
+        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.confirmation)
+        withHeldRead({ model.answerDraftConfirmation(firstMailId, dialog, confirmed = true) }) {
             step { release.complete(Unit) }
             model.selectBatchDraft(mailBatchId, null)
             deactivate(firstMailId)

@@ -215,7 +215,6 @@ class ReplyMarkdown(
     messageId: String? = null,
     readOnlyOptions: OptionsText? = null,
     readOnlyHtmlPreview: Boolean = false,
-    inlineMediaLinks: Boolean = false,
     artifactParser: ConversationArtifactParser? = null,
     externalActions: ConversationExternalActions? = null,
 ) {
@@ -241,7 +240,7 @@ class ReplyMarkdown(
                         optionsPreviewHooks = SharePreviewHooks,
                         artifactParser = artifactParser,
                         externalActions = externalActions,
-                        inlineMediaLinks = inlineMediaLinks,
+                        inlineMediaLinks = inlineImages && interactiveLinks,
                     ),
                 readOnlyImageLabel = readOnlyImageLabel,
                 timeFormat = timeFormat,
@@ -357,7 +356,6 @@ class ReplyMarkdownCache(
         val interactiveLinks: Boolean,
         val showCode: Boolean,
         val readOnlyHtmlPreview: Boolean,
-        val inlineMediaLinks: Boolean = false,
         val artifactParserKey: Any? = null,
         val externalActionsKey: Any? = null,
     ) {
@@ -513,7 +511,6 @@ fun rememberReplyMarkdown(
             interactiveLinks = interactiveLinks,
             showCode = showCode,
             readOnlyHtmlPreview = readOnlyHtmlPreview,
-            inlineMediaLinks = artifacts?.mediaGalleryEnabled == true && interactiveLinks,
             artifactParserKey = artifactParser?.cacheKey,
             externalActionsKey = externalActions?.cacheKey,
         )
@@ -522,7 +519,6 @@ fun rememberReplyMarkdown(
         messageId,
         artifactCards,
         inlineImages,
-        cacheKey.inlineMediaLinks,
         interactiveLinks,
         showCode,
         readOnlyImageLabel,
@@ -559,7 +555,6 @@ fun rememberReplyMarkdown(
                 messageId = input.messageId,
                 readOnlyOptions = input.readOnlyOptions,
                 readOnlyHtmlPreview = input.readOnlyHtmlPreview,
-                inlineMediaLinks = input.inlineMediaLinks,
                 artifactParser = artifactParser,
                 externalActions = externalActions,
             )

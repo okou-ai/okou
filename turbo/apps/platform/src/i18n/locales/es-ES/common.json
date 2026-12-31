@@ -227,7 +227,6 @@
       "markdownExportFailed": "La exportación falló. Selecciona un formato para volver a intentarlo.",
       "more": "Más acciones de artefacto",
       "nextImage": "Siguiente artefacto de imagen",
-      "openInSidebar": "Abrir en la barra lateral",
       "openNewWindow": "Abrir en una ventana nueva",
       "openSplitView": "Abrir en vista dividida",
       "previousImage": "Artefacto de imagen anterior",
@@ -325,14 +324,12 @@
     "favorites": {
       "add": "Añadir a favoritos",
       "added": "Añadido a favoritos",
-      "continueBrowsing": "Carga más para seguir explorando tus favoritos.",
       "emptyDescription": "Guarda artefactos en favoritos desde su menú de más opciones para encontrarlos aquí.",
       "emptyTitle": "Aún no hay favoritos",
       "favorited": "Marcado como favorito",
       "remove": "Quitar de favoritos",
       "removed": "Quitado de favoritos",
       "title": "Favoritos",
-      "unavailable": "Artefacto no disponible",
       "view": "Ver favoritos"
     },
     "fileBadges": {
@@ -1411,9 +1408,12 @@
     "approval": {
       "allow": "Permitir",
       "approved": "Aprobada",
+      "backToChat": "Volver al chat",
       "cancelled": "Cancelada",
       "changed": "Las opciones han cambiado. Revísalas.",
+      "checkStatus": "Ver estado",
       "completed": "Completada",
+      "deferred": "No se solicitaron archivos. Puedes volver a abrir este enlace.",
       "denied": "Denegada",
       "deny": "Denegar",
       "details": "Detalles",
@@ -1425,12 +1425,16 @@
       "devicesOffline": "Sin acceso concedido · Sin conexión",
       "devicesPartial": "Acceso permitido a {{granted}} de {{total}} dispositivos · El resto sin conexión",
       "expired": "Caducada",
-      "failed": "No se pudo enviar. Inténtalo de nuevo.",
+      "linkReview": "Revisar en Link",
       "loading": "Cargando…",
+      "notNow": "Ahora no",
       "queued": "Tarea en cola",
+      "resetCredit": "Usar 1 reinicio",
       "review": "Revisar",
+      "settings": "Abrir ajustes",
       "title": "Solicitud de aprobación",
-      "unavailable": "Solicitud no disponible."
+      "unavailable": "Solicitud no disponible.",
+      "uncertain": "Decisión sin confirmar. Consulta el estado."
     },
     "attachments": {
       "attach": "Adjuntar",
@@ -2426,7 +2430,7 @@
       "refreshDraft": "Actualizar borrador",
       "refreshStatus": "Actualizar estado",
       "reviewUnavailable": "Esta revisión no está disponible en este espacio de trabajo.",
-      "sendingDescription": "No se pudo confirmar el envío. Comprueba Outlook antes de intentarlo de nuevo.",
+      "sendingDescription": "No se pudo confirmar el envío. Comprueba {{provider}} antes de intentarlo de nuevo.",
       "sentToast": "Correo electrónico enviado",
       "status": {
         "bounced": "Devuelto",
@@ -2483,7 +2487,6 @@
       "allowFile": "Permitir siempre para este archivo",
       "allowRecipient": "Permitir siempre para este destinatario",
       "allowTool": "Permitir siempre esta herramienta",
-      "cancelled": "Cancelada",
       "connectorDenyTitle": "¿Bloquear esta acción en {{connectorName}}?",
       "denied": "Denegado",
       "deny": "Denegar",
@@ -6547,7 +6550,7 @@
         },
         "description": "Elige los valores predeterminados para los chats nuevos y cómo se envían los mensajes.",
         "imagePreview": {
-          "description": "Al cambiar la vista en la barra de herramientas de la imagen, también se actualiza este ajuste.",
+          "description": "Elige cómo se abren las imágenes al hacer clic en ellas en los mensajes del chat.",
           "dialog": "Cuadro de diálogo",
           "sidebar": "Barra lateral",
           "title": "Vista previa de imágenes"

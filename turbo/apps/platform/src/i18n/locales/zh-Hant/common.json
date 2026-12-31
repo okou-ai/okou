@@ -226,7 +226,6 @@
       "markdownExportFailed": "匯出失敗。選擇一種格式即可重試。",
       "more": "更多成果操作",
       "nextImage": "下一張圖片成果",
-      "openInSidebar": "在側邊欄中開啟",
       "openNewWindow": "在新視窗開啟",
       "openSplitView": "在分屏中開啟",
       "previousImage": "上一張圖片成果",
@@ -324,14 +323,12 @@
     "favorites": {
       "add": "收藏",
       "added": "已收藏",
-      "continueBrowsing": "載入更多，繼續瀏覽收藏。",
       "emptyDescription": "在成果的「⋯」選單中收藏，即可在這裡找到。",
       "emptyTitle": "暫無收藏",
       "favorited": "已收藏",
       "remove": "取消收藏",
       "removed": "已取消收藏",
       "title": "已收藏",
-      "unavailable": "已失效",
       "view": "查看收藏"
     },
     "fileBadges": {
@@ -1404,9 +1401,12 @@
     "approval": {
       "allow": "允許",
       "approved": "已允許",
+      "backToChat": "返回聊天",
       "cancelled": "已取消",
       "changed": "選項已更新，請重新核對。",
+      "checkStatus": "查看狀態",
       "completed": "已完成",
+      "deferred": "未要求檔案。可重新開啟此連結。",
       "denied": "已拒絕",
       "deny": "拒絕",
       "details": "詳情",
@@ -1418,12 +1418,16 @@
       "devicesOffline": "裝置離線，未授權",
       "devicesPartial": "已授權 {{granted}} 台裝置，共 {{total}} 台，其餘離線",
       "expired": "已過期",
-      "failed": "提交失敗，請重試。",
+      "linkReview": "前往 Link 確認",
       "loading": "載入中…",
+      "notNow": "稍後處理",
       "queued": "工作已排入佇列",
+      "resetCredit": "使用 1 次重設額度",
       "review": "核對",
+      "settings": "前往設定",
       "title": "審批請求",
-      "unavailable": "無法載入此請求。"
+      "unavailable": "無法載入此請求。",
+      "uncertain": "目前無法確認結果，請查看請求狀態。"
     },
     "attachments": {
       "attach": "新增附件",
@@ -2387,7 +2391,7 @@
       "refreshDraft": "重新整理草稿",
       "refreshStatus": "重新整理狀態",
       "reviewUnavailable": "目前的工作區無法開啟這個審核連結。",
-      "sendingDescription": "無法確認是否已傳送，請先在 Outlook 中核實。",
+      "sendingDescription": "無法確認是否已傳送，請先在 {{provider}} 中核實。",
       "sentToast": "郵件已傳送",
       "status": {
         "bounced": "已退信",
@@ -2444,7 +2448,6 @@
       "allowFile": "一律允許存取此檔案",
       "allowRecipient": "一律允許寄給此收件人",
       "allowTool": "一律允許使用此工具",
-      "cancelled": "已取消",
       "connectorDenyTitle": "禁止這項 {{connectorName}} 操作？",
       "denied": "已拒絕",
       "deny": "拒絕",
@@ -6471,7 +6474,7 @@
         },
         "description": "設定新聊天的預設項和訊息傳送方式。",
         "imagePreview": {
-          "description": "在圖片工具列切換預覽方式後，這裡的設定也會更新。",
+          "description": "點選聊天訊息中的圖片時，在彈出視窗或側邊欄中預覽。",
           "dialog": "彈出視窗",
           "sidebar": "側邊欄",
           "title": "圖片預覽方式"

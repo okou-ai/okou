@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.14.1](https://github.com/okou-ai/okou/compare/app-v1.14.0...app-v1.14.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** keep web approval cards stable as email reviews load ([#61774](https://github.com/okou-ai/okou/issues/61774)) ([87df6fc](https://github.com/okou-ai/okou/commit/87df6fc7ed4715b40648863891bb1023339e9a27))
+* **app:** show device approval receipts in chat ([#61778](https://github.com/okou-ai/okou/issues/61778)) ([271e10a](https://github.com/okou-ai/okou/commit/271e10a7812f7356e465b99f05c67073eb091037))
+* keep personal artifact favorite reads on the local directory ([#61766](https://github.com/okou-ai/okou/issues/61766)) ([210d564](https://github.com/okou-ai/okou/commit/210d56460e30b8c7d164a9f87f7c4b46338ff53b))
+
+
+### Refactoring
+
+* **chat:** roll out media galleries and retire the feature switch ([#61182](https://github.com/okou-ai/okou/issues/61182)) ([35b4f98](https://github.com/okou-ai/okou/commit/35b4f98260e577dc490ff593c7a21dd7583213aa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.1
+    * @okouai/core bumped to 8.1078.1
+    * @okouai/ui bumped to 1.40.16
+
 ## [1.14.0](https://github.com/okou-ai/okou/compare/app-v1.13.0...app-v1.14.0) (2026-12-31)
 
 

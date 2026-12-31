@@ -306,6 +306,44 @@ describe("okou connector custom create", () => {
     },
   );
 
+  it("reports the saved definition when the separate connection link fails", async () => {
+    const created = customConnector();
+    let count = 0;
+    server.use(
+      http.post("*/api/custom-connectors", () => {
+        count++;
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.post("*/api/chat/actions", () => {
+        return HttpResponse.json(
+          { error: { code: "CONFLICT", message: "Link not available" } },
+          { status: 409 },
+        );
+      }),
+    );
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+      return undefined as never;
+    });
+    try {
+      await customConnectorCommand.parseAsync([
+        "node",
+        "okou",
+        "create",
+        "--file",
+        writeDefinition(manualDefinition()),
+      ]);
+      expect(errors.mock.calls.flat().join("\n")).toContain(
+        "okou connector search custom:" + created.id,
+      );
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(count).toBe(1);
+    } finally {
+      errors.mockRestore();
+      exit.mockRestore();
+    }
+  });
+
   it("creates only the API connector definition with HTTP and HTTPS prefixes", async () => {
     const definition = {
       ...manualDefinition(),
