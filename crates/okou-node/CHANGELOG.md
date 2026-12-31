@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.6](https://github.com/okou-ai/okou/compare/okou-node-v1.58.5...okou-node-v1.58.6) (2026-12-31)
+
+
+### Performance Improvements
+
+* **okou-node:** pipeline large file reads and reduce macos overwrite cpu ([#61861](https://github.com/okou-ai/okou/issues/61861)) ([2dab7a6](https://github.com/okou-ai/okou/commit/2dab7a6496aaee701ed585c019b99d8a1dfe70f2))
+
 ## [1.58.5](https://github.com/okou-ai/okou/compare/okou-node-v1.58.4...okou-node-v1.58.5) (2026-12-31)
 
 

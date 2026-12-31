@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.156.2](https://github.com/okou-ai/okou/compare/ios-v0.156.1...ios-v0.156.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* clarify chat approval status and connector permissions across clients ([#61871](https://github.com/okou-ai/okou/issues/61871)) ([f60ccbf](https://github.com/okou-ai/okou/commit/f60ccbf1090771d357804a9c5a07c4094693f65c))
+* **ios:** refresh open connector settings after member sync ([#61875](https://github.com/okou-ai/okou/issues/61875)) ([e45d1ca](https://github.com/okou-ai/okou/commit/e45d1caeab05f66be8606a400ba087240d19b2db))
+* open chat links without retired approval routing rules ([#61873](https://github.com/okou-ai/okou/issues/61873)) ([3448363](https://github.com/okou-ai/okou/commit/344836325344fd9a236d563e6ef10ffb3f6d373c))
+
 ## [0.156.1](https://github.com/okou-ai/okou/compare/ios-v0.156.0...ios-v0.156.1) (2026-12-31)
 
 

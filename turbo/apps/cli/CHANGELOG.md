@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.80.1](https://github.com/okou-ai/okou/compare/cli-v11.80.0...cli-v11.80.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* clarify chat approval status and connector permissions across clients ([#61871](https://github.com/okou-ai/okou/issues/61871)) ([f60ccbf](https://github.com/okou-ai/okou/commit/f60ccbf1090771d357804a9c5a07c4094693f65c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 4.3.0
+    * @okouai/core bumped to 8.1081.0
+    * @okouai/pi-agent-runtime bumped to 1.59.127
+
 ## [11.80.0](https://github.com/okou-ai/okou/compare/cli-v11.79.0...cli-v11.80.0) (2026-12-31)
 
 
