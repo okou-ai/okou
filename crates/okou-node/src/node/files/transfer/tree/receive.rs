@@ -1609,7 +1609,7 @@ fn prepare_sig_shard(
         .min(cache_cap);
     basis_cache.clear();
     if basis_cache.capacity() < planned_cache {
-        basis_cache.reserve(planned_cache - basis_cache.capacity());
+        basis_cache.reserve_exact(planned_cache);
     }
     let mut sigs = Vec::with_capacity(specs.len());
     let mut raw_sigs = Vec::new();
@@ -1679,7 +1679,7 @@ async fn prepare_packed_reuse_sigs(
     mut pool: Vec<Vec<u8>>,
 ) -> files::Result<PreparedReuseSigs> {
     native::run_change(move |cancelled| {
-        let cache_cap = super::MAX_BYTES as usize;
+        let cache_cap = block::MAX_BYTES as usize;
         let total_basis: u64 = basis_specs
             .iter()
             .map(|(_, old, _)| old.st_size as u64)
@@ -3353,5 +3353,35 @@ mod tests {
         assert!(weak_parent.upgrade().is_none());
         assert!(weak_empty.upgrade().is_none());
         assert!(weak_deep.upgrade().is_none());
+    }
+
+    #[test]
+    fn prepare_sig_shard_grows_pooled_cache_without_overshooting_limit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file_size = 512 * 1024usize;
+        let mut specs = Vec::new();
+        for i in 0..15usize {
+            let path = tmp.path().join(format!("f{i:02}.bin"));
+            fs::write(&path, vec![i as u8; file_size]).unwrap();
+            let st = statat(CWD, &path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+            specs.push((path, st, file_size as u64));
+        }
+
+        // Start with a 4.5 MiB pooled buffer (e.g. recycled from a 2-worker shard):
+        // growing to 7.5 MiB must reserve_exact without exponential doubling past 8 MiB
+        // so recycle_basis_caches keeps pooling it across batches.
+        let seeded = Vec::with_capacity(4_500_000);
+        let cache_cap = block::MAX_BYTES as usize;
+        let shard =
+            prepare_sig_shard(&specs, 0, cache_cap, seeded, &CancellationToken::new()).unwrap();
+        assert_eq!(shard.basis_cache.len(), 15 * file_size);
+        assert!(
+            shard.basis_cache.capacity() <= cache_cap,
+            "capacity {} exceeded MAX_BYTES {cache_cap}",
+            shard.basis_cache.capacity()
+        );
+        let mut pool = Vec::new();
+        recycle_basis_caches(vec![shard.basis_cache], &mut pool);
+        assert_eq!(pool.len(), 1);
     }
 }
