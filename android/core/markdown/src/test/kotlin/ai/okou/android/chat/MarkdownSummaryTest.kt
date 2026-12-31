@@ -6,12 +6,30 @@ import org.junit.Test
 
 class MarkdownSummaryTest {
     @Test
+    fun literalBackticksInCodeAndKeyboardLabelsSurviveWrapping() {
+        val keys = "<code>Ctrl + `</code> or <kbd><b>`</b></kbd>"
+        val expected = listOf("Ctrl + ` or `", "Use app", "After")
+        for (title in
+            listOf(keys, "\n    $keys\n", "\n    <code>Ctrl + `</code> or <code>`</code>\n")) {
+            val source = "<details><summary>$title</summary>Use `app`</details>\nAfter"
+            val blocks = markdownBlocks(source, foldSections = true)
+            val header = blocks.first() as MarkdownBlock.Paragraph
+            assertEquals(source, MarkdownDisclosure(false, 1), header.disclosure)
+            assertEquals(source, expected, blocks.markdownFindPassages().map { it.text })
+            val text = header.text
+            val code =
+                text.getStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length).first()
+            assertEquals(source, "Ctrl + `", text.text.substring(code.start, code.end))
+        }
+    }
+
+    @Test
     fun aWrappedTitleCannotBorrowEndTagsFromAFencedExample() {
-        val example = "</summary>\nVisible\n</details>"
         val next = "<details><summary>Next</summary>Ready</details>"
-        for (fence in listOf("```", "~~~")) {
+        fun checkExample(fence: String, title: String, closer: String) {
+            val example = "$closer\nVisible\n</details>"
             val source =
-                "<details><summary>Example\n  ${fence}html\n$example\n  $fence\n" +
+                "<details><summary>$title\n  ${fence}html\n$example\n  $fence\n" +
                     "After\n</details>\n$next"
             val blocks = markdownBlocks(source, foldSections = true)
             val buttons =
@@ -20,6 +38,9 @@ class MarkdownSummaryTest {
             assertEquals(source, "$example\n", conversationMarkdownCode(source, "1")?.text)
             assertTrue(source, blocks.markdownFindPassages().any { it.text == "After" })
         }
+        checkExample("```", "Example", "</summary>")
+        checkExample("~~~", "Example", "</summary>")
+        checkExample("```", "<code>Example", "</code></summary>")
     }
 
     @Test
@@ -30,6 +51,8 @@ class MarkdownSummaryTest {
                 "<strong>Build</strong> \\</summary>",
                 "Example `<b>bold</b>`</summary>",
                 "Use ``a ` or </summary>`` here",
+                "<code>`</code> Use `</summary>` for the end",
+                "Use `<code>` and ``</code>`` here</summary>",
                 "Use `</summary>\nlabel` here",
             )) {
             val header = "<details><summary>$title"

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import java.util.BitSet
 import org.commonmark.node.Code
 import org.commonmark.node.CustomNode
 import org.commonmark.node.FencedCodeBlock
@@ -7,6 +8,9 @@ import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.Node
 import org.commonmark.node.SourceSpan
 import org.commonmark.node.Text
+import org.commonmark.parser.beta.InlineContentParser
+import org.commonmark.parser.beta.InlineContentParserFactory
+import org.commonmark.parser.beta.ParsedInline
 import org.jsoup.nodes.Entities
 
 internal class SummaryText(value: String) : Text(value)
@@ -29,11 +33,33 @@ private fun Node.codeContainsTitleMarkup(end: Int): Boolean {
     }
 }
 
+// A backtick in a key or code label cannot open a Markdown span. Let CommonMark
+// consume it normally when it closes a span that started outside the label.
+private class LiteralBackticks : InlineContentParserFactory {
+    val positions = BitSet()
+
+    override fun getTriggerCharacters() = setOf('`')
+
+    override fun create() = InlineContentParser { state ->
+        val scanner = state.scanner()
+        val start = scanner.position()
+        scanner.matchMultiple('`')
+        val run = scanner.getSource(start, scanner.position())
+        if (positions[run.sourceSpans.first().inputIndex]) {
+            ParsedInline.of(Text(run.content), scanner.position())
+        } else {
+            scanner.setPosition(start)
+            ParsedInline.none()
+        }
+    }
+}
+
 // A code span can close after the apparent end of the title. Include the continuation
 // up to the next wrapper, but ignore code starting in the body.
-private fun String.hasCodeMarkup(start: Int, end: Int): Boolean {
+private fun String.hasCodeMarkup(start: Int, end: Int, literals: LiteralBackticks?): Boolean {
     val limit = disclosureTag.find(this, end)?.range?.first ?: length
-    return parseDisclosureParagraph(substring(start, limit)).codeContainsTitleMarkup(end - start)
+    return parseDisclosureParagraph(substring(start, limit), literals)
+        .codeContainsTitleMarkup(end - start)
 }
 
 // Read just the inert HTML allowed inside the button. A Markdown inline parser would also
@@ -54,6 +80,7 @@ internal fun String.readSummary(line: SourceSpan, column: Int): SummaryLabel? {
 
     var lineIndex = line.lineIndex
     var lineStart = line.inputIndex
+    var literals: LiteralBackticks? = null
     var checkCode = false
     var offset = start.range.last + 1
     while (offset < length) {
@@ -66,7 +93,8 @@ internal fun String.readSummary(line: SourceSpan, column: Int): SummaryLabel? {
                 val name = part.groupValues[2].lowercase()
                 if (part.groupValues[1] == "/") {
                     if (name == "summary" && tags.isEmpty()) {
-                        if (checkCode && hasCodeMarkup(start.range.first, offset)) return null
+                        if (checkCode && hasCodeMarkup(start.range.first, offset, literals))
+                            return null
                         space?.unlink()
                         return SummaryLabel(root, text.toString(), offset)
                     }
@@ -90,8 +118,12 @@ internal fun String.readSummary(line: SourceSpan, column: Int): SummaryLabel? {
             }
             else -> {
                 val raw = part.value
-                if (!checkCode && parent !is SummaryCode && possibleCode.containsMatchIn(raw)) {
+                if (possibleCode.containsMatchIn(raw)) {
                     checkCode = true
+                    if ('`' in raw && ("code" in tags || "kbd" in tags)) {
+                        if (literals == null) literals = LiteralBackticks()
+                        literals.positions.set(from - start.range.first, offset - start.range.first)
+                    }
                 }
                 val trimmed = raw.trim()
                 if (raw.first().isWhitespace()) separate()

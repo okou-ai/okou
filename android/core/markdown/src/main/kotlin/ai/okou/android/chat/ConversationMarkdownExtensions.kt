@@ -88,7 +88,7 @@ internal class CachedCjkMarkdownParsers(
 
     fun parse(
         source: String,
-        links: ConversationMarkdownLinks? = null,
+        inlineParser: InlineContentParserFactory? = null,
         paragraphContext: Boolean = false,
     ): Node {
         val repairCjk = mayNeedCjkEmphasisRepair(source)
@@ -110,13 +110,13 @@ internal class CachedCjkMarkdownParsers(
             }
         fun parserFor(input: String, factory: BlockParserFactory?) =
             when {
-                parseMath || links != null || checkLabels || factory != null ->
+                parseMath || inlineParser != null || checkLabels || factory != null ->
                     builder(spans, boundaries)
                         .apply {
                             if (factory != null) customBlockParserFactory(factory)
                             if (parseMath) supportMath(input, boundaries)
                             if (checkLabels) inlineParserFactory(::FootnoteInlineParser)
-                            if (links != null) customInlineContentParserFactory(links)
+                            if (inlineParser != null) customInlineContentParserFactory(inlineParser)
                             if (repairCjk) repairCjkDelimiters(source)
                         }
                         .build()
@@ -194,8 +194,10 @@ fun parseHistoryMarkdownDocument(source: String): Node = historyMarkdownParsers.
 fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(source)
 
 // Inspect the original paragraph without discovering disclosure boundaries recursively.
-internal fun parseDisclosureParagraph(source: String): Node =
-    workspaceSearchMarkdownParsers.parse(source, paragraphContext = true)
+internal fun parseDisclosureParagraph(
+    source: String,
+    inlineParser: InlineContentParserFactory? = null,
+): Node = workspaceSearchMarkdownParsers.parse(source, inlineParser, paragraphContext = true)
 
 fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
     workspaceSearchMarkdownParsers.parse(source)
