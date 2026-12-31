@@ -12,8 +12,10 @@ export const installedShortcutDefaults = {
   searchWorkspace: "mod+shift+f",
   toggleChatList: "mod+b",
   toggleWorkspacePanel: "mod+shift+b",
-  switchToPreviousPanel: "mod+shift+[",
-  switchToNextPanel: "mod+shift+]",
+  switchToPreviousTab: "mod+shift+[",
+  switchToNextTab: "mod+shift+]",
+  switchToPreviousPanel: "",
+  switchToNextPanel: "",
   showShortcuts: "shift+/",
   newChat: "mod+n",
   copyLink: "mod+l",
@@ -62,6 +64,9 @@ export function shortcutConflict(
   binding: string,
   overrides: ShortcutOverrides,
 ) {
+  if (!binding) {
+    return;
+  }
   return shortcutActions.find((other) => {
     const current =
       overrides[other] === undefined
@@ -69,6 +74,30 @@ export function shortcutConflict(
         : overrides[other];
     return other !== action && current === binding;
   });
+}
+
+// Installed clients could free a panel shortcut and assign its bracket to
+// another action. Keep those profiles editable and give explicit bindings priority.
+export function currentShortcutOverrides(overrides: ShortcutOverrides) {
+  const { togglePanelPin: _retired, ...current } = overrides;
+  for (const [panel, tab] of [
+    ["switchToPreviousPanel", "switchToPreviousTab"],
+    ["switchToNextPanel", "switchToNextTab"],
+  ] as const) {
+    const binding = installedShortcutDefaults[tab];
+    if (
+      current[panel] !== undefined &&
+      current[panel] !== binding &&
+      current[tab] === undefined &&
+      shortcutConflict(tab, binding, current)
+    ) {
+      current[tab] = null;
+    }
+    if (current[panel] === null) {
+      delete current[panel];
+    }
+  }
+  return current;
 }
 
 // These actions share the global dispatcher but never enter saved overrides.
@@ -110,6 +139,7 @@ export const shortcutUpdateSchema = object({
   platform: platformSchema,
   overrides: overridesSchema,
 }).refine(({ platform, overrides }) => {
+  const current = currentShortcutOverrides(overrides);
   return shortcutActions.every((action) => {
     const binding = overrides[action];
     return (
@@ -118,7 +148,7 @@ export const shortcutUpdateSchema = object({
       (binding !== installedShortcutDefaults[action] &&
         (platform === "mac" || !binding.includes("ctrl+")) &&
         !reservedShortcut(platform, binding) &&
-        !shortcutConflict(action, binding, overrides))
+        !shortcutConflict(action, binding, current))
     );
   });
 });

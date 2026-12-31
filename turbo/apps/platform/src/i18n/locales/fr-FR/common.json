@@ -121,7 +121,9 @@
         "setIcon": "Définir l'icône (Ctrl+Maj+1-9)",
         "showShortcuts": "Afficher les raccourcis",
         "switchToNextPanel": "Panneau suivant",
+        "switchToNextTab": "Onglet suivant",
         "switchToPreviousPanel": "Panneau précédent",
+        "switchToPreviousTab": "Onglet précédent",
         "togglePanel": "Afficher ou masquer le panneau de droite",
         "togglePin": "Épingler / détacher la discussion",
         "toggleSidebar": "Activer/désactiver la barre latérale"

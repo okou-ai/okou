@@ -121,7 +121,9 @@
         "setIcon": "Definir ícone (Ctrl+Shift+1-9)",
         "showShortcuts": "Mostrar atalhos",
         "switchToNextPanel": "Próximo painel",
+        "switchToNextTab": "Próxima aba",
         "switchToPreviousPanel": "Painel anterior",
+        "switchToPreviousTab": "Aba anterior",
         "togglePanel": "Mostrar ou ocultar o painel direito",
         "togglePin": "Fixar / desafixar conversa",
         "toggleSidebar": "Alternar barra lateral"

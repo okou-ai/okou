@@ -65,6 +65,12 @@ function useActionLabels(): Record<KeyboardAction, string> {
     toggleWorkspacePanel: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
+    switchToPreviousTab: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToPreviousTab;
+    }),
+    switchToNextTab: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToNextTab;
+    }),
     switchToPreviousPanel: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.switchToPreviousPanel;
     }),
@@ -484,7 +490,11 @@ function ShortcutRow({
               },
               {
                 action: label,
-                binding: getShortcutLabel(original),
+                binding: original
+                  ? getShortcutLabel(original)
+                  : t(($) => {
+                      return $.settings.shortcuts.unassigned;
+                    }),
               },
             )}
             onClick={reset}
@@ -509,6 +519,8 @@ function useShortcutGroups() {
         "searchWorkspace",
         "toggleChatList",
         "toggleWorkspacePanel",
+        "switchToPreviousTab",
+        "switchToNextTab",
         "switchToPreviousPanel",
         "switchToNextPanel",
         "showShortcuts",

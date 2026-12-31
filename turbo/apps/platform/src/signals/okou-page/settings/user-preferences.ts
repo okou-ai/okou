@@ -3,6 +3,7 @@ import {
   resolveShortcuts,
 } from "../../../lib/global-keyboard-shortcuts.ts";
 import {
+  currentShortcutOverrides,
   shortcutActions,
   type ShortcutOverrides,
 } from "@okouai/api-contracts/validators/keyboard-shortcuts";
@@ -42,8 +43,7 @@ export const editableShortcutPlatform$ = computed((get) => {
 export const shortcutOverrides$ = computed((get): ShortcutOverrides => {
   const platform = get(editableShortcutPlatform$);
   const overrides = platform ? get(savedShortcuts$)?.[platform] : undefined;
-  const { togglePanelPin: _retired, ...current } = overrides ?? {};
-  return current;
+  return currentShortcutOverrides(overrides ?? {});
 });
 export const shortcuts$ = computed((get) => {
   return resolveShortcuts(get(shortcutOverrides$), get(installedApp$));

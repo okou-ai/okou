@@ -121,7 +121,9 @@
         "setIcon": "Asignar icono (Ctrl+Mayús+1-9)",
         "showShortcuts": "Mostrar atajos de teclado",
         "switchToNextPanel": "Panel siguiente",
+        "switchToNextTab": "Pestaña siguiente",
         "switchToPreviousPanel": "Panel anterior",
+        "switchToPreviousTab": "Pestaña anterior",
         "togglePanel": "Mostrar u ocultar el panel derecho",
         "togglePin": "Fijar / desfijar chat",
         "toggleSidebar": "Mostrar u ocultar la barra lateral"

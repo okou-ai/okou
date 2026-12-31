@@ -35,6 +35,10 @@ const mainPage$ = computed((get): MainPage | null => {
   return null;
 });
 
+export const canUseMainTabs$ = computed((get) => {
+  return get(desktopWorkspaceMode$) && get(mainPage$) !== null;
+});
+
 function samePage(a: MainPage, b: MainPage) {
   switch (a.type) {
     case "chat": {
@@ -236,7 +240,7 @@ const navigate$ = command(({ set }, page: MainPage) => {
 });
 
 export const openMainTab$ = command(({ get, set }, page: MainPage) => {
-  if (!get(desktopWorkspaceMode$) || !get(mainPage$)) {
+  if (!get(canUseMainTabs$)) {
     return false;
   }
   set(recordMainLocation$);
@@ -246,12 +250,31 @@ export const openMainTab$ = command(({ get, set }, page: MainPage) => {
 });
 
 export const activateMainTab$ = command(({ get, set }, tab: MainTab) => {
-  if (!get(desktopWorkspaceMode$) || !get(mainPage$)) {
+  if (!get(canUseMainTabs$)) {
     return;
   }
   set(change$, { type: "select", tab }, tab.page);
   set(navigate$, tab.page);
 });
+
+export const switchMainTab$ = command(
+  async ({ get, set }, direction: "prev" | "next", signal: AbortSignal) => {
+    const selection = await get(mainTabs$);
+    signal.throwIfAborted();
+    if (!selection || selection.pending !== get(currentSession$)?.pending) {
+      return;
+    }
+    const { tabs, active } = selection;
+    const index = tabs.findIndex((tab) => {
+      return tab.id === active.id;
+    });
+    if (index === -1 || tabs.length < 2) {
+      return;
+    }
+    const step = direction === "prev" ? -1 : 1;
+    set(activateMainTab$, tabs[(index + step + tabs.length) % tabs.length]);
+  },
+);
 
 export const closeMainTab$ = command(
   ({ get, set }, selection: MainTabSelection, id: string) => {
