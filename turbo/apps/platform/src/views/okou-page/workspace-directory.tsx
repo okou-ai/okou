@@ -1,3 +1,4 @@
+import { AgentEmpty, AgentLauncher } from "./agent-launcher.tsx";
 import {
   openCatalogSession$,
   sidebarAgents$,
@@ -593,18 +594,8 @@ function AgentRows() {
   const signal = useViewSignal();
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
-  const term = useGet(directorySearch$);
-  if (!rows.length && !pending.length && !term) {
-    return (
-      <p
-        role="status"
-        className="px-3 py-6 text-center text-sm text-muted-foreground"
-      >
-        {t(($) => {
-          return $.localAgent.empty;
-        })}
-      </p>
-    );
+  if (!rows.length && !pending.length) {
+    return <AgentEmpty />;
   }
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
@@ -678,7 +669,12 @@ export function WorkspaceDirectory({
 }) {
   const session = useGet(authenticatedSessionKey$);
   if (section === "agents") {
-    return <AgentRows key={session} />;
+    return (
+      <div key={session} className="flex min-h-0 flex-1 flex-col">
+        <AgentLauncher />
+        <AgentRows />
+      </div>
+    );
   }
   if (section === "connectors") {
     return <ConnectorRows />;
