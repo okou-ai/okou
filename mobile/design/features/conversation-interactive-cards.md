@@ -4,11 +4,10 @@ Use the [action card and approval sheet](conversation-cards.md#conversation-acti
 for non-approval interactive previews, browser/MCP forms, Options cards, and
 attachment pickers from the active chat. Verify the request, account, and
 current access before enabling submission. Refresh visible status on return and
-when permissions change. Refer to
-[follow-ups](conversation-cards.md#follow-ups) for confirmed submissions with
-missing chat messages; see
-[Conversation approvals](conversation-approvals.md) for authorization, access
-grants, Gmail triggers/files, and billing handoffs.
+when permissions change. See [follow-ups](conversation-cards.md#follow-ups)
+for inputs delivered by the app. For authorization, access grants, Gmail
+triggers or files and billing handoffs, follow
+[Conversation approvals](conversation-approvals.md#review-from-a-chat-link).
 
 ## Cloud Browser session preview
 
@@ -39,8 +38,8 @@ Show the request title, state, website origin and reason. Verify the page and
 warn if it changed. `Fill & return` fills live controls without submitting the
 site form or echoing secrets in chat. Distinguish waiting, `Applying`, applied,
 cancelled, changed page, uncertain, expired and unavailable states. Offer
-`Check status` while applying or uncertain and `Continue` for a missing
-follow-up.
+`Check status` while applying or uncertain. See [follow-ups](conversation-cards.md#follow-ups)
+for a missing message.
 
 Support text, username, email, protected passwords and one-time codes, numbers,
 dates, single and multiple selections, radio buttons, checkboxes, range and
@@ -62,22 +61,23 @@ check after site rejection.
 
 ## MCP form elicitation requests
 
-Show the supplied title, source and message. Load the signed-in member's form on
-entry unless the chat already records the answer. Expired or mismatched requests
-are unavailable. Keep drafts editable after a failed write. For enabled,
-verified Google Workspace permission requests, see
-[Google approvals](conversation-approvals.md#google-approvals).
-
-| Request | Interaction |
-| --- | --- |
-| Tool permission | Ask `Allow “<action>” in <app>?` with tool, connector, workspace scope and duration. Hide private arguments and account identifiers. Enable `Allow and continue` and `Don't allow` only for the verified target. Only an explicit grant can prompt identity verification. |
-| Service confirmation | Show the verified question, context and choices. A reply grants no tool access. |
-| No fields | Inline `Submit` and decline or cancel actions. |
-| One required choice with up to four options | Inline choices. Android disables Submit until answered. On iOS validate on Submit with `This field is required.` |
-| Larger form | Open the [mixed form sheet](../shared/components.md#mixed-form-sheets) for submission, decline or skip. |
-| Ordinary chat question | Show muted questions above Medium answers in the user bubble. Preserve a readable plain-text answer when needed. |
+Review [tool forms](conversation-approvals.md#tool-forms) on the web,
+including confirmations with no fields. For example, review a request to
+share a Drive file there. An ordinary question asking which folder to use
+can be answered in chat. Answering it grants no access.
 
 ### Chat questions and form controls
+
+Use native controls for ordinary questions with at least one field. Show
+the supplied title, source and message. Check the signed-in member’s request
+on entry unless the chat already records the answer. Expired or mismatched
+requests are unavailable. Keep drafts editable after a failed write.
+
+For a single required choice with up to four options, show choices inline.
+Android disables `Submit` until answered. On iOS validate on `Submit` with
+`This field is required.` Open the [mixed form sheet](../shared/components.md#mixed-form-sheets)
+for other questions. In the user bubble show muted questions above Medium
+answers. Preserve a readable plain-text answer when needed.
 
 Follow [input status](conversation-cards.md#loading-and-status) for ordinary
 questions. Keep the latest unanswered question accessible even when earlier work
@@ -85,10 +85,10 @@ is collapsed. Show `Response submitted` or the recorded follow-up outcome when
 settled.
 
 - **Android** uses native date and time pickers in the device time zone. Offer
-  `Decline to answer` and `Submit` with `Cancel request` below, or `Decline` on
-  a fieldless card. Use muted `Couldn’t load this request.` after failed
-  loading. Keep button labels steady and show sheet progress in the status row.
-  Sheet `Cancel` closes without deciding.
+  `Decline to answer` and `Submit` with `Cancel request` below.
+  Use muted `Couldn’t load this request.` after failed loading. Keep button
+  labels steady and show sheet progress in the status row. Sheet `Cancel`
+  closes without deciding.
 - **iOS** offers `Skip` for questions, `Decline to answer` and `Cancel request`
   for other forms, `Clear selection` for optional single choices and `Check
   status` on uncertain or failed reads. Show formatted date (`YYYY-MM-DD`),
@@ -160,9 +160,9 @@ and active camera or picker sessions.
 - Check Cloud Browser session previews and input forms through refresh, a
   changed page, and a rejected file; verify filling leaves the site form
   unsubmitted and secrets out of chat.
-- Compare a tool permission form, service confirmation, and optional chat
-  question with write-in answers and `Skip all`, including delivery failure with
-  large text.
+- Compare a tool permission or service confirmation on the web with an
+  optional question in chat. Check write-in answers, `Skip all` and delivery
+  failure with large text.
 - Switch Options, prefill, and confirm; verify Copy, Find, and local share
   preview use the visible choice while the published share snapshot retains all
   original choices.

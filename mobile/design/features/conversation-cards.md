@@ -22,13 +22,14 @@ when there is no native destination.
   gallery if the surrounding link is unavailable.
 - In tables keep artifact and valid action links inline. Include previewable
   links in [reading order](artifacts.md#continuous-browsing). Keep examples
-  and invalid actions out of the approval flow. Never route device or Gmail
-  requests as ordinary chat jumps.
+  and invalid actions out of the approval flow.
 
 ### Streaming and navigation
 
-Open chat and run links in the app. Restore the source draft, reading position
-and focus on return. On Android use a transparent `OnSurface` chip with a
+Open chat and run links in the app. A chat link can select a message.
+Device and Gmail approvals require a separate verified request. Restore
+the source draft, reading position and focus on return.
+On Android use a transparent `OnSurface` chip with a
 `16dp` `message-circle` and `4dp` gap. Allow wrapping, accept message anchors
 and explain unavailable targets in the source. On iOS use an ordinary inline
 link and `Unable to open chat` on failure.
@@ -41,11 +42,13 @@ attachment requests.
 
 ### Unavailable actions
 
-Keep malformed, retired, wrong-chat and wrong-member actions read-only.
-Retired Desktop Shell and Computer Use links never open a browser, even in
-tables. On Android use plain text inside tables and `Action unavailable`
-for standalone requests. Omit empty wrappers and quote rules around cards.
-On iOS keep the original Desktop Shell label or bare address as plain text.
+Retired links never offer approval. Handle their absolute web addresses
+as ordinary links, including in tables. On Android leave unsupported bare
+relative paths as plain text.
+
+Keep malformed, wrong-chat and wrong-member requests read-only. On Android
+show `Action unavailable` for standalone unavailable cards. Omit empty
+wrappers and quote rules around cards.
 Distinguish `Permission request unavailable` (`shield-alert`) from `Action
 unavailable` for connectors (`link`) and forms (`circle-alert`). A Cloud
 Browser validation failure offers `Check request status`.
@@ -143,12 +146,11 @@ other workflows, unidentified recaps and prior runs.
 
 Show a `16`-unit glyph, title and one ellipsized `status · subject` line.
 Keep height steady as status changes. One target with a chevron opens review.
-Opening never makes a decision. Use inline actions for fieldless confirmations,
-[short single-choice forms](conversation-interactive-cards.md#mcp-form-elicitation-requests),
-Gmail requests, Options, and [reply recovery](conversation.md#failed-replies-and-recovery).
-See [Conversation approvals](conversation-approvals.md) and
-[Conversation interactive cards](conversation-interactive-cards.md) for
-individual requests.
+Use [the verified request](conversation-approvals.md#review-from-a-chat-link)
+to choose inline approval, a sheet, a dedicated feature or web review.
+[Interactive forms and Options](conversation-interactive-cards.md) and
+[reply recovery](conversation.md#failed-replies-and-recovery) have their own
+inline controls.
 
 ### Approval sheet
 
@@ -156,12 +158,17 @@ Group status with its tone and glyph, then key-value facts and the full reason
 or form. Pin actions below scrolling content. Put the filled confirming action
 last, with tonal secondary buttons on Android and outlined ones on iOS.
 Stack full-width actions if labels do not fit. Close, Back and swipe never
-answer. Block dismissal only while saving an account selection.
+answer. Follow the [panel dismissal rules](../shared/components.md#menus-panels-and-confirmation-dialogs)
+while saving a decision or account selection. Keep progress on the initiating
+control and disable competing choices on every copy of that request.
 
-- **Android** keeps one review or reconnect sheet open. Retain status when its
-  card scrolls away. Leaving chat discards unsent form edits but does not undo
-  a submitted decision. Report `Couldn’t open a browser.` in the conversation
-  Snackbar without changing the card.
+- **Android** keeps one approval, mail or reconnect review open at a time.
+  Scrolling the source card away preserves review and progress. On close or
+  return, restore keyboard or D-pad focus to the initiating control if still
+  available. Leave focus alone after touch input or if the target is gone.
+  Leaving the chat closes review and discards unsent edits without undoing
+  a submitted decision. On browser launch failure keep review intact and
+  show `Couldn’t open a browser.` once in the originating chat’s Snackbar.
 - **iOS** uses a native sheet with an inline navigation bar and close button.
   Refresh on activation. Apply
   [AI sharing consent](../shared/state-and-feedback.md#platform-compliance-and-consent-gates)
@@ -176,27 +183,56 @@ with a localized announcement for inline actions, mail and actions awaiting
 workspace readiness. [Browser previews](conversation-interactive-cards.md#cloud-browser-session-preview)
 show an immediate loading summary.
 
+Use [bounded reads](../shared/state-and-feedback.md#automatic-retries)
+without polling. Follow [read failure guidance](../shared/state-and-feedback.md#content-reads)
+for first load and refresh. A temporary failure preserves valid selections
+and details the user may still see.
+
+For approvals, Options and ordinary questions, close review on confirmed
+loss of access or a missing request. Clear protected details and unsent
+input. Keep `Action unavailable` until a check confirms access or a
+recorded result arrives. Follow [access recovery](workspace.md#access-recovery)
+if the session ends.
+
+Recheck pending approvals on return, access changes and resync. Refresh
+[results](conversation-approvals.md#decisions-and-receipts) that can still
+change after a decision. A pending operation alone never reopens approval.
+
+After an uncertain decision, check the original request. For a temporary
+read failure, show `Unable to load this request.` with `Check status`. If
+the request still offers a decision, require fresh review. Show
+`Options changed. Review before approving.` for changed options or
+`Decision unconfirmed. Check the request status.` otherwise.
+
 Recheck unanswered Options and ordinary chat questions on activation and
-resync. If checks fail after [automatic retries](../shared/state-and-feedback.md#automatic-retries),
-keep choices and edits and announce `Couldn’t check this request. You can still
-submit.` On missing access or request, close review, discard unsent input and
-show `Action unavailable` until access or a recorded answer is confirmed.
+resync. If a temporary failure persists after automatic retries, keep edits.
+On Android, keep submission available for authorized requests and announce
+`Couldn’t check this request. You can still submit.` For
+[questions on iOS](conversation-interactive-cards.md#chat-questions-and-form-controls),
+offer `Check status` before accepting an answer.
 
 ### Follow-ups
 
-Keep decisions and chat delivery distinct. Tie the follow-up to the original
-request in its chat. Identical wording in a later message is a separate
-request. Show recorded outcomes on return, including `Follow-up sent`,
+For approvals, follow [Continuing the task](conversation-approvals.md#continuing-the-task).
+Before retrying an input the app delivers, check the original request in
+its chat. A different request with identical wording has its own outcome.
+
+- After [Cloud Browser input](conversation-interactive-cards.md#cloud-browser-input-requests)
+  was applied or cancelled, offer `Continue` only for a missing follow-up.
+  Retry just that message without filling or cancelling again.
+- For [Options](conversation-interactive-cards.md#options-preview-and-confirmation)
+  and [ordinary questions](conversation-interactive-cards.md#chat-questions-and-form-controls),
+  the answer itself is the input. Preserve an unsent answer for explicit retry.
+
+Show recorded outcomes on return, including `Follow-up sent`,
 `Follow-up rejected` and `Follow-up revoked`. For continuation actions use
 `Chat continued`, `Continuation rejected` or `Continuation withdrawn`.
-On delivery failure keep the confirmed decision visible and offer explicit
-retry of the missing message alone. Never repeat a decision or send a second
-copy of a recorded follow-up.
+Never resend a recorded input.
 
 ## Verification
 
 - Check streamed addresses, code, tables, quoted examples and links during a
-  first send. Keep retired links inert beside working links. Select text
+  first send. Compare a retired link with a verified approval. Select text
   across a link without opening it.
 - Return from chat and file links to the original draft, position and focus.
 - Open a result before its cover loads and after preview failure.
@@ -204,4 +240,6 @@ copy of a recorded follow-up.
   mixed results. Compare the sheet with the final answer.
 - Select text in a recap, navigate its header and share one card independently.
 - Check loading and pinned sheet actions with large text in a short window.
-  Dismiss without deciding and retry a failed follow-up after reopening.
+  Dismiss without deciding and restore focus to the same card.
+- Compare an unconfirmed decision with a failed browser input follow-up.
+  Only the missing message can be retried without another review.
