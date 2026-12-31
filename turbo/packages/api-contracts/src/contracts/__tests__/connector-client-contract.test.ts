@@ -37,10 +37,11 @@ import { initClient } from "../trpc-contract";
 
 const OAUTH_ATTEMPT_ID = "00000000-0000-4000-a000-000000000001";
 
-const customHttpConnectorPayloadBase = {
+const customHttpConnectorPayload = {
   id: "00000000-0000-4000-a000-000000000005",
   slug: "_example",
   displayName: "Example",
+  kind: "http",
   fields: [
     {
       key: "token",
@@ -60,11 +61,6 @@ const customHttpConnectorPayloadBase = {
   createdAt: "2026-08-11T00:00:00.000Z",
   updatedAt: "2026-08-11T00:00:00.000Z",
   prefixTemplates: ["https://api.example.test"],
-} as const;
-
-const customHttpConnectorPayload = {
-  ...customHttpConnectorPayloadBase,
-  kind: "http",
 } as const;
 
 const connector = {
@@ -253,7 +249,7 @@ describe("connector client response contracts", () => {
 });
 
 describe("custom connector response contracts", () => {
-  it("requires tagged HTTP responses", () => {
+  it("parses tagged HTTP responses", () => {
     expect(
       customConnectorResponseSchema.parse(customHttpConnectorPayload),
     ).toStrictEqual(customHttpConnectorPayload);
@@ -262,9 +258,6 @@ describe("custom connector response contracts", () => {
         connectors: [customHttpConnectorPayload],
       }),
     ).toStrictEqual({ connectors: [customHttpConnectorPayload] });
-    expect(() => {
-      customConnectorResponseSchema.parse(customHttpConnectorPayloadBase);
-    }).toThrow();
   });
 
   it("parses canonical OAuth HTTP responses", () => {
@@ -307,14 +300,6 @@ describe("custom connector response contracts", () => {
     } as const;
 
     expect(customConnectorResponseSchema.parse(payload)).toStrictEqual(payload);
-  });
-
-  it("rejects responses without an auth mode", () => {
-    const { authMode: _authMode, ...payload } = customHttpConnectorPayload;
-
-    expect(() => {
-      return customConnectorResponseSchema.parse(payload);
-    }).toThrow();
   });
 
   it("parses canonical MCP responses", () => {

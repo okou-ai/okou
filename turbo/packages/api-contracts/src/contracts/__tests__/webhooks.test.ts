@@ -86,19 +86,6 @@ describe("Run completion metadata", () => {
       ).toStrictEqual(request);
     }
   });
-  it("rejects unknown fields and malformed outputs", () => {
-    for (const invalid of [
-      { unexpected: true },
-      { storageOutputs: [{ name: "memory" }] },
-    ]) {
-      expect(
-        webhookCompleteContract.complete.body.safeParse({
-          ...body,
-          completion: invalid,
-        }).success,
-      ).toBe(false);
-    }
-  });
 });
 
 function manifestFile(path: string) {

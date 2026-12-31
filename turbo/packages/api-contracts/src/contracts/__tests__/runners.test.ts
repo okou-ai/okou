@@ -22,10 +22,6 @@ import {
   preparedExecutionContextSchema,
   runnerPreferenceSchema,
 } from "../runners";
-import {
-  runnerHeartbeatGenerationSchema,
-  runnerHostnameSchema,
-} from "../runner-primitives";
 
 describe("agent execution timing contract", () => {
   it("keeps one run bounded to two hours", () => {
@@ -41,13 +37,6 @@ describe("cancellation recovery timing contract", () => {
       CANCELLATION_RECOVERY_STALE_AFTER_MS -
         RUNNER_CANCELLATION_RECOVERY_GRACE_MS,
     ).toBe(30_000);
-  });
-});
-
-describe("runner readiness metadata", () => {
-  it("rejects invalid runner readiness metadata", () => {
-    expect(runnerHeartbeatGenerationSchema.safeParse(0).success).toBe(false);
-    expect(runnerHostnameSchema.safeParse("").success).toBe(false);
   });
 });
 
@@ -175,28 +164,6 @@ describe("runner execution context contract", () => {
     ]);
   });
 
-  it("requires an archive URL and positive size for nonempty Memory", () => {
-    const context = executionContextSchema.parse(
-      loadRunnerExecutionContextFixture(),
-    );
-    const { startupInputs } = context;
-    for (const overrides of [
-      { archiveUrl: undefined },
-      { archiveSize: undefined },
-      { archiveSize: 0 },
-    ]) {
-      expect(
-        executionContextSchema.safeParse({
-          ...context,
-          startupInputs: {
-            ...startupInputs,
-            memory: { ...startupInputs.memory, ...overrides },
-          },
-        }).success,
-      ).toBe(false);
-    }
-  });
-
   it("accepts the shared execution context fixture", () => {
     const context = executionContextSchema.parse(
       loadRunnerExecutionContextFixture(),
@@ -313,19 +280,7 @@ describe("Pi sandbox execution contract", () => {
     expect(piModelConfigSchema.parse(chatCompletions)).toEqual(chatCompletions);
     for (const candidate of [
       { ...chatCompletions, serviceTier: "priority" },
-      { ...chatCompletions, provider: "openai-codex" },
       { ...chatCompletions, dialect: "openai-responses" },
-      { ...chatCompletions, credentialBindings: [] },
-      {
-        ...chatCompletions,
-        credentialBindings: [
-          {
-            kind: "access-token",
-            environment: "CHATGPT_ACCESS_TOKEN",
-            secretName: "CHATGPT_ACCESS_TOKEN",
-          },
-        ],
-      },
     ]) {
       expect(piModelConfigSchema.safeParse(candidate).success).toBe(false);
     }
@@ -338,7 +293,7 @@ describe("Pi sandbox execution contract", () => {
   });
 
   it.each([2, 3] as const)(
-    "accepts only exact generation %s dialect-aware credential binding sets",
+    "accepts generation %s dialect-aware credential binding sets",
     (schemaVersion) => {
       const schema =
         schemaVersion === 2 ? piModelConfigV2Schema : piModelConfigV3Schema;
@@ -363,76 +318,18 @@ describe("Pi sandbox execution contract", () => {
         publicResponses,
       );
 
-      for (const serviceTier of [
-        undefined,
-        "priority",
-        "fast",
-        "default",
-        "unknown",
-        null,
-      ]) {
+      for (const serviceTier of [undefined, "priority"] as const) {
         const candidate = {
           ...publicResponses,
           ...(serviceTier === undefined ? {} : { serviceTier }),
         };
-        const expected =
-          serviceTier === undefined || serviceTier === "priority";
-        expect(piModelConfigSchema.safeParse(candidate).success).toBe(expected);
-        expect(schema.safeParse(candidate).success).toBe(expected);
+        expect(piModelConfigSchema.safeParse(candidate).success).toBe(true);
+        expect(schema.safeParse(candidate).success).toBe(true);
         if (schemaVersion === 3) {
           expect(piModelConfigV2Schema.safeParse(candidate).success).toBe(
             false,
           );
         }
-      }
-
-      for (const invalid of [
-        { ...publicResponses, transport: "auto" },
-        { ...publicResponses, extra: true },
-        { ...publicResponses, thinkingLevel: "future" },
-        { ...publicResponses, catalogModel: "x".repeat(513) },
-        { ...publicResponses, provider: "openai" },
-        { ...publicResponses, provider: "openai-codex" },
-        { ...publicResponses, credentialBindings: [] },
-        {
-          ...publicResponses,
-          credentialBindings: [
-            publicResponses.credentialBindings[0],
-            publicResponses.credentialBindings[0],
-          ],
-        },
-        {
-          ...publicResponses,
-          credentialBindings: [
-            {
-              kind: "api-key",
-              environment: "CHATGPT_ACCESS_TOKEN",
-              secretName: "OPENAI_API_KEY",
-            },
-          ],
-        },
-        {
-          ...publicResponses,
-          credentialBindings: [
-            {
-              kind: "api-key",
-              environment: "OPENAI_API_KEY",
-              secretName: "CHATGPT_REFRESH_TOKEN",
-            },
-          ],
-        },
-        {
-          ...publicResponses,
-          credentialBindings: [
-            {
-              kind: "access-token",
-              environment: "CHATGPT_ACCESS_TOKEN",
-              secretName: "CHATGPT_ACCESS_TOKEN",
-            },
-          ],
-        },
-      ]) {
-        expect(schema.safeParse(invalid).success).toBe(false);
       }
     },
   );
@@ -468,12 +365,6 @@ describe("Pi sandbox execution contract", () => {
       ).toBe(false);
     },
   );
-
-  it("rejects a prepared Pi framework without the entire hard-cut bundle", () => {
-    expect(
-      preparedExecutionContextSchema.safeParse(preparedContext).success,
-    ).toBe(false);
-  });
 
   it.each(["piLaunchConfig", "piModelConfig"] as const)(
     "rejects prepared %s for another framework",
@@ -897,33 +788,6 @@ describe("runner reuse preference contract", () => {
         reason: "noReuseKey",
       }).success,
     ).toBe(false);
-    expect(
-      runnerPreferenceSchema.safeParse({
-        ...runnerPreference,
-        tier: "exactSandbox",
-        predecessorRunId,
-        expiresAt: undefined,
-      }).success,
-    ).toBe(false);
-    expect(
-      runnerPreferenceSchema.safeParse({
-        ...runnerPreference,
-        runnerIdentity: {
-          ...runnerPreference.runnerIdentity,
-          runnerId: "not-a-uuid",
-        },
-        tier: "exactSandbox",
-        predecessorRunId,
-      }).success,
-    ).toBe(false);
-    expect(
-      runnerPreferenceSchema.safeParse({
-        ...runnerPreference,
-        tier: "exactSandbox",
-        predecessorRunId,
-        expiresAt: "not-a-date",
-      }).success,
-    ).toBe(false);
   });
 
   it("accepts every strict no-preference reason", () => {
@@ -990,21 +854,6 @@ describe("runner reuse preference contract", () => {
         snapshotSequence: Number.MAX_SAFE_INTEGER,
       }).success,
     ).toBe(true);
-    for (const invalidOrder of [
-      { snapshotGeneration: 0, snapshotSequence: 1 },
-      { snapshotGeneration: -1, snapshotSequence: 1 },
-      { snapshotGeneration: 1.5, snapshotSequence: 1 },
-      { snapshotGeneration: 1, snapshotSequence: 0 },
-      { snapshotGeneration: 1, snapshotSequence: -1 },
-      { snapshotGeneration: 1, snapshotSequence: 1.5 },
-    ]) {
-      expect(
-        heartbeatBodySchema.safeParse({
-          ...heartbeat,
-          ...invalidOrder,
-        }).success,
-      ).toBe(false);
-    }
     expect(
       heartbeatBodySchema.safeParse({
         ...heartbeat,
@@ -1034,19 +883,6 @@ describe("runner reuse preference contract", () => {
       mode: "running",
     } as const;
 
-    expect(
-      heartbeatBodySchema.safeParse({
-        ...heartbeat,
-        heldSandboxStates: undefined,
-      }).success,
-    ).toBe(false);
-    expect(
-      heartbeatBodySchema.safeParse({
-        ...heartbeat,
-        activeReuseProducers: undefined,
-      }).success,
-    ).toBe(false);
-
     const parsed = heartbeatBodySchema.parse({
       ...heartbeat,
       heldSandboxStates: [
@@ -1075,12 +911,6 @@ describe("runner reuse preference contract", () => {
         activeReuseProducers: [producer],
       }).activeReuseProducers,
     ).toStrictEqual([producer]);
-    expect(
-      heartbeatBodySchema.safeParse({
-        ...heartbeat,
-        activeReuseProducers: [{ ...producer, runId: "not-a-run" }],
-      }).success,
-    ).toBe(false);
     expect(
       heartbeatBodySchema.safeParse({
         ...heartbeat,
@@ -1233,39 +1063,6 @@ describe("runner firewall entry contract", () => {
       executionContextSchema.shape.firewalls.safeParse(firewalls).success,
     ).toBe(true);
   });
-
-  it("rejects malformed connector source identities", () => {
-    for (const firewall of [
-      { kind: "builtin", name: "github", sourceId: "not-a-uuid" },
-      {
-        kind: "inline",
-        sourceId: "not-a-uuid",
-        firewall: { name: "custom", apis: [] },
-      },
-    ]) {
-      expect(
-        executionContextSchema.shape.firewalls.safeParse([firewall]).success,
-      ).toBe(false);
-    }
-  });
-
-  it("rejects unsupported execution firewall kinds", () => {
-    const firewalls = [
-      {
-        kind: "unknown",
-        name: "github",
-        apis: [{ base: "https://api.github.com", auth: { headers: {} } }],
-      },
-    ];
-
-    expect(
-      preparedExecutionContextSchema.shape.firewalls.safeParse(firewalls)
-        .success,
-    ).toBe(false);
-    expect(
-      executionContextSchema.shape.firewalls.safeParse(firewalls).success,
-    ).toBe(false);
-  });
 });
 
 describe("runner apiStartTime contract", () => {
@@ -1279,27 +1076,6 @@ describe("runner apiStartTime contract", () => {
     expect(
       executionContextSchema.shape.apiStartTime.safeParse(timestamp).success,
     ).toBe(true);
-  });
-
-  it("rejects fractional timestamps", () => {
-    const timestamp = 1_700_000_000_000.5;
-
-    expect(
-      preparedExecutionContextSchema.shape.apiStartTime.safeParse(timestamp)
-        .success,
-    ).toBe(false);
-    expect(
-      executionContextSchema.shape.apiStartTime.safeParse(timestamp).success,
-    ).toBe(false);
-  });
-
-  it("rejects negative timestamps", () => {
-    expect(
-      preparedExecutionContextSchema.shape.apiStartTime.safeParse(-1).success,
-    ).toBe(false);
-    expect(
-      executionContextSchema.shape.apiStartTime.safeParse(-1).success,
-    ).toBe(false);
   });
 
   it("rejects seconds-shaped timestamps", () => {

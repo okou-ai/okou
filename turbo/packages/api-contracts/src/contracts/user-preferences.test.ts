@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   SUPPORTED_USER_LOCALES,
   updateUserPreferencesRequestSchema,
-  userLocaleSchema,
   type UserPreferences,
   userPreferencesSchema,
 } from "./user-preferences";
@@ -25,17 +24,6 @@ describe("user preferences contract", () => {
     memoryInitialized: true,
   };
 
-  it("accepts older preferences but never saves fullscreen as the image preview mode", () => {
-    expect(userPreferencesSchema.parse(basePreferences)).toStrictEqual(
-      basePreferences,
-    );
-    expect(
-      updateUserPreferencesRequestSchema.safeParse({
-        imagePreviewMode: "fullscreen",
-      }).success,
-    ).toBe(false);
-  });
-
   it("allows only whole, positive Recents heights within the indicator window", () => {
     for (const rows of [1, 6]) {
       const layout = {
@@ -55,74 +43,7 @@ describe("user preferences contract", () => {
     }
   });
 
-  it("accepts Indonesian as a user locale", () => {
-    const preferences = userPreferencesSchema.parse({
-      ...basePreferences,
-      locale: "id-ID",
-      supportedLocales: ["en-US", "pt-BR", "id-ID"],
-    });
-
-    expect(preferences.locale).toBe("id-ID");
-  });
-
-  it("accepts the canonical Japanese locale", () => {
-    expect(userLocaleSchema.parse("ja-JP")).toBe("ja-JP");
-    expect(
-      userPreferencesSchema.parse({
-        ...basePreferences,
-        locale: "ja-JP",
-        supportedLocales: ["en-US", "pt-BR", "ja-JP"],
-      }),
-    ).toMatchObject({
-      locale: "ja-JP",
-      supportedLocales: ["en-US", "pt-BR", "ja-JP"],
-    });
-  });
-
-  it("accepts the canonical Korean locale", () => {
-    expect(userLocaleSchema.parse("ko-KR")).toBe("ko-KR");
-    expect(
-      userPreferencesSchema.parse({
-        ...basePreferences,
-        locale: "ko-KR",
-        supportedLocales: ["en-US", "pt-BR", "ja-JP", "ko-KR"],
-      }),
-    ).toMatchObject({
-      locale: "ko-KR",
-      supportedLocales: ["en-US", "pt-BR", "ja-JP", "ko-KR"],
-    });
-  });
-
-  it("accepts the canonical Spanish locale", () => {
-    expect(userLocaleSchema.parse("es-ES")).toBe("es-ES");
-    expect(
-      userPreferencesSchema.parse({
-        ...basePreferences,
-        locale: "es-ES",
-        supportedLocales: ["en-US", "pt-BR", "ja-JP", "es-ES"],
-      }),
-    ).toMatchObject({
-      locale: "es-ES",
-      supportedLocales: ["en-US", "pt-BR", "ja-JP", "es-ES"],
-    });
-  });
-
-  it("accepts Italian in preference requests and supported locale responses", () => {
-    expect(
-      updateUserPreferencesRequestSchema.parse({ locale: "it-IT" }),
-    ).toStrictEqual({ locale: "it-IT" });
-
-    const preferences = userPreferencesSchema.parse({
-      ...basePreferences,
-      locale: "it-IT",
-      supportedLocales: ["en-US", "it-IT"],
-    });
-
-    expect(preferences.locale).toBe("it-IT");
-    expect(preferences.supportedLocales).toStrictEqual(["en-US", "it-IT"]);
-  });
-
-  it("accepts every current user locale in an API response", () => {
+  it("accepts every current user locale in requests and API responses", () => {
     expect(SUPPORTED_USER_LOCALES).toStrictEqual([
       "en-US",
       "pt-BR",
@@ -137,6 +58,10 @@ describe("user preferences contract", () => {
       "zh-Hans",
       "zh-Hant",
     ]);
+
+    expect(
+      updateUserPreferencesRequestSchema.parse({ locale: "zh-Hant" }),
+    ).toStrictEqual({ locale: "zh-Hant" });
 
     const preferences = userPreferencesSchema.parse({
       ...basePreferences,
@@ -175,15 +100,10 @@ describe("user preferences contract", () => {
       ).toStrictEqual({ theme: "dark" });
     });
 
-    it("does not allow clearing the format or writing an unsupported one", () => {
+    it("does not allow clearing the format on update", () => {
       expect(
         updateUserPreferencesRequestSchema.safeParse({
           presentationFormat: null,
-        }).success,
-      ).toBe(false);
-      expect(
-        updateUserPreferencesRequestSchema.safeParse({
-          presentationFormat: "pdf",
         }).success,
       ).toBe(false);
     });

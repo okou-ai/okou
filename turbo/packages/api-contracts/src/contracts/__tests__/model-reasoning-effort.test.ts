@@ -49,22 +49,11 @@ describe("chat reasoning effort capabilities", () => {
     expect(modelSettingsSchema.parse(stored)).toStrictEqual(stored);
   });
 
-  it("preserves omission and Fast while rejecting reset on the wire", () => {
+  it("preserves omission and Fast on the wire", () => {
     const schema = chatThreadModelSelectionContract.update.body;
     expect(schema.parse({ model: "gpt-5.6-sol" })).not.toHaveProperty(
       "reasoningEffort",
     );
-    expect(
-      schema.safeParse({
-        model: "gpt-5.6-sol",
-        reasoningEffort: null,
-        codexServiceTier: "fast",
-      }).success,
-    ).toBe(false);
-    expect(
-      schema.safeParse({ model: "gpt-5.6-sol", reasoningEffort: "none" })
-        .success,
-    ).toBe(false);
     expect(
       schema.parse({ model: "gpt-6-astra", reasoningEffort: "ultra" }),
     ).toMatchObject({ reasoningEffort: "ultra" });

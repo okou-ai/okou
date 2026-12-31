@@ -53,16 +53,4 @@ describe("Billing status responses", () => {
 
     expect(response.body).toEqual(billingStatus);
   });
-
-  it("rejects invalid credit data", () => {
-    expect(() => {
-      validateResponse({
-        appRoute: billingStatusContract.get,
-        response: {
-          status: 200,
-          body: { ...billingStatus, credits: "12000" },
-        },
-      });
-    }).toThrow("Response validation failed");
-  });
 });

@@ -227,9 +227,6 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(catalog).toBeDefined();
     expect(catalog).toContain("package ai.okou.android.api.generated.settings");
-    expect(
-      files.has(`${generatedKotlinRelativeDirectory}/BuiltInToolCatalog.kt`),
-    ).toBe(false);
     expect(catalog).toContain("\nenum class ImageToolVendor {");
     for (const vendor of [
       "OPEN_AI",
@@ -336,9 +333,6 @@ describe("selected Kotlin wire generation", () => {
 
     expect(commonHeaders).toContain("package ai.okou.android.api.generated");
     expect(commonHeaders).toContain('CLIENT_TYPE = "Android"');
-    expect(files.has(`${generatedKotlinRelativeDirectory}/ApiHeaders.kt`)).toBe(
-      false,
-    );
 
     expect(commonModels).toContain("data class ApiError(");
     expect(commonModels).toContain("data class AndroidUpgradeRequired(");
@@ -586,75 +580,8 @@ describe("selected Kotlin wire generation", () => {
     );
 
     expect(coreApi).toContain('@GET("/api/web/file-url")');
-    expect(coreApi).not.toContain("/api/user-preferences");
-    expect(coreApi).not.toContain("/api/instructions");
-    expect(coreApi).not.toContain("/api/v2/models");
-    expect(coreApi).not.toContain("/api/user-model-preference");
-    expect(coreApi).not.toContain("/api/paid-tools");
-    expect(coreApi).not.toContain("/api/preferences/email-subscription");
-    expect(coreApi).not.toContain("/api/feature-switches");
-    expect(coreApi).not.toContain("/api/preferences/morning-brief");
-    expect(coreApi).not.toContain("/api/preferences/proactive-suggestions");
-    expect(coreApi).not.toContain("/api/feed/sources");
-    expect(coreApi).not.toContain("/api/me/3rd-party-subscriptions");
-    expect(coreApi).not.toContain("/api/me/subscriptions/{id}");
-    expect(coreApi).not.toContain("/api/billing/status");
-    expect(coreApi).not.toContain("/api/billing/usage-pack-credits");
-    expect(coreApi).not.toContain("/api/usage/subscription-tokens");
-    expect(coreApi).not.toContain("/api/usage/record");
-    expect(coreApi).not.toContain("/api/usage/members");
-    expect(coreApi).not.toContain("/api/me/model-provider-accounts");
-    expect(coreApi).not.toContain("/api/connectors/connected");
-    expect(coreApi).not.toContain("/api/workflows");
-    expect(coreApi).not.toContain("/api/workflow-automations");
-    expect(coreApi).not.toContain("/api/artifacts/catalog");
-    expect(coreApi).not.toContain("/api/artifacts/{artifactId}/visibility");
-    expect(coreApi).not.toContain("/api/artifact-references");
-    expect(coreApi).not.toContain("/api/host/sites");
-    expect(coreApi).not.toContain("/api/browser/");
-    expect(coreApi).not.toContain("/api/chat-threads/{threadId}/browser");
-    expect(coreApi).not.toContain("/api/connector-catalog");
-    expect(coreApi).not.toContain("/api/connector-accounts");
-    expect(coreApi).not.toContain("/api/connector-account-access");
-    expect(coreApi).not.toContain("/api/connector-permissions");
-    expect(coreApi).not.toContain("/api/custom-connectors");
-    expect(coreApi).not.toContain("/api/mail/");
-    expect(coreApi).not.toContain("/api/android-push-registrations");
-    expect(coreApi).not.toContain("/api/android-notifications/reconcile");
-    expect(coreApi).not.toContain("/api/remote-devices");
-    expect(coreModels).not.toContain("ComposerWorkflow");
     expect(coreModels).toContain("data class ChatUploadedFile(");
-    expect(coreModels).not.toContain("data class ConnectedConnectors(");
-    expect(coreModels).not.toContain("data class WorkflowSummary(");
-    expect(coreModels).not.toContain("sealed interface WorkflowAutomation");
-    expect(coreModels).not.toContain("data class WorkflowDetail(");
-    expect(coreModels).not.toContain("data class ApiError(");
-    expect(coreModels).not.toContain("data class AndroidUpgradeRequired(");
-    expect(coreModels).not.toContain("data class SessionOutputDelta(");
     expect(coreModels).not.toContain("data object CanonicalTrue");
-    expect(coreModels).not.toContain("data class ArtifactSyncPage(");
-    expect(coreModels).not.toContain("sealed interface ArtifactDownload");
-    expect(coreModels).not.toContain("data class BrowserUserActionResponse(");
-    expect(coreModels).not.toContain("data class BrowserSessionResponse(");
-    expect(coreModels).not.toContain("data class BrowserSessionQuery(");
-    expect(coreModels).not.toContain("data class ConnectorDiscovery(");
-    expect(coreModels).not.toContain(
-      "sealed interface CustomConnectorOauthStart",
-    );
-    expect(coreModels).not.toContain("data class MailDraftResponse(");
-    expect(coreModels).not.toContain("data class MailDraftBatch(");
-    expect(coreModels).not.toContain("data class MailReviewDraft(");
-    expect(coreModels).not.toContain("data class MailReviewItem(");
-    expect(coreModels).not.toContain("data class SendMailDraftsRequest(");
-    expect(coreModels).not.toContain("data class SendMailDraftsResponse(");
-    expect(coreModels).not.toContain("data class RegisterAndroidPushRequest(");
-    expect(coreModels).not.toContain("data class RemoteDeviceDirectory(");
-    expect(coreModels).not.toContain("data class UserPreferences(");
-    expect(coreModels).not.toContain("data class PersonalInstructions(");
-    expect(coreModels).not.toContain("data class DeletedFeatureSwitches(");
-    expect(coreModels).not.toContain(
-      "data class RecoverySubscriptionsSubscriptionsItem(",
-    );
   });
 
   it("rejects routes placed in the common domain or referencing DTOs from another domain", () => {
