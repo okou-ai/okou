@@ -19,10 +19,12 @@ RETURNS jsonb LANGUAGE sql STABLE STRICT PARALLEL SAFE AS $directory$
 $directory$;
 --> statement-breakpoint
 -- Retire the two capability hints without retaining their history in
--- either projection. Old cursors can still replay the original sequence.
+-- either projection. Publish the sanitized row before editing the history
+-- so clients with a cached directory advance past the old capabilities.
 UPDATE computer_use_hosts
 SET supported_capabilities = supported_capabilities - ARRAY['node.agent.v1','node.agent.catalog.v1']
-WHERE supported_capabilities ?| ARRAY['node.agent.v1','node.agent.catalog.v1'];
+WHERE supported_capabilities ?| ARRAY['node.agent.v1','node.agent.catalog.v1']
+RETURNING public.remote_device_mutation(computer_use_hosts, false);
 --> statement-breakpoint
 UPDATE remote_device_events
 SET payload = jsonb_set(payload, '{supportedCapabilities}',

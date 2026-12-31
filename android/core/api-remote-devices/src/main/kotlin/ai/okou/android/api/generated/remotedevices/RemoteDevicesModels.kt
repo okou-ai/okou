@@ -106,6 +106,7 @@ data class RemoteDeviceSyncPageUpsertsItem(
     val `appVersion`: String,
     val `osVersion`: String,
     val `supportedCapabilities`: List<String>,
+    val `hasLocalAgentSession`: Boolean? = null,
 )
 
 @Serializable
@@ -781,6 +782,7 @@ data class RegisterNodeHostRequest(
     val `appVersion`: String,
     val `osVersion`: String,
     val `supportedCapabilities`: List<String>? = null,
+    val `hasLocalAgentSession`: Boolean? = null,
     val `permissions`: RegisterNodeHostRequestPermissions,
     val `irohTransport`: CanonicalOptional<RegisterNodeHostRequestIrohTransport?> =
         CanonicalOptional.Absent,
@@ -865,6 +867,7 @@ data class SyncNodeHostStateRequest(
     val `appVersion`: String,
     val `osVersion`: String,
     val `supportedCapabilities`: List<String>? = null,
+    val `hasLocalAgentSession`: Boolean? = null,
     val `permissions`: SyncNodeHostStateRequestPermissions,
     val `irohTransport`: CanonicalOptional<SyncNodeHostStateRequestIrohTransport?> =
         CanonicalOptional.Absent,

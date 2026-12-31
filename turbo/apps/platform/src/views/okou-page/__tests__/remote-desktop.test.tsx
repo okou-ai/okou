@@ -19,6 +19,9 @@ import {
 } from "./chat-message-experience-test-helpers.ts";
 import { macComputer } from "./desktop-chat-test-helpers.ts";
 import { completedMarkdownReply } from "./markdown-page-test-helpers.ts";
+import { findEnabledButton } from "./chat-run-test-fixtures.ts";
+import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
@@ -2646,6 +2649,74 @@ test("Devices manages pairing and a single computer never gets a separate home s
     expect(list).not.toBeInTheDocument();
   });
   expect(screen.queryByText("Build Mac")).toBeNull();
+});
+
+test("the composer can mention an exact live Agent while other @ results are pending", async () => {
+  const pending = context.mocks.deferred<void>();
+  context.mocks.api(
+    artifactMentionCandidatesContract.search,
+    async ({ respond }) => {
+      await pending.promise;
+      return respond(200, { artifacts: [] });
+    },
+  );
+  const sent = context.mocks.deferred<{
+    prompt: string;
+    userMessage?: UserMessageDocument;
+  }>();
+  mockChatLifecycle(context, {
+    onSendRequest(body) {
+      sent.resolve(body);
+    },
+  });
+  const { relay, peer, desk, id } = await pairingPage(true);
+  await peer.pair("Build Mac");
+  await desk!.pair("Desk");
+  await relay.home();
+  const viewer = await peer.subscribe();
+  const other = await desk!.subscribe();
+  const session = {
+    instanceId: crypto.randomUUID(),
+    agent: "codex",
+    name: "private-build",
+    folderLabel: "private-folder",
+    state: "working",
+  };
+  await viewer.update(1, { kind: "snapshot", sessions: [session] });
+  await other.update(1, {
+    kind: "snapshot",
+    sessions: [{ ...session, instanceId: crypto.randomUUID() }],
+  });
+  const editor = await findComposerEditor();
+  await fill(editor, "Check @PrIvAtE");
+  await screen.findByRole("option", { name: /private-build.*Desk/ });
+  await screen.findByRole("option", { name: /private-build.*Build Mac/ });
+  await fill(editor, "Check @CoDeX");
+  await screen.findByRole("option", { name: /private-build.*Desk/ });
+  desk!.offline();
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("option", { name: /private-build.*Desk/ }),
+    ).toBeNull();
+  });
+  await screen.findByRole("option", { name: /private-build.*Build Mac/ });
+  await userEvent.setup({ delay: null }).keyboard("{Enter}");
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(/Check @private-build.*Build Mac/);
+  });
+  pending.resolve();
+  click(await findEnabledButton("Send"));
+  const body = await sent.promise;
+  expect(body.userMessage?.parts).toContainEqual({
+    type: "local_agent",
+    connectionId: id,
+    instanceId: session.instanceId,
+  });
+  expect(body.prompt).toContain("Check @Agent");
+  expect(JSON.stringify(body)).not.toMatch(
+    /private-build|private-folder|Build Mac/,
+  );
+  expect(JSON.stringify(body)).not.toContain(viewer.permit);
 });
 
 test("home merges computers, updates status and opens only the selected Agent instance", async () => {

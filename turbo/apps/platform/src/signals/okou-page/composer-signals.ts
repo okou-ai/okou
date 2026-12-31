@@ -2,6 +2,7 @@ import type { ChatThreadSuggestionRange } from "./chat-thread-suggestion-domain.
 import {
   createArtifactSuggestions,
   createComputerSuggestions,
+  createLocalAgentSuggestions,
 } from "./composer-chat-thread-suggestions.ts";
 import { createFolderAccess } from "../remote-devices.ts";
 import {
@@ -89,6 +90,7 @@ type ComposerEditorSignals = Pick<
   WorkflowComposerSignals,
   | "editor"
   | "socialChips$"
+  | "agentChips$"
   | "deviceChips$"
   | "setContainerRef$"
   | "focus$"
@@ -341,6 +343,7 @@ function composerEditorSignals(
     editor: composer.editor,
     socialChips$: composer.socialChips$,
     deviceChips$: composer.deviceChips$,
+    agentChips$: composer.agentChips$,
     setContainerRef$: composer.setContainerRef$,
     focus$: composer.focus$,
     hasInput$: composer.hasInput$,
@@ -429,6 +432,9 @@ function composerSuggestionSignals(
     artifacts,
   }: ReturnType<typeof createComposerMentionSources>,
 ): ComposerSuggestionSignals {
+  const agents$ = createLocalAgentSuggestions(
+    composer.activeChatThreadSuggestionRange$,
+  );
   const computers$ = createComputerSuggestions(
     composer.activeChatThreadSuggestionRange$,
   );
@@ -436,7 +442,7 @@ function composerSuggestionSignals(
     const result = get(composer.chatThreadSuggestions$);
     return result.query === null
       ? result
-      : { ...result, files: get(workspaceFiles.rows$) };
+      : { ...result, files: get(workspaceFiles.rows$), agents: get(agents$) };
   });
   const sessionActive$ = computed((get) => {
     return (

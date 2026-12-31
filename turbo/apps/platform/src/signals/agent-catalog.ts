@@ -58,13 +58,40 @@ function createComputer(
   active: boolean,
   signal: AbortSignal,
 ) {
+  const host$ = state<Host>({ id, name, reading: "subscribing" });
+  const retry$ = state<(() => Promise<void>) | null>(null);
   return {
     id,
     active,
-    host$: state<Host>({ id, name, reading: "subscribing" }),
+    host$: computed((get) => {
+      return get(host$);
+    }),
+    rename$: command(({ set }, name: string) => {
+      set(host$, (previous) => {
+        return previous.name === name ? previous : { ...previous, name };
+      });
+    }),
+    publish$: command(({ set }, reading: Host["reading"]) => {
+      set(host$, (previous) => {
+        return {
+          id,
+          name: previous.name,
+          reading,
+          renewing:
+            reading === "subscribing" ? visibleRows(previous) : undefined,
+        };
+      });
+    }),
     reset$: resetSignal(),
     ready: createDeferredPromise<void>(signal),
-    retry$: state<(() => Promise<void>) | null>(null),
+    retry$: computed((get) => {
+      return get(retry$);
+    }),
+    setRetry$: command(({ set }, retry: (() => Promise<void>) | null) => {
+      set(retry$, () => {
+        return retry;
+      });
+    }),
   };
 }
 type Computer = ReturnType<typeof createComputer>;
@@ -277,15 +304,20 @@ export const localAgents$ = computed((get) => {
   return get(catalogComputers$).flatMap(catalogRows);
 });
 
+export const agentNames = Object.freeze({
+  codex: "Codex",
+  claude: "Claude Code",
+  antigravity: "Antigravity",
+});
+
+export function agentSearchText(row: HostRow) {
+  return [row.name, row.computer, row.folderLabel, agentNames[row.agent]]
+    .join("\n")
+    .toLowerCase();
+}
+
 function matchesAgent(row: HostRow, search: string) {
-  return [
-    row.name,
-    row.computer,
-    row.folderLabel,
-    row.agent === "claude" ? "Claude Code" : row.agent,
-  ].some((value) => {
-    return value.toLowerCase().includes(search);
-  });
+  return agentSearchText(row).includes(search);
 }
 
 // Search decrypted fields in memory. Never include a session or folder
@@ -404,15 +436,7 @@ const readComputer$ = command(
           set(selected$, { ...selected, permit: reading.permit });
         }
       }
-      set(computer.host$, (previous) => {
-        return {
-          id,
-          name: previous.name,
-          reading,
-          renewing:
-            reading === "subscribing" ? visibleRows(previous) : undefined,
-        };
-      });
+      set(computer.publish$, reading);
       if (reading !== "subscribing") {
         finish(computer.ready);
       }
@@ -478,9 +502,7 @@ const readComputer$ = command(
         key,
         publish,
         registerRetry(retry) {
-          set(computer.retry$, () => {
-            return retry;
-          });
+          set(computer.setRetry$, retry);
         },
         close(code) {
           if (signal.aborted) {
@@ -490,7 +512,7 @@ const readComputer$ = command(
             set(startComputer$, computer);
           } else {
             publish("disconnected");
-            set(computer.retry$, null);
+            set(computer.setRetry$, null);
             set(computer.reset$);
           }
         },
@@ -509,7 +531,7 @@ const startComputer$ = command(({ get, set }, computer: Computer) => {
   if (computer.ready.settled()) {
     computer.ready = createDeferredPromise<void>(directory.signal);
   }
-  set(computer.retry$, null);
+  set(computer.setRetry$, null);
   detach(
     (async () => {
       // A failed admission or a malformed stream can terminate before
@@ -522,11 +544,9 @@ const startComputer$ = command(({ get, set }, computer: Computer) => {
               get(computer.host$).reading === "subscribing" ||
               get(computer.retry$)
             ) {
-              set(computer.host$, ({ id, name }): Host => {
-                return { id, name, reading: "disconnected" };
-              });
+              set(computer.publish$, "disconnected");
             }
-            set(computer.retry$, null);
+            set(computer.setRetry$, null);
             set(computer.reset$);
           }
         },
@@ -734,10 +754,7 @@ const syncAgentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
   for (const [id, name] of changes) {
     const previous = next.get(id);
     if (previous?.active && name !== null) {
-      const current = get(previous.host$);
-      if (name !== current.name) {
-        set(previous.host$, { ...current, name });
-      }
+      set(previous.rename$, name);
       continue;
     }
     if (previous) {
@@ -820,6 +837,12 @@ export const setupLocalAgent$ = command(({ get, set }, signal: AbortSignal) => {
     },
     { once: true },
   );
+  set(refreshLocalAgents$);
+});
+
+// Start the indexed read immediately. The authenticated realtime owner
+// reports startup failures once and registers listeners after connection.
+export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
   set(
     setAblyInvalidationLoop$,
     {
@@ -830,7 +853,6 @@ export const setupLocalAgent$ = command(({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
-  set(refreshLocalAgents$);
 });
 
 export const retryCatalog$ = command(

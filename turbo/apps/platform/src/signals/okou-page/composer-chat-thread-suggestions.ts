@@ -1,3 +1,4 @@
+import { agentNames, agentSearchText, localAgents$ } from "../agent-catalog.ts";
 import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
 import { localArtifacts$ } from "../artifacts-page/owned-artifacts.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
@@ -19,6 +20,7 @@ import {
 export interface ComposerChatThreadSuggestionResult {
   readonly query: string | null;
   readonly files?: readonly ComposerChatThreadSuggestion[];
+  readonly agents?: readonly ComposerChatThreadSuggestion[];
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
 }
 
@@ -115,6 +117,44 @@ export function createArtifactSuggestions() {
   return { onRangeChange$, rows$ };
 }
 
+// Index once per catalog update. No catalog read for an inactive @ range.
+export const agentReferences$ = computed((get) => {
+  return new Map(
+    get(localAgents$)
+      .filter((row) => {
+        return !row.renewing;
+      })
+      .map((row) => {
+        return [
+          row.key,
+          {
+            kind: "local_agent" as const,
+            id: row.key,
+            title: row.name,
+            connectionId: row.host,
+            instanceId: row.instanceId,
+            computer: row.computer,
+            provider: agentNames[row.agent],
+            searchText: agentSearchText(row),
+          },
+        ];
+      }),
+  );
+});
+
+export function createLocalAgentSuggestions(
+  range$: Computed<ChatThreadSuggestionRange | null>,
+) {
+  return computed((get) => {
+    const range = get(range$);
+    if (!range) {
+      return [];
+    }
+    const agents = get(agentReferences$).values();
+    return rankMentionMatches(agents, range.query, SUGGESTIONS_PER_SOURCE);
+  });
+}
+
 // Device discovery runs independently of chat and artifact suggestions.
 export function createComputerSuggestions(
   range$: Computed<ChatThreadSuggestionRange | null>,
@@ -145,15 +185,15 @@ export function mergeMentionSuggestions(
   computers: readonly ComposerChatThreadSuggestion[],
   artifacts: readonly ComposerChatThreadSuggestion[],
 ) {
+  // Reserve the existing slots for other sources when agents also match.
+  const agents = result.agents ?? [];
+  const limit = MAX_MENTION_SUGGESTIONS + agents.length;
   const matches = rankMentionMatches(
-    [...result.chatThreads, ...computers, ...artifacts],
+    [...agents, ...result.chatThreads, ...computers, ...artifacts],
     result.query ?? "",
-    MAX_MENTION_SUGGESTIONS,
+    limit,
   );
-  return [...(result.files ?? []), ...matches].slice(
-    0,
-    MAX_MENTION_SUGGESTIONS,
-  );
+  return [...(result.files ?? []), ...matches].slice(0, limit);
 }
 
 /** Project names only disambiguate chats that have the same title. */

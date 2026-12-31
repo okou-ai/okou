@@ -2,7 +2,7 @@ import {
   startConnectorDirectory$,
   retireConnectorDirectory$,
 } from "./connector-directory.ts";
-import { setupLocalAgent$ } from "./agent-catalog.ts";
+import { setupLocalAgent$, subscribeLocalAgents$ } from "./agent-catalog.ts";
 import { startComputers$, retireComputers$ } from "./owned-computers.ts";
 import { routeSessionChanged$ } from "./route.ts";
 import {
@@ -72,6 +72,7 @@ const runAppRealtimeDaemons$ = command(
     set(subscribeCustomTemplatesChanged$, signal);
     set(setupProjectGit$, signal);
     set(subscribeRemoteDeviceStatus$, signal);
+    set(subscribeLocalAgents$, signal);
     set(subscribeProjectSkillsRealtime$, signal);
   },
 );
