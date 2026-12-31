@@ -1,5 +1,7 @@
 import {
+  fixedShortcuts,
   installedShortcutDefaults,
+  isShortcutAction,
   shortcutActions,
   type ShortcutAction,
   type ShortcutOverrides,
@@ -27,13 +29,51 @@ export interface ShortcutHint {
 
 export type Shortcuts = Record<ShortcutAction, ShortcutHint>;
 
+export const numberedShortcutModifiers = {
+  sidebarSection: "alt",
+  desktopSidebarSection: "mod",
+  threadIcon: "ctrl+shift",
+  thread: "mod",
+  safariThread: "ctrl+mod",
+} as const;
+
+export interface NumberedShortcut {
+  readonly group: keyof typeof numberedShortcutModifiers;
+  readonly digit: number;
+}
+
+export type NamedShortcutAction = ShortcutAction | keyof typeof fixedShortcuts;
+export type GlobalShortcutAction = NamedShortcutAction | NumberedShortcut;
+
+export function isNamedShortcutAction(key: string): key is NamedShortcutAction {
+  return isShortcutAction(key) || Object.hasOwn(fixedShortcuts, key);
+}
+
+export function numberedShortcutBinding({ group, digit }: NumberedShortcut) {
+  return `${numberedShortcutModifiers[group]}+${digit}`;
+}
+
+export function shortcutBinding(
+  action: GlobalShortcutAction,
+  shortcuts: Shortcuts,
+) {
+  if (typeof action !== "string") {
+    return numberedShortcutBinding(action);
+  }
+  return isShortcutAction(action)
+    ? shortcuts[action].binding
+    : fixedShortcuts[action];
+}
+
 export function sidebarSectionShortcuts(index: number) {
   const digit = index + 1;
   // Browser tabs and standalone PWA chat rows already own Mod+number.
-  const desktop = window.okouDesktop ? `mod+${digit}` : "";
+  const desktop: NumberedShortcut | null = window.okouDesktop
+    ? { group: "desktopSidebarSection", digit }
+    : null;
   const modifier = shortcutPlatform() === "mac" ? "Meta" : "Control";
   return {
-    alt: `alt+${digit}`,
+    alt: { group: "sidebarSection", digit } as const,
     desktop,
     ariaKeyShortcuts: desktop
       ? `${modifier}+${digit} Alt+${digit}`
@@ -41,7 +81,7 @@ export function sidebarSectionShortcuts(index: number) {
   };
 }
 
-function ariaShortcut(binding: string) {
+export function ariaShortcut(binding: string) {
   if (!binding) {
     return undefined;
   }
@@ -125,6 +165,12 @@ export function shortcutSystemName(platform: ShortcutPlatform | null) {
   return platform ? systemNames[platform] : null;
 }
 
+const shiftedPunctuation: Readonly<Record<string, string>> = {
+  "?": "/",
+  "{": "[",
+  "}": "]",
+};
+
 // Keep recording consistent with matchShortcut, including shifted punctuation
 // and Option keys that produce symbols on macOS.
 export function recordShortcut(
@@ -139,8 +185,8 @@ export function recordShortcut(
     return "";
   }
   let key = event.key.toLowerCase();
-  if (key === "?") {
-    key = "/";
+  if (event.shiftKey && Object.hasOwn(shiftedPunctuation, key)) {
+    key = shiftedPunctuation[key];
   } else if (
     mac &&
     event.altKey &&

@@ -3,6 +3,7 @@ import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { createAppWithRoutes } from "../../../app-factory-core";
@@ -10,6 +11,7 @@ import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { mcpServerRoutes } from "../mcp-server";
+import { orgReadRoutes } from "../org-read";
 import {
   deleteOrgMembership$,
   seedOrgMembership$,
@@ -453,6 +455,206 @@ function enableClerkMcp() {
   );
   return reports;
 }
+
+function postHogEvents(status = 200) {
+  mockEnv("ENV", "production");
+  mockEnv("POSTHOG_KEY", "test-project");
+  mockEnv("POSTHOG_HOST", "https://analytics.example.test");
+  const events: unknown[] = [];
+  server.use(
+    http.post(
+      "https://analytics.example.test/capture/",
+      async ({ request }) => {
+        events.push(await request.json());
+        return new HttpResponse(null, { status });
+      },
+    ),
+  );
+  return events;
+}
+
+async function returnFromSignup(mcpSignupClientId: string, createdAt = now()) {
+  context.mocks.clerk.users.getUser.mockImplementation((id: unknown) => {
+    return Promise.resolve({ id: String(id), createdAt });
+  });
+  const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
+  await accept(
+    org.verifyConsent({
+      headers: { authorization: "Bearer clerk-session" },
+      body: { mcpSignupClientId },
+    }),
+    [200],
+  );
+}
+
+describe("MCP first authorization attribution", () => {
+  it("counts a matching signup only once, after authorization and before any chat", async () => {
+    enableClerkMcp();
+    const identity = await member();
+    const events = postHogEvents();
+    const clientId = "https://chatgpt.com/oauth/codex/XuuuHAzzHOni/client.json";
+    await returnFromSignup(clientId);
+    await accept(listTools(), [401]);
+    await accept(
+      listTools(
+        accessToken(identity, {
+          claims: { client_id: clientId, org_id: `org_${randomUUID()}` },
+        }),
+      ),
+      [403],
+    );
+    expect(events).toHaveLength(0);
+
+    const token = accessToken(identity, { claims: { client_id: clientId } });
+    await accept(
+      client.request({
+        extraHeaders: legacyHeaders(token),
+        body: {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: LEGACY_VERSION,
+            capabilities: {},
+            clientInfo: { name: "untrusted", version: "1" },
+          },
+        },
+      }),
+      [200],
+    );
+    expect(events).toMatchObject([
+      {
+        event: "mcp_first_authorized",
+        distinct_id: identity.userId,
+        properties: {
+          client: "Codex",
+          is_new_user: true,
+          client_id_hash: expect.stringMatching(/^[a-f0-9]{64}$/u),
+          $set_once: { first_mcp_client: "Codex", mcp_signup_client: "Codex" },
+        },
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain(clientId);
+    expect(JSON.stringify(events)).not.toContain(token);
+    await accept(listTools(token), [200]);
+    const other = { userId: identity.userId, orgId: `org_${randomUUID()}` };
+    await store.set(seedOrgMembership$, other, context.signal);
+    await accept(
+      listTools(
+        accessToken(other, {
+          claims: {
+            client_id: "https://claude.ai/oauth/claude-code-client-metadata",
+          },
+        }),
+      ),
+      [200],
+    );
+    expect(events).toHaveLength(1);
+  });
+
+  it("does not credit a different client for a signup, even across concurrent first requests", async () => {
+    const identity = await member();
+    const events = postHogEvents();
+    await returnFromSignup("https://chatgpt.com/oauth/codex/client.json");
+    const token = accessToken(identity, {
+      claims: {
+        client_id: "https://claude.ai/oauth/claude-code-client-metadata",
+      },
+    });
+    await Promise.all([
+      accept(listTools(token), [200]),
+      accept(listTools(token), [200]),
+    ]);
+    expect(events).toMatchObject([
+      {
+        distinct_id: identity.userId,
+        properties: { client: "Claude Code", is_new_user: false },
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("mcp_signup_client");
+  });
+
+  it("ignores a registration link reopened by an existing account", async () => {
+    const identity = await member();
+    const events = postHogEvents();
+    const clientId = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+    await returnFromSignup(clientId, now() - 86_400_000);
+    await accept(
+      listTools(accessToken(identity, { claims: { client_id: clientId } })),
+      [200],
+    );
+    expect(events).toMatchObject([
+      { properties: { client: "Claude", is_new_user: false } },
+    ]);
+  });
+
+  it("keeps a dynamic registration's custom name out of PostHog", async () => {
+    const identity = await member();
+    const events = postHogEvents();
+    server.use(
+      http.get("https://api.clerk.com/v1/oauth_applications", () => {
+        return HttpResponse.json({
+          data: [
+            { client_id: "mcp_test_client", name: "Private customer app" },
+          ],
+        });
+      }),
+    );
+    await accept(listTools(accessToken(identity)), [200]);
+    expect(events).toMatchObject([
+      { properties: { client: "Other", is_new_user: false } },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("Private customer app");
+    expect(JSON.stringify(events)).not.toContain("mcp_test_client");
+  });
+
+  it.each([
+    ["Clerk cannot answer", 503],
+    ["only a different client matches", 200],
+  ] as const)("records an unresolved client when %s", async (_, status) => {
+    enableClerkMcp();
+    const identity = await member();
+    const events = postHogEvents();
+    await returnFromSignup("mcp_test_client");
+    server.use(
+      http.get("https://api.clerk.com/v1/oauth_applications", () => {
+        return status === 503
+          ? new HttpResponse(null, { status })
+          : HttpResponse.json({
+              data: [{ client_id: "different_client", name: "Cursor" }],
+            });
+      }),
+    );
+    await accept(listTools(accessToken(identity)), [200]);
+    expect(events).toMatchObject([
+      { properties: { client: "Unresolved", is_new_user: true } },
+    ]);
+  });
+
+  it("uses an exact dynamic client match for a returning user and preserves MCP on a capture failure", async () => {
+    enableClerkMcp();
+    const identity = await member();
+    const events = postHogEvents(503);
+    server.use(
+      http.get("https://api.clerk.com/v1/oauth_applications", ({ request }) => {
+        const clientId = new URL(request.url).searchParams.get("name_query");
+        return HttpResponse.json({
+          data: [
+            { client_id: "other", name: "Codex" },
+            { client_id: clientId, name: "Cursor" },
+          ],
+        });
+      }),
+    );
+    await accept(listTools(accessToken(identity)), [200]);
+    expect(events).toMatchObject([
+      {
+        distinct_id: identity.userId,
+        properties: { client: "Cursor", is_new_user: false },
+      },
+    ]);
+  });
+});
 
 describe("MCP browser navigation", () => {
   const navigation = {

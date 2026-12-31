@@ -217,6 +217,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
         http.clone(),
         heartbeat::HeartbeatOptions::new(
             runtime.config.framework,
+            runtime.config.use_mock_codex,
             runtime.config.integration_heartbeat.clone(),
         ),
         heartbeat_status_tx,

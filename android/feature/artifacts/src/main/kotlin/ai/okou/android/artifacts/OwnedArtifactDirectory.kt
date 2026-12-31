@@ -3,12 +3,16 @@ package ai.okou.android.artifacts
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Category
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavorites
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 /** Only a complete checkpoint is published. The API coalesces repeated writes in each page. */
 internal fun ArtifactSyncPage.applyTo(
@@ -29,12 +33,40 @@ internal fun ArtifactSyncPage.applyTo(
     ) {
         throw ApiFailure.IncompatibleResponse()
     }
-    if (!reset && previous != null && previous.throughSeq == throughSeq) return previous
+    val relations = favorites?.applyTo(previous?.favorites)
+    if (!reset && previous != null && previous.throughSeq == throughSeq) {
+        return if (relations === previous.favorites) previous
+        else previous.copy(favorites = relations)
+    }
     val rows = linkedMapOf<String, ArtifactSyncPageUpsertsItem>()
     if (!reset) previous?.upserts?.associateByTo(rows) { it.id }
     deletes.forEach(rows::remove)
     upserts.associateByTo(rows) { it.id }
-    return copy(reset = true, upserts = rows.values.toList(), deletes = emptyList())
+    return copy(
+        reset = true,
+        more = false,
+        upserts = rows.values.toList(),
+        deletes = emptyList(),
+        favorites = relations,
+    )
+}
+
+private fun ArtifactSyncPageFavorites.applyTo(
+    previous: ArtifactSyncPageFavorites?,
+): ArtifactSyncPageFavorites {
+    if (throughSeq < 0 || (!reset && (previous == null || throughSeq < previous.throughSeq))) {
+        throw ApiFailure.IncompatibleResponse()
+    }
+    if (!reset && previous != null && throughSeq == previous.throughSeq) {
+        if (more || upserts.isNotEmpty() || deletes.isNotEmpty())
+            throw ApiFailure.IncompatibleResponse()
+        return previous
+    }
+    val rows = linkedMapOf<String, ArtifactSyncPageFavoritesUpsertsItem>()
+    if (!reset) previous?.upserts?.associateByTo(rows) { it.artifactId }
+    deletes.forEach(rows::remove)
+    upserts.associateByTo(rows) { it.artifactId }
+    return copy(reset = true, more = false, upserts = rows.values.toList(), deletes = emptyList())
 }
 
 private val ArtifactSyncPageUpsertsItem.id: String
@@ -44,43 +76,50 @@ private val ArtifactSyncPageUpsertsItem.id: String
             is ArtifactCatalogArtifactsItemVariant2 -> row.id
         }
 
-/** Only an explicit off decision allows the workspace to use the remote list endpoints. */
 internal class ArtifactDirectorySource {
     private sealed interface State {
-        data object Remote : State
-
         data object Loading : State
+
+        data object Closed : State
 
         class Ready(val directory: OwnedArtifactDirectory) : State
 
         class Failed(val error: Exception) : State
     }
 
-    private val state = MutableStateFlow<State>(State.Remote)
+    private val state = MutableStateFlow<State>(State.Loading)
     val available = state.map { it is State.Ready }.distinctUntilChanged()
     val current
         get() = (state.value as? State.Ready)?.directory
 
-    fun prepare() {
-        if (current == null) state.value = State.Loading
-    }
-
-    fun install(directory: OwnedArtifactDirectory?) {
-        state.value = if (directory == null) State.Remote else State.Ready(directory)
+    fun install(directory: OwnedArtifactDirectory) {
+        state.update { if (it is State.Closed) it else State.Ready(directory) }
     }
 
     fun failed(error: Exception) {
-        if (current == null) state.value = State.Failed(error)
+        state.update { if (it is State.Loading || it is State.Failed) State.Failed(error) else it }
     }
 
-    suspend fun read(): OwnedArtifactDirectory? =
+    fun close() {
+        state.value = State.Closed
+    }
+
+    suspend fun read(): OwnedArtifactDirectory =
         when (val choice = state.first { it != State.Loading }) {
-            State.Remote -> null
             is State.Ready -> choice.directory
             is State.Failed -> throw choice.error
+            State.Closed -> error("The workspace has closed")
             State.Loading -> error("The directory is still loading")
         }
 }
+
+private val mentionCategories =
+    setOf(
+        ArtifactCatalogArtifactsItemVariant2Category.DOCUMENT,
+        ArtifactCatalogArtifactsItemVariant2Category.PRESENTATION,
+        ArtifactCatalogArtifactsItemVariant2Category.WEBSITE,
+        ArtifactCatalogArtifactsItemVariant2Category.SPREADSHEET,
+    )
 
 internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
     private val rows =
@@ -91,40 +130,81 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
                         is ArtifactCatalogArtifactsItemVariant1 -> row.createdAt
                         is ArtifactCatalogArtifactsItemVariant2 -> row.createdAt
                     }
-                Entry(it.artifact.toItem(), it.threadId, timestamp)
+                val category = (it.artifact as? ArtifactCatalogArtifactsItemVariant2)?.category
+                Entry(it.artifact.toItem(), it.threadId, timestamp, category in mentionCategories)
             }
             .sortedWith(compareByDescending<Entry> { it.createdAt }.thenByDescending { it.item.id })
 
-    private data class Entry(val item: ArtifactItem, val thread: String?, val createdAt: String)
+    private data class Entry(
+        val item: ArtifactItem,
+        val thread: String?,
+        val createdAt: String,
+        val mentionable: Boolean,
+    )
 
-    private val covers = rows.associate { it.item.id to it.item.thumbnail }
+    val favoriteTimes = snapshot.favorites?.upserts?.associate { it.artifactId to it.createdAt }
 
-    fun coverKey(item: ArtifactItem, url: String): String? =
-        if (item.isOwner == true && covers[item.id] == url)
-            "owned-cover:${snapshot.userId}:${snapshot.orgId}:${item.id}:$url"
-        else null
+    // Unmatched ids (including shared and deleted artifacts) never supply a title or image.
+    // Compare the full stored precision before converting to display milliseconds.
+    private val favorites = favoriteTimes?.let { times ->
+        rows
+            .mapNotNull { row ->
+                val saved = times[row.item.id] ?: return@mapNotNull null
+                row.copy(
+                    item =
+                        row.item.copy(favoritedAt = parseArtifactTimestamp(saved), isOwner = null),
+                    createdAt = saved,
+                )
+            }
+            .sortedWith(compareByDescending<Entry> { it.createdAt }.thenByDescending { it.item.id })
+    }
 
-    fun mentions(keyword: String, visibleThreads: Map<String, String?>): List<ArtifactMentionItem> {
+    private val covers = rows.associate { it.item.catalogImageIdentity to it.item.thumbnail }
+
+    fun coverKey(item: ArtifactItem, url: String): String? {
+        // A stable reference URL can resolve to new bytes after an edit.
+        val version = item.catalogImageIdentity ?: return null
+        if (item.isOwner != true || covers[version] != url) return null
+        return "owned-cover:${snapshot.userId}:${snapshot.orgId}:$version:$url"
+    }
+
+    fun mentions(
+        keyword: String,
+        context: ArtifactMentionContext,
+    ): List<ArtifactMentionItem> {
+        val (visibleThreads, ranked, threadId, projectThreads) = context
         val term = keyword.trim()
         if (term.length > 500) return emptyList()
-        val prefix = mutableListOf<ArtifactMentionItem>()
-        val other = mutableListOf<ArtifactMentionItem>()
-        for ((item, thread) in rows) {
+        val order =
+            compareByDescending<Entry> { it.item.title.startsWith(term, ignoreCase = true) }
+                .thenByDescending { ranked && it.thread == threadId }
+                .thenByDescending { ranked && it.thread in projectThreads }
+                .thenByDescending { if (ranked) it.item.updatedAt else null }
+        // Keep the best three in order, preserving creation order on ties.
+        val best = mutableListOf<Entry>()
+        for (entry in rows) {
+            val (item, thread) = entry
             if (
                 thread == null ||
                     thread !in visibleThreads ||
-                    item.kind == ArtifactKind.SharedConversation
+                    item.kind == ArtifactKind.SharedConversation ||
+                    (ranked && !entry.mentionable) ||
+                    !item.title.contains(term, ignoreCase = true)
             )
                 continue
-            val candidate = ArtifactMentionItem(item.id, item.title, visibleThreads[thread])
-            if (item.title.startsWith(term, ignoreCase = true)) {
-                prefix.add(candidate)
-                if (prefix.size == 3) break
-            } else if (other.size < 3 && item.title.contains(term, ignoreCase = true)) {
-                other.add(candidate)
-            }
+            val index = best.indexOfFirst { order.compare(entry, it) < 0 }
+            if (index >= 0) best.add(index, entry) else if (best.size < 3) best.add(entry)
+            if (best.size > 3) best.removeAt(3)
+            if (
+                !ranked &&
+                    best.size == 3 &&
+                    best.last().item.title.startsWith(term, ignoreCase = true)
+            )
+                break
         }
-        return prefix + other.take(3 - prefix.size)
+        return best.map {
+            ArtifactMentionItem(it.item.id, it.item.title, visibleThreads[it.thread])
+        }
     }
 
     fun page(query: ArtifactQuery, cursor: String?, limit: Int): ArtifactPage {
@@ -143,10 +223,11 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
                 ArtifactFilter.Images -> ArtifactKind.Image
                 ArtifactFilter.Presentations -> ArtifactKind.Presentation
                 ArtifactFilter.Websites -> ArtifactKind.Website
-                ArtifactFilter.Favorites -> error("Favorites use the relationship API")
+                ArtifactFilter.Favorites -> null
             }
+        val source = if (query.filter == ArtifactFilter.Favorites) checkNotNull(favorites) else rows
         val matches =
-            rows
+            source
                 .asSequence()
                 .filter {
                     (query.chatThreadId == null || query.chatThreadId == it.thread) &&

@@ -837,18 +837,15 @@ class WorkspaceSettingsModel(
         job.start()
     }
 
-    fun reset(reviewed: ModelAccountSubscription) {
+    internal fun reset(reviewed: AccountPrompt.Reset) {
+        if (!accountAccess.dismissReset(reviewed)) return
         val state = mutable.value
-        val account = state.accounts.value?.find { it.matchesReviewedAccount(reviewed) } ?: return
+        val account =
+            state.accounts.value?.find { it.matchesReviewedAccount(reviewed.account) } ?: return
         val accountId = account.id
         val provider = account.provider ?: return
         val availableCredits = account.availableResetCredits() ?: return
-        if (
-            !authorized() ||
-                accountAccess.prompt.value != null ||
-                accountId in state.resetting ||
-                state.switching[provider] == accountId
-        )
+        if (!authorized() || accountId in state.resetting || state.switching[provider] == accountId)
             return
 
         val pending =

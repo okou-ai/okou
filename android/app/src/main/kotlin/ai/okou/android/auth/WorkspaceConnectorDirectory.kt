@@ -1,5 +1,6 @@
 package ai.okou.android.auth
 
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
@@ -38,7 +39,18 @@ internal suspend fun observeConnectorDirectory(
         directory.install(saved)
         invalidate()
     }
-    // Workspace startup shares the feature switch read with the artifact directory.
+    // Join the workspace feature read on a cold start, including when the other
+    // directory has already restored its own checkpoint.
+    if (saved == null && features.snapshot.value["connectorLocalSync"] == null) {
+        try {
+            features.read()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            directory.failed(error)
+            onFailure(error)
+        }
+    }
     features.snapshot
         .map { it["connectorLocalSync"] }
         .distinctUntilChanged()
@@ -48,6 +60,7 @@ internal suspend fun observeConnectorDirectory(
                 if (directory.install(null)) invalidate()
                 cache.writeConnectorDirectory(serializer, null)
             } else if (enabled == true || saved != null) {
+                if (enabled == true && saved == null) directory.beginRead()
                 merge(
                         foreground.filter { it }.map { Unit },
                         changes
@@ -72,6 +85,13 @@ internal suspend fun observeConnectorDirectory(
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Exception) {
+                            if (error is ApiFailure.Http && error.status in setOf(401, 403, 404)) {
+                                if (directory.install(null)) invalidate()
+                                cache.writeConnectorDirectory(serializer, null)
+                                if (error.status == 404) return@collect
+                            } else {
+                                directory.failed(error)
+                            }
                             onFailure(error)
                         }
                     }

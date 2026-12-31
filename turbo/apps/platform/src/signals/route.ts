@@ -1,5 +1,5 @@
 import { createViewRouter } from "./view-router.ts";
-import { panelPath, isNodeTab } from "./panel-routes.ts";
+import { panelPath } from "./panel-routes.ts";
 import {
   workflowAsSkills$,
   workspaceModeEnabled$,
@@ -35,6 +35,7 @@ import { redactProofUrl } from "../lib/redact-proof-url.ts";
 import { Sentry } from "../lib/sentry.ts";
 import { updateWithViewTransition } from "../lib/view-transition.ts";
 import { isIntegrationAuthContinuation } from "./integration-continuation.ts";
+import { workflowPanelParams } from "./workflows-page/workflow-detail-route.ts";
 import { legacyDirectoryParams } from "./okou-page/legacy-directory-route.ts";
 import {
   sectionParams,
@@ -102,7 +103,7 @@ export function withoutPanel(params: URLSearchParams) {
 export function panelQuery(params: URLSearchParams) {
   const panel = new URLSearchParams(
     [...params].filter(([key]) => {
-      return isPanelParam(key);
+      return isPanelParam(key) && key !== "pnl_pinned";
     }),
   );
   return panel.toString();
@@ -115,18 +116,9 @@ export const panelRouteParams$ = computed((get) => {
   return new URLSearchParams(get(panelQuery$));
 });
 
-export const panelPinned$ = computed((get) => {
-  return (
-    get(desktopWorkspaceMode$) &&
-    get(panelRouteParams$).get("pnl_pinned") === "1"
-  );
-});
-
-// Presentation and pin changes do not redeliver an active resource.
 // Folding still needs to reach the panel owner.
 const panelLocationQuery$ = computed((get) => {
   const params = new URLSearchParams(get(panelQuery$));
-  params.delete("pnl_pinned");
   params.delete("pnl_fullscreen");
   return params.toString();
 });
@@ -213,7 +205,7 @@ function mergeSearchParams(
     }
   }
   for (const [key, value] of panel ?? []) {
-    if (isPanelParam(key)) {
+    if (isPanelParam(key) && key !== "pnl_pinned") {
       params.append(key, value);
     }
   }
@@ -310,73 +302,47 @@ const pushPanel$ = writeSearchParams(pushState, "panel");
 const closeTab$ = writeSearchParams(replaceState, "panel", true);
 const replacePanel$ = writeSearchParams(replaceState, "panel");
 
-function pinPanel(params: URLSearchParams) {
-  const result = new URLSearchParams(params);
-  result.set("pnl_pinned", "1");
-  return result;
-}
-
-function isDevicePanel(type: string | null) {
-  return type === "device" || isNodeTab(type);
-}
-
-// Switching tabs or devices keeps the panel's current pin. Only opening
-// a device from outside that panel uses the destination's default.
-const devicePanelPin$ = computed((get) => {
-  const type = get(panelRouteParams$).get("pnl_type");
-  return isDevicePanel(type) ? get(panelPinned$) : undefined;
+export const toggleNodeFullscreen$ = command(({ get, set }) => {
+  const params = new URLSearchParams(get(panelRouteParams$));
+  if (params.get("pnl_type") !== "node") {
+    return;
+  }
+  if (params.get("pnl_fullscreen") === "1") {
+    params.delete("pnl_fullscreen");
+  } else {
+    params.set("pnl_fullscreen", "1");
+  }
+  set(replacePanel$, params);
 });
 
-export const withDefaultPanelPin$ = computed((get) => {
-  const enabled = get(desktopWorkspaceMode$);
-  const devicePin = get(devicePanelPin$);
-  return (params: URLSearchParams) => {
-    if (!enabled) {
-      return params;
-    }
-    const type = params.get("pnl_type");
-    if (devicePin !== undefined && isDevicePanel(type)) {
-      return devicePin ? pinPanel(params) : params;
-    }
-    const pinned = type === "chat" || (isNodeTab(type) && type !== "dashboard");
-    return pinned ? pinPanel(params) : params;
-  };
-});
-
-export const navigatePanel$ = command(
-  ({ get, set }, params: URLSearchParams, mode?: "restore" | "close") => {
-    if (mode === "close") {
-      set(closeTab$, params);
-      return;
-    }
-    set(
-      pushPanel$,
-      mode === "restore" ? params : get(withDefaultPanelPin$)(params),
-    );
-  },
-);
-
-// A local selection (including the dashboard/terminal toggle) belongs to
-// this resource. Navigating to a different resource goes through navigatePanel$.
+function sameDevicePanel(current: URLSearchParams, next: URLSearchParams) {
+  return current.get("pnl_type") === "node" && next.get("pnl_type") === "node";
+}
 export const updatePanelSearchParams$ = command(
   ({ get, set }, params: URLSearchParams) => {
     const current = get(panelRouteParams$);
-    if (params.get("pnl_type") !== current.get("pnl_type")) {
-      set(replacePanel$, get(withDefaultPanelPin$)(params));
-      return;
+    if (
+      sameDevicePanel(current, params) &&
+      current.get("pnl_fullscreen") === "1"
+    ) {
+      params = new URLSearchParams(params);
+      params.set("pnl_fullscreen", "1");
     }
-    set(
-      replacePanel$,
-      current.get("pnl_pinned") === "1" ? pinPanel(params) : params,
-    );
+    set(replacePanel$, params);
   },
 );
 
-export const togglePanelPin$ = command(({ get, set }) => {
-  const params = new URLSearchParams(get(panelRouteParams$));
-  params.delete("pnl_pinned");
-  set(replacePanel$, get(panelPinned$) ? params : pinPanel(params));
-});
+export const navigatePanel$ = command(
+  ({ get, set }, params: URLSearchParams, mode?: "close") => {
+    if (mode === "close") {
+      set(closeTab$, params);
+    } else if (sameDevicePanel(get(panelRouteParams$), params)) {
+      set(updatePanelSearchParams$, params);
+    } else {
+      set(pushPanel$, params);
+    }
+  },
+);
 
 export const captureArtifactReferral$ = command(
   ({ get, set }, signal: AbortSignal) => {
@@ -542,18 +508,65 @@ function onlyPanel(options: NavigateToOptions) {
   );
 }
 
-// In-place edits keep the current panel. Only a pin carries it to another
-// workspace page. Explicit panel links and browser history own their targets.
+// A skill opened from Settings, the sidebar or a chat belongs to the
+// current workspace. Switching files and sections keeps its window controls.
+const workflowPanelHref$ = computed((get) => {
+  if (!get(workspaceModeEnabled$)) {
+    return null;
+  }
+  const current = get(currentRoute$)?.syncPanel$ ? get(pathname$) : null;
+  const panel = get(panelRouteParams$);
+  const page = new URLSearchParams(get(searchParams$));
+  const sidebar = new URLSearchParams(get(sidebarSearchParams$));
+  const fragment = get(hash$);
+  sidebar.delete("sb_open");
+  if (page.get("settings") === "skills") {
+    page.delete("settings");
+  }
+  return (template: RoutePath, options: NavigateToOptions) => {
+    if (!options.pathParams || !("workflowId" in options.pathParams)) {
+      return null;
+    }
+    const { workflowId } = options.pathParams;
+    const skill = workflowPanelParams(
+      template,
+      workflowId,
+      options.searchParams,
+    );
+    if (
+      panel.get("pnl_type") === "skill" &&
+      panel.get("pnl_workflowId") === workflowId &&
+      panel.get("pnl_fullscreen") === "1"
+    ) {
+      skill.set("pnl_fullscreen", "1");
+    }
+    return current
+      ? routePath(current, mergeSearchParams(page, skill, sidebar), fragment)
+      : routePath(ROUTES.home, skill);
+  };
+});
+
+// Desktop workspace panes navigate independently. Explicit panel links
+// and browser history still own their targets.
 export const routeHref$ = computed((get) => {
   const config = get(internalRouter$)?.routes;
   const panel = get(currentRoute$)?.syncPanel$ ? get(panelRouteParams$) : null;
+  const isWorkspaceRoute = (template: RoutePath) => {
+    return (
+      panel &&
+      config?.some((route) => {
+        return route.path === template && !!route.syncPanel$;
+      })
+    );
+  };
   // Opening the side chat in the main pane must not mount it in both panes.
   const threadId = panel && sideChatId(panel);
   const sideChatPath =
     threadId && generateRouterPath(ROUTES.chat, { threadId });
   const current = get(pathname$);
   const href = get(panelHref$);
-  const keepPanel = get(panelPinned$);
+  const skillHref = get(workflowPanelHref$);
+  const keepPanel = get(desktopWorkspaceMode$);
   const unified = get(workspaceModeEnabled$);
   const asSkills = get(workflowAsSkills$);
   const sidebar = new URLSearchParams(get(sidebarSearchParams$));
@@ -564,6 +577,10 @@ export const routeHref$ = computed((get) => {
     options: NavigateToOptions = {},
     mode: "navigate" | "in-place" = "navigate",
   ) => {
+    const skill = skillHref?.(template, options);
+    if (skill) {
+      return skill;
+    }
     const path = directoryPath(
       generateRouterPath(template, options.pathParams),
       asSkills,
@@ -572,11 +589,7 @@ export const routeHref$ = computed((get) => {
     if (path === current && options.panel && onlyPanel(options)) {
       return href(options.panel);
     }
-    const workspace =
-      panel &&
-      config?.some((route) => {
-        return route.path === template && !!route.syncPanel$;
-      });
+    const workspace = isWorkspaceRoute(template);
     const inherit =
       workspace &&
       path !== sideChatPath &&
@@ -781,10 +794,23 @@ const normalizeLocation$ = command(({ get, set }) => {
   const directory =
     unified &&
     legacyDirectoryParams(get(routeMatchPathname$), params, asSkills);
+  const workflowId = unified && get(pathParams$)?.workflowId;
+  const route = get(currentRoute$);
   const section = params.get("sb_type");
   const selected = asSkills ? "skills" : "workflows";
   let next: string | undefined;
-  if (directory) {
+  if (route && typeof workflowId === "string") {
+    const skill = workflowPanelParams(route.path, workflowId, params);
+    next = routePath(
+      ROUTES.home,
+      mergeSearchParams(
+        new URLSearchParams(),
+        skill,
+        get(sidebarSearchParams$),
+      ),
+      get(hash$),
+    );
+  } else if (directory) {
     next = routePath(ROUTES.home, directory, get(hash$));
   } else if (
     unified &&
@@ -1057,12 +1083,18 @@ export const navigateTo$ = command(
     options: NavigateToOptions | undefined,
     signal: AbortSignal,
   ) => {
-    return set(
-      navigate$,
-      get(routeHref$)(pathname, options),
-      options?.replace ?? false,
-      signal,
-    );
+    const href = get(routeHref$)(pathname, options);
+    // Selecting the already-open skill should leave the underlying page mounted.
+    if (
+      options?.pathParams &&
+      "workflowId" in options.pathParams &&
+      get(workspaceModeEnabled$) &&
+      isCurrentLocation(href)
+    ) {
+      signal.throwIfAborted();
+      return Promise.resolve();
+    }
+    return set(navigate$, href, options?.replace ?? false, signal);
   },
 );
 

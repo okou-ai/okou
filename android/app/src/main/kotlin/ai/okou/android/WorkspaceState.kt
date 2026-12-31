@@ -84,10 +84,8 @@ import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.Context
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -194,8 +192,6 @@ internal class WorkspaceChromeState(
     val conversations: ConversationUiState,
     val forYouPages: ForYouPageState,
     val listPositions: List<LazyListState>,
-    val settingsPosition: ScrollState,
-    val developerOptionsPosition: ScrollState,
     val workflowPageState: WorkspacePageState,
     val workflowDirectoryPosition: LazyListState,
     val connectorPosition: LazyListState,
@@ -764,8 +760,6 @@ internal fun rememberWorkspaceState(
     val savedCodeVisit = rememberConversationCodeVisit()
     val listPositions =
         ChatListFilter.entries.map { filter -> key(filter) { rememberLazyListState() } }
-    val settingsPosition = rememberScrollState()
-    val developerOptionsPosition = rememberScrollState()
     val conversations = rememberConversationUiState()
 
     val chatScoped = remember(models.chats) { WorkspaceChatScopedState() }
@@ -845,8 +839,6 @@ internal fun rememberWorkspaceState(
                 conversations = conversations,
                 forYouPages = forYouPages,
                 listPositions = listPositions,
-                settingsPosition = settingsPosition,
-                developerOptionsPosition = developerOptionsPosition,
                 workflowPageState = workflowPageState,
                 workflowDirectoryPosition = workflowDirectoryPosition,
                 connectorPosition = connectorPosition,

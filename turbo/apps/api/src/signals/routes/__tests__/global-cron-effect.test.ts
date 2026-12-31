@@ -5,9 +5,15 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
 import { connectedConnectorsRoutes } from "../connected-connectors";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { artifactCatalogRoutes } from "../artifact-catalog";
-import { DeleteObjectsCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectsCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatSearchContract,
@@ -837,7 +843,10 @@ describe("chat event snapshots", () => {
     sharedThreadId: string,
     compact: () => Promise<unknown>,
   ) {
-    const app = setupApp({ context, routes: artifactCatalogRoutes });
+    const app = setupApp({
+      context,
+      routes: [...artifactCatalogRoutes, ...artifactFavoritesRoutes],
+    });
     const read = async (since?: number) => {
       const result = await accept(
         app(artifactSyncContract).read({
@@ -855,12 +864,66 @@ describe("chat event snapshots", () => {
     if (!entry) {
       throw new Error("Missing shared conversation artifact");
     }
+    const artifactId = entry.artifact.id;
+    await accept(
+      app(artifactFavoritesContract).create({
+        headers: signIn(owner),
+        body: { artifactId },
+      }),
+      [200],
+    );
+    const deadline = new AbortController();
+    const interrupted = setupApp({
+      context,
+      routes: cronCompactChatThreadSnapshotsRoutes,
+      signal: AbortSignal.any([context.signal, deadline.signal]),
+      rethrowErrors: true,
+    })(cronCompactChatThreadSnapshotsContract);
+    const timeout = new DOMException("Compaction deadline", "TimeoutError");
+    const send = context.mocks.s3.send.getMockImplementation()!;
+    context.mocks.s3.send.mockImplementation(async (command, options) => {
+      const result = await send(command, options);
+      if (
+        command instanceof PutObjectCommand &&
+        command.input.Key?.startsWith("artifact-snapshots/")
+      ) {
+        deadline.abort(timeout);
+      }
+      return result;
+    });
+    await withMockNowForTest(now() + 8 * 24 * 60 * 60 * 1000, async () => {
+      await expect(
+        interrupted.compact({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+      ).rejects.toBe(timeout);
+      context.mocks.s3.send.mockImplementation(send);
+      // A completed upload alone must neither publish the checkpoint nor retire its tail.
+      await expect(withUnavailableR2Object(null, read)).resolves.toStrictEqual(
+        before,
+      );
+      await expect(read(0)).resolves.toStrictEqual({ ...before, reset: false });
+    });
     mockNow(now() + 8 * 24 * 60 * 60 * 1000);
+    const original = env("ENV");
+    mockEnv("ENV", "production");
     await compact();
+    mockEnv("ENV", original);
     clearMockNow();
+    const recovered = await accept(
+      app(artifactSyncContract).read({
+        headers: signIn(owner),
+        query: { since: before.throughSeq, favoritesSince: 0 },
+      }),
+      [200],
+    );
+    expect(recovered.body).toMatchObject({
+      reset: false,
+      upserts: [],
+      favorites: { reset: true, throughSeq: 1, upserts: [{ artifactId }] },
+    });
     // Retention has retired the creation. An expired cursor needs a full replacement.
     await expect(read(0)).resolves.toStrictEqual(before);
-    const artifactId = entry.artifact.id;
     await accept(
       app(artifactCatalogContract).delete({
         headers: signIn(owner),

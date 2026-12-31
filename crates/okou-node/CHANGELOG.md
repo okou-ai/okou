@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.58.0](https://github.com/okou-ai/okou/compare/okou-node-v1.57.6...okou-node-v1.58.0) (2026-12-31)
+
+
+### Features
+
+* **app:** show live local agent sessions in the workspace sidebar ([#61698](https://github.com/okou-ai/okou/issues/61698)) ([add1344](https://github.com/okou-ai/okou/commit/add13443c75efa5810d1e5f532dbb950e46d99f2))
+
+
+### Performance Improvements
+
+* **okou-node:** bound open directory file descriptors across svc:fs tree transfers ([#61718](https://github.com/okou-ai/okou/issues/61718)) ([fd9e808](https://github.com/okou-ai/okou/commit/fd9e808b9142ac54571933363bb0ac4244d9233d))
+* **okou-node:** fast-path metadata-only updates and small-file reuse in svc:fs tree transfers ([#61717](https://github.com/okou-ai/okou/issues/61717)) ([9cb040c](https://github.com/okou-ai/okou/commit/9cb040c411d8a69c9b5b33c8c0451f965d1cdbc2))
+
+## [1.57.6](https://github.com/okou-ai/okou/compare/okou-node-v1.57.5...okou-node-v1.57.6) (2026-12-31)
+
+
+### Bug Fixes
+
+* **node:** report local bridge dial failures to the browser ([#61651](https://github.com/okou-ai/okou/issues/61651)) ([12f412b](https://github.com/okou-ai/okou/commit/12f412b1167c4f65b7aa33bcda4282291d1a19b4))
+
+
+### Performance Improvements
+
+* **okou-node:** reduce macos peak and post-transfer retained memory in svc:fs ([#61707](https://github.com/okou-ai/okou/issues/61707)) ([7b151db](https://github.com/okou-ai/okou/commit/7b151dbeb29529e22e89f5bd26784aa36a6198f2))
+
 ## [1.57.5](https://github.com/okou-ai/okou/compare/okou-node-v1.57.4...okou-node-v1.57.5) (2026-12-31)
 
 

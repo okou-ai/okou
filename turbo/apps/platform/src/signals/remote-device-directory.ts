@@ -1,4 +1,5 @@
-import { syncComputers$ } from "./owned-computers.ts";
+import { remoteDeviceLocalSyncEnabled$ } from "./external/feature-switch.ts";
+import { syncComputers$, syncedComputers$ } from "./owned-computers.ts";
 import { command, computed, state } from "ccstate";
 import type {
   RemoteDeviceConnection,
@@ -41,11 +42,31 @@ export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
   });
 });
 
+export const hasPersonalComputer$ = computed(async (get) => {
+  const session = get(authenticatedSessionKey$);
+  get(directoryRevision$);
+  if (!session) {
+    return false;
+  }
+  const { body } = await accept(
+    get(apiClient$)(remoteDevicesContract).hasPersonalComputer(),
+    [200],
+  );
+  return body.hasComputer;
+});
+
 export const remoteDeviceDirectory$ = computed(async (get) => {
   const session = get(authenticatedSessionKey$);
   get(directoryRevision$);
   if (!session) {
     return [];
+  }
+  if (get(remoteDeviceLocalSyncEnabled$)) {
+    const directory = await get(syncedComputers$);
+    if (directory) {
+      return directory;
+    }
+    // APIs predating the optional live projection only return the change page.
   }
   const { body } = await accept(
     get(apiClient$)(remoteDevicesContract).list(),

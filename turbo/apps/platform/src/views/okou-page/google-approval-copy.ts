@@ -137,6 +137,12 @@ export function approvalConnectorName(
   if (remediation && slug === "google-workspace-sheets-mcp") {
     return "Google Sheets";
   }
+  if (remediation && slug === "google-workspace-calendar-mcp") {
+    return "Google Calendar";
+  }
+  if (remediation && slug === "google-workspace-people-mcp") {
+    return "Google Contacts";
+  }
   return label ?? slug;
 }
 
@@ -302,7 +308,11 @@ function audienceLabel(
           return $.chat.elicitation.allowForwardRecipients;
         });
   }
-  if (source === "google-calendar" && toolName === "create_event") {
+  if (
+    (source === "google-calendar" ||
+      source === "google-workspace-calendar-mcp") &&
+    toolName === "create_event"
+  ) {
     return single
       ? t(($) => {
           return $.chat.elicitation.allowInviteRecipient;

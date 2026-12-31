@@ -11,7 +11,7 @@ import { threadSnapshotResponse } from "../external/mcp-thread-snapshot";
 import { mcpThreadSnapshotContract } from "@okouai/api-contracts/contracts/mcp-chat-snapshots";
 import { env } from "../../lib/env";
 import { httpError } from "../../lib/error";
-import { downloadS3Buffer } from "../external/s3";
+import { downloadS3Buffer$ } from "../external/s3";
 import { getChatThreadSnapshot } from "../services/chat-thread-event.service";
 import { isOwnedChatThreadSnapshotObjectKey } from "../services/chat-thread-snapshot-object";
 import { randomUUID } from "node:crypto";
@@ -40,6 +40,8 @@ import {
 import { PREVIEW_BYPASS_HEADER } from "../../lib/preview-automation-bypass";
 import { clerkMcpGrant$, request$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
+import { requestIO } from "../context/request-io";
+import { captureFirstMcpAuthorization$ } from "../services/mcp-attribution.service";
 import {
   organizationAuthContext$,
   requiredAuthContext$,
@@ -152,29 +154,31 @@ const mcpRevokeChat$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
-const mcpThreadSnapshot$ = command(async ({ get }, signal: AbortSignal) => {
-  const { userId, orgId } = get(organizationAuthContext$);
-  const snapshot = await get(getChatThreadSnapshot({ userId, orgId }));
-  signal.throwIfAborted();
-  if (!snapshot) {
-    return {
-      status: 200 as const,
-      body: { chatThreads: [], latestEventId: null, latestSeqId: null },
-    };
-  }
-  if (!isOwnedChatThreadSnapshotObjectKey(snapshot.objectKey, userId, orgId)) {
-    throw new Error("Invalid chat thread snapshot object key");
-  }
-  const compressed = await get(
-    downloadS3Buffer(
-      env("R2_USER_STORAGES_BUCKET_NAME"),
-      snapshot.objectKey,
+const mcpThreadSnapshot$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const { userId, orgId } = get(organizationAuthContext$);
+    const snapshot = await get(getChatThreadSnapshot({ userId, orgId }));
+    signal.throwIfAborted();
+    if (!snapshot) {
+      return {
+        status: 200 as const,
+        body: { chatThreads: [], latestEventId: null, latestSeqId: null },
+      };
+    }
+    if (
+      !isOwnedChatThreadSnapshotObjectKey(snapshot.objectKey, userId, orgId)
+    ) {
+      throw new Error("Invalid chat thread snapshot object key");
+    }
+    const compressed = await set(
+      downloadS3Buffer$,
+      { bucket: env("R2_USER_STORAGES_BUCKET_NAME"), key: snapshot.objectKey },
       signal,
-    ),
-  );
-  signal.throwIfAborted();
-  return await threadSnapshotResponse(compressed, snapshot, signal);
-});
+    );
+    signal.throwIfAborted();
+    return await threadSnapshotResponse(compressed, snapshot, signal);
+  },
+);
 
 const realtimeUnauthorized = httpError(
   401,
@@ -409,7 +413,7 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
       : challenge(config.metadataUrl, "invalid_token");
   }
   const orgRole = membership.value.role;
-  return await serveMcpRequest(
+  const response = await serveMcpRequest(
     new Request(original, { signal }),
     {
       scopes: principal.scopes,
@@ -434,6 +438,20 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  signal.throwIfAborted();
+  // The first accepted POST proves the client redeemed its grant. Discovery
+  // and the app's identity check both happen before consent can be denied.
+  if (original.method === "POST" && response.ok) {
+    requestIO().telemetry(
+      set(
+        captureFirstMcpAuthorization$,
+        principal.userId,
+        principal.clientId,
+        signal,
+      ),
+    );
+  }
+  return response;
 });
 
 export const mcpServerRoutes: readonly RouteEntry[] = [

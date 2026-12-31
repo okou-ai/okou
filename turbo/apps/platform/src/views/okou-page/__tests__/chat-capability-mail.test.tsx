@@ -1,4 +1,4 @@
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import {
   mailContract,
@@ -516,14 +516,9 @@ test("A draft opens over Artifacts without loading its source chat and closes in
     body: "Ready for a final read",
   });
   mockMailDrafts(new Map([[id, draft]]));
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [
-        artifactSummary(crypto.randomUUID(), "file", "Keep this row"),
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifactSummary(crypto.randomUUID(), "file", "Keep this row"),
+  ]);
   await setupPage({
     context,
     path: "/artifacts?pnl_type=mail&pnl_mailId=" + id,

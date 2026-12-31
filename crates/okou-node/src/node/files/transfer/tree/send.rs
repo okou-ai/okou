@@ -1,8 +1,8 @@
 use super::{
-    Conflict, EntryRef, Error, FileVersion, LeafArena, LeafRef, MAX_DEPTH, MAX_DIRECTORIES,
+    Conflict, EntryRef, Error, FD_POOL, FileVersion, HeldFd, LeafArena, LeafRef, MAX_DEPTH,
     MAX_ENTRIES, MAX_HEADER_BYTES, ManifestEncoder, Offer, Requests, ResponseFrame, Stats,
-    TransferError, block, check_name, data_batches, delta, files, frame, more_frames, native,
-    stream,
+    TransferError, VERIFY_DIRFD_THRESHOLD, block, check_name, data_batches, delta, files, frame,
+    more_frames, native, open_verify_dir, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, Stamp, verify_version};
 use bytes::{Buf, Bytes};
@@ -59,14 +59,6 @@ impl DirScratch {
     }
 }
 
-fn sender_verify_dir_limit() -> usize {
-    match crate::config::open_file_limit().map(|limit| limit.rlim_cur) {
-        Some(4096..) => MAX_DIRECTORIES,
-        Some(1024..) => 320,
-        _ => 0,
-    }
-}
-
 #[cfg(target_os = "linux")]
 fn encode_file_type(kind: FileType) -> u8 {
     match kind {
@@ -89,7 +81,7 @@ fn decode_file_type(tag: u8) -> FileType {
 
 #[cfg(target_os = "linux")]
 struct DirEntries {
-    fd: Arc<fs::File>,
+    fd: fs::File,
     buf: Vec<u8>,
     pos: usize,
     eof: bool,
@@ -101,7 +93,7 @@ impl DirEntries {
         let mut buf = scratch.take_dir_buf();
         buf.clear();
         Ok(Self {
-            fd: Arc::new(file),
+            fd: file,
             buf,
             pos: 0,
             eof: false,
@@ -128,7 +120,7 @@ impl DirEntries {
             self.pos = 0;
             loop {
                 let need_grow = {
-                    let mut raw = RawDir::new(&*self.fd, getdents_buf.spare_capacity_mut());
+                    let mut raw = RawDir::new(&self.fd, getdents_buf.spare_capacity_mut());
                     match raw.next() {
                         None => {
                             self.eof = true;
@@ -188,13 +180,8 @@ impl DirEntries {
         Ok(Some(decode_file_type(tag)))
     }
 
-    fn share_fd(&self) -> io::Result<Arc<fs::File>> {
-        Ok(self.fd.clone())
-    }
-
-    fn into_fd(self, retain_fd: bool, scratch: &mut DirScratch) -> Option<Arc<fs::File>> {
+    fn recycle(self, scratch: &mut DirScratch) {
         scratch.recycle_dir_buf(self.buf);
-        retain_fd.then_some(self.fd)
     }
 }
 
@@ -245,18 +232,12 @@ impl DirEntries {
         Ok(None)
     }
 
-    fn share_fd(&self) -> io::Result<Arc<fs::File>> {
-        let duplicated = rustix::io::fcntl_dupfd_cloexec(self.dir.fd()?, 0)?;
-        Ok(Arc::new(fs::File::from(duplicated)))
-    }
-
-    fn into_fd(self, retain_fd: bool, _scratch: &mut DirScratch) -> Option<Arc<fs::File>> {
-        retain_fd.then(|| self.share_fd().ok()).flatten()
-    }
+    fn recycle(self, _scratch: &mut DirScratch) {}
 }
 
 struct Directory {
     entries: DirEntries,
+    _held_fd: HeldFd,
     path: Arc<PathBuf>,
     dev: u64,
     ino: u64,
@@ -268,28 +249,19 @@ struct WindowDir {
     path: Arc<PathBuf>,
     dev: u64,
     ino: u64,
-    fd: Option<Arc<fs::File>>,
-    has_children: bool,
 }
 
 #[derive(Default)]
 struct WindowStore {
     dirs: Vec<WindowDir>,
     leaves: LeafArena,
-    kept_fds: usize,
 }
 
 impl WindowStore {
     fn push_dir(&mut self, path: Arc<PathBuf>, dev: u64, ino: u64) -> files::Result<u32> {
         let idx = u32::try_from(self.dirs.len())
             .map_err(|_| Error::Internal("Too many window directories".into()))?;
-        self.dirs.push(WindowDir {
-            path,
-            dev,
-            ino,
-            fd: None,
-            has_children: false,
-        });
+        self.dirs.push(WindowDir { path, dev, ino });
         Ok(idx)
     }
 
@@ -439,7 +411,6 @@ struct Walk {
     window_wire: Vec<u8>,
     encoder: ManifestEncoder,
     dir_scratch: DirScratch,
-    verify_dir_limit: usize,
 }
 
 impl From<&Stat> for Offer {
@@ -461,7 +432,6 @@ impl Walk {
             window_wire: Vec::with_capacity(32 * 1024),
             encoder: ManifestEncoder::new()?,
             dir_scratch: DirScratch::new(),
-            verify_dir_limit: sender_verify_dir_limit(),
         })
     }
 
@@ -480,6 +450,7 @@ impl Walk {
         store: &mut WindowStore,
     ) -> files::Result<Item> {
         let entries = DirEntries::new(opened, &mut self.dir_scratch)?;
+        let held_fd = FD_POOL.hold_fd();
         let version = FileVersion::from(meta);
         let (dev, ino) = native::stat_id(meta);
         let shared_path = Arc::new(path);
@@ -494,6 +465,7 @@ impl Walk {
         )?;
         self.stack.push(Directory {
             entries,
+            _held_fd: held_fd,
             path: shared_path,
             dev,
             ino,
@@ -505,30 +477,6 @@ impl Walk {
             target: ItemTarget::Dir(dir_idx),
             version,
         })
-    }
-
-    fn attach_open_dir_fds(&mut self, store: &mut WindowStore) {
-        if self.verify_dir_limit == 0 {
-            return;
-        }
-        for dir in &self.stack {
-            if store.kept_fds >= self.verify_dir_limit {
-                break;
-            }
-            let Some(dir_idx) = dir.window_dir else {
-                continue;
-            };
-            let Some(slot) = store.dirs.get_mut(dir_idx as usize) else {
-                continue;
-            };
-            if slot.has_children
-                && slot.fd.is_none()
-                && let Ok(fd) = dir.entries.share_fd()
-            {
-                slot.fd = Some(fd);
-                store.kept_fds += 1;
-            }
-        }
     }
 
     fn next_encoded(
@@ -563,15 +511,7 @@ impl Walk {
             Some(idx) => idx,
             None => store.push_dir(dir.path.clone(), dir.dev, dir.ino)?,
         };
-        let retain_fd = store.dirs.get(dir_idx as usize).is_some_and(|slot| {
-            slot.has_children && slot.fd.is_none() && store.kept_fds < self.verify_dir_limit
-        });
-        if let Some(fd) = dir.entries.into_fd(retain_fd, &mut self.dir_scratch)
-            && let Some(slot) = store.dirs.get_mut(dir_idx as usize)
-        {
-            slot.fd = Some(fd);
-            store.kept_fds += 1;
-        }
+        dir.entries.recycle(&mut self.dir_scratch);
         self.encoded.extend_from_slice(br#""leave""#);
         Ok(Some(Item {
             kind: ItemKind::Leave,
@@ -685,9 +625,6 @@ impl Walk {
                     }
                 }
                 let leaf_ref = store.leaves.push_bytes(name.as_bytes())?;
-                if let Some(slot) = store.dirs.get_mut(parent_dir_idx as usize) {
-                    slot.has_children = true;
-                }
                 let offer = Offer::from(&meta);
                 push_offer_entry(
                     &mut self.encoded,
@@ -710,9 +647,6 @@ impl Walk {
                     .into_string()
                     .map_err(|_| Error::BadRequest("Non-UTF-8 link target"))?;
                 let leaf_ref = store.leaves.push_bytes(name.as_bytes())?;
-                if let Some(slot) = store.dirs.get_mut(parent_dir_idx as usize) {
-                    slot.has_children = true;
-                }
                 serde_json::to_writer(&mut self.encoded, &EntryRef::Link(name, &target))
                     .map_err(io::Error::other)?;
                 Ok(Item {
@@ -807,9 +741,6 @@ impl Walk {
             frames += 1;
             let open = !self.stack.is_empty() || self.pending.is_some();
             if !more_frames(items.len() - first, items.len(), open) {
-                if open {
-                    self.attach_open_dir_fds(&mut store);
-                }
                 return Ok((items, store, frames));
             }
         }
@@ -878,8 +809,7 @@ async fn compare(
     for ((item, stamp), decision) in files.clone().zip(&decisions) {
         let plan = stamp.on_match();
         match decision {
-            Plan::Copy => {}
-            Plan::Reuse if stamp.size >= delta::MIN_DELTA_BYTES => {}
+            Plan::Copy | Plan::Reuse => {}
             Plan::Skip if plan == Plan::Skip => {}
             Plan::Compare if plan == Plan::Compare => {
                 let path = resolve_target_path(&manifest.dirs, &manifest.leaves, &item.target)?;
@@ -904,12 +834,7 @@ async fn compare(
     if checked
         .iter()
         .zip(&decisions)
-        .zip(files)
-        .any(|((new, old), (_, stamp))| {
-            *new == Plan::Compare
-                || (*old != Plan::Compare && *new != *old)
-                || (*new == Plan::Reuse && stamp.size < delta::MIN_DELTA_BYTES)
-        })
+        .any(|(new, old)| *new == Plan::Compare || (*old != Plan::Compare && *new != *old))
     {
         return Err(Error::BadRequest("Invalid tree comparison response").into());
     }
@@ -919,7 +844,10 @@ async fn compare(
 #[derive(Default)]
 struct BlockScratch {
     raw: Vec<u8>,
+    reuse_raw: Vec<u8>,
+    compressed: Vec<u8>,
     compressor: Option<zstd::bulk::Compressor<'static>>,
+    decompressor: Option<zstd::bulk::Decompressor<'static>>,
 }
 
 struct BatchFile {
@@ -944,19 +872,19 @@ impl Block {
     async fn prepare(
         io: &mut (impl AsyncRead + Unpin),
         batch: Vec<BatchFile>,
-        scratch: BlockScratch,
+        mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
         let reuse_count = batch.iter().filter(|f| f.reuse).count();
         if reuse_count == 0 {
             return Self::prepare_copy(batch, scratch).await;
         }
         let size: u64 = batch.iter().map(|f| f.item.version.size).sum();
-        let raw_sigs = delta::read_signature_frame(io).await?;
+        let raw_sigs = delta::read_signature_frame(io, &mut scratch.decompressor).await?;
         let mut sig_slice = raw_sigs.as_slice();
         let mut sigs = Vec::with_capacity(reuse_count);
         for entry in batch.iter().filter(|f| f.reuse) {
             let sig = delta::Signature::decode_from(&mut sig_slice)?;
-            if !sig.is_empty() && !delta::eligible(entry.item.version.size, sig.basis_size()) {
+            if !sig.is_eligible_for(entry.item.version.size) {
                 return Err(Error::BadRequest("Ineligible delta signature").into());
             }
             sigs.push(sig);
@@ -1023,7 +951,9 @@ impl Block {
                 Some(compressor) => compressor,
                 None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
             };
-            let payload = if let Some(encoded) = block::compress(compressor, data)? {
+            let payload = if let Some(encoded) =
+                block::compress_into(compressor, data, &mut scratch.compressed)?
+            {
                 encoded
             } else {
                 let mut raw = std::mem::take(&mut scratch.raw);
@@ -1056,7 +986,7 @@ impl Block {
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
         let (items, raw_len, wire, scratch) = tokio::task::spawn_blocking(move || {
-            let mut raw_batch = Vec::with_capacity(64 * 1024);
+            scratch.reuse_raw.clear();
             let mut sigs_iter = sigs.into_iter();
             for entry in &batch {
                 let (mut file, _) = open_verified(CWD, &entry.item.path, entry.item.version)?;
@@ -1070,32 +1000,86 @@ impl Block {
                         TransferError::Io(io::Error::other("Raw delta buffer unavailable"))
                     })?;
                     std::io::Read::read_exact(&mut file, src)?;
-                    let (ops, digest) = delta::encode_slice(src, sig);
-                    raw_batch.extend_from_slice(&(ops.len() as u32).to_be_bytes());
-                    raw_batch.extend_from_slice(&ops);
-                    raw_batch.extend_from_slice(&digest);
+                    if matches!(sig, delta::Signature::Missing) {
+                        block::reserve_bounded(
+                            &mut scratch.reuse_raw,
+                            1 + len,
+                            delta::MAX_PACKED_REUSE_RAW,
+                        );
+                        scratch.reuse_raw.push(delta::PACKED_LITERAL);
+                        scratch.reuse_raw.extend_from_slice(src);
+                    } else {
+                        let digest = delta::sha256_bytes(src);
+                        if sig.matches_whole(entry.item.version.size, &digest) {
+                            block::reserve_bounded(
+                                &mut scratch.reuse_raw,
+                                1,
+                                delta::MAX_PACKED_REUSE_RAW,
+                            );
+                            scratch.reuse_raw.push(delta::PACKED_UNCHANGED);
+                        } else if sig.is_blocks() {
+                            // Worst-case literal framing for `len <= 8 MiB` adds at most
+                            // 1 (tag) + 4 (op_len) + 5 * ceil(len / 1 MiB) + 32 (digest) <= 77 bytes.
+                            block::reserve_bounded(
+                                &mut scratch.reuse_raw,
+                                len.saturating_add(128),
+                                delta::MAX_PACKED_REUSE_RAW,
+                            );
+                            scratch.reuse_raw.push(delta::PACKED_DELTA);
+                            let len_offset = scratch.reuse_raw.len();
+                            scratch.reuse_raw.extend_from_slice(&0u32.to_be_bytes());
+                            let ops_start = scratch.reuse_raw.len();
+                            delta::encode_slice_ops_into(src, sig, &mut scratch.reuse_raw);
+                            let ops_len = (scratch.reuse_raw.len() - ops_start) as u32;
+                            let len_slot = scratch
+                                .reuse_raw
+                                .get_mut(len_offset..ops_start)
+                                .ok_or_else(|| {
+                                    TransferError::Io(io::Error::other(
+                                        "Packed reuse batch header unavailable",
+                                    ))
+                                })?;
+                            len_slot.copy_from_slice(&ops_len.to_be_bytes());
+                            scratch.reuse_raw.extend_from_slice(&digest);
+                        } else {
+                            block::reserve_bounded(
+                                &mut scratch.reuse_raw,
+                                1 + len,
+                                delta::MAX_PACKED_REUSE_RAW,
+                            );
+                            scratch.reuse_raw.push(delta::PACKED_LITERAL);
+                            scratch.reuse_raw.extend_from_slice(src);
+                        }
+                    }
                 } else {
-                    let start = raw_batch.len();
-                    raw_batch.resize(start + len, 0);
-                    let dst = raw_batch.get_mut(start..).ok_or_else(|| {
+                    block::reserve_bounded(
+                        &mut scratch.reuse_raw,
+                        len,
+                        delta::MAX_PACKED_REUSE_RAW,
+                    );
+                    let start = scratch.reuse_raw.len();
+                    scratch.reuse_raw.resize(start + len, 0);
+                    let dst = scratch.reuse_raw.get_mut(start..).ok_or_else(|| {
                         TransferError::Io(io::Error::other("Packed reuse batch buffer unavailable"))
                     })?;
                     std::io::Read::read_exact(&mut file, dst)?;
                 }
             }
-            let raw_len = raw_batch.len();
+            let raw_len = scratch.reuse_raw.len();
             let wire = if raw_len >= 128 {
                 let compressor = match &mut scratch.compressor {
                     Some(compressor) => compressor,
                     None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
                 };
-                if let Some(encoded) = block::compress(compressor, &raw_batch)? {
+                if let Some(encoded) =
+                    block::compress_into(compressor, &scratch.reuse_raw, &mut scratch.compressed)?
+                {
                     encoded
                 } else {
-                    raw_batch
+                    std::mem::take(&mut scratch.reuse_raw)
                 }
             } else {
-                raw_batch
+                scratch.reuse_raw.clone()
             };
             let items: Vec<CopyItem> = batch.into_iter().map(|f| f.item).collect();
             Ok::<_, TransferError>((items, raw_len as u32, wire, scratch))
@@ -1187,6 +1171,29 @@ async fn offer(mut writer: impl AsyncWrite + Unpin, walk: Walk) -> Result<Window
     })
 }
 
+fn verify_window_dir(
+    dir: &WindowDir,
+    dir_idx: usize,
+    current: &Stat,
+    expected_ver: Option<FileVersion>,
+    extra_dir_versions: &[(u32, FileVersion)],
+) -> files::Result<()> {
+    if FileType::from_raw_mode(current.st_mode) != FileType::Directory {
+        return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+    }
+    if let Some(ver) = expected_ver {
+        verify_version(ver, current)?;
+        for &(extra_idx, extra_ver) in extra_dir_versions {
+            if extra_idx as usize == dir_idx {
+                verify_version(extra_ver, current)?;
+            }
+        }
+    } else if native::stat_id(current) != (dir.dev, dir.ino) {
+        return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+    }
+    Ok(())
+}
+
 fn verify_commit_items(
     dirs: &[WindowDir],
     leaves: &LeafArena,
@@ -1194,25 +1201,31 @@ fn verify_commit_items(
     skips: Vec<Item>,
     verified_meta: Vec<Item>,
 ) -> files::Result<()> {
-    let mut checked_dirs = vec![false; dirs.len()];
-    let mut deferred_meta = Vec::new();
+    let mut dir_versions: Vec<Option<FileVersion>> = vec![None; dirs.len()];
+    let mut extra_dir_versions: Vec<(u32, FileVersion)> = Vec::new();
+    let mut child_checks: Vec<(u32, LeafRef, FileVersion)> = Vec::with_capacity(skips.len());
+    let mut path_checks: Vec<(PathBuf, FileVersion)> = Vec::new();
 
-    // Check directory items by full path first so any dir also referenced by
-    // skipped children only needs one full-path stat per commit.
-    for item in verified_meta {
-        match &item.target {
+    for item in verified_meta.into_iter().chain(skips) {
+        match item.target {
             ItemTarget::Dir(dir_idx) => {
-                let idx = *dir_idx as usize;
-                let dir = dirs
-                    .get(idx)
+                let idx = dir_idx as usize;
+                let slot = dir_versions
+                    .get_mut(idx)
                     .ok_or_else(|| Error::Internal("Invalid window directory index".into()))?;
-                let current = statat(CWD, dir.path.as_path(), AtFlags::SYMLINK_NOFOLLOW)?;
-                verify_version(item.version, &current)?;
-                if let Some(slot) = checked_dirs.get_mut(idx) {
-                    *slot = true;
+                if slot.is_none() {
+                    *slot = Some(item.version);
+                } else {
+                    extra_dir_versions.push((dir_idx, item.version));
                 }
             }
-            ItemTarget::Child { .. } | ItemTarget::Path(_) => deferred_meta.push(item),
+            ItemTarget::Child { dir, leaf } => {
+                if (dir as usize) >= dirs.len() {
+                    return Err(Error::Internal("Invalid window directory index".into()));
+                }
+                child_checks.push((dir, leaf, item.version));
+            }
+            ItemTarget::Path(path) => path_checks.push((path, item.version)),
         }
     }
 
@@ -1220,40 +1233,69 @@ fn verify_commit_items(
         super::verify_entry(&item.path, item.version)?;
     }
 
-    for item in skips.into_iter().chain(deferred_meta) {
-        match item.target {
-            ItemTarget::Child { dir, leaf } => {
-                let idx = dir as usize;
-                let window_dir = dirs
-                    .get(idx)
-                    .ok_or_else(|| Error::Internal("Invalid window directory index".into()))?;
-                if let Some(fd) = &window_dir.fd {
-                    if !checked_dirs.get(idx).copied().unwrap_or(false) {
-                        let current =
-                            statat(CWD, window_dir.path.as_path(), AtFlags::SYMLINK_NOFOLLOW)?;
-                        if native::stat_id(&current) != (window_dir.dev, window_dir.ino) {
-                            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
-                        }
-                        if let Some(slot) = checked_dirs.get_mut(idx) {
-                            *slot = true;
-                        }
-                    }
-                    super::verify_entry_at(fd.as_fd(), leaves.cstr(leaf)?, item.version)?;
+    // Group child verifications by directory index so multi-file directories open
+    // at most one transient verification descriptor at a time without retaining
+    // handles across network round trips.
+    let mut counts = vec![0usize; dirs.len()];
+    for &(dir_idx, _, _) in &child_checks {
+        if let Some(count) = counts.get_mut(dir_idx as usize) {
+            *count += 1;
+        }
+    }
+    let mut starts = Vec::with_capacity(dirs.len() + 1);
+    let mut total = 0usize;
+    for &count in &counts {
+        starts.push(total);
+        total += count;
+    }
+    starts.push(total);
+    let mut write_pos = starts.get(..dirs.len()).unwrap_or(&[]).to_vec();
+    let mut order = vec![0u32; child_checks.len()];
+    for (idx, &(dir_idx, _, _)) in child_checks.iter().enumerate() {
+        if let Some(pos) = write_pos.get_mut(dir_idx as usize) {
+            if let Some(slot) = order.get_mut(*pos) {
+                *slot = idx as u32;
+            }
+            *pos += 1;
+        }
+    }
+
+    for (dir_idx, dir) in dirs.iter().enumerate() {
+        let start = starts.get(dir_idx).copied().unwrap_or(0);
+        let end = starts.get(dir_idx + 1).copied().unwrap_or(start);
+        let child_indices = order.get(start..end).unwrap_or(&[]);
+        let expected_ver = dir_versions.get(dir_idx).copied().flatten();
+        if child_indices.len() >= VERIFY_DIRFD_THRESHOLD {
+            let (dir_fd, current) = open_verify_dir(&dir.path)?;
+            verify_window_dir(dir, dir_idx, &current, expected_ver, &extra_dir_versions)?;
+            for &check_idx in child_indices {
+                let Some(&(_, leaf, version)) = child_checks.get(check_idx as usize) else {
+                    return Err(Error::Internal("Invalid child verification index".into()));
+                };
+                if let Some(fd) = &dir_fd {
+                    super::verify_entry_at(fd.as_fd(), leaves.cstr(leaf)?, version)?;
                 } else {
-                    let path = window_dir.path.join(leaves.as_str(leaf)?);
-                    super::verify_entry(&path, item.version)?;
+                    let path = dir.path.join(leaves.as_str(leaf)?);
+                    super::verify_entry(&path, version)?;
                 }
             }
-            ItemTarget::Dir(dir_idx) => {
-                let dir = dirs
-                    .get(dir_idx as usize)
-                    .ok_or_else(|| Error::Internal("Invalid window directory index".into()))?;
-                super::verify_entry(&dir.path, item.version)?;
+        } else {
+            if expected_ver.is_some() || !child_indices.is_empty() {
+                let current = statat(CWD, dir.path.as_path(), AtFlags::SYMLINK_NOFOLLOW)?;
+                verify_window_dir(dir, dir_idx, &current, expected_ver, &extra_dir_versions)?;
             }
-            ItemTarget::Path(path) => {
-                super::verify_entry(&path, item.version)?;
+            for &check_idx in child_indices {
+                let Some(&(_, leaf, version)) = child_checks.get(check_idx as usize) else {
+                    return Err(Error::Internal("Invalid child verification index".into()));
+                };
+                let path = dir.path.join(leaves.as_str(leaf)?);
+                super::verify_entry(&path, version)?;
             }
         }
+    }
+
+    for (path, version) in path_checks {
+        super::verify_entry(&path, version)?;
     }
 
     Ok(())
@@ -1393,8 +1435,8 @@ async fn send_window(
         if cutoff.is_none() {
             verified_meta.append(&mut tail_meta);
         }
-        // Move the final Arc references into the last commit so all kept verify
-        // descriptors are closed before starting the next window's offer.
+        // Move the final Arc references into the last commit before starting
+        // the next window's offer.
         let commit_dirs = if cutoff.is_none() {
             window_dirs.take()
         } else {
@@ -1496,4 +1538,46 @@ pub(super) async fn tree(
         .await?;
     }
     Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_window_dir_rejects_non_directory_even_with_matching_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sub = tmp.path().join("sub");
+        let link = tmp.path().join("link");
+        fs::create_dir(&sub).unwrap();
+        std::os::unix::fs::symlink(&sub, &link).unwrap();
+
+        let dir_stat = statat(CWD, &sub, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let (dir_dev, dir_ino) = native::stat_id(&dir_stat);
+        let dir = WindowDir {
+            path: Arc::new(sub),
+            dev: dir_dev,
+            ino: dir_ino,
+        };
+        let dir_ver = FileVersion::from(&dir_stat);
+        assert!(verify_window_dir(&dir, 0, &dir_stat, Some(dir_ver), &[]).is_ok());
+        assert!(verify_window_dir(&dir, 0, &dir_stat, None, &[]).is_ok());
+
+        let link_stat = statat(CWD, &link, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let (link_dev, link_ino) = native::stat_id(&link_stat);
+        let recycled_dir = WindowDir {
+            path: Arc::new(link),
+            dev: link_dev,
+            ino: link_ino,
+        };
+        let link_ver = FileVersion::from(&link_stat);
+        assert!(matches!(
+            verify_window_dir(&recycled_dir, 0, &link_stat, Some(link_ver), &[]),
+            Err(Error::PreconditionFailed(Conflict::VersionMismatch))
+        ));
+        assert!(matches!(
+            verify_window_dir(&recycled_dir, 0, &link_stat, None, &[]),
+            Err(Error::PreconditionFailed(Conflict::VersionMismatch))
+        ));
+    }
 }

@@ -159,7 +159,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private fun open(initialRows: Int, running: Boolean = false) {
         service.count = initialRows
         if (running) service.promptSequence = initialRows
-        cache = ChatCacheStore(compose.activity.application, temporary.newFolder())
+        cache = testChatCacheStore(temporary.newFolder())
         val identity = WorkspaceIdentity("https://fixture.example", "user", "session", "workspace")
         lease = cache.open(identity) { true }
         val chat = testConfirmedChat(title = "Conversation")

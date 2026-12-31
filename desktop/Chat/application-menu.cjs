@@ -1,5 +1,12 @@
 "use strict";
-const { app, BrowserWindow, clipboard, dialog, Menu } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  Menu,
+  MenuItem,
+} = require("electron");
 const {
   chatCloseAction,
   commandWAction,
@@ -12,11 +19,12 @@ const {
 function installApplicationMenu(
   win,
   origin,
-  { ready, settings, refresh, updates, quit },
+  { ready, settings, canRetry, retry, updates, quit, onZoom },
 ) {
   const contents = win.webContents;
   let subscribed = false;
   let canCreateProject = false;
+  let canCloseTab = false;
   let list = null;
   let canUpdate = false;
   const active = () =>
@@ -24,6 +32,9 @@ function installApplicationMenu(
     ready() &&
     win.isFocused() &&
     internal(contents.getURL(), origin);
+  const recovery = () => !win.isDestroyed() && win.isFocused() && canRetry();
+  const canRefresh = () =>
+    (active() || recovery()) && BrowserWindow.getAllWindows().length === 1;
   const chatItem = (id, action) => ({
     ...action,
     id,
@@ -41,7 +52,19 @@ function installApplicationMenu(
       }
     },
   });
+  // Electron's zoom-changed event covers the mouse wheel only. Keep the
+  // built-in menu actions and follow the zoom of the chat window alone.
+  function zoomItem(role) {
+    const item = new MenuItem({ id: role, role });
+    const zoom = item.click;
+    item.click = (event, focused, target) => {
+      zoom(event, focused, target);
+      if (target === contents && internal(contents.getURL(), origin)) onZoom();
+    };
+    return item;
+  }
   function performClose(action) {
+    if (action === "closeTab") contents.send("chat:command", action);
     if (action === "home") contents.send("chat:home");
     if (action === "close") win.close();
   }
@@ -93,7 +116,9 @@ function installApplicationMenu(
           click() {
             const focused = BrowserWindow.getFocusedWindow();
             if (focused !== win) focused?.close();
-            else if (active()) performClose(chatCloseAction(contents, origin));
+            else if (recovery()) win.close();
+            else if (active())
+              performClose(chatCloseAction(contents, origin, canCloseTab));
           },
         },
       ],
@@ -118,11 +143,20 @@ function installApplicationMenu(
       label: "View",
       submenu: [
         pageItem("toggleChatList", "Show Chat List"),
-        chatItem("refresh", refresh),
+        {
+          id: "refresh",
+          label: "Refresh Okou",
+          accelerator: "Command+R",
+          click() {
+            if (!canRefresh()) return;
+            if (recovery()) retry();
+            else contents.reload();
+          },
+        },
         separator,
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        zoomItem("resetZoom"),
+        zoomItem("zoomIn"),
+        zoomItem("zoomOut"),
         separator,
         { role: "togglefullscreen", id: "fullscreen" },
       ],
@@ -149,13 +183,15 @@ function installApplicationMenu(
     const full = focused?.isFullScreen();
     item("settings").enabled = chat;
     item("updates").enabled = chat && canUpdate;
-    item("refresh").enabled =
-      chat && BrowserWindow.getAllWindows().length === 1;
-    item("close").enabled = focused === win ? chat : !!focused;
+    item("refresh").enabled = canRefresh();
+    item("close").enabled = focused === win ? chat || recovery() : !!focused;
+    const action = chat && chatCloseAction(contents, origin, canCloseTab);
     item("close").label =
-      chat && chatCloseAction(contents, origin) === "home"
-        ? "Return Home"
-        : "Close Window";
+      action === "closeTab"
+        ? "Close Tab"
+        : action === "home"
+          ? "Return Home"
+          : "Close Window";
     for (const id of [
       "newChat",
       "copyLink",
@@ -193,24 +229,30 @@ function installApplicationMenu(
     observeWindow(popup);
     update();
   });
+  contents.on("did-navigate", update);
   contents.on("did-navigate-in-page", update);
   contents.on("did-start-navigation", (event) => {
     if (event.isMainFrame && !event.isSameDocument) {
       subscribed = false;
+      canCloseTab = false;
       list = null;
       update();
     }
   });
-  contents.ipc.on("chat:menu-state", (event, listening, state, newProject) => {
-    if (!trustedFrame(event, contents, origin) || !ready()) return;
-    subscribed = listening === true;
-    canCreateProject = newProject === true;
-    list = state === "shown" || state === "hidden" ? state : null;
-    update();
-  });
+  contents.ipc.on(
+    "chat:menu-state",
+    (event, listening, state, newProject, closeTab) => {
+      if (!trustedFrame(event, contents, origin) || !ready()) return;
+      subscribed = listening === true;
+      canCreateProject = newProject === true;
+      canCloseTab = subscribed && closeTab === true;
+      list = state === "shown" || state === "hidden" ? state : null;
+      update();
+    },
+  );
   contents.on("before-input-event", (event, input) => {
     if (!active()) return;
-    const action = commandWAction(input, contents, origin);
+    const action = commandWAction(input, contents, origin, canCloseTab);
     if (!action) return;
     event.preventDefault();
     performClose(action);

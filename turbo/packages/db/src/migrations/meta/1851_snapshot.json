@@ -1,5 +1,5 @@
 {
-  "id": "8882de38-a8d1-4bc8-a56f-e7317cbe8d1d",
+  "id": "0f284f8b-43d4-4ea9-b066-0b05a62fff73",
   "prevId": "55bfbd56-c2d0-4779-b526-1600c4834f84",
   "version": "7",
   "dialect": "postgresql",
@@ -5415,6 +5415,12 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "presentation": {
+          "name": "presentation",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "resume_on": {
           "name": "resume_on",
@@ -25063,7 +25069,7 @@
       "checkConstraints": {
         "chk_org_custom_connector_oauth_configs_provider_adapter": {
           "name": "chk_org_custom_connector_oauth_configs_provider_adapter",
-          "value": "\"org_custom_connector_oauth_configs\".\"provider_adapter\" IN ('standard', 'feishu', 'teams')"
+          "value": "\"org_custom_connector_oauth_configs\".\"provider_adapter\" IN ('standard', 'feishu')"
         },
         "chk_org_custom_connector_oauth_configs_pkce_method": {
           "name": "chk_org_custom_connector_oauth_configs_pkce_method",
@@ -25071,7 +25077,7 @@
         },
         "chk_org_custom_connector_oauth_configs_token_auth_method": {
           "name": "chk_org_custom_connector_oauth_configs_token_auth_method",
-          "value": "(\n          CASE WHEN \"org_custom_connector_oauth_configs\".\"provider_adapter\" = 'teams' THEN\n            \"org_custom_connector_oauth_configs\".\"token_endpoint_auth_method\" = 'client_secret_post'\n            AND \"org_custom_connector_oauth_configs\".\"encrypted_client_secret\" IS NULL\n          ELSE (\n            \"org_custom_connector_oauth_configs\".\"token_endpoint_auth_method\" = 'none'\n            AND \"org_custom_connector_oauth_configs\".\"encrypted_client_secret\" IS NULL\n            AND \"org_custom_connector_oauth_configs\".\"pkce_method\" = 'S256'\n          ) OR (\n            \"org_custom_connector_oauth_configs\".\"token_endpoint_auth_method\" IN (\n              'client_secret_basic',\n              'client_secret_post'\n            )\n            AND \"org_custom_connector_oauth_configs\".\"encrypted_client_secret\" IS NOT NULL\n          ) END\n        )"
+          "value": "(\n          (\n            \"org_custom_connector_oauth_configs\".\"token_endpoint_auth_method\" = 'none'\n            AND \"org_custom_connector_oauth_configs\".\"encrypted_client_secret\" IS NULL\n            AND \"org_custom_connector_oauth_configs\".\"pkce_method\" = 'S256'\n          ) OR (\n            \"org_custom_connector_oauth_configs\".\"token_endpoint_auth_method\" IN (\n              'client_secret_basic',\n              'client_secret_post'\n            )\n            AND \"org_custom_connector_oauth_configs\".\"encrypted_client_secret\" IS NOT NULL\n          )\n        )"
         }
       },
       "isRLSEnabled": false

@@ -17,6 +17,116 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1076.0](https://github.com/okou-ai/okou/compare/core-v8.1075.0...core-v8.1076.0) (2026-12-31)
+
+
+### Features
+
+* **core:** enable artifact upload format logging for everyone ([#61738](https://github.com/okou-ai/okou/issues/61738)) ([48e0130](https://github.com/okou-ai/okou/commit/48e0130beeda2ae9af2509fb68f9228683a9f729))
+* gate google calendar and contacts agent access on official mcp ([#61735](https://github.com/okou-ai/okou/issues/61735)) ([8aeabe1](https://github.com/okou-ai/okou/commit/8aeabe122e82aa32ebbd5dc917229cc155d0ba63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.137.0
+
+## [8.1075.0](https://github.com/okou-ai/okou/compare/core-v8.1074.1...core-v8.1075.0) (2026-12-31)
+
+
+### Features
+
+* sync artifact favorites per workspace member across clients ([#61671](https://github.com/okou-ai/okou/issues/61671)) ([45be131](https://github.com/okou-ai/okou/commit/45be1318d1806d53b12d9dc61618cd4080b5f9b6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.136.0
+
+## [8.1074.1](https://github.com/okou-ai/okou/compare/core-v8.1074.0...core-v8.1074.1) (2026-12-31)
+
+
+### Refactoring
+
+* remove zoom connector feature switch ([#61731](https://github.com/okou-ai/okou/issues/61731)) ([320f580](https://github.com/okou-ai/okou/commit/320f580af350f988baccc4e4523e5c805cace146))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.135.0
+
+## [8.1074.0](https://github.com/okou-ai/okou/compare/core-v8.1073.0...core-v8.1074.0) (2026-12-31)
+
+
+### Features
+
+* **app:** enable the campaign category in create by default ([#61719](https://github.com/okou-ai/okou/issues/61719)) ([0170896](https://github.com/okou-ai/okou/commit/0170896273a2615a03731757da2aefe902f86a82))
+* rank local artifact mentions by chat, project and recent edits ([#61708](https://github.com/okou-ai/okou/issues/61708)) ([3ad9622](https://github.com/okou-ai/okou/commit/3ad96220b33e4d2f3808f65b5607941ecc7f6606))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.134.1
+
+## [8.1073.0](https://github.com/okou-ai/okou/compare/core-v8.1072.0...core-v8.1073.0) (2026-12-31)
+
+
+### Features
+
+* **core:** enable Zoom OAuth by default ([#61687](https://github.com/okou-ai/okou/issues/61687)) ([58a31d1](https://github.com/okou-ai/okou/commit/58a31d14769ae785fc61ee90f5e2b582b6282e8d))
+* group approval details and submit approvals inline across clients ([#61666](https://github.com/okou-ai/okou/issues/61666)) ([eded9de](https://github.com/okou-ai/okou/commit/eded9de5d29251b107090e995306eaff4792d149))
+* steer active runs to wrap up on low subscription quota ([#61669](https://github.com/okou-ai/okou/issues/61669)) ([b19d54b](https://github.com/okou-ai/okou/commit/b19d54b051bee9051844f384345a83839a64a4c5))
+
+
+### Bug Fixes
+
+* **app:** pause live run diagnostics quietly on streaming timeouts ([#61649](https://github.com/okou-ai/okou/issues/61649)) ([bd551c5](https://github.com/okou-ai/okou/commit/bd551c588bffd14f867e0a96ff885d41ca3d157c))
+* **cli:** put slide design guidance in presentation help ([#61444](https://github.com/okou-ai/okou/issues/61444)) ([6cd91e9](https://github.com/okou-ai/okou/commit/6cd91e99346fce461a03d4d61609c72142ce6ad8))
+* **node:** report local bridge dial failures to the browser ([#61651](https://github.com/okou-ai/okou/issues/61651)) ([12f412b](https://github.com/okou-ai/okou/commit/12f412b1167c4f65b7aa33bcda4282291d1a19b4))
+
+
+### Refactoring
+
+* unify the google rollout for gmail, drive and slides ([#61150](https://github.com/okou-ai/okou/issues/61150)) ([9eb6acb](https://github.com/okou-ai/okou/commit/9eb6acbb4c9427d21adfff0459774e1763c38a42))
+* use the personal artifact directory on all clients ([#61629](https://github.com/okou-ai/okou/issues/61629)) ([9d49d67](https://github.com/okou-ai/okou/commit/9d49d67de77a5aa1ce5fc9dc359b849b55c46572))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.134.0
+
+## [8.1072.0](https://github.com/okou-ai/okou/compare/core-v8.1071.1...core-v8.1072.0) (2026-12-31)
+
+
+### Features
+
+* **browser:** make grouped cloud browser inputs available to everyone ([#61632](https://github.com/okou-ai/okou/issues/61632)) ([466bdb8](https://github.com/okou-ai/okou/commit/466bdb8ca94b7f6ee29c144a91b71f41e2086df2))
+* **image:** enable qwen image 3.5 for everyone ([#61642](https://github.com/okou-ai/okou/issues/61642)) ([3a70d67](https://github.com/okou-ai/okou/commit/3a70d678babacf32961d29732671a8842d21bc4b))
+* sync built-in connector accounts and permissions from member event streams ([#61589](https://github.com/okou-ai/okou/issues/61589)) ([25308cb](https://github.com/okou-ai/okou/commit/25308cbed82a46608e0c0706d9b74cd867c3f120))
+* sync personal remote devices across web, ios and android ([#61588](https://github.com/okou-ai/okou/issues/61588)) ([ae3fb69](https://github.com/okou-ai/okou/commit/ae3fb69504b780083d6b20b0b43502ddaf4e7ebe))
+
+
+### Bug Fixes
+
+* **deps:** update ws and patch glob for sentry ([#61635](https://github.com/okou-ai/okou/issues/61635)) ([dd839ce](https://github.com/okou-ai/okou/commit/dd839ce134971be170c0dc0ceedf76119371afe1))
+* **website:** pin the reduced-motion fix for frosted-scatter ([#61495](https://github.com/okou-ai/okou/issues/61495)) ([a192036](https://github.com/okou-ai/okou/commit/a1920366baeb0adedfa478acced6b5b8bf65c4e1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.133.0
+
 ## [8.1071.1](https://github.com/okou-ai/okou/compare/core-v8.1071.0...core-v8.1071.1) (2026-12-31)
 
 

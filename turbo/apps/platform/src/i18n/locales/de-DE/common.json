@@ -70,6 +70,9 @@
     "total": "Token insgesamt"
   },
   "appShell": {
+    "closeMainTab": "Tab schließen",
+    "homeTab": "Startseite",
+    "mainTabs": "Haupttabs",
     "panelStart": {
       "allArtifacts": "Alle Artefakte",
       "gitChanges": "Git-Änderungen",
@@ -79,8 +82,8 @@
       "sidebarTitle": "Über die Seitenleiste öffnen",
       "title": "Im rechten Bereich öffnen"
     },
+    "panelTabClosed": "„{{title}}“ geschlossen",
     "panelTabs": "Panel-Tabs",
-    "pinPanel": "Panel anheften",
     "pwaNavigation": {
       "back": "Zurück",
       "backToChats": "Zurück zu Chats",
@@ -89,6 +92,7 @@
       "me": "Ich",
       "navigation": "Hauptnavigation"
     },
+    "reopenTab": "Geschlossenen Tab wieder öffnen",
     "shortcutHelp": {
       "close": "Tastaturkürzel schließen",
       "description": "Verfügbare Tastaturkürzel für diese Seite",
@@ -104,8 +108,10 @@
         "collapseProject": "Projekt einklappen",
         "expandProject": "Projekt ausklappen",
         "newChat": "Neuer Chat",
+        "nextSidebarItem": "Nächsten Eintrag in der Seitenleiste auswählen",
         "nextThread": "Nächster Thread",
         "openFirstThread": "Ersten Thread öffnen",
+        "previousSidebarItem": "Vorherigen Eintrag in der Seitenleiste auswählen",
         "previousThread": "Vorheriger Thread",
         "renameChat": "Chat umbenennen",
         "scrollBottom": "Nach unten scrollen",
@@ -113,8 +119,9 @@
         "sendMessage": "Nachricht senden",
         "setIcon": "Symbol festlegen (Strg+Umschalt+1-9)",
         "showShortcuts": "Tastaturkürzel anzeigen",
+        "switchToNextPanel": "Nächstes Panel",
+        "switchToPreviousPanel": "Vorheriges Panel",
         "togglePanel": "Rechten Bereich ein- oder ausblenden",
-        "togglePanelPin": "Panel anheften / lösen",
         "togglePin": "Chat anheften / lösen",
         "toggleSidebar": "Seitenleiste umschalten"
       },
@@ -156,6 +163,7 @@
         "newProject": "Neues Projekt",
         "open": "Seitenleiste einblenden",
         "openInNewTab": "In neuem Tab öffnen",
+        "searchAgents": "Agenten suchen",
         "searchChats": "Chats durchsuchen",
         "searchConnectors": "Konnektoren suchen",
         "skills": "Skills",
@@ -171,8 +179,7 @@
         "organizationFallback": "Organisation",
         "switch": "Arbeitsbereich wechseln"
       }
-    },
-    "unpinPanel": "Panel lösen"
+    }
   },
   "artifacts": {
     "access": {
@@ -1645,7 +1652,7 @@
       },
       "capabilities": "Was kann Okou?",
       "create": {
-        "challengeTemplates": "Wettbewerbsvorlagen",
+        "campaign": "Kampagne",
         "description": "Mach aus deiner Idee etwas zum Teilen.",
         "documentFormats": "Dokument · PDF · Tabelle",
         "title": "Erstellen"
@@ -5922,6 +5929,7 @@
     "deleteDevice": "Gerät löschen",
     "deleteTitle": "{{device}} löschen?",
     "devicePermissions": "Geräteberechtigungen",
+    "disk": "Festplatte",
     "empty": "Noch keine Remote-Geräte.",
     "extendAccess": "Zugriff verlängern",
     "find": "Geräte suchen",
@@ -5929,10 +5937,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",
+    "localAgents": "Lokale Agenten",
     "mac": "Mac",
+    "memory": "Speicher",
     "minutesLeft": "Noch {{minutes}} Min.",
     "moreOptions": "Weitere Optionen für {{name}}",
     "name": "Gerätename",
+    "newDesktop": "Neuer Desktop",
+    "noAgents": "Keine lokalen Agenten",
     "noConnections": "Keine Verbindungen",
     "noConnectionsHelp": "Füge eine Verbindung hinzu, um dieses Gerät zu erreichen.",
     "noMatches": "Keine passenden Geräte",
@@ -5962,8 +5974,10 @@
     "sharingHelp": "Mitglieder können den Desktop sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Gerät erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende Verbindungen können offen bleiben.",
     "sharingScope": "Freigabe",
     "specificMembers": "Bestimmte Mitglieder",
+    "staleUsage": "Veraltet",
     "stopAndAsk": "Beenden und nächstes Mal fragen",
     "stopNetworkAccess": "Netzwerkzugriff beenden",
+    "systemUsage": "Systemauslastung",
     "taskHint": "Was soll ich auf diesem Gerät tun?",
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar.",

@@ -402,7 +402,7 @@ abstract class SettingsTestApplication : TestOkouApplication() {
         // MainActivity can warm history and read settings before the test method runs.
         transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
         chatService = transport.service
-        recoveryService = transport.service
+        recoveryService = transport.service.settings
         super.onCreate()
     }
 }
@@ -581,6 +581,11 @@ internal fun ComposeTestRule.waitForRetryError(message: String): Unit = waitThro
 
 internal fun ComposeTestRule.openChatListSettings(settings: String = "Settings") {
     onNodeWithContentDescription(settings).performClick()
+}
+
+internal fun ComposeTestRule.settingsRow(label: String): SemanticsNodeInteraction {
+    onNode(hasScrollToIndexAction()).performScrollToNode(hasText(label))
+    return onNodeWithText(label).performScrollTo().assertIsDisplayed()
 }
 
 internal fun testPopupWindows() =

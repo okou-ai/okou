@@ -136,28 +136,24 @@ private final class ComputerCheckQueue {
   }
 }
 
-/// Kept separate from ComputerDirectoryRead, which authorizes interactive surfaces.
+/// Publish restored titles immediately. Only a completed read can supply connections.
 @MainActor
 final class SavedComputerDirectory {
   private let sync: ChatSync
   private let features: WorkspaceFeatureSwitches
   private let switches: Computed<Task<SidebarFeatureSwitches, Error>>
   private let graph: CCState.Store
-  private let lifecycleTasks: LifecycleTasks
   private let rows = CCState.State([SavedComputer]())
-  private var read: Task<Void, Never>?
   let value: Computed<[SavedComputer]>
 
   init(
     sync: ChatSync, features: WorkspaceFeatureSwitches,
-    switches: Computed<Task<SidebarFeatureSwitches, Error>>, graph: CCState.Store,
-    lifecycleTasks: LifecycleTasks
+    switches: Computed<Task<SidebarFeatureSwitches, Error>>, graph: CCState.Store
   ) {
     self.sync = sync
     self.features = features
     self.switches = switches
     self.graph = graph
-    self.lifecycleTasks = lifecycleTasks
     let rows = rows
     value = Computed { get in
       guard try get(features.confirmedValue).switches?.isEnabled("remoteDeviceLocalSync") == true
@@ -166,37 +162,26 @@ final class SavedComputerDirectory {
     }
   }
 
-  func refresh() {
-    read?.cancel()
-    let task = Task { @MainActor [weak self] in
-      guard let self else { return }
-      do {
-        let enabled = try await features.available(whileRefreshing: graph.get(switches))
-        try Task.checkCancellation()
-        guard enabled.isEnabled("remoteDeviceLocalSync") else {
-          try graph.set(rows, [])
-          return
-        }
-        let saved = try await sync.cachedComputers()
+  func list() async throws -> [ChatRemoteDevice]? {
+    do {
+      let enabled = try await features.available(whileRefreshing: graph.get(switches))
+      try Task.checkCancellation()
+      guard enabled.isEnabled("remoteDeviceLocalSync") else {
+        try graph.set(rows, [])
+        return nil
+      }
+      return try await sync.refreshComputers { [graph, rows] saved in
         try Task.checkCancellation()
         try graph.set(rows, saved)
-        let current = try await sync.refreshComputers()
-        try Task.checkCancellation()
-        try graph.set(rows, current)
-      } catch {
-        guard !Task.isCancelled else { return }
-        if let status = (error as? APIClientError)?.statusCode, [401, 403, 404].contains(status) {
-          try? graph.set(rows, [])
-          try? await sync.forgetComputers()
-        }
       }
+    } catch {
+      try Task.checkCancellation()
+      if let status = (error as? APIClientError)?.statusCode, [401, 403, 404].contains(status) {
+        try graph.set(rows, [])
+        try await sync.forgetComputers()
+        if status == 404 { return nil }
+      }
+      throw error
     }
-    read = task
-    lifecycleTasks.track(task)
-  }
-
-  func close() {
-    read?.cancel()
-    read = nil
   }
 }

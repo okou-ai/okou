@@ -61,7 +61,7 @@ internal fun ViewModelStore.workspaceRuns(
     }
     val recovery = workspaceModel {
         AssistantRecoveryModel(
-            owner,
+            owner.settings,
             history,
             controls,
             authorized,
@@ -112,8 +112,9 @@ internal fun ViewModelStore.workspaceConversation(
                 mentionSource =
                     composerMentions(
                         chats.uiState,
-                        owner.remoteDeviceDirectory,
+                        entries.computers,
                         owner.artifacts,
+                        entries.featureSwitches,
                         changes,
                         authorized = authorized,
                         sessionFailure = onFailure,

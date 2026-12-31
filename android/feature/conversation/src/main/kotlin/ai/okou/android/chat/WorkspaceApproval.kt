@@ -119,14 +119,10 @@ fun McpElicitationPayload.workspaceApproval(
     if (source == null || !workspaceElicitationSource.matches(source)) return null
     val rollout =
         when (source) {
-            "google-drive",
-            "google-workspace-drive-mcp" -> "_googleDriveOAuthRemediation"
-            "google-slides",
-            "google-workspace-slides-mcp" -> "_googleSlidesOAuthRemediation"
-            "google-docs",
-            "google-workspace-docs-mcp" -> "_googleDocsOAuthRemediation"
-            "google-sheets",
-            "google-workspace-sheets-mcp" -> "_googleSheetsOAuthRemediation"
+            "google-calendar",
+            "google-workspace-calendar-mcp" -> "_googleCalendarOAuthRemediation"
+            "google-contacts",
+            "google-workspace-people-mcp" -> "_googleContactsOAuthRemediation"
             else -> "_googleOAuthRemediation"
         }
     if (switches[rollout] != true) return null
@@ -457,7 +453,8 @@ private fun WorkspaceAction.audienceLabel(single: Boolean): String? =
                 if (single) R.string.elicitation_allow_forward_recipient
                 else R.string.elicitation_allow_forward_recipients,
             )
-        source == "google-calendar" && name == "create_event" ->
+        (source == "google-calendar" || source == "google-workspace-calendar-mcp") &&
+            name == "create_event" ->
             stringResource(
                 if (single) R.string.elicitation_allow_invite_recipient
                 else R.string.elicitation_allow_invite_recipients,

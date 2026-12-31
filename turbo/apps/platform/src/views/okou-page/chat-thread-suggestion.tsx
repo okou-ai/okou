@@ -2,6 +2,7 @@ import type { ComponentProps, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { cn, PopoverContent } from "@okouai/ui";
 import {
+  Bot,
   FileText,
   Folder,
   Laptop,
@@ -27,6 +28,9 @@ function scrollSelectedSuggestionIntoView(
 }
 
 function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
+  if (suggestion.kind === "local_agent") {
+    return "local_agent";
+  }
   if (suggestion.kind === "remote_device") {
     return suggestion.deviceKind === "android"
       ? "android_device"
@@ -44,6 +48,7 @@ function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
 // Ranked rows interleave sources, so each row carries its own type icon.
 const SUGGESTION_ICONS = {
   android_device: Smartphone,
+  local_agent: Bot,
   remote_device: Laptop,
   artifact: Package,
   directory: Folder,
@@ -97,6 +102,7 @@ function ComposerMentionSuggestionItem({
       data-active={selected ? "true" : undefined}
       className={cn(
         MENTION_ROW_CLASS,
+        suggestion.kind === "local_agent" && "ph-no-capture",
         selected ? SLASH_ROW_MARKED : "hover:bg-state-hover",
       )}
       // The pointer moves the same selection the arrow keys move, so only one
@@ -125,6 +131,11 @@ function ComposerMentionSuggestionItem({
         {suggestion.title}
       </span>
       {project && <ChatProjectLabel project={project} />}
+      {suggestion.kind === "local_agent" && (
+        <span className="max-w-[55%] truncate text-xs text-muted-foreground">
+          {suggestion.provider} · {suggestion.computer}
+        </span>
+      )}
       <ArtifactSource suggestion={suggestion} />
     </button>
   );

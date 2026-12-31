@@ -43,10 +43,13 @@ import {
   type WorkflowSortMode,
   type WorkflowAutomationEntry,
 } from "../../signals/workflows-page/workflows-signals.ts";
+import { prepareWorkflowDetail$ } from "../../signals/workflows-page/workflow-detail-actions.ts";
 import { Link } from "../router/link.tsx";
 import { emptyWorkflowImg } from "../okou-page/platform-assets.ts";
 import { SIDEBAR_INSET_CLASS } from "../okou-page/sidebar-surface.ts";
 import { workflowTitle } from "./workflow-shared.tsx";
+import { skillImportDialogOpen$ } from "../../signals/skill-import/skill-import-dialog.ts";
+import { SkillImportDialog } from "../skill-import/skill-import-dialog.tsx";
 import { WorkflowWebhookUpgradeDialog } from "./workflow-webhook-upgrade-dialog.tsx";
 import {
   type WorkflowAutomationEntryMap,
@@ -72,11 +75,13 @@ function WorkflowRow({
   readonly entries: readonly WorkflowAutomationEntry[];
 }) {
   const title = workflowTitle(workflow);
+  const prepareDetail = useSet(prepareWorkflowDetail$);
   return (
     <article className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-3 text-left text-foreground transition-colors hover:bg-state-hover @xl:flex-nowrap">
       <WorkflowTooltip workflow={workflow}>
         <Link
           data-directory-item=""
+          beforeNavigate={prepareDetail}
           pathname={ROUTES.workflowDetailAutomations}
           options={{ pathParams: { workflowId: workflow.id } }}
           aria-label={i18n.t(
@@ -505,8 +510,10 @@ function useDirectoryLabels() {
 
 function WorkflowFilterBar({
   sortMode,
+  searchId,
 }: {
   readonly sortMode: WorkflowSortMode;
+  readonly searchId?: string;
 }) {
   const { t } = useTranslation();
   const setSortMode = useSet(setWorkflowSortMode$);
@@ -524,7 +531,7 @@ function WorkflowFilterBar({
       className="@container flex items-center gap-2"
     >
       <SearchField
-        id="workspace-directory-search"
+        id={searchId}
         type="search"
         className="flex-1 @[520px]:max-w-sm"
         value={searchQuery}
@@ -702,13 +709,35 @@ export function WorkflowSidebar() {
       <div
         className={cn(SIDEBAR_INSET_CLASS, "flex shrink-0 flex-col gap-2 pb-2")}
       >
-        <WorkflowFilterBar sortMode={sortMode} />
+        <WorkflowFilterBar
+          sortMode={sortMode}
+          searchId="workspace-directory-search"
+        />
         <WorkflowsHeaderActions onImportSkills={importSkills} />
       </div>
       <PageScrollArea className="px-2 pb-2">
         <WorkflowList />
       </PageScrollArea>
     </>
+  );
+}
+
+/** The list inside Settings, whose dialog supplies the title and scrolling. */
+export function SkillsSection() {
+  const importSkills = useImportSkills();
+  const sortMode = useGet(workflowSortMode$);
+  const importing = useGet(skillImportDialogOpen$);
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <WorkflowFilterBar sortMode={sortMode} />
+        </div>
+        <WorkflowsHeaderActions onImportSkills={importSkills} />
+      </div>
+      <WorkflowList />
+      {importing ? <SkillImportDialog inSettings /> : null}
+    </div>
   );
 }
 
@@ -748,7 +777,10 @@ export function WorkflowDirectoryPage({
                 <WorkflowsHeaderActions onImportSkills={importSkills} />
               </div>
             </header>
-            <WorkflowFilterBar sortMode={sortMode} />
+            <WorkflowFilterBar
+              sortMode={sortMode}
+              searchId="workspace-directory-search"
+            />
           </div>
         </div>
         <PageScrollArea className="px-4 pb-safe-or-8 pt-5 sm:px-6">

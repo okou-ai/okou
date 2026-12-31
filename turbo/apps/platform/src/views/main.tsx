@@ -1,3 +1,7 @@
+import {
+  desktopMenuTabs$,
+  mainTabWrite$,
+} from "../signals/chat-page/main-tabs.ts";
 import { panelTabWrite$ } from "../signals/chat-page/panel-tabs.ts";
 import { StrictMode } from "react";
 import type { Store } from "ccstate";
@@ -21,7 +25,6 @@ import { createSidebarChatThreadLayoutRef } from "../signals/chat-page/chat-list
 import { createChatListNavigation } from "../signals/chat-page/chat-list-navigation.ts";
 import { createSidebarChatThreadItemSignalsRegistry } from "../signals/chat-page/sidebar-chat-thread-item.ts";
 import { desktopMenuChatList$ } from "../signals/okou-page/global-keyboard-shortcuts.ts";
-import { macWorkspaceTitlebar$ } from "../signals/okou-page/nav.ts";
 import { rootSignal$ } from "../signals/root-signal.ts";
 import { theme$ } from "../signals/theme.ts";
 import { handleAppToasterReady$ } from "../signals/bootstrap/toaster-redirects.ts";
@@ -72,29 +75,23 @@ export const setupRouter = (
   const signal = store.get(rootSignal$);
   // History changes are synchronous. The app shell observes outstanding
   // IndexedDB work even after the originating panel or page has gone away.
+  const stopMainTabWrites = store.watch(mainTabWrite$, () => {
+    detach(store.get(mainTabWrite$), Reason.Daemon, "save main tabs");
+  });
+  signal.addEventListener("abort", stopMainTabWrites, { once: true });
   const stopTabWrites = store.watch(panelTabWrite$, () => {
     detach(store.get(panelTabWrite$), Reason.Daemon, "save panel tabs");
   });
   signal.addEventListener("abort", stopTabWrites, { once: true });
   // Bind the chat list once per app shell so its onRef commands stay stable
   // across page changes and retain the root that owns their follow-ups.
-  const navigate$ = createChatListNavigation(signal);
   store.set(installChatListBindings$, {
-    navigate$,
-    keyboardRoot$: createChatKeyboardScrollRoot(navigate$, signal),
+    navigate$: createChatListNavigation(signal),
+    keyboardRoot$: createChatKeyboardScrollRoot(signal),
     layoutRef$: createSidebarChatThreadLayoutRef(signal),
     items: createSidebarChatThreadItemSignalsRegistry(signal),
     recentItems: createSidebarChatThreadItemSignalsRegistry(signal),
   });
-  const setTitlebar = window.okouDesktop?.setWorkspaceTitlebar;
-  if (setTitlebar) {
-    const update = () => {
-      setTitlebar(store.get(macWorkspaceTitlebar$));
-    };
-    const stop = store.watch(macWorkspaceTitlebar$, update);
-    signal.addEventListener("abort", stop, { once: true });
-    update();
-  }
   const menu = window.okouDesktop?.applicationMenu;
   if (menu) {
     const update = () => {
@@ -103,6 +100,33 @@ export const setupRouter = (
     const stop = store.watch(desktopMenuChatList$, update);
     signal.addEventListener("abort", stop, { once: true });
     update();
+  }
+  const setCanCloseTab = menu?.setCanCloseTab;
+  if (setCanCloseTab) {
+    const updateCloseAction = async () => {
+      const pending = store.get(desktopMenuTabs$);
+      // Home can have siblings. Keep Command-W in the page until the
+      // current workspace confirms that only Home remains.
+      setCanCloseTab(pending !== null);
+      if (!pending) {
+        return;
+      }
+      const selection = await pending;
+      if (
+        !signal.aborted &&
+        pending === store.get(desktopMenuTabs$) &&
+        selection?.tabs.length === 1 &&
+        selection.active.page.type === "home"
+      ) {
+        setCanCloseTab(false);
+      }
+    };
+    const sync = () => {
+      detach(updateCloseAction(), Reason.Daemon, "sync desktop close action");
+    };
+    const stop = store.watch(desktopMenuTabs$, sync);
+    signal.addEventListener("abort", stop, { once: true });
+    sync();
   }
   setupViewportPinchPrevention(signal);
   // Pinned previews belong to this shell even if their source page leaves.

@@ -13,4 +13,7 @@
     <string name="chat_approval_failed">送信できません。再試行してください。</string>
     <string name="chat_approval_changed">選択肢が変更されました。再度確認してください。</string>
     <string name="chat_approval_queued">タスクをキューに追加しました</string>
+    <string name="chat_approval_details">詳細</string>
+    <string name="chat_approval_more">さらに表示</string>
+    <string name="chat_approval_less">折りたたむ</string>
 </resources>

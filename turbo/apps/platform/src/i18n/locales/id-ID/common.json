@@ -70,6 +70,9 @@
     "total": "Total token"
   },
   "appShell": {
+    "closeMainTab": "Tutup tab",
+    "homeTab": "Beranda",
+    "mainTabs": "Tab utama",
     "panelStart": {
       "allArtifacts": "Semua artefak",
       "gitChanges": "Perubahan Git",
@@ -79,8 +82,8 @@
       "sidebarTitle": "Buka dari bilah sisi",
       "title": "Buka di panel kanan"
     },
+    "panelTabClosed": "{{title}} ditutup",
     "panelTabs": "Tab panel",
-    "pinPanel": "Sematkan panel",
     "pwaNavigation": {
       "back": "Kembali",
       "backToChats": "Kembali ke obrolan",
@@ -89,6 +92,7 @@
       "me": "Saya",
       "navigation": "Navigasi utama"
     },
+    "reopenTab": "Buka kembali tab yang ditutup",
     "shortcutHelp": {
       "close": "Tutup pintasan keyboard",
       "description": "Pintasan yang tersedia di halaman ini",
@@ -104,8 +108,10 @@
         "collapseProject": "Ciutkan proyek",
         "expandProject": "Luaskan proyek",
         "newChat": "Chat baru",
+        "nextSidebarItem": "Pilih item berikutnya di bilah sisi",
         "nextThread": "Thread berikutnya",
         "openFirstThread": "Buka thread pertama",
+        "previousSidebarItem": "Pilih item sebelumnya di bilah sisi",
         "previousThread": "Thread sebelumnya",
         "renameChat": "Ganti nama chat",
         "scrollBottom": "Gulir ke bawah",
@@ -113,8 +119,9 @@
         "sendMessage": "Kirim pesan",
         "setIcon": "Atur ikon (Ctrl+Shift+1-9)",
         "showShortcuts": "Tampilkan pintasan",
+        "switchToNextPanel": "Panel berikutnya",
+        "switchToPreviousPanel": "Panel sebelumnya",
         "togglePanel": "Tampilkan atau sembunyikan panel kanan",
-        "togglePanelPin": "Sematkan / lepas sematan panel",
         "togglePin": "Sematkan / lepas sematan chat",
         "toggleSidebar": "Alihkan sidebar"
       },
@@ -156,6 +163,7 @@
         "newProject": "Proyek baru",
         "open": "Tampilkan bilah sisi",
         "openInNewTab": "Buka di tab baru",
+        "searchAgents": "Cari agen",
         "searchChats": "Cari obrolan",
         "searchConnectors": "Cari konektor",
         "skills": "Keahlian",
@@ -171,8 +179,7 @@
         "organizationFallback": "Organisasi",
         "switch": "Ganti ruang kerja"
       }
-    },
-    "unpinPanel": "Lepas sematan panel"
+    }
   },
   "artifacts": {
     "access": {
@@ -1643,7 +1650,7 @@
       },
       "capabilities": "Apa yang bisa dilakukan Okou?",
       "create": {
-        "challengeTemplates": "Templat kompetisi",
+        "campaign": "Kampanye",
         "description": "Wujudkan ide Anda dalam karya yang siap dibagikan.",
         "documentFormats": "Dokumen · PDF · Spreadsheet",
         "title": "Buat"
@@ -5900,6 +5907,7 @@
     "deleteDevice": "Hapus perangkat",
     "deleteTitle": "Hapus {{device}}?",
     "devicePermissions": "Izin perangkat",
+    "disk": "Disk",
     "empty": "Belum ada perangkat jarak jauh.",
     "extendAccess": "Perpanjang akses",
     "find": "Cari perangkat",
@@ -5907,10 +5915,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
+    "localAgents": "Agen lokal",
     "mac": "Mac",
+    "memory": "Memori",
     "minutesLeft": "Sisa {{minutes}} mnt",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
+    "newDesktop": "Desktop baru",
+    "noAgents": "Tidak ada agen lokal",
     "noConnections": "Tidak ada koneksi",
     "noConnectionsHelp": "Tambahkan koneksi untuk menjangkau perangkat ini.",
     "noMatches": "Tidak ada perangkat yang cocok",
@@ -5940,8 +5952,10 @@
     "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau perangkat ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "sharingScope": "Dibagikan kepada",
     "specificMembers": "Anggota tertentu",
+    "staleUsage": "Data lama",
     "stopAndAsk": "Hentikan dan tanyakan lain kali",
     "stopNetworkAccess": "Hentikan akses jaringan",
+    "systemUsage": "Penggunaan sistem",
     "taskHint": "Apa yang perlu saya lakukan di perangkat ini?",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",

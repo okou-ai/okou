@@ -1,26 +1,12 @@
-import { watchWhatsappConnection$ } from "../okou-page/whatsapp.ts";
-import { reloadFeishuChannelStatus$ } from "./feishu-channel-status.ts";
-import {
-  setEmailConnectDialogOpen$,
-  watchEmailConnection$,
-} from "../okou-page/email.ts";
-import { initWechat$, wechatStatus$ } from "../okou-page/wechat.ts";
+import { refreshChannels$, watchChannels$ } from "./channel-connections.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { WorksPage } from "../../views/okou-page/works-page.tsx";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
-import { initSlackOrg$, watchSlackConnection$ } from "../okou-page/slack.ts";
-import { watchDiscordConnection$ } from "../okou-page/discord.ts";
+import { initSlackOrg$ } from "../okou-page/slack.ts";
 import { ownDiscordApprovalRoute$ } from "../okou-page/discord-oauth-approval.ts";
-import { watchTeamsConnection$ } from "../okou-page/teams.ts";
-import { watchGithubIntegration$ } from "../okou-page/github.ts";
-import {
-  reloadTelegramBots$,
-  watchTelegramConnection$,
-} from "../okou-page/telegram.ts";
-import { setAgentPhoneConnectDialogOpen$ } from "../okou-page/agentphone.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import {
   replacePathSilently$,
@@ -75,11 +61,7 @@ export const setupWorksPage$ = command(
       return;
     }
     set(ownDiscordApprovalRoute$, signal);
-    set(setAgentPhoneConnectDialogOpen$, false);
-    set(setEmailConnectDialogOpen$, false);
-    set(reloadTelegramBots$);
-    set(reloadFeishuChannelStatus$);
-    set(initWechat$);
+    set(refreshChannels$);
     set(updatePage$, createElement(WorksPage), "sidebar");
     set(
       updateDocumentTitle$,
@@ -92,14 +74,7 @@ export const setupWorksPage$ = command(
 
     await Promise.all([
       set(hideAppSkeleton$, signal),
-      set(watchSlackConnection$, signal),
-      set(watchTeamsConnection$, signal),
-      set(watchDiscordConnection$, signal),
-      get(wechatStatus$),
-      set(watchGithubIntegration$, signal),
-      set(watchTelegramConnection$, signal),
-      set(watchWhatsappConnection$, signal),
-      set(watchEmailConnection$, signal),
+      set(watchChannels$, signal),
     ]);
     signal.throwIfAborted();
   },

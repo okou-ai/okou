@@ -9,6 +9,7 @@ import {
   type infer as Infer,
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
+import { remoteDevicesContract } from "./remote-devices";
 import { apiErrorSchema } from "./errors";
 import { computerUseHostKindSchema } from "../validators/computer-use";
 
@@ -20,8 +21,23 @@ export const remoteDeviceRowSchema = object({
   appVersion: string(),
   osVersion: string(),
   supportedCapabilities: array(string()),
+  hasLocalAgentSession: boolean().optional(),
 }).strict();
 export type RemoteDeviceRow = Infer<typeof remoteDeviceRowSchema>;
+
+// Connection, sharing and grant fields are valid only for this read. Personal
+// titles (including connection titles) come exclusively from the checkpoint.
+const device = remoteDevicesContract.list.responses[200].shape.devices.element;
+const live = object({
+  owned: array(
+    device.omit({ displayName: true, sharedWithMe: true }).extend({
+      connections: array(
+        device.shape.connections.element.omit({ displayName: true }),
+      ),
+    }),
+  ),
+  shared: array(device),
+});
 
 const page = object({
   userId: string(),
@@ -31,6 +47,7 @@ const page = object({
   more: boolean(),
   upserts: array(remoteDeviceRowSchema),
   deletes: array(uuid()),
+  live: live.optional(),
 });
 export type RemoteDevicePage = Infer<typeof page>;
 
@@ -39,7 +56,10 @@ export const remoteDeviceSyncContract = initContract().router({
     method: "GET",
     path: "/api/remote-devices/sync",
     headers: authHeadersSchema,
-    query: object({ since: coerce.number().int().nonnegative().optional() }),
+    query: object({
+      since: coerce.number().int().nonnegative().optional(),
+      live: string().regex(/^1$/).optional(),
+    }),
     responses: {
       200: page,
       400: apiErrorSchema,

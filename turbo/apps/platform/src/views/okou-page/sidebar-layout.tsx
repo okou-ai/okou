@@ -11,6 +11,7 @@ import { sidebarViewport } from "../../signals/remote-viewport.ts";
 import { DeviceDirectoryActions } from "./remote-device-directory.tsx";
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
+import { imagePreviewRequested$ } from "../../signals/artifacts-page/artifact-location.ts";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import {
   useClosePanel,
@@ -93,6 +94,7 @@ import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts"
 import { Link } from "../router/link.tsx";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { settingsDialogSessionActive$ } from "../../signals/okou-page/settings/settings-dialog-session.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CustomConnectorDirectoryDialogs } from "./components/settings/custom-connectors-panel.tsx";
@@ -374,7 +376,9 @@ function AttachmentLightboxMount() {
 /** Mounted only while open, so a closed dialog costs the shell nothing. */
 function SkillImportDialogMount() {
   const open = useGet(skillImportDialogOpen$);
-  return open ? <SkillImportDialog /> : null;
+  // Settings nests its own, so closing the import leaves Settings open.
+  const inSettings = useGet(settingsDialogSessionActive$);
+  return open && !inSettings ? <SkillImportDialog /> : null;
 }
 
 export function Workspace({
@@ -385,14 +389,14 @@ export function Workspace({
   chat: boolean;
 }) {
   const panel = useWorkspacePanel();
-  const sidebar = useGet(sidebarRouter.session$);
+  const sidebarSignal = sidebarRouter.useSignal();
   const unified = useGet(workspaceModeEnabled$);
   return (
     <PageLayout
       sidebar={
         unified ? (
-          sidebar && (
-            <ViewLifetime value={sidebar.signal}>
+          sidebarSignal && (
+            <ViewLifetime value={sidebarSignal}>
               <WorkspaceSidebar />
             </ViewLifetime>
           )
@@ -517,7 +521,8 @@ function useGalleryPanel(dialog: boolean) {
   return undefined;
 }
 
-function usePanelImageFilename(dialog: boolean) {
+function usePanelImage(dialog: boolean) {
+  const requested = useGet(imagePreviewRequested$);
   const tools = useGet(toolPanel$);
   const attachment = useLoadable(toolAttachment$);
   const detail = useLoadable(
@@ -532,14 +537,18 @@ function usePanelImageFilename(dialog: boolean) {
       : detail.state === "hasData" && detail.data
         ? artifactDetailPreview(detail.data)
         : undefined;
-  return ref?.kind === "image" ? ref.filename : undefined;
+  if (!ref) {
+    // Keep one surface while the details load, refresh or turn out missing.
+    return requested ? { filename: undefined } : undefined;
+  }
+  return ref.kind === "image" ? { filename: ref.filename } : undefined;
 }
 
 function useImageDialogPanel(panel: WorkspacePanel) {
   const dialog = useGet(imagePreviewMode$) === "dialog";
   const gallery = useGalleryPanel(dialog);
   const tools = useGet(toolPanel$);
-  const filename = usePanelImageFilename(dialog);
+  const image = usePanelImage(dialog);
   const library = useGet(artifactCatalogSidebar.open$);
   const libraryFullscreen = useGet(artifactCatalogSidebar.fullscreen$);
   const restore = useTogglePanelFullscreen(
@@ -555,12 +564,12 @@ function useImageDialogPanel(panel: WorkspacePanel) {
   if (gallery) {
     return gallery;
   }
-  if (!dialog || !panel.open || !filename) {
+  if (!dialog || !panel.open || !image) {
     return panel;
   }
   return imageDialogPanel(
     panel.content,
-    filename,
+    image.filename,
     library ? libraryFullscreen : Boolean(panel.fullscreen),
     restore,
     closeArtifact,
@@ -572,6 +581,7 @@ function useWorkspacePanel(): WorkspacePanel {
   const target = useGet(tools?.panel.target$ ?? emptyTarget$);
   const fullscreen = useGet(tools?.panel.fullscreen$ ?? emptyTarget$) ?? false;
   const library = useGet(artifactCatalogSidebar.open$);
+  const libraryFullscreen = useGet(artifactCatalogSidebar.fullscreen$);
   const list = useGet(mailListPanel$);
   const mail = useGet(mailPanelTarget$);
 
@@ -602,6 +612,7 @@ function useWorkspacePanel(): WorkspacePanel {
   if (library) {
     return {
       open: true,
+      fullscreen: libraryFullscreen,
       content: <ArtifactCatalogSidebar />,
       animateEntry: false,
     };
@@ -646,8 +657,8 @@ function useWorkspacePanel(): WorkspacePanel {
       fullscreen: nodeFullscreen,
       content: (
         <RemoteNodeSidebar
-          key={node.connectionId}
-          connectionId={node.connectionId}
+          key={JSON.stringify([node.deviceId, node.connectionId])}
+          target={node}
           onClose={close}
         />
       ),

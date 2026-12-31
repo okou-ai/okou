@@ -1,4 +1,5 @@
 import type {
+  ApprovalPresentation,
   ChatAction,
   ChatActionDecision,
   ChatActionDialog,
@@ -15,5 +16,6 @@ export type ActionArguments =
         readonly connectionId?: string;
       };
     };
+export type ActionPresentation = ApprovalPresentation;
 export type ActionDialog = ChatActionDialog;
 export type ActionResult = ChatActionDecision | { receipt: string };

@@ -239,7 +239,7 @@ function useArtifactPreview(artifact: ArtifactSummary) {
       { title: artifact.title },
     ),
     open: (trigger: HTMLElement) => {
-      openArtifact(artifact.id, trigger);
+      openArtifact(artifact, trigger);
     },
   };
 }
@@ -1178,7 +1178,11 @@ function ArtifactLibraryContent({
   const content = useLastLoadable(artifactLibraryResults$);
   const first = useLoadableState(artifactCatalogFirstPage$);
   const retry = useSet(retryArtifactCatalog$);
-  if (first === "loading" || content.state === "loading") {
+  // Personal rows have already been read locally. Keep their action targets
+  // mounted while a realtime change updates the directory. Route changes
+  // remount this content, and a legacy favorite refresh can revoke visibility.
+  const favorites = useGet(artifactLibraryCollection$) === "favorites";
+  if ((favorites && first === "loading") || content.state === "loading") {
     return <ArtifactLibraryLoading view={view} />;
   }
   if (content.state === "hasError") {

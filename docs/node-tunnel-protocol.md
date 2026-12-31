@@ -47,6 +47,30 @@ handshake deadline expires or a binary frame arrives in place of a reply,
 discard that socket and stop automatic dialing for the failed exchange.
 Fresh demand starts a new handshake with a new challenge and ticket.
 
+When a Control dial fails, the adapter can close the WebSocket with private
+code `4000` and one fixed reason. The browser recognizes the following reasons
+only for the dial exchange. It exposes the reason as the code on
+`LocalBridgeResponseError` and includes it in the error message.
+
+- `invalid_dial` indicates that the adapter could not read a valid dial request.
+  `authorization_timeout` includes time spent waiting for the browser's ticket.
+- `ticket_invalid`, `ticket_expired` and `wrong_audience` come from ticket
+  verification. An unavailable verification key also yields `ticket_invalid`.
+- `bridge_grant_missing`, `nonce_mismatch`, `wrong_service` and `host_changed`
+  identify a failed grant or local identity check.
+- `invalid_target`, `invalid_routes` and `endpoint_setup_failed` identify
+  failures preparing the iroh connection.
+- `connect_start`, `handshake_failed` and `connection_failed` distinguish a
+  failure to start the connection, a failed QUIC handshake and other iroh
+  connection errors. `dial_timeout` covers both an iroh timeout and expiry
+  of the adapter's dial deadline. The adapter can also observe `access_revoked`
+  or `shutdown` while connecting.
+
+Never forward raw errors, credentials, addresses or unknown close text.
+Older browsers ignore the close details. A peer without a recognized reason
+or an abrupt disconnection still produces the generic close error. The
+browser's own handshake deadline and caller cancellation remain local.
+
 The resident node checks Host and Origin. It signs the newline-separated
 values `okou-loopback-v3`, local connection ID, browser challenge and fresh
 node nonce with its registered iroh key. The existing connect request verifies
@@ -220,7 +244,7 @@ for Chrome). The dialer sends `reauth` on the active connection. It stops
 on renewal failure and never replays a stream.
 
 Hosts advertising `node.agent-pty.v1` and `node.terminal.v1` accept
-`agent-pty` and, with `node.agent.v1`, `agent-sessions` for non-owner CLI
+`agent-pty` and `agent-sessions` requests for non-owner CLI
 Control tickets. The first uses a separate pool of up to 16 Agent PTYs.
 The second opens the local coding Agent protocol. Neither grants the human
 `terminal` or `desktop` operation. On either protocol, an input with
@@ -1110,6 +1134,7 @@ The sender rejects any non-empty signature whose `basis_size` violates the
 4 KiB or one-quarter cost gate.
 
 Delta instructions use two opcodes:
+
 - `0x01` (`CopyBlocks`): `[start_block: u32][block_count: u32]` (`count > 0`,
   `start + count <= block_count`).
 - `0x02` (`Literal`): `[len: u32][bytes]` (`1 <= len <= 1 MiB`).
@@ -1149,27 +1174,31 @@ redirect the copy to a different parent, merge into a replaced directory or
 overwrite an edit made during negotiation. Inspect child destinations as their
 batches arrive.
 
-The receiver budgets its own open directories, including open ancestors across
-window boundaries and directories active in a local publication wave.
-A receiver with a soft file descriptor limit of at least 4,096 uses
-1,024 slots. With 1,024 to 4,095 descriptors it uses 384 slots.
-With 256 to 1,023 descriptors one receiver can reserve 164 slots.
-Concurrent receivers use 68 slots. Below 256 descriptors the limit
-is 68 slots.
+Both endpoints share a process-wide descriptor budget derived dynamically from
+the process soft file descriptor limit, reserving headroom for sockets and
+non-transfer services across every limit tier
+(`clamp(rlim_cur - max(floor(3 * rlim_cur / 8), 32), 16, 512)` — yielding `512`
+shared transfer slots at `>= 1,024` descriptors, `160` at `256`, and `80` at
+`128`). Each transfer caps its own local preparation and writeback bursts (`32`
+open directories and `32` concurrent staged publication descriptors), acquiring
+pool leases only for local filesystem phases and never across network I/O.
 During manifest inspection the receiver drops transient subdirectory scan
-handles on `"leave"` and between windows, except that it may retain bounded
-read-only directory handles within its slot budget headroom through commit
-verification of skipped files and release them before opening publication waves.
+handles on `"leave"` and between windows rather than retaining verification
+handles across network round trips. At commit time, both endpoints group
+skipped-file checks by directory and open at most one transient read-only /
+`O_PATH` (`O_NOFOLLOW`) directory descriptor at a time for directories with
+multiple skipped entries, verifying the directory identity or version before
+checking each child and closing it before moving to the next directory.
 Unchanged existing directories whose modification times already match the offer
 recheck their identity and version at commit without reopening a write
 descriptor. New directories and existing
 directories requiring mutations open lazily during descriptor-bounded
 publication waves—rechecking each existing directory's identity and full
 version before writing—stay pinned through their writes and permission cleanup,
-and close bottom-up as soon as their last operation finishes.
-The sender keeps directory cursors for the current traversal and may retain
-bounded read-only directory handles for skipped-file verification within the
-window, releasing them before starting the next window. A nonempty
+and close bottom-up as soon as their last operation finishes (on macOS, volume
+`sync_all` barriers run once per batch after all waves complete).
+The sender keeps only directory cursors for the current traversal stack and
+opens at most one source file or transient verification directory at a time. A nonempty
 regular file can be skipped by precise metadata even without read access.
 The sender needs a reliable byte count: probe reported zero lengths for EOF
 before offering the file, rejecting non-empty zero-length sources as
@@ -1363,8 +1392,27 @@ input history replay or chat metadata in the terminal protocol.
 
 #### Read-only Agent directory
 
-Home and Devices can subscribe to each personal computer that advertises
-`node.agent.catalog.v1`, `node.agent.v1` and `node.terminal.v1`.
+At authenticated bootstrap the browser reads
+`GET /api/remote-devices/agent-catalog/hosts` for the current member. Cold
+starts and compacted cursors use a partial index on unrevoked personal
+hosts with `hasLocalAgentSession`. Ably's member-scoped
+`computerUseHostsChanged` invalidation advances the same sequence as
+Devices via `?since=`. A host is added on its first live session and
+removed on its last exit or revocation. Older hosts must upgrade to report
+this bit. Discovery never probes the whole device directory.
+
+The host shares a local session monitor across discovery and subscribers.
+The server can observe whether a device has live sessions and when that
+changes. Names, counts, folders, tools and per-session status stay in the
+encrypted channel. Hosts no longer advertise `node.agent.v1` or
+`node.agent.catalog.v1`. Registration discards legacy advertisements.
+The compatibility flags on directory responses describe permission to
+attempt an encrypted request, without reporting the installed software.
+
+The desktop workspace Agent switch lists sessions from paired hosts.
+Search stays local. Selecting a row or using Command+Shift+Up/Down opens
+that exact instance in the right panel. Pairing actions are excluded from
+keyboard navigation.
 Home merges sessions into a single list ordered by status across computers.
 `LocalCodingAgents` controls only rendering above the home composer. It
 does not control capabilities, discovery, subscription, stream admission,
@@ -1378,10 +1426,12 @@ with `--revoke` withdraws the local approval. Forgetting a computer in the
 browser removes its local key. This does not revoke any other browser or
 change the user's independent remote-control permission.
 
-A connected host requests a catalog admission through its authenticated
-`v3-access` route with `catalog: true`. A visible Home or Devices page batches the
-paired connection IDs in `POST /api/remote-devices/agent-catalog/subscriptions`.
-One WebSocket per side connects to the account's in-memory relay using a
+While it has live sessions a connected host requests a catalog admission
+through its authenticated `v3-access` route with `catalog: true`. The visible
+browser uses `POST /api/remote-devices/agent-catalog/subscriptions` for
+each paired host in its projection. Home, Devices and the Agent switch
+share the same viewer for that host across navigation. Each viewer and host
+connects to the account's in-memory WebSocket relay using a
 short-lived, single-use subprotocol ticket. Admissions expire after five
 minutes. During planned host renewal, the browser retains visible rows
 without allowing new attachments until it has a fresh permit. An actual
@@ -1418,7 +1468,8 @@ not alter other remote services or local agents' own model-provider traffic.
 #### Local Agent sessions
 
 A browser can request a signed `agent`
-operation on a host advertising both `node.terminal.v1` and `node.agent.v1`.
+operation on a host advertising `node.terminal.v1`. The host determines
+Agent availability inside the encrypted connection.
 The same Control session, exec access, and terminal reverification apply.
 The transport still opens `terminal`. The host selects the Agent protocol
 only from the verified, single-use grant. An ordinary terminal grant
@@ -1606,9 +1657,12 @@ retains its meaning even if its code or message matches a transport close.
 After handoff, the publisher can disappear while Web opens the Context
 stream or writes the initial request. Only the exact QUIC application closes
 `(0, publication_withdrawn)` and `(403, shutdown)` indicate expected teardown
-at this stage. Web pauses live updates until the next demand. The same
-two closes during snapshot reads also pause updates quietly. Other
-connection losses remain reportable.
+at this stage. These closes also pause updates quietly during snapshot reads.
+
+After the first body chunk, a QUIC read timeout likewise pauses updates
+without an error report. In each case Web clears stale live statistics and
+waits for the next demand to reconnect. Timeouts before the first chunk
+and other unexpected connection losses remain reportable.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size

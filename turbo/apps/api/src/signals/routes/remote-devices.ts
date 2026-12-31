@@ -1,5 +1,8 @@
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
-import { syncRemoteDevices$ } from "../services/remote-device-sync";
+import {
+  syncRemoteDevices$,
+  syncAgentHosts$,
+} from "../services/remote-device-sync";
 import { HTTPException } from "hono/http-exception";
 import { registeredEndpointSql } from "../services/computer-use-endpoint";
 import {
@@ -50,8 +53,12 @@ import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/co
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { catalogAdmission } from "../../lib/agent-catalog-relay";
-import { NODE_AGENT_CATALOG } from "@okouai/api-contracts/contracts/node-tunnel";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import {
+  NODE_TERMINAL_CAPABILITY,
+  supportsTunnelV3,
+} from "@okouai/api-contracts/contracts/node-tunnel";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { parseRawRows } from "../../lib/db-raw-rows";
 import {
   computerUseHostAvailability$,
   hostAvailabilityFields,
@@ -68,7 +75,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
-import { db$, writeDb$ } from "../external/db";
+import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
 import {
   requestComputerUpdate$,
   publishChatThreadDetailChangedSafely$,
@@ -124,6 +131,37 @@ function directoryItem({ services, ...device }: RemoteDirectoryDevice) {
   };
 }
 
+// Home only needs to know if a personal computer is registered. Offline
+// computers count, while shared computers and Android devices do not.
+const hasPersonalComputer$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const owner = get(organizationAuthContext$);
+    const [body] = parseRawRows(
+      remoteDevicesContract.hasPersonalComputer.responses[200],
+      await get(rawSqlReadDb$).execute(sql`
+        select exists (
+          select 1 from ${computerUseHosts}
+          where ${ownedConnection(owner)} and ${computerUseHosts.hostKind} <> 'android'
+        ) as "hasComputer"`),
+    );
+    signal.throwIfAborted();
+    if (!body) {
+      throw new Error("Missing personal computer lookup result");
+    }
+    return { status: 200 as const, body };
+  },
+);
+
+const agentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const owner = get(organizationAuthContext$);
+  const { since } = get(queryOf(remoteDevicesContract.agentHosts));
+  const body = await set(syncAgentHosts$, owner, since, signal);
+  signal.throwIfAborted();
+  return { status: 200 as const, body };
+});
+
 const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const request = await get(bodyResultOf(remoteDevicesContract.agentCatalog));
@@ -148,6 +186,7 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
     .where(
       and(
         ownedConnection(owner),
+        eq(computerUseHosts.hasLocalAgentSession, true),
         inArray(computerUseHosts.id, request.data.connections),
       ),
     );
@@ -155,9 +194,8 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   const hosts = rows
     .filter((row) => {
       return (
-        row.capabilities.includes(NODE_AGENT_CATALOG) &&
-        row.capabilities.includes("node.agent.v1") &&
-        row.capabilities.includes("node.terminal.v1")
+        supportsTunnelV3(row.capabilities) &&
+        row.capabilities.includes(NODE_TERMINAL_CAPABILITY)
       );
     })
     .map(({ id }) => {
@@ -180,6 +218,37 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const directoryItems$ = command(
+  async ({ get, set }, liveOnly: boolean, signal: AbortSignal) => {
+    const owner = get(organizationAuthContext$);
+    const devices = await set(
+      readRemoteDeviceDirectory$,
+      owner,
+      undefined,
+      signal,
+      liveOnly,
+    );
+    signal.throwIfAborted();
+    const policy = devices.some((device) => {
+      return device.services;
+    })
+      ? await get(computerAccessPolicy$)
+      : undefined;
+    const durations =
+      policy && (policy.enabled || policy.hours !== null)
+        ? policy.durations
+        : undefined;
+    signal.throwIfAborted();
+    return devices.map((device) => {
+      return directoryItem(
+        device.services && durations
+          ? { ...device, accessDurations: durations }
+          : device,
+      );
+    });
+  },
+);
+
 const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const owner = get(organizationAuthContext$);
@@ -188,31 +257,40 @@ const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!isFeatureEnabled(FeatureSwitchKey.RemoteDeviceLocalSync, flags)) {
     return missing;
   }
-  const { since } = get(queryOf(remoteDeviceSyncContract.read));
+  const { since, live } = get(queryOf(remoteDeviceSyncContract.read));
   const body = await set(syncRemoteDevices$, owner, since, signal);
   signal.throwIfAborted();
-  return { status: 200 as const, body };
+  if (!live || body.more) {
+    return { status: 200 as const, body };
+  }
+  const devices = await set(directoryItems$, true, signal);
+  signal.throwIfAborted();
+  const shared = devices.filter((device) => {
+    return device.sharedWithMe;
+  });
+  const owned = devices.flatMap(
+    ({ sharedWithMe, displayName: _name, connections, ...device }) => {
+      if (sharedWithMe) {
+        return [];
+      }
+      return [
+        {
+          ...device,
+          connections: connections.map(
+            ({ displayName: _title, ...connection }) => {
+              return connection;
+            },
+          ),
+        },
+      ];
+    },
+  );
+  return { status: 200 as const, body: { ...body, live: { owned, shared } } };
 });
 
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
-  const owner = get(organizationAuthContext$);
-  const devices = await set(
-    readRemoteDeviceDirectory$,
-    owner,
-    undefined,
-    signal,
-  );
-  signal.throwIfAborted();
-  const policy = devices.some((device) => {
-    return device.services;
-  })
-    ? await get(computerAccessPolicy$)
-    : undefined;
-  const durations =
-    policy && (policy.enabled || policy.hours !== null)
-      ? policy.durations
-      : undefined;
+  const devices = await set(directoryItems$, false, signal);
   signal.throwIfAborted();
   // Installed iOS only displays Off, Always or a single deadline. A partial
   // grant must not look like Always or offer a device-wide approval.
@@ -224,18 +302,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
           return !batchAccess || unifiedAccess;
         })
       : devices;
-  return {
-    status: 200 as const,
-    body: {
-      devices: visible.map((device) => {
-        return directoryItem(
-          device.services && durations
-            ? { ...device, accessDurations: durations }
-            : device,
-        );
-      }),
-    },
-  };
+  return { status: 200 as const, body: { devices: visible } };
 });
 
 const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -826,6 +893,14 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDeviceSyncContract.read,
     handler: authRoute(ownerAuth, sync$),
+  },
+  {
+    route: remoteDevicesContract.hasPersonalComputer,
+    handler: authRoute(ownerAuth, hasPersonalComputer$),
+  },
+  {
+    route: remoteDevicesContract.agentHosts,
+    handler: authRoute(ownerAuth, agentHosts$),
   },
   {
     route: remoteDevicesContract.agentCatalog,

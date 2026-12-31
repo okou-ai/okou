@@ -1,32 +1,66 @@
+import { currentChatThreadId$ } from "../chat-thread-list.ts";
+import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { i18n } from "../../i18n/index.ts";
 import { command, computed, state } from "ccstate";
-import { currentWorkspaceIdentity$ } from "../auth.ts";
+import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
+import { focusAfterTabClose } from "../view-router.ts";
+import { onDomEventFn } from "../utils.ts";
+import {
+  authenticatedSessionKey$,
+  currentWorkspaceIdentity$,
+} from "../auth.ts";
+import { currentWorkflowDetail$ } from "../workflows-page/workflows-signals.ts";
+import { automationEventTarget$ } from "../workflows-page/workflow-automation-event.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import {
   readPanelTabs,
   writePanelTab,
   type PanelTab,
 } from "../external/panel-tab-store.ts";
-import { sharedThreadPreview$ } from "../okou-page/workspace-directory-panel.ts";
+import { sidebarViewport } from "../remote-viewport.ts";
 import {
-  isNodeTab,
-  isPanel,
-  panelPath,
-  type PanelType,
-} from "../panel-routes.ts";
-import { computerCatalog$ } from "../remote-device-directory.ts";
+  directoryFullscreen$,
+  sharedThreadPreview$,
+} from "../okou-page/workspace-directory-panel.ts";
+import { isPanel, panelPath, type PanelType } from "../panel-routes.ts";
+import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
 import { panelRouteParams$, panelRouter } from "../route.ts";
+import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { currentRightThread$ } from "./chat-thread-pane-state.ts";
 import {
+  imageFullscreen$,
   imageGallery$,
   imageLocation$,
   selectGalleryEntry,
 } from "./image-panel.ts";
-import { panelCollapsed$, panelSession$ } from "./panel-location.ts";
+import {
+  panelCollapsed$,
+  panelGuideAvailable$,
+  panelSession$,
+} from "./panel-location.ts";
 import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 
-function tabId(params: URLSearchParams) {
+// Fullscreen tools render their own controls outside the split frame.
+export const panelFullscreen$ = computed((get) => {
+  const type = get(panelRouter.searchParams$).get("pnl_type");
+  if (type === "node") {
+    return get(sidebarViewport.active$);
+  }
+  if (type === "image") {
+    return get(imageFullscreen$);
+  }
+  if (get(artifactCatalogSidebar.open$)) {
+    return get(artifactCatalogSidebar.fullscreen$);
+  }
+  const tool = get(toolPanel$);
+  return tool ? get(tool.panel.fullscreen$) : get(directoryFullscreen$);
+});
+
+function panelTabId(params: URLSearchParams) {
   const path = panelPath(params);
+  if (path?.type === "node") {
+    return "node";
+  }
   // Selecting a draft can reuse the thread's mail runtime.
   const draft =
     path?.type === "mail"
@@ -40,25 +74,31 @@ function tabId(params: URLSearchParams) {
 const activePanelTab$ = computed((get) => {
   const params = get(panelRouteParams$);
   const icon = params.get("pnl_type");
-  if (!get(panelSession$) || !isPanel(icon)) {
+  if (!get(panelSession$) || !isPanel(icon) || icon === "start") {
     return null;
   }
   const query = new URLSearchParams(params);
   query.delete("pnl_fullscreen");
   query.delete("pnl_collapsed");
-  return { id: tabId(params), icon, query: query.toString() };
+  return { id: panelTabId(params), icon, query: query.toString() };
+});
+
+// The tab strip can still be showing the last saved rows when the user
+// switches back. Base UI ignores clicks on the tab marked as selected.
+export const activePanelTabId$ = computed((get) => {
+  return get(activePanelTab$)?.id;
 });
 
 function panelLabel(type: PanelType) {
   return i18n.t(($) => {
-    if (isNodeTab(type)) {
-      return $.remoteDevices.usage.computer;
-    }
     switch (type) {
+      case "skill": {
+        return $.workflows.common.workflow;
+      }
       case "start": {
         return $.appShell.panelStart.sidebarTitle;
       }
-      case "device": {
+      case "node": {
         return $.remoteDevices.usage.computer;
       }
       case "sharedThread": {
@@ -104,9 +144,32 @@ function panelLabel(type: PanelType) {
   });
 }
 
+const chatPanelTitle$ = computed((get) => {
+  const id = get(panelRouter.searchParams$).get("pnl_threadId");
+  if (!id) {
+    return undefined;
+  }
+  const thread = get(currentRightThread$);
+  // The sidebar already knows the title before the chat pane mounts.
+  return thread?.threadId === id
+    ? get(thread.threadMeta$)?.title
+    : get(chatThreadMetaMap$).get(id)?.title;
+});
+
+const workflowTitle$ = computed(async (get) => {
+  if (get(automationEventTarget$)) {
+    return undefined;
+  }
+  const detail = await get(currentWorkflowDetail$);
+  return detail?.displayName ?? detail?.name;
+});
+
 const panelTitle$ = computed(async (get) => {
   const params = get(panelRouter.searchParams$);
   const type = params.get("pnl_type");
+  if (type === "skill") {
+    return get(workflowTitle$);
+  }
   if (type === "artifact") {
     const tools = get(toolPanel$);
     return (
@@ -130,12 +193,11 @@ const panelTitle$ = computed(async (get) => {
       : undefined;
   }
   if (type === "chat") {
-    const thread = get(currentRightThread$);
-    return thread ? get(thread.threadMeta$)?.title : undefined;
+    return get(chatPanelTitle$);
   }
-  if (type === "device" || isNodeTab(type)) {
+  if (type === "node") {
     const id = params.get("pnl_connectionId");
-    return (await get(computerCatalog$)).find((device) => {
+    return (await get(remoteDeviceDirectory$)).find((device) => {
       return (
         device.id === params.get("pnl_deviceId") ||
         device.connections.some((connection) => {
@@ -163,6 +225,7 @@ const savedPanelTabs$ = computed(async (get) => {
 // while IndexedDB is still saving the one we just left.
 export const panelTabs$ = computed(async (get) => {
   const current = get(activePanelTab$);
+  const main = get(currentChatThreadId$);
   // A failed preview can still offer the other tabs and a close button.
   const [saved, name] = await Promise.allSettled([
     get(savedPanelTabs$),
@@ -171,9 +234,30 @@ export const panelTabs$ = computed(async (get) => {
   if (saved.status === "rejected") {
     throw saved.reason;
   }
-  const tabs: PanelTab[] = [...saved.value];
+  const stored = saved.value.filter((tab) => {
+    // The guide is an empty state. A chat already in the main pane cannot
+    // also own a second composer in this pane.
+    return (
+      isPanel(tab.icon) &&
+      tab.icon !== "start" &&
+      !(
+        main &&
+        tab.icon === "chat" &&
+        new URLSearchParams(tab.query).get("pnl_threadId") === main
+      )
+    );
+  });
+  // Only saved rows have activity timestamps. The live URL always comes first.
+  const recent: PanelTab[] = stored
+    .filter((tab) => {
+      return tab.id !== current?.id;
+    })
+    .sort((a, b) => {
+      return (b.lastActive ?? b.opened) - (a.lastActive ?? a.opened);
+    });
+  const tabs: PanelTab[] = stored;
   if (!current) {
-    return { tabs, active: null };
+    return { tabs, recent, active: null };
   }
   const index = tabs.findIndex((tab) => {
     return tab.id === current.id;
@@ -182,16 +266,33 @@ export const panelTabs$ = computed(async (get) => {
     (name.status === "fulfilled" && name.value) ||
     tabs[index]?.title ||
     panelLabel(current.icon);
-  const active = { ...current, title };
+  const active = { ...current, title, opened: tabs[index]?.opened };
   // The current URL always wins over the stored snapshot, at the same position.
   tabs[index === -1 ? tabs.length : index] = active;
-  return { tabs, active };
+  recent.unshift(active);
+  return { tabs, recent, active };
 });
 
-export const hiddenPanelCount$ = computed(async (get) => {
-  const folded = get(panelCollapsed$);
-  const { active, tabs } = await get(panelTabs$);
-  return tabs.length - (active && !folded ? 1 : 0);
+// Keep the rail stable. Only the all-tabs picker follows recency.
+const search$ = state("");
+export const panelTabSearch$ = computed((get) => {
+  return get(search$);
+});
+export const setPanelTabSearch$ = command(({ set }, query: string) => {
+  set(search$, query);
+});
+
+export const directoryDeviceTabs$ = computed(async (get) => {
+  const devices = new Map<string, PanelTab>();
+  if (get(desktopWorkspaceMode$)) {
+    for (const tab of await get(savedPanelTabs$)) {
+      const id = new URLSearchParams(tab.query).get("pnl_connectionId");
+      if (id && tab.icon === "node") {
+        devices.set(id, tab);
+      }
+    }
+  }
+  return devices;
 });
 
 // Order writes across rapid switches even if a departing title is still loading.
@@ -225,55 +326,126 @@ const persist$ = command(({ get, set }, id: string, tab: Snapshot | null) => {
   set(pending$, write);
 });
 
+// Save the first tab too, even if the user leaves without switching.
+export const rememberPanelTab$ = command(({ get, set }) => {
+  const active = get(activePanelTab$);
+  if (active && get(desktopWorkspaceMode$)) {
+    set(persist$, active.id, { ...active, title: get(panelTitle$) });
+  }
+});
+
 export const beforePanelChange$ = command(
   ({ get, set }, next: URLSearchParams, closing: boolean) => {
     const active = get(activePanelTab$);
     if (!active) {
       return;
     }
-    const leaving = tabId(next) !== active.id;
+    const leaving = panelTabId(next) !== active.id;
     const folded = get(panelCollapsed$);
     const folding = !leaving && !folded && next.get("pnl_collapsed") === "1";
     if (!leaving && !folding) {
       return;
     }
-    const keep =
-      !closing &&
-      (folding || folded || get(panelRouteParams$).get("pnl_pinned") === "1");
     set(
       persist$,
       active.id,
-      keep ? { ...active, title: get(panelTitle$) } : null,
+      closing ? null : { ...active, title: get(panelTitle$) },
     );
   },
 );
 
 export const activatePanelTab$ = command(({ set }, tab: PanelTab) => {
-  set(panelRouter.navigate$, new URLSearchParams(tab.query), "restore");
+  set(panelRouter.navigate$, new URLSearchParams(tab.query));
 });
 
-export const closePanelTab$ = command(
-  ({ get, set }, id: string, neighbor: PanelTab, trigger: HTMLElement) => {
-    // When the last pair becomes a single view the entire strip disappears.
-    // Move keyboard focus before React removes its owner.
-    const list = trigger.closest('[role="tablist"]');
-    if (list && trigger.matches(":focus-visible")) {
-      const tabs = Array.from(
-        list.querySelectorAll<HTMLElement>('[role="tab"]'),
-      );
-      const index = tabs.findIndex((item) => {
-        return item.dataset.tabId === id;
-      });
-      const target =
-        tabs.length > 2
-          ? (tabs[index + 1] ?? tabs[index - 1])
-          : list.closest<HTMLElement>('[data-sidebar-layout-owner="panel"]');
-      target?.focus({ preventScroll: true });
+export const switchPanelTab$ = command(
+  async ({ get, set }, direction: "prev" | "next", signal: AbortSignal) => {
+    const snapshot = get(panelTabs$);
+    const { active, tabs } = await snapshot;
+    signal.throwIfAborted();
+    // A click or another shortcut can change the list while its saved tabs load.
+    if (get(panelTabs$) !== snapshot || !tabs.length) {
+      return;
     }
-    if (get(activePanelTab$)?.id === id) {
-      set(panelRouter.navigate$, new URLSearchParams(neighbor.query), "close");
+    if (!active || get(panelCollapsed$)) {
+      const index = direction === "prev" ? 0 : tabs.length - 1;
+      set(activatePanelTab$, tabs[index]);
+      return;
+    }
+    if (tabs.length > 1) {
+      const step = direction === "prev" ? -1 : 1;
+      const index = (tabs.indexOf(active) + step + tabs.length) % tabs.length;
+      set(activatePanelTab$, tabs[index]);
+    }
+  },
+);
+
+export const closePanelTab$ = command(
+  (
+    { get, set },
+    tab: PanelTab,
+    neighbor: PanelTab | undefined,
+    trigger: HTMLElement,
+  ) => {
+    const { id } = tab;
+    const session = get(authenticatedSessionKey$);
+    const selected = get(activePanelTab$)?.id === id;
+    const folded = get(panelCollapsed$);
+    focusAfterTabClose(id, trigger);
+    if (selected) {
+      const next = new URLSearchParams(neighbor?.query);
+      if (neighbor && folded) {
+        next.set("pnl_collapsed", "1");
+      }
+      set(panelRouter.navigate$, next, "close");
     } else {
       set(persist$, id, null);
     }
+    toast.success(
+      i18n.t(
+        ($) => {
+          return $.appShell.panelTabClosed;
+        },
+        { title: tab.title },
+      ),
+      {
+        ...TEXT_TOAST_ACTION,
+        id: "panel-tab-closed",
+        action: {
+          label: i18n.t(($) => {
+            return $.chat.toasts.undo;
+          }),
+          onClick: onDomEventFn(async () => {
+            // Never replace a newer selection or bring a tab into another workspace.
+            const saved = get(savedPanelTabs$);
+            const rows = await saved;
+            if (
+              session !== get(authenticatedSessionKey$) ||
+              saved !== get(savedPanelTabs$) ||
+              rows.some((row) => {
+                return row.id === id;
+              })
+            ) {
+              return;
+            }
+            set(persist$, id, { ...tab, title: Promise.resolve(tab.title) });
+            const inChat =
+              tab.icon === "chat" &&
+              new URLSearchParams(tab.query).get("pnl_threadId") ===
+                get(currentChatThreadId$);
+            if (
+              selected &&
+              !folded &&
+              !inChat &&
+              get(panelGuideAvailable$) &&
+              get(activePanelTab$)?.id === neighbor?.id &&
+              !get(panelCollapsed$)
+            ) {
+              set(activatePanelTab$, tab);
+            }
+          }),
+        },
+      },
+    );
   },
 );

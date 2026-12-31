@@ -530,10 +530,10 @@ function connector(args: ConnectorArgs): ConnectorCatalogArtifactConnector {
   };
 }
 
-function workspaceFileConnector(
+function workspaceMcpConnector(
   server: string,
   label: string,
-  scope: string,
+  scopes: string[],
   reads: string[],
   writes: string[],
 ) {
@@ -549,7 +549,9 @@ function workspaceFileConnector(
         prefix,
         tokenEnvironmentNames: [token],
         scopes: [
-          "https://www.googleapis.com/auth/" + scope,
+          ...scopes.map((scope) => {
+            return "https://www.googleapis.com/auth/" + scope;
+          }),
           "https://www.googleapis.com/auth/userinfo.email",
         ],
       }),
@@ -559,7 +561,10 @@ function workspaceFileConnector(
         {
           id: server,
           transport: "streamable-http",
-          endpoint: "https://" + server + "mcp.googleapis.com/mcp/v1",
+          endpoint:
+            server === "people"
+              ? "https://people.googleapis.com/mcp/v1"
+              : "https://" + server + "mcp.googleapis.com/mcp/v1",
           auth: {
             headers: { Authorization: "Bearer " + secretTemplate(token) },
           },
@@ -1398,6 +1403,29 @@ const connectors = [
     ]),
   }),
   connector({
+    connectorSlug: "google-contacts",
+    label: "Google Contacts",
+    authMethods: [
+      standardOauthMethod({
+        connectorSlug: "google-contacts",
+        prefix: "GOOGLE_CONTACTS",
+        tokenEnvironmentNames: ["GOOGLE_CONTACTS_TOKEN"],
+        scopes: [
+          "https://www.googleapis.com/auth/contacts",
+          "https://www.googleapis.com/auth/userinfo.email",
+        ],
+      }),
+    ],
+    firewall: httpFirewall([
+      bearerApi("https://people.googleapis.com", "GOOGLE_CONTACTS_TOKEN", [
+        {
+          name: "people.searchContacts",
+          rules: ["GET /v1/people:searchContacts"],
+        },
+      ]),
+    ]),
+  }),
+  connector({
     connectorSlug: "google-docs",
     label: "Google Docs",
     authMethods: [
@@ -1425,31 +1453,31 @@ const connectors = [
       bearerApi("https://www.googleapis.com/drive", "GOOGLE_DRIVE_TOKEN"),
     ]),
   }),
-  workspaceFileConnector(
+  workspaceMcpConnector(
     "drive",
     "Google Drive",
-    "drive",
+    ["drive"],
     ["search_files"],
     ["share_file", "create_file"],
   ),
-  workspaceFileConnector(
+  workspaceMcpConnector(
     "slides",
     "Google Slides",
-    "presentations",
+    ["presentations"],
     ["read_presentation"],
     ["update_presentation"],
   ),
-  workspaceFileConnector(
+  workspaceMcpConnector(
     "docs",
     "Google Docs",
-    "documents",
+    ["documents"],
     ["read_doc"],
     ["update_doc"],
   ),
-  workspaceFileConnector(
+  workspaceMcpConnector(
     "sheets",
     "Google Sheets",
-    "spreadsheets",
+    ["spreadsheets"],
     ["get_spreadsheet", "get_values"],
     [
       "append_values",
@@ -1460,6 +1488,26 @@ const connectors = [
       "update_spreadsheet",
       "update_values",
     ],
+  ),
+  workspaceMcpConnector(
+    "calendar",
+    "Google Calendar",
+    ["calendar.calendarlist.readonly", "calendar.events"],
+    [
+      "get_event",
+      "list_calendars",
+      "list_events",
+      "search_events",
+      "suggest_time",
+    ],
+    ["create_event", "delete_event", "respond_to_event", "update_event"],
+  ),
+  workspaceMcpConnector(
+    "people",
+    "Google Contacts",
+    ["contacts.readonly", "directory.readonly", "userinfo.profile"],
+    ["get_user_profile", "search_contacts", "search_directory_people"],
+    [],
   ),
   connector({
     connectorSlug: "google-forms",

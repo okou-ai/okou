@@ -5409,8 +5409,36 @@
     {
       "idx": 1851,
       "version": "7",
-      "when": 1798686223415,
-      "tag": "1851_teams_managed_connector",
+      "when": 1798688998069,
+      "tag": "1851_approval_presentation",
+      "breakpoints": true
+    },
+    {
+      "idx": 1852,
+      "version": "7",
+      "when": 1798693956982,
+      "tag": "1852_local_agent_presence",
+      "breakpoints": true
+    },
+    {
+      "idx": 1853,
+      "version": "7",
+      "when": 1798699090419,
+      "tag": "1853_mcp_attribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 1854,
+      "version": "7",
+      "when": 1798700351329,
+      "tag": "1854_user_artifact_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 1855,
+      "version": "7",
+      "when": 1798706686187,
+      "tag": "1855_teams_managed_connector",
       "breakpoints": true
     }
   ]

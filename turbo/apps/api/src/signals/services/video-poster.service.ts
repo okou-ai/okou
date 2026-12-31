@@ -15,7 +15,7 @@ import {
 import { writeDb$ } from "../external/db";
 import {
   openS3ObjectStream$,
-  putImmutableS3Object,
+  putImmutableS3Object$,
   s3ObjectHead,
 } from "../external/s3";
 import { canExtractPoster, extractVideoPoster } from "../external/video-poster";
@@ -198,11 +198,16 @@ export const consumeVideoUpload$ = command(
         { ...owner, id, filename, contentType, purpose: "video-poster" },
         signal,
       );
-      await get(
-        putImmutableS3Object(cover.bucket, cover.key, jpeg, contentType, {
+      await set(
+        putImmutableS3Object$,
+        {
+          bucket: cover.bucket,
+          key: cover.key,
+          body: jpeg,
+          contentType,
           metadata: cover.metadata,
-          signal,
-        }),
+        },
+        signal,
       );
       signal.throwIfAborted();
       await set(

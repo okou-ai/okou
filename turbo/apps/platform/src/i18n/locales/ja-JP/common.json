@@ -70,6 +70,9 @@
     "total": "合計トークン数"
   },
   "appShell": {
+    "closeMainTab": "タブを閉じる",
+    "homeTab": "ホーム",
+    "mainTabs": "メインタブ",
     "panelStart": {
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",
@@ -79,8 +82,8 @@
       "sidebarTitle": "サイドバーから開く",
       "title": "右パネルで開く"
     },
+    "panelTabClosed": "「{{title}}」を閉じました",
     "panelTabs": "パネルタブ",
-    "pinPanel": "パネルをピン留め",
     "pwaNavigation": {
       "back": "戻る",
       "backToChats": "チャット一覧に戻る",
@@ -89,6 +92,7 @@
       "me": "自分",
       "navigation": "メインナビゲーション"
     },
+    "reopenTab": "閉じたタブを再度開く",
     "shortcutHelp": {
       "close": "キーボードショートカットを閉じる",
       "description": "このページで利用可能なショートカット",
@@ -104,8 +108,10 @@
         "collapseProject": "プロジェクトを折りたたむ",
         "expandProject": "プロジェクトを展開",
         "newChat": "新しいチャット",
+        "nextSidebarItem": "サイドバーの次の項目を選択",
         "nextThread": "次のスレッド",
         "openFirstThread": "最初のスレッドを開く",
+        "previousSidebarItem": "サイドバーの前の項目を選択",
         "previousThread": "前のスレッド",
         "renameChat": "チャットの名前を変更する",
         "scrollBottom": "一番下までスクロール",
@@ -113,8 +119,9 @@
         "sendMessage": "メッセージを送信する",
         "setIcon": "アイコンの設定 (Ctrl+Shift+1-9)",
         "showShortcuts": "ショートカットを表示する",
+        "switchToNextPanel": "次のパネル",
+        "switchToPreviousPanel": "前のパネル",
         "togglePanel": "右パネルの表示切り替え",
-        "togglePanelPin": "パネルのピン留め／解除",
         "togglePin": "チャットをピン留め／解除する",
         "toggleSidebar": "サイドバーの切り替え"
       },
@@ -156,6 +163,7 @@
         "newProject": "新しいプロジェクト",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
+        "searchAgents": "エージェントを検索",
         "searchChats": "チャットを検索",
         "searchConnectors": "コネクタを検索",
         "skills": "スキル",
@@ -171,8 +179,7 @@
         "organizationFallback": "組織",
         "switch": "ワークスペースを切り替える"
       }
-    },
-    "unpinPanel": "パネルのピン留めを解除"
+    }
   },
   "artifacts": {
     "access": {
@@ -1643,7 +1650,7 @@
       },
       "capabilities": "Okou でできること",
       "create": {
-        "challengeTemplates": "コンテスト用テンプレート",
+        "campaign": "キャンペーン",
         "description": "アイデアを形にして、そのまま共有できます。",
         "documentFormats": "文書 · PDF · スプレッドシート",
         "title": "作成"
@@ -5900,6 +5907,7 @@
     "deleteDevice": "デバイスを削除",
     "deleteTitle": "{{device}} を削除しますか？",
     "devicePermissions": "デバイスの権限",
+    "disk": "ディスク",
     "empty": "リモートデバイスはまだありません。",
     "extendAccess": "アクセスを延長",
     "find": "デバイスを検索",
@@ -5907,10 +5915,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
+    "localAgents": "ローカルエージェント",
     "mac": "Mac",
+    "memory": "メモリ",
     "minutesLeft": "残り {{minutes}} 分",
     "moreOptions": "{{name}} のその他のオプション",
     "name": "デバイス名",
+    "newDesktop": "新規デスクトップ",
+    "noAgents": "ローカルエージェントはありません",
     "noConnections": "接続なし",
     "noConnectionsHelp": "このデバイスに接続するには接続を追加してください。",
     "noMatches": "一致するデバイスがありません",
@@ -5940,8 +5952,10 @@
     "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このデバイスから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
     "sharingScope": "共有範囲",
     "specificMembers": "指定したメンバー",
+    "staleUsage": "更新が停止中",
     "stopAndAsk": "停止して次回確認する",
     "stopNetworkAccess": "ネットワークアクセスを停止",
+    "systemUsage": "システム使用状況",
     "taskHint": "このデバイスで何をしますか？",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",

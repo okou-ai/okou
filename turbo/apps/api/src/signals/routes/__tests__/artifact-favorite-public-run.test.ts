@@ -1,5 +1,5 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { randomUUID } from "node:crypto";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
@@ -11,7 +11,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv } from "../../../lib/env";
-import { artifactCatalogRoutes } from "../artifact-catalog";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
@@ -29,9 +28,6 @@ const context = testContext();
 const host = setupApp({ context, routes: hostRoutes })(hostContract);
 const favorites = setupApp({ context, routes: artifactFavoritesRoutes })(
   artifactFavoritesContract,
-);
-const catalog = setupApp({ context, routes: artifactCatalogRoutes })(
-  artifactCatalogContract,
 );
 const uploads = setupApp({
   context,
@@ -121,14 +117,10 @@ test(
     }
 
     const first = await publish("organization", "v1");
-    const rows = await accept(
-      catalog.list({
-        headers: session(owner.actor),
-        query: { kind: "presentation" },
-      }),
-      [200],
-    );
-    const available = rows.body.artifacts.find((entry) => {
+    const rows = await readPersonalArtifacts(context, session(owner.actor), {
+      kind: "presentation",
+    });
+    const available = rows.artifacts.find((entry) => {
       return entry.title === "Maintenance guide";
     });
     if (!available) {
@@ -249,14 +241,12 @@ test(
     );
     expect(finished.body.url).toMatch(/^https:\/\/cdn\.okou\.io\/artifacts\//u);
 
-    const listing = await accept(
-      catalog.list({
-        headers: session(publisher.actor),
-        query: { kind: "file" },
-      }),
-      [200],
+    const listing = await readPersonalArtifacts(
+      context,
+      session(publisher.actor),
+      { kind: "file" },
     );
-    const report = listing.body.artifacts.find((entry) => {
+    const report = listing.artifacts.find((entry) => {
       return entry.title === "readiness.pdf";
     });
     if (!report) {

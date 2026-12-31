@@ -112,8 +112,6 @@ internal fun ViewModelStore.workspaceEntries(
             onUnavailable = history::forgetWarmedHistory,
         )
     }
-    // Block catalog and mention reads until the workspace resolves its switch and first snapshot.
-    owner.artifacts.prepareDirectory()
     val chatArtifacts =
         workspaceModel("chat-artifacts") {
             ArtifactCatalogModel(
@@ -140,7 +138,7 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val instructions = workspaceModel {
         PersonalInstructionsModel(
-            owner,
+            owner.personalInstructions,
             instructionsDrafts,
             identity,
             authorized,
@@ -154,7 +152,7 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val featureSwitches = workspaceModel {
         WorkspaceFeatureSwitches(
-            readEnabled = { owner.featureSwitches().enabled.toSet() },
+            readEnabled = { owner.settings.featureSwitches().enabled.toSet() },
             authorized = authorized,
         )
     }
@@ -163,8 +161,7 @@ internal fun ViewModelStore.workspaceEntries(
             owner.artifacts,
             identity,
             cache,
-            featureSwitches,
-            realtime.changes,
+            artifactChanges().forDirectory(realtime.changes),
             foreground,
             authorized,
             onFailure,
@@ -176,7 +173,7 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val settings = workspaceModel {
         WorkspaceSettingsModel(
-                owner,
+                owner.settings,
                 identity,
                 defaultModelStore,
                 role == "org:admin",
@@ -234,9 +231,11 @@ internal fun ViewModelStore.workspaceEntries(
             }
         }
     if (connectors != null) {
+        val directory = checkNotNull(owner.connectors).directory
+        if (featureSwitches.snapshot.value["connectorLocalSync"] != false) directory.beginRead()
         connectors.viewModelScope.launch {
             observeConnectorDirectory(
-                checkNotNull(owner.connectors).directory,
+                directory,
                 identity,
                 cache,
                 featureSwitches,
@@ -256,6 +255,16 @@ internal fun ViewModelStore.workspaceEntries(
                 RemoteDeviceDirectoryModel(
                     service = service,
                     phone = owner.thisPhone,
+                    readDirectory = { publish ->
+                        readComputerDirectory(
+                            service,
+                            identity,
+                            cache,
+                            featureSwitches,
+                            authorized,
+                            publish,
+                        )
+                    },
                     authorized = authorized,
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { it.directoryInvalidation() },
@@ -267,18 +276,6 @@ internal fun ViewModelStore.workspaceEntries(
                 )
             }
         }
-    if (computers != null) {
-        computers.viewModelScope.launch {
-            observeSavedComputers(
-                computers,
-                identity,
-                cache,
-                featureSwitches,
-                authorized,
-                onFailure,
-            )
-        }
-    }
     return WorkspaceEntryModels(
         artifacts,
         chatArtifacts,

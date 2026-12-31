@@ -9,7 +9,6 @@ const {
   settingRequest,
   connectorHandoff,
   settingsMenuItem,
-  refreshMenuItem,
   configureNavigation,
   installAppLinks,
   secure,
@@ -22,6 +21,29 @@ const {
   isNewVersion,
 } = require("./policy.cjs");
 
+// An offline document with an opaque origin, no script and no chat bridge.
+// The destination stays in the main process, never in this document.
+const retryPage =
+  "data:text/html;charset=utf-8," +
+  encodeURIComponent(`<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Okou</title>
+<style>
+  :root { color-scheme: light dark; font: 14px system-ui; }
+  body { margin: 0; display: grid; place-content: center; height: 100vh;
+         text-align: center; -webkit-app-region: drag; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { margin: 0 0 20px; opacity: .7; }
+  button { justify-self: center; padding: 7px 16px; border: 0; border-radius: 8px;
+           color: Canvas; background: CanvasText; font: inherit; font-weight: 500;
+           -webkit-app-region: no-drag; }
+  button:active { opacity: .75; }
+</style>
+<h1>Couldn’t refresh Okou</h1>
+<p>Check your connection and try again.</p>
+<button autofocus>Try again</button>`);
+
 const preferences = {
   partition: "persist:okou-chat",
   sandbox: true,
@@ -31,14 +53,21 @@ const preferences = {
   webviewTag: false,
   devTools: false,
 };
-// Keep the safe area stable when the workspace sheet takes over the title bar.
+// The 48 CSS px toolbar zooms with the page. The native controls stay
+// 14 pt on macOS Tahoe and later, 12 pt on earlier releases.
+const buttonSize = parseInt(process.getSystemVersion(), 10) >= 26 ? 14 : 12;
+function windowButtonPosition(zoom) {
+  return {
+    x: Math.round(18 * Math.max(1, zoom)),
+    y: Math.max(0, Math.round((48 * zoom - buttonSize) / 2)),
+  };
+}
 const chatTitleBar = {
   titleBarStyle: "hidden",
-  titleBarOverlay: { height: 46 },
-  trafficLightPosition: { x: 10, y: 19 },
+  // Let Electron derive the safe area from the native button margins.
+  titleBarOverlay: true,
+  trafficLightPosition: windowButtonPosition(1),
 };
-// Center the 14 pt buttons in the 48 pt workspace toolbar.
-const workspaceButtons = { x: 18, y: 17 };
 
 function installWindowState(win, trusted, origin, connector, ready) {
   const contents = win.webContents;
@@ -114,7 +143,7 @@ function installWindowState(win, trusted, origin, connector, ready) {
 
 // This session outlives its windows. All privileged IPC belongs to a single
 // WebContents, never a listener shared with the next account.
-function openChat(config, reply) {
+function openChat(config, reply, reportFailure) {
   if (
     !secure(config.destination) ||
     (config.transfer !== undefined && !secure(config.transfer)) ||
@@ -189,34 +218,50 @@ function openChat(config, reply) {
     destroy();
     reply(reason);
   }
-  let workspaceTitlebar = false;
-  function setWorkspaceTitlebar(enabled) {
-    if (enabled === workspaceTitlebar || win.isDestroyed()) return;
-    workspaceTitlebar = enabled;
-    win.setWindowButtonPosition(
-      enabled ? workspaceButtons : chatTitleBar.trafficLightPosition,
-    );
+  function syncWindowButtons() {
+    win.setWindowButtonPosition(windowButtonPosition(contents.zoomFactor));
   }
   let wantsWindow = false;
+  let hideAfterFullScreen = false;
   let wantsSettings = false;
   let pendingThread;
   let deferredFailure;
+  let retryNavigation;
+  const canRetry = () => !!retryNavigation && contents.getURL() === retryPage;
+  function retry() {
+    const navigate = retryNavigation;
+    retryNavigation = undefined;
+    navigate?.();
+  }
+  ipcMain.on("chat:retry", (event) => {
+    if (!exiting && canRetry() && event.senderFrame === contents.mainFrame)
+      retry();
+  });
   const page = watchChatPage(
     contents,
     origin,
     config,
     () => {
       connector.reset();
-      setWorkspaceTitlebar(false);
       setVersion(null);
     },
-    (reason) => {
-      if (
-        signInOrigin ||
-        wantsWindow ||
-        (win.isVisible() && !win.isMinimized())
-      )
-        return finish(reason);
+    (reason, cause, resume) => {
+      const visible = win.isVisible() && !win.isMinimized();
+      const phase = signInOrigin
+        ? "initial"
+        : visible
+          ? "refresh"
+          : "background";
+      // Never send a URL, a provider message or a session identifier to Console.
+      reportFailure(phase + " " + cause);
+      if (visible && !signInOrigin && resume) {
+        retryNavigation = resume;
+        contents.loadURL(retryPage).then(show, () => {
+          if (retryNavigation === resume) finish("failed");
+        });
+        return;
+      }
+      if (signInOrigin || wantsWindow || visible) return finish(reason);
       // A hidden reload must never steal focus. Retire the page now and
       // report the failure only on the next explicit open.
       deferredFailure = reason;
@@ -233,17 +278,19 @@ function openChat(config, reply) {
   );
   const show = () => {
     if (!wantsWindow) return;
+    hideAfterFullScreen = false;
     if (deferredFailure) {
       const reason = deferredFailure;
       deferredFailure = undefined;
       return reply(reason);
     }
     if (exiting) return;
-    if (!page.ready()) return;
-    wantsWindow = false;
+    if (!page.ready() && !canRetry()) return;
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
+    if (!page.ready()) return;
+    wantsWindow = false;
     if (pendingThread && internal(contents.getURL(), origin)) {
       contents.send("chat:thread", pendingThread);
       pendingThread = undefined;
@@ -267,13 +314,22 @@ function openChat(config, reply) {
     wantsWindow = false;
     wantsSettings = false;
     pendingThread = undefined;
+    if (hideAfterFullScreen) return;
+    if (!win.isFullScreen()) return win.hide();
+    // Hiding a full-screen window directly leaves a black macOS Space.
+    hideAfterFullScreen = true;
+    win.setFullScreen(false);
+  });
+  win.on("leave-full-screen", () => {
+    if (!hideAfterFullScreen || exiting || win.isDestroyed()) return;
+    hideAfterFullScreen = false;
     win.hide();
   });
   let computer;
   const sendComputer = () => {
-    if (isReady() && computer && internal(contents.getURL(), origin)) {
+    if (isReady() && internal(contents.getURL(), origin)) {
       updateMenu(computer);
-      contents.send("chat:computer", computer);
+      if (computer) contents.send("chat:computer", computer);
     }
   };
   function receive({ show: request, connector: returned, update, thread }) {
@@ -295,15 +351,27 @@ function openChat(config, reply) {
   const updateMenu = installApplicationMenu(win, origin, {
     ready: isReady,
     settings: settingsMenuItem(openSettings),
-    refresh: refreshMenuItem(contents, origin, BrowserWindow),
+    onZoom: syncWindowButtons,
+    canRetry,
+    retry,
     updates: () => reply('{"action":"updates"}'),
     quit: () => app.quit(),
   });
   ipcMain.handle("chat:verify", (event, userId, orgId, version) => {
     if (exiting || !page.verify(event, userId, orgId)) return false;
+    // Each retry page follows a failed document. Walk backwards from the
+    // verified page because Chromium evicts old entries when history fills.
+    const history = contents.navigationHistory;
+    let index = history.getActiveIndex() - 1;
+    while (index >= 0 && history.getEntryAtIndex(index).url === retryPage) {
+      history.removeEntryAtIndex(index--);
+      if (index >= 0) history.removeEntryAtIndex(index--);
+    }
     sendComputer();
     setVersion(version);
     if (signInOrigin) {
+      // Chromium restores the origin's zoom before the first verified page.
+      if (contents.zoomFactor !== 1) syncWindowButtons();
       signInOrigin = null;
       contents.navigationHistory.clear();
       reply("ready");
@@ -320,10 +388,6 @@ function openChat(config, reply) {
   });
   ipcMain.on("chat:failed", (event, reason) => {
     if (!exiting) page.failed(event, reason);
-  });
-  ipcMain.on("chat:workspace-titlebar", (event, enabled) => {
-    if (isReady() && trusted(event) && typeof enabled === "boolean")
-      setWorkspaceTitlebar(enabled);
   });
   ipcMain.on("chat:account", (event, action, organizationId) => {
     if (!isReady() || !trusted(event)) return;
@@ -350,7 +414,7 @@ function openChat(config, reply) {
   navigate().catch((error) => {
     if (signInOrigin && error.code !== "ERR_ABORTED") finish("failed");
   });
-  return { receive, destroy };
+  return { receive, destroy, isHiding: () => hideAfterFullScreen };
 }
 
 async function smokeTest() {
@@ -418,7 +482,9 @@ async function startDesktop(connect) {
         if (!quitting) dispatch("chat", JSON.stringify({ id, event }));
       };
       try {
-        chat = { id, ...openChat(config, reply) };
+        const reportFailure = (detail) =>
+          dispatch("chat-navigation-failed", detail);
+        chat = { id, ...openChat(config, reply, reportFailure) };
       } catch {
         reply("failed");
       }
@@ -446,6 +512,8 @@ async function startDesktop(connect) {
   app.on("activate", (_, hasVisibleWindows) => {
     if (
       !hasVisibleWindows ||
+      // A Dock click can arrive while the closing chat is still visible.
+      chat?.isHiding() ||
       BrowserWindow.getAllWindows().some((w) => w.isMinimized())
     )
       reopen();

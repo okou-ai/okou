@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVaria
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant2
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectQuery
+import ai.okou.android.api.generated.connectors.ConnectorAccountInspectQueryIncludeSetup
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequest
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequestSelectionsItem
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequestSelectionsItemTargetVariant1
@@ -632,11 +633,25 @@ class ConnectorService(
         )
     }
 
-    suspend fun connected(): Map<ConnectorTarget, ConnectedService> =
-        transport
-            .read(service) { memberConnectorOverview(it) }
+    suspend fun connected(): Map<ConnectorTarget, ConnectedService> {
+        val local = directory.snapshot()?.overview()
+        val slugs =
+            local
+                ?.keys
+                ?.filterIsInstance<ConnectorTarget.Builtin>()
+                ?.map { it.slug }
+                ?.sorted()
+                ?.joinToString(",")
+        val overview =
+            try {
+                transport.read(service) { memberConnectorOverview(it, slugs) }
+            } catch (error: ApiFailure.Http) {
+                // The installed API only accepts an empty query.
+                if (slugs == null || error.status != 400) throw error
+                transport.read(service) { memberConnectorOverview(it) }
+            }
+        return overview
             .mapNotNull { entry ->
-                if (entry.accounts.isEmpty()) return@mapNotNull null
                 val (key, directoryEntry) =
                     when (val target = entry.target) {
                         is ConnectorOverviewItemTargetVariant1 ->
@@ -646,6 +661,11 @@ class ConnectorService(
                             ConnectorTarget.Custom(target.customConnectorId) to
                                 entry.customDirectoryEntry(target.customConnectorId)
                     }
+                if (key is ConnectorTarget.Builtin && local != null) {
+                    val saved = local[key] ?: return@mapNotNull null
+                    return@mapNotNull key to saved.copy(entry = directoryEntry)
+                }
+                if (entry.accounts.isEmpty()) return@mapNotNull null
                 key to
                     ConnectedService(
                         directoryEntry,
@@ -665,6 +685,7 @@ class ConnectorService(
                     )
             }
             .toMap()
+    }
 
     suspend fun inspect(
         connected: Map<ConnectorTarget, ConnectedService>,
@@ -720,21 +741,7 @@ class ConnectorService(
                     if (itemTarget != expectedTargets[item.connectionId]) continue
                     put(
                         item.connectionId,
-                        status(
-                            reconnect =
-                                item.connectionStatus ==
-                                    ConnectorAccountInspectionResultsItemVariant1ConnectionStatus
-                                        .RECONNECT_REQUIRED,
-                            scopeMismatch = false,
-                            configurationIncomplete =
-                                item.reconnectReason ==
-                                    ConnectorAccountInspectionResultsItemVariant1ReconnectReason
-                                        .CONFIGURATION_INCOMPLETE,
-                            configurationInvalid =
-                                item.reconnectReason ==
-                                    ConnectorAccountInspectionResultsItemVariant1ReconnectReason
-                                        .CONFIGURATION_INVALID,
-                        ),
+                        item.status(false),
                     )
                 }
             }
@@ -819,7 +826,77 @@ class ConnectorService(
                 emptyMap()
             }
         onListStart()
+        if (target is ConnectorTarget.Builtin) {
+            val local = directory.snapshot()
+            if (local != null) {
+                checkedAccounts(local, target, policies)?.let {
+                    return it
+                }
+            }
+        }
         return accounts(target, policies)
+    }
+
+    // Only an opened account manager needs current scope and configuration checks.
+    // A response without setup is from a server predating directory inspection.
+    private suspend fun checkedAccounts(
+        local: ConnectorSyncPage,
+        target: ConnectorTarget.Builtin,
+        policies: Map<String, ConnectorMemberPolicy>,
+    ): List<ConnectorSavedAccount>? {
+        val wireTarget =
+            ConnectorAccountInspectionRequestSelectionsItemTargetVariant1(
+                ConnectorAccountInspectionRequestSelectionsItemTargetVariant1Kind.BUILTIN,
+                target.slug,
+            )
+        val rows =
+            local.accounts.upserts
+                .filter { it.connectorSlug == target.slug }
+                .sortedWith(
+                    compareByDescending<ConnectorSyncPageAccountsUpsertsItem> { it.createdAt }
+                        .thenByDescending { it.id },
+                )
+        val checked = mutableListOf<ConnectorSavedAccount>()
+        for (batch in rows.chunked(256)) {
+            val selections = batch.map {
+                ConnectorAccountInspectionRequestSelectionsItem(it.id, wireTarget)
+            }
+            val result =
+                transport.read(service) {
+                    connectorAccountInspect(
+                        it,
+                        ConnectorAccountInspectionRequest(selections = selections),
+                        ConnectorAccountInspectQuery(
+                            includeSetup = ConnectorAccountInspectQueryIncludeSetup.TRUE,
+                        ),
+                    )
+                }
+            if (result.results.size != batch.size) throw ApiFailure.IncompatibleResponse()
+            for ((index, item) in result.results.withIndex()) {
+                if (item !is ConnectorAccountInspectionResultsItemVariant1) continue
+                val row = batch[index]
+                val slug =
+                    (item.target as? ConnectorAccountInspectionResultsItemVariant1TargetVariant1)
+                        ?.connectorSlug
+                if (slug != target.slug || row.id != item.connectionId)
+                    throw ApiFailure.IncompatibleResponse()
+                val setup = item.setup ?: return null
+                checked.add(
+                    ConnectorSavedAccount(
+                        row.id,
+                        item.authMethod,
+                        row.displayName,
+                        accountIdentities(row.externalEmail, row.externalUsername, row.externalId),
+                        item.status(setup.scopeMismatch == true),
+                        policy = policies[row.id],
+                        missingRequiredFields = item.missingRequiredFields,
+                        configuredFieldKeys = item.configuredFieldKeys,
+                        scopeMismatch = setup.scopeMismatch == true,
+                    ),
+                )
+            }
+        }
+        return checked
     }
 
     private suspend fun accounts(
@@ -1786,6 +1863,21 @@ internal fun ConnectorSyncPage.overview(): Map<ConnectorTarget, ConnectedService
                 )
         }
         .toMap()
+
+private fun ConnectorAccountInspectionResultsItemVariant1.status(mismatch: Boolean) =
+    status(
+        reconnect =
+            connectionStatus ==
+                ConnectorAccountInspectionResultsItemVariant1ConnectionStatus.RECONNECT_REQUIRED,
+        scopeMismatch = mismatch,
+        configurationIncomplete =
+            reconnectReason ==
+                ConnectorAccountInspectionResultsItemVariant1ReconnectReason
+                    .CONFIGURATION_INCOMPLETE,
+        configurationInvalid =
+            reconnectReason ==
+                ConnectorAccountInspectionResultsItemVariant1ReconnectReason.CONFIGURATION_INVALID,
+    )
 
 internal fun memberPolicy(
     allowed: Boolean,

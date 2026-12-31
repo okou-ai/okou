@@ -46,7 +46,7 @@ export function ProviderCardMenu({
       />
       <PopoverContent
         align="end"
-        className="flex w-max min-w-40 max-w-64 flex-col gap-0.5 p-2"
+        className="flex w-max min-w-40 max-w-64 flex-col gap-0.5 p-1"
       >
         {children}
         {onDisconnect && (

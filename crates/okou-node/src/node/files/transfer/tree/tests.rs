@@ -680,19 +680,18 @@ async fn root_link_rejects_a_redirected_parent_at_commit() {
     }
 }
 
-async fn concurrent_downloads() {
-    let directories = LOW_DIRECTORIES + 1;
+async fn concurrent_downloads(concurrency: usize, directories: usize) {
     let tmp = tempfile::tempdir().unwrap();
     let src = tmp.path().join("src");
     fs::create_dir(&src).unwrap();
-    // Fill multiple frames across > LOW_DIRECTORIES directories.
+    // Fill multiple frames across > PER_TRANSFER_DIRECTORIES directories.
     let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_nanos(123);
     let updated_stamp = std::time::UNIX_EPOCH + std::time::Duration::from_nanos(456);
     let mut files = Vec::new();
     for i in 0..directories {
         let dir = i.to_string();
         fs::create_dir(src.join(&dir)).unwrap();
-        for j in 0..3 {
+        for j in 0..4 {
             let name = format!("{dir}/{j}");
             let path = src.join(&name);
             fs::write(&path, [42; 32]).unwrap();
@@ -711,9 +710,9 @@ async fn concurrent_downloads() {
             );
             for stats in [sent.unwrap(), received.unwrap()] {
                 assert_eq!(stats.files, files.len() as u64);
-                // Fresh (lazy new dirs), repeat (released unchanged dirs), and mass
+                // Fresh (lazy new dirs), repeat (transient 1-FD verify), and mass
                 // overwrite (waved existing dirs) all complete in one 2,048-entry
-                // window even under concurrent 256-FD budgets.
+                // window under the shared process-wide FD pool.
                 assert_eq!(stats.manifest_windows, 1);
                 if repeat {
                     assert_eq!(stats.skipped, stats.files);
@@ -730,16 +729,12 @@ async fn concurrent_downloads() {
             }
         };
     // Fresh and repeat concurrently under the active RLIMIT_NOFILE.
-    tokio::join!(
-        async {
-            download("one", 42, stamp, false).await;
-            download("one", 42, stamp, true).await;
-        },
-        async {
-            download("two", 42, stamp, false).await;
-            download("two", 42, stamp, true).await;
-        }
-    );
+    let names: Vec<String> = (0..concurrency).map(|i| format!("copy-{i}")).collect();
+    futures_util::future::join_all(names.iter().map(|name| async move {
+        download(name, 42, stamp, false).await;
+        download(name, 42, stamp, true).await;
+    }))
+    .await;
     // Modify every file so all existing directories require waved writes,
     // exercising concurrent receiver publication within the hard FD limit.
     for name in &files {
@@ -750,10 +745,53 @@ async fn concurrent_downloads() {
             .set_modified(updated_stamp)
             .unwrap();
     }
-    tokio::join!(
-        download("one", 99, updated_stamp, false),
-        download("two", 99, updated_stamp, false)
-    );
+    futures_util::future::join_all(
+        names
+            .iter()
+            .map(|name| download(name, 99, updated_stamp, false)),
+    )
+    .await;
+}
+
+#[cfg(target_os = "linux")]
+struct FdPeakSampler {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    peak: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    handle: std::thread::JoinHandle<()>,
+}
+
+#[cfg(target_os = "linux")]
+impl FdPeakSampler {
+    fn open_fd_count() -> usize {
+        fs::read_dir("/proc/self/fd")
+            .map(|d| d.count())
+            .unwrap_or(0)
+    }
+
+    fn start() -> Self {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let peak = Arc::new(AtomicUsize::new(Self::open_fd_count()));
+        let s = stop.clone();
+        let p = peak.clone();
+        let handle = std::thread::spawn(move || {
+            while !s.load(Ordering::Relaxed) {
+                p.fetch_max(Self::open_fd_count(), Ordering::Relaxed);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        });
+        Self { stop, peak, handle }
+    }
+
+    fn finish(self) -> usize {
+        use std::sync::atomic::Ordering;
+
+        self.stop.store(true, Ordering::Relaxed);
+        self.handle.join().unwrap();
+        self.peak.load(Ordering::Relaxed)
+    }
 }
 
 #[tokio::test]
@@ -762,33 +800,121 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
 
     const CHILD: &str = "OKOU_TREE_LIMITED_PEER";
     if std::env::var_os(CHILD).is_some() {
+        assert_eq!(transfer_fd_cap_for_limit(Some(4096)), MAX_POOL_FDS);
+        assert_eq!(transfer_fd_cap_for_limit(Some(1024)), 512);
+        assert_eq!(transfer_fd_cap_for_limit(Some(256)), 160);
+        assert_eq!(transfer_fd_cap_for_limit(Some(255)), 160);
+        assert_eq!(transfer_fd_cap_for_limit(Some(128)), 80);
+        assert_eq!(transfer_fd_cap_for_limit(Some(64)), 32);
+        assert_eq!(transfer_fd_cap_for_limit(Some(32)), 16);
+
         if crate::config::open_file_limit().unwrap().rlim_max >= 1024 {
             setrlimit(Resource::RLIMIT_NOFILE, 1024, 1024).unwrap();
-            concurrent_downloads().await;
+            #[cfg(target_os = "linux")]
+            let sampler = FdPeakSampler::start();
+            // 6 concurrent multi-directory transfers (170 dirs × 4 files each)
+            // under RLIMIT_NOFILE=1024 must succeed with zero EMFILE and stay
+            // well within process headroom.
+            concurrent_downloads(6, 170).await;
+            #[cfg(target_os = "linux")]
+            {
+                let peak_fds = sampler.finish();
+                assert!(
+                    peak_fds <= 768,
+                    "expected concurrent 1024-FD transfers to leave headroom, peaked at {peak_fds}"
+                );
+            }
+            assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
         }
+
         setrlimit(Resource::RLIMIT_NOFILE, 256, 256).unwrap();
-        concurrent_downloads().await;
+        #[cfg(target_os = "linux")]
+        let sampler = FdPeakSampler::start();
+        // 4 concurrent multi-directory transfers under RLIMIT_NOFILE=256.
+        concurrent_downloads(4, 170).await;
+        #[cfg(target_os = "linux")]
+        {
+            let peak_fds = sampler.finish();
+            assert!(
+                peak_fds <= 224,
+                "expected concurrent 256-FD transfers to stay bounded, peaked at {peak_fds}"
+            );
+        }
+        assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
+
+        // Verify failed transfers and dropped endpoints release all pool slots cleanly.
         let tmp = tempfile::tempdir().unwrap();
-        let download = async || {
-            Endpoint::local(Direction::Download, &tmp.path().join("copy"))
-                .await
-                .unwrap()
-        };
-        let budget_of = |ep: &Endpoint| match ep {
-            Endpoint::Receive(_, budget) => budget.directories,
-            Endpoint::Send(_) => panic!("expected receiver endpoint"),
-        };
-        let first = download().await;
-        assert_eq!(budget_of(&first), LOW_DIRECTORIES);
-        let second = download().await;
-        assert_eq!(budget_of(&second), MIN_DIRECTORIES);
-        drop(second);
+        let ep = Endpoint::local(Direction::Download, &tmp.path().join("copy"))
+            .await
+            .unwrap();
+        assert_eq!(FD_POOL.snapshot().0, 1);
         let (peer, io) = duplex(1024);
         drop(peer);
-        assert!(first.transfer(io, None, false).await.is_err());
-        assert_eq!(budget_of(&download().await), LOW_DIRECTORIES);
+        assert!(ep.transfer(io, None, false).await.is_err());
+        assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
+
+        // Verify publish leases share the pool ceiling, block excess waiters until
+        // a lease drops, and still grant a floor when active_leases == 0.
         setrlimit(Resource::RLIMIT_NOFILE, 128, 128).unwrap();
-        assert_eq!(budget_of(&download().await), MIN_DIRECTORIES);
+        let cap_128 = transfer_fd_cap_for_limit(Some(128));
+        assert_eq!(cap_128, 80);
+        let first = FD_POOL
+            .acquire_publish(1, 64, PER_TRANSFER_DIRECTORIES)
+            .await;
+        let second = FD_POOL
+            .acquire_publish(1, 64, PER_TRANSFER_DIRECTORIES)
+            .await;
+        assert!(first.reserved + second.reserved <= cap_128);
+        // Drain any remaining headroom with prepare/publish leases until exhausted.
+        let mut extras = Vec::new();
+        while FD_POOL.snapshot().1 + MIN_PUBLICATIONS + MIN_WAVE_DIRS <= cap_128 {
+            extras.push(
+                FD_POOL
+                    .acquire_publish(1, 64, PER_TRANSFER_DIRECTORIES)
+                    .await,
+            );
+        }
+        let waiter = tokio::spawn(async {
+            FD_POOL
+                .acquire_publish(1, 64, PER_TRANSFER_DIRECTORIES)
+                .await
+        });
+        tokio::task::yield_now().await;
+        assert!(
+            !waiter.is_finished(),
+            "waiter should block while pool is full"
+        );
+        drop(first);
+        let woken = tokio::time::timeout(std::time::Duration::from_secs(2), waiter)
+            .await
+            .expect("waiter must wake when lease drops")
+            .unwrap();
+        drop(woken);
+        drop(second);
+        drop(extras);
+        assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
+
+        // When held_fds alone exceeds cap with active_leases == 0, both prepare
+        // and publish must still grant a minimal floor instead of deadlocking.
+        let held: Vec<_> = (0..(cap_128 + 8)).map(|_| FD_POOL.hold_fd()).collect();
+        let floor_prep = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            FD_POOL.acquire_prepare(cap_128 + 8, cap_128 + 16),
+        )
+        .await
+        .expect("prepare floor must not deadlock");
+        assert_eq!(floor_prep.reserved, MIN_SCAN_HANDLES);
+        drop(floor_prep);
+        let floor_pub = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            FD_POOL.acquire_publish(cap_128 + 8, 16, cap_128 + 16),
+        )
+        .await
+        .expect("publish floor must not deadlock");
+        assert_eq!(floor_pub.publications, MIN_PUBLICATIONS);
+        drop(floor_pub);
+        drop(held);
+        assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
         return;
     }
     let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -2007,8 +2133,7 @@ async fn consecutive_packed_blocks_resume_partial_writes_without_repeating_bytes
     let (sent, received) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         tokio::join!(
             Endpoint::Send(src.clone()).transfer(sender, None, true),
-            Endpoint::Receive(Box::new(dest), ReceiverBudget::reserve())
-                .transfer(receiver, None, true)
+            Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true)
         )
     })
     .await
@@ -2345,7 +2470,7 @@ async fn tree_reuse_packed_and_large_batches_reduce_wire_bytes_and_match_stats()
     let (sender, receiver) = duplex(64 * 1024);
     let (s0, r0) = tokio::join!(
         Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest), ReceiverBudget::reserve()).transfer(receiver, None, true),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
     );
     s0.unwrap();
     r0.unwrap();
@@ -2377,7 +2502,7 @@ async fn tree_reuse_packed_and_large_batches_reduce_wire_bytes_and_match_stats()
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
         Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest), ReceiverBudget::reserve()).transfer(receiver, None, true),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
     );
     let sent = sent.unwrap();
     let received = received.unwrap();
@@ -2444,7 +2569,7 @@ async fn tree_reuse_upgrades_whole_second_compare_mismatch_and_skips_matches() {
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
         Endpoint::Send(src.clone()).transfer(sender, None, true),
-        Endpoint::Receive(Box::new(dest), ReceiverBudget::reserve()).transfer(receiver, None, true),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
     );
     let sent = sent.unwrap();
     let received = received.unwrap();
@@ -2491,7 +2616,7 @@ async fn tree_reuse_rejects_stale_basis_and_corrupt_packed_delta() {
         fs::rename(&swap, &file_path).unwrap();
         // Either signature phase fails with version_mismatch or final commit does;
         // feed valid delta if signature already passed before the rename race.
-        match delta::read_signature_frame(&mut peer).await {
+        match delta::read_signature_frame(&mut peer, &mut None).await {
             Err(TransferError::Rejected(msg)) => {
                 assert!(msg.contains("version_mismatch"), "{msg}");
             }
@@ -2499,7 +2624,7 @@ async fn tree_reuse_rejects_stale_basis_and_corrupt_packed_delta() {
                 let mut slice = raw_sig.as_slice();
                 let sig = delta::Signature::decode_from(&mut slice).unwrap();
                 let (ops, digest) = delta::encode_slice(&base, sig);
-                let mut raw = Vec::new();
+                let mut raw = vec![delta::PACKED_DELTA];
                 raw.extend_from_slice(&(ops.len() as u32).to_be_bytes());
                 raw.extend_from_slice(&ops);
                 raw.extend_from_slice(&digest);
@@ -2540,12 +2665,14 @@ async fn tree_reuse_rejects_stale_basis_and_corrupt_packed_delta() {
         .await;
         let reqs: Requests = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(reqs.reuse, vec![0]);
-        let raw_sig = delta::read_signature_frame(&mut peer).await.unwrap();
+        let raw_sig = delta::read_signature_frame(&mut peer, &mut None)
+            .await
+            .unwrap();
         let mut slice = raw_sig.as_slice();
         let sig = delta::Signature::decode_from(&mut slice).unwrap();
         let (ops, mut digest) = delta::encode_slice(&concurrent, sig);
         digest[0] ^= 0xff;
-        let mut raw = Vec::new();
+        let mut raw = vec![delta::PACKED_DELTA];
         raw.extend_from_slice(&(ops.len() as u32).to_be_bytes());
         raw.extend_from_slice(&ops);
         raw.extend_from_slice(&digest);
@@ -2685,7 +2812,9 @@ async fn tree_reuse_large_file_rejects_stale_basis_corrupt_stream_and_cancellati
             .await;
             let reqs: Requests = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reqs.reuse, vec![0]);
-            let raw_sig = delta::read_signature_frame(&mut peer).await.unwrap();
+            let raw_sig = delta::read_signature_frame(&mut peer, &mut None)
+                .await
+                .unwrap();
             let mut slice = raw_sig.as_slice();
             let sig = delta::Signature::decode_from(&mut slice).unwrap();
             assert!(slice.is_empty());
@@ -2755,7 +2884,7 @@ async fn tree_reuse_large_file_rejects_stale_basis_corrupt_stream_and_cancellati
         let swap = tmp.path().join("swap_big");
         fs::write(&swap, &concurrent).unwrap();
         fs::rename(&swap, &file_path).unwrap();
-        match delta::read_signature_frame(&mut peer).await {
+        match delta::read_signature_frame(&mut peer, &mut None).await {
             Err(TransferError::Rejected(msg)) => {
                 assert!(msg.contains("version_mismatch"), "{msg}");
             }
@@ -2796,15 +2925,17 @@ async fn tree_reuse_sender_rejects_ineligible_signatures_and_propagates_failure_
     fs::create_dir(&src).unwrap();
     fs::write(src.join("item.bin"), pseudo_random(4096, 61)).unwrap();
 
-    // Case 1: basis < 4 KiB violates eligibility gate.
+    // Case 1: WholeHash(1024) for a 4096-byte source violates eligibility gate.
     // Case 2: huge basis whose raw signature >= source_size / 4 violates eligibility gate.
-    // Case 3: receiver sends standard Receipt::Failure JSON instead of a signature frame.
+    // Case 3: Blocks without whole_digest on same-size 4096-byte source violates eligibility gate.
+    // Case 4: receiver sends standard Receipt::Failure JSON instead of a signature frame.
     let tiny_sig = {
         let mut raw = Vec::new();
         let mut cursor = std::io::Cursor::new(vec![1u8; 1024]);
         delta::Signature::from_reader(
             &mut cursor,
             1024,
+            true,
             &tokio_util::sync::CancellationToken::new(),
         )
         .unwrap()
@@ -2812,7 +2943,7 @@ async fn tree_reuse_sender_rejects_ineligible_signatures_and_propagates_failure_
         raw
     };
     let oversized_basis_sig = {
-        let mut raw = Vec::new();
+        let mut raw = vec![0x02u8]; // SIG_BLOCKS
         let basis_size = 1024 * 1024u64;
         let bs = delta::block_size(basis_size).unwrap();
         let count = basis_size.div_ceil(bs as u64) as usize;
@@ -2822,12 +2953,30 @@ async fn tree_reuse_sender_rejects_ineligible_signatures_and_propagates_failure_
         raw.resize(raw.len() + count * 12, 0);
         raw
     };
+    let same_size_missing_digest_sig = {
+        let mut raw = Vec::new();
+        let mut cursor = std::io::Cursor::new(vec![2u8; 4096]);
+        delta::Signature::from_reader(
+            &mut cursor,
+            4096,
+            false,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .unwrap()
+        .encode_into(&mut raw);
+        raw
+    };
 
     for (label, sig_bytes, expected_err) in [
         ("tiny_basis", Some(tiny_sig), "Ineligible delta signature"),
         (
             "oversized_basis",
             Some(oversized_basis_sig),
+            "Ineligible delta signature",
+        ),
+        (
+            "same_size_without_whole_digest",
+            Some(same_size_missing_digest_sig),
             "Ineligible delta signature",
         ),
         ("failure_receipt", None, "version_mismatch"),
@@ -2846,7 +2995,9 @@ async fn tree_reuse_sender_rejects_ineligible_signatures_and_propagates_failure_
             .await
             .unwrap();
             if let Some(raw) = sig_bytes {
-                delta::write_signature_frame(&mut peer, &raw).await.unwrap();
+                delta::write_signature_frame(&mut peer, &raw, &mut None)
+                    .await
+                    .unwrap();
             } else {
                 let failed = Error::PreconditionFailed(Conflict::VersionMismatch)
                     .details()
@@ -3093,7 +3244,7 @@ async fn mixed_window_skipped_subdirs_and_large_nested_file_stay_within_low_fd_l
     fs::create_dir(&src).unwrap();
     fs::create_dir(&dst).unwrap();
 
-    // 90 unchanged subdirectories (close to LOW_DIRECTORIES verify cap = 96)
+    // 90 unchanged subdirectories (well above PER_TRANSFER_DIRECTORIES)
     // plus one large un-packed file (> MAX_BYTES) in a 20-level new subtree
     // within the same manifest window.
     for i in 0..90 {
@@ -3117,7 +3268,7 @@ async fn mixed_window_skipped_subdirs_and_large_nested_file_stay_within_low_fd_l
     let (sender, receiver) = duplex(64 * 1024);
     let (sent, received) = tokio::join!(
         send::tree(sender, src.clone(), false),
-        receive::tree(receiver, dest, None, LOW_DIRECTORIES, false)
+        receive::tree(receiver, dest, None, PER_TRANSFER_DIRECTORIES, false)
     );
     let sent = sent.unwrap();
     let received = received.unwrap();
@@ -3176,7 +3327,7 @@ async fn mixed_window_skipped_subdirs_and_large_nested_file_stay_within_low_fd_l
         assert_eq!(reply["failed"]["code"], "transfer_failed");
     };
     let (res, ()) = tokio::join!(
-        receive::tree(io, dest, None, LOW_DIRECTORIES, false),
+        receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, false),
         drive_sender
     );
     assert!(
@@ -3215,4 +3366,751 @@ async fn full_frame_with_second_root_directory_rejects_without_waiting_for_next_
         "expected Unexpected second root, got {res:?}"
     );
     assert!(!root.exists());
+}
+
+#[tokio::test]
+async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(&dst).unwrap();
+
+    // 10 MiB across 10 x 1 MiB files forces two packed reuse batches (> 8 MiB MAX_BYTES),
+    // exercising BlockScratch, Decoder, and signature codec reuse across batches, with both
+    // compressible 0%-match overwrites and partial-match overwrites.
+    let mut expected = Vec::new();
+    for i in 0..10usize {
+        let name = format!("f{i:02}.bin");
+        let basis = vec![b'A'.wrapping_add(i as u8); 1024 * 1024];
+        fs::write(dst.join(&name), &basis).unwrap();
+
+        let mut updated = if i % 2 == 0 {
+            // 0% block matches (all literal ops), compressible.
+            let mut buf = Vec::with_capacity(1024 * 1024);
+            for j in 0..(1024 * 1024 / 16) {
+                buf.extend_from_slice(&((i as u64) << 40 | j as u64).to_be_bytes());
+                buf.extend_from_slice(b"okou!!!!");
+            }
+            buf
+        } else {
+            // Partial match: overwrite middle 128 KiB.
+            let mut buf = basis;
+            buf[256 * 1024..384 * 1024].fill(0x3C);
+            buf
+        };
+        if i == 9 {
+            // Also exercise an incompressible tail file in batch 2.
+            updated = pseudo_random(1024 * 1024, 99);
+        }
+        fs::write(src.join(&name), &updated).unwrap();
+        // Ensure distinct mtime so receiver selects Plan::Reuse without compare.
+        filetime_offset(&src.join(&name), 10);
+        expected.push((name, updated));
+    }
+
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (a, b) = duplex(128 * 1024);
+    let (send_res, recv_res) = tokio::join!(
+        send::tree(a, src.clone(), true),
+        receive::tree(b, dest, None, MAX_DIRECTORIES, true),
+    );
+    let send_stats = send_res.unwrap();
+    let recv_stats = recv_res.unwrap();
+    assert!(send_stats.batches >= 2);
+    assert_eq!(send_stats.files, 10);
+    assert_eq!(recv_stats.files, 10);
+
+    for (name, content) in expected {
+        assert_eq!(fs::read(dst.join(&name)).unwrap(), content, "{name}");
+    }
+}
+
+fn filetime_offset(path: &std::path::Path, delta_secs: u64) {
+    let meta = fs::metadata(path).unwrap();
+    let modified = meta.modified().unwrap() + std::time::Duration::from_secs(delta_secs);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+}
+
+#[tokio::test]
+async fn tree_reuse_metadata_fast_path_preserves_inodes_and_modes_across_sizes() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir_all(src.join("sub")).unwrap();
+
+    let t1 = UNIX_EPOCH + Duration::new(1_720_000_000, 123_456);
+    let t2 = UNIX_EPOCH + Duration::new(1_720_000_500, 654_321);
+
+    let files: Vec<(&str, Vec<u8>)> = vec![
+        ("empty.bin", Vec::new()),
+        ("small.bin", pseudo_random(1500, 71)),
+        ("sub/nested_small.bin", pseudo_random(4095, 72)),
+        ("medium.bin", pseudo_random(64 * 1024, 73)),
+        (
+            "large.bin",
+            pseudo_random(MAX_BYTES as usize + 16 * 1024, 74),
+        ),
+    ];
+
+    for (rel, data) in &files {
+        let path = src.join(rel);
+        fs::write(&path, data).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::File::open(&path).unwrap().set_modified(t1).unwrap();
+    }
+
+    // Initial full transfer.
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sender, receiver) = duplex(64 * 1024);
+    let (s0, r0) = tokio::join!(
+        Endpoint::Send(src.clone()).transfer(sender, None, true),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+    );
+    s0.unwrap();
+    r0.unwrap();
+
+    // Restrict destination modes to 0o600 and record original (dev, ino), then touch source mtimes.
+    let mut initial_ids = Vec::new();
+    for (rel, _) in &files {
+        let dst_path = dst.join(rel);
+        fs::set_permissions(&dst_path, fs::Permissions::from_mode(0o600)).unwrap();
+        let meta = fs::symlink_metadata(&dst_path).unwrap();
+        initial_ids.push((rel, meta.dev(), meta.ino()));
+        fs::File::open(src.join(rel))
+            .unwrap()
+            .set_modified(t2)
+            .unwrap();
+    }
+
+    // Metadata-only transfer must update mtimes in place without replacing inodes or modes.
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sender, receiver) = duplex(64 * 1024);
+    let (sent, received) = tokio::join!(
+        Endpoint::Send(src.clone()).transfer(sender, None, true),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+    );
+    let sent = sent.unwrap();
+    let received = received.unwrap();
+    assert_eq!(sent.files, files.len() as u64);
+    assert_eq!(sent.files, received.files);
+    assert_eq!(sent.bytes, received.bytes);
+    assert_eq!(sent.payload_bytes, received.payload_bytes);
+    assert_eq!(sent.control_bytes, received.control_bytes);
+    assert!(
+        sent.payload_bytes < 512,
+        "expected tiny payload for unchanged touch_mtime across >8 MiB, got {} bytes",
+        sent.payload_bytes
+    );
+
+    for ((rel, data), (_, dev, ino)) in files.iter().zip(&initial_ids) {
+        let dst_path = dst.join(rel);
+        let meta = fs::symlink_metadata(&dst_path).unwrap();
+        assert_eq!(
+            (meta.dev(), meta.ino()),
+            (*dev, *ino),
+            "{rel}: expected in-place mtime update preserving inode"
+        );
+        assert_eq!(
+            meta.mode() & 0o777,
+            0o600,
+            "{rel}: expected destination mode preserved"
+        );
+        assert_eq!(
+            meta.modified().unwrap(),
+            t2,
+            "{rel}: expected updated mtime"
+        );
+        assert_eq!(fs::read(&dst_path).unwrap(), *data, "{rel}: bytes mismatch");
+    }
+
+    // Subsequent sync sees matching stamps and skips every file cleanly.
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sender, receiver) = duplex(64 * 1024);
+    let (sent2, received2) = tokio::join!(
+        Endpoint::Send(src.clone()).transfer(sender, None, true),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+    );
+    let sent2 = sent2.unwrap();
+    let received2 = received2.unwrap();
+    assert_eq!((sent2.skipped, received2.skipped), (5, 5));
+    assert_eq!((sent2.payload_bytes, received2.payload_bytes), (0, 0));
+}
+
+#[tokio::test]
+async fn tree_reuse_same_size_one_byte_edits_on_small_and_block_files() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+
+    let t1 = UNIX_EPOCH + Duration::new(1_721_000_000, 111);
+    let t2 = UNIX_EPOCH + Duration::new(1_721_000_100, 222);
+
+    let small_orig = pseudo_random(1500, 81);
+    let medium_orig = pseudo_random(64 * 1024, 82);
+    for (name, bytes) in [
+        ("empty.bin", &[][..]),
+        ("small.bin", small_orig.as_slice()),
+        ("medium.bin", medium_orig.as_slice()),
+    ] {
+        let p = src.join(name);
+        fs::write(&p, bytes).unwrap();
+        fs::File::open(&p).unwrap().set_modified(t1).unwrap();
+    }
+
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sender, receiver) = duplex(64 * 1024);
+    let (s0, r0) = tokio::join!(
+        Endpoint::Send(src.clone()).transfer(sender, None, true),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+    );
+    s0.unwrap();
+    r0.unwrap();
+
+    for name in ["empty.bin", "small.bin", "medium.bin"] {
+        fs::set_permissions(dst.join(name), fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let empty_ino = fs::symlink_metadata(dst.join("empty.bin")).unwrap().ino();
+
+    // Flip 1 byte on small (< 4 KiB) and medium (>= 4 KiB) keeping exact same size; touch empty.
+    let mut small_edited = small_orig.clone();
+    small_edited[700] ^= 0xff;
+    let mut medium_edited = medium_orig.clone();
+    medium_edited[32 * 1024] ^= 0xff;
+    for (name, bytes) in [
+        ("empty.bin", &[][..]),
+        ("small.bin", small_edited.as_slice()),
+        ("medium.bin", medium_edited.as_slice()),
+    ] {
+        let p = src.join(name);
+        fs::write(&p, bytes).unwrap();
+        fs::File::open(&p).unwrap().set_modified(t2).unwrap();
+    }
+
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sender, receiver) = duplex(64 * 1024);
+    let (sent, received) = tokio::join!(
+        Endpoint::Send(src.clone()).transfer(sender, None, true),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+    );
+    let sent = sent.unwrap();
+    let received = received.unwrap();
+    assert_eq!(sent.payload_bytes, received.payload_bytes);
+    assert!(
+        sent.payload_bytes < 8 * 1024,
+        "expected compact literal + delta payload, got {} bytes",
+        sent.payload_bytes
+    );
+
+    assert_eq!(fs::read(dst.join("small.bin")).unwrap(), small_edited);
+    assert_eq!(fs::read(dst.join("medium.bin")).unwrap(), medium_edited);
+    assert_eq!(
+        fs::symlink_metadata(dst.join("empty.bin")).unwrap().ino(),
+        empty_ino,
+        "unchanged 0 B sibling must stay in place"
+    );
+    for name in ["empty.bin", "small.bin", "medium.bin"] {
+        let meta = fs::symlink_metadata(dst.join(name)).unwrap();
+        assert_eq!(meta.mode() & 0o777, 0o600);
+        assert_eq!(meta.modified().unwrap(), t2);
+    }
+}
+
+#[tokio::test]
+async fn tree_reuse_unchanged_hardlinks_fall_back_to_staged_replacement() {
+    use std::os::unix::fs::MetadataExt;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    let external = tmp.path().join("external");
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(&external).unwrap();
+
+    let t1 = UNIX_EPOCH + Duration::new(1_722_000_000, 100);
+    let t2 = UNIX_EPOCH + Duration::new(1_722_000_500, 200);
+
+    let files: Vec<(&str, Vec<u8>)> = vec![
+        ("empty.bin", Vec::new()),
+        ("small.bin", pseudo_random(1200, 91)),
+        ("medium.bin", pseudo_random(32 * 1024, 92)),
+        (
+            "large.bin",
+            pseudo_random(MAX_BYTES as usize + 8 * 1024, 93),
+        ),
+    ];
+    for (name, data) in &files {
+        let p = src.join(name);
+        fs::write(&p, data).unwrap();
+        fs::File::open(&p).unwrap().set_modified(t1).unwrap();
+    }
+
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sender, receiver) = duplex(64 * 1024);
+    let (s0, r0) = tokio::join!(
+        Endpoint::Send(src.clone()).transfer(sender, None, true),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+    );
+    s0.unwrap();
+    r0.unwrap();
+
+    // Link every destination file externally (st_nlink == 2) and touch source mtimes.
+    let mut external_inos = Vec::new();
+    for (name, _) in &files {
+        let dst_path = dst.join(name);
+        let ext_path = external.join(name);
+        fs::hard_link(&dst_path, &ext_path).unwrap();
+        let meta = fs::symlink_metadata(&ext_path).unwrap();
+        assert_eq!(meta.nlink(), 2);
+        external_inos.push((name, meta.ino()));
+        fs::File::open(src.join(name))
+            .unwrap()
+            .set_modified(t2)
+            .unwrap();
+    }
+
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sender, receiver) = duplex(64 * 1024);
+    let (sent, received) = tokio::join!(
+        Endpoint::Send(src.clone()).transfer(sender, None, true),
+        Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+    );
+    sent.unwrap();
+    received.unwrap();
+
+    for ((name, data), (_, ext_ino)) in files.iter().zip(&external_inos) {
+        let dst_meta = fs::symlink_metadata(dst.join(name)).unwrap();
+        let ext_meta = fs::symlink_metadata(external.join(name)).unwrap();
+        assert_ne!(
+            dst_meta.ino(),
+            *ext_ino,
+            "{name}: hardlinked destination must be replaced with a new inode"
+        );
+        assert_eq!(dst_meta.nlink(), 1);
+        assert_eq!(dst_meta.modified().unwrap(), t2);
+        assert_eq!(fs::read(dst.join(name)).unwrap(), *data);
+
+        assert_eq!(ext_meta.ino(), *ext_ino);
+        assert_eq!(ext_meta.nlink(), 1);
+        assert_eq!(
+            ext_meta.modified().unwrap(),
+            t1,
+            "{name}: external hardlink mtime must remain untouched"
+        );
+        assert_eq!(fs::read(external.join(name)).unwrap(), *data);
+    }
+}
+
+#[tokio::test]
+async fn tree_reuse_in_place_touch_rejects_concurrent_mutations_forged_tags_and_readonly() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let t1 = UNIX_EPOCH + Duration::new(1_723_000_000, 111);
+    let t2 = UNIX_EPOCH + Duration::new(1_723_000_999, 222);
+
+    // Cases 1-4: Concurrent edit, delete, symlink swap, and hardlink creation between
+    // signature/PACKED_UNCHANGED and COMMIT must reject with version_mismatch without
+    // corrupting concurrent data or mutating symlink/hardlink targets.
+    #[derive(Clone, Copy, Debug)]
+    enum MutationCase {
+        Edit,
+        Delete,
+        Symlink,
+        Hardlink,
+    }
+
+    for case in [
+        MutationCase::Edit,
+        MutationCase::Delete,
+        MutationCase::Symlink,
+        MutationCase::Hardlink,
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dst = tmp.path().join("dst");
+        fs::create_dir(&dst).unwrap();
+        let file_path = dst.join("item.txt");
+        let original = b"original small payload";
+        fs::write(&file_path, original).unwrap();
+        fs::File::open(&file_path)
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+
+        let victim_path = tmp.path().join("victim.txt");
+        fs::write(&victim_path, b"victim").unwrap();
+        fs::File::open(&victim_path)
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+        let extra_link = tmp.path().join("extra_link");
+
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let drive_sender = async {
+            send_entries(
+                &mut peer,
+                &[
+                    dir(),
+                    stamped_file("item.txt", original.len() as u64, 1_723_000_999, 222),
+                    json!("leave"),
+                ],
+            )
+            .await;
+            let reqs: Requests = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(reqs.reuse, vec![0]);
+            let _raw_sig = delta::read_signature_frame(&mut peer, &mut None)
+                .await
+                .unwrap();
+            let raw = [delta::PACKED_UNCHANGED];
+            peer.write_u32(raw.len() as u32).await.unwrap();
+            peer.write_u32(raw.len() as u32).await.unwrap();
+            peer.write_all(&raw).await.unwrap();
+
+            // Mutate destination concurrently right before COMMIT.
+            match case {
+                MutationCase::Edit => {
+                    fs::write(&file_path, b"concurrently modified!").unwrap();
+                }
+                MutationCase::Delete => {
+                    fs::remove_file(&file_path).unwrap();
+                }
+                MutationCase::Symlink => {
+                    fs::remove_file(&file_path).unwrap();
+                    std::os::unix::fs::symlink(&victim_path, &file_path).unwrap();
+                }
+                MutationCase::Hardlink => {
+                    fs::hard_link(&file_path, &extra_link).unwrap();
+                }
+            }
+
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            let reply: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(reply["failed"]["code"], "transfer_failed");
+        };
+        let (res, ()) = tokio::join!(
+            receive::tree(io, dest, None, MAX_DIRECTORIES, true),
+            drive_sender
+        );
+        assert!(
+            matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
+            "{case:?}: expected version_mismatch, got {res:?}"
+        );
+        match case {
+            MutationCase::Edit => {
+                assert_eq!(fs::read(&file_path).unwrap(), b"concurrently modified!");
+            }
+            MutationCase::Delete => assert!(!file_path.exists()),
+            MutationCase::Symlink => {
+                assert_eq!(fs::metadata(&victim_path).unwrap().modified().unwrap(), t1);
+            }
+            MutationCase::Hardlink => {
+                assert_eq!(fs::metadata(&extra_link).unwrap().modified().unwrap(), t1);
+            }
+        }
+    }
+
+    // Case 5: Forged PACKED_UNCHANGED on mismatched sizes (Blocks without whole_digest),
+    // forged PACKED_DELTA on WholeHash, and forged PACKED_LITERAL on Blocks are all rejected.
+    for (label, basis_len, offered_len, forged_raw, expected_err) in [
+        (
+            "unchanged_on_size_mismatch",
+            8192usize,
+            16384u64,
+            vec![delta::PACKED_UNCHANGED],
+            "Unexpected unchanged tag",
+        ),
+        (
+            "delta_on_whole_hash",
+            128usize,
+            128u64,
+            vec![delta::PACKED_DELTA, 0, 0, 0, 0],
+            "Unexpected packed delta",
+        ),
+        (
+            "literal_on_blocks",
+            8192usize,
+            8192u64,
+            vec![delta::PACKED_LITERAL],
+            "Unexpected packed literal",
+        ),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dst = tmp.path().join("dst");
+        fs::create_dir(&dst).unwrap();
+        let file_path = dst.join("item.bin");
+        fs::write(&file_path, pseudo_random(basis_len, 95)).unwrap();
+        fs::File::open(&file_path)
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let drive_sender = async {
+            send_entries(
+                &mut peer,
+                &[
+                    dir(),
+                    stamped_file("item.bin", offered_len, 1_723_000_999, 222),
+                    json!("leave"),
+                ],
+            )
+            .await;
+            let reqs: Requests = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(reqs.reuse, vec![0]);
+            let _raw_sig = delta::read_signature_frame(&mut peer, &mut None)
+                .await
+                .unwrap();
+            peer.write_u32(forged_raw.len() as u32).await.unwrap();
+            peer.write_u32(forged_raw.len() as u32).await.unwrap();
+            peer.write_all(&forged_raw).await.unwrap();
+            let _ = frame::write_json(&mut peer, &stream::COMMIT).await;
+            let reply: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(reply["failed"]["code"], "transfer_failed");
+        };
+        let (res, ()) = tokio::join!(
+            receive::tree(io, dest, None, MAX_DIRECTORIES, true),
+            drive_sender
+        );
+        assert!(
+            matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains(expected_err)),
+            "{label}: expected {expected_err}, got {res:?}"
+        );
+        assert_eq!(fs::metadata(&file_path).unwrap().modified().unwrap(), t1);
+    }
+
+    // Case 6: Concurrent symlink swap on > 8 MiB TouchSingle rejects with version_mismatch.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let dst = tmp.path().join("dst");
+        fs::create_dir(&dst).unwrap();
+        let big_len = MAX_BYTES as usize + 8 * 1024;
+        let big_data = pseudo_random(big_len, 96);
+        let file_path = dst.join("big.bin");
+        fs::write(&file_path, &big_data).unwrap();
+        fs::File::open(&file_path)
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+        let victim_path = tmp.path().join("big_victim.bin");
+        fs::write(&victim_path, b"victim").unwrap();
+        fs::File::open(&victim_path)
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let drive_sender = async {
+            send_entries(
+                &mut peer,
+                &[
+                    dir(),
+                    stamped_file("big.bin", big_len as u64, 1_723_000_999, 222),
+                    json!("leave"),
+                ],
+            )
+            .await;
+            let reqs: Requests = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(reqs.reuse, vec![0]);
+            let raw_sig = delta::read_signature_frame(&mut peer, &mut None)
+                .await
+                .unwrap();
+            let mut slice = raw_sig.as_slice();
+            let sig = delta::Signature::decode_from(&mut slice).unwrap();
+            let (ops, digest) = delta::encode_slice(&big_data, sig);
+            peer.write_u32(ops.len() as u32).await.unwrap();
+            peer.write_u32(ops.len() as u32).await.unwrap();
+            peer.write_all(&ops).await.unwrap();
+            peer.write_u32(0).await.unwrap();
+            peer.write_all(&digest).await.unwrap();
+
+            // Swap destination with a symlink right before COMMIT so TouchSingle catches it.
+            fs::remove_file(&file_path).unwrap();
+            std::os::unix::fs::symlink(&victim_path, &file_path).unwrap();
+
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            let reply: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(reply["failed"]["code"], "transfer_failed");
+        };
+        let (res, ()) = tokio::join!(
+            receive::tree(io, dest, None, MAX_DIRECTORIES, true),
+            drive_sender
+        );
+        assert!(
+            matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
+            "expected version_mismatch on TouchSingle symlink swap, got {res:?}"
+        );
+        assert_eq!(fs::metadata(&victim_path).unwrap().modified().unwrap(), t1);
+    }
+
+    // Case 7: Read-only 0o444 destination rejects touch_mtime with permission_denied.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let dst = tmp.path().join("dst");
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&dst).unwrap();
+
+        let body = b"read-only small file";
+        fs::write(src.join("ro.txt"), body).unwrap();
+        fs::File::open(src.join("ro.txt"))
+            .unwrap()
+            .set_modified(t2)
+            .unwrap();
+        fs::write(dst.join("ro.txt"), body).unwrap();
+        fs::File::open(dst.join("ro.txt"))
+            .unwrap()
+            .set_modified(t1)
+            .unwrap();
+        fs::set_permissions(dst.join("ro.txt"), fs::Permissions::from_mode(0o444)).unwrap();
+
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (sender, receiver) = duplex(64 * 1024);
+        let (sent, received) = tokio::join!(
+            Endpoint::Send(src.clone()).transfer(sender, None, true),
+            Endpoint::Receive(Box::new(dest)).transfer(receiver, None, true),
+        );
+        assert!(sent.is_err());
+        assert!(
+            matches!(&received, Err(TransferError::Rejected(msg)) if msg.contains("permission_denied")),
+            "expected permission_denied on 0o444 target, got {received:?}"
+        );
+        assert_eq!(
+            fs::metadata(dst.join("ro.txt"))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            t1
+        );
+    }
+}
+
+#[tokio::test]
+async fn transient_verify_rejects_redirected_dirs_below_and_above_dirfd_threshold() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let stamp = UNIX_EPOCH + Duration::new(1_710_000_000, 123_456_789);
+    for file_count in [1usize, VERIFY_DIRFD_THRESHOLD + 2] {
+        for replace_with_symlink in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("tree");
+            let sub = root.join("sub");
+            fs::create_dir_all(&sub).unwrap();
+            for i in 0..file_count {
+                let p = sub.join(format!("f{i}"));
+                fs::write(&p, b"body").unwrap();
+                fs::File::open(&p).unwrap().set_modified(stamp).unwrap();
+            }
+            let moved = tmp.path().join("moved");
+
+            // Sender: redirect `sub` before replying with all-skip Requests.
+            {
+                let (mut peer, io) = duplex(64 * 1024);
+                let mock_receiver = async {
+                    let entries = read_manifest(&mut peer).await.unwrap();
+                    assert!(!entries.is_empty());
+                    fs::rename(&sub, &moved).unwrap();
+                    if replace_with_symlink {
+                        std::os::unix::fs::symlink(&moved, &sub).unwrap();
+                    } else {
+                        fs::create_dir(&sub).unwrap();
+                        for i in 0..file_count {
+                            let p = sub.join(format!("f{i}"));
+                            fs::write(&p, b"body").unwrap();
+                            fs::File::open(&p).unwrap().set_modified(stamp).unwrap();
+                        }
+                    }
+                    frame::write_json(&mut peer, &Requests::default())
+                        .await
+                        .unwrap();
+                    assert!(frame::read_json::<String>(&mut peer).await.is_err());
+                };
+                let (result, ()) = tokio::join!(send::tree(io, root.clone(), false), mock_receiver);
+                assert!(
+                    matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
+                    "sender (files={file_count}, symlink={replace_with_symlink}) expected version_mismatch, got {result:?}"
+                );
+                if replace_with_symlink {
+                    fs::remove_file(&sub).unwrap();
+                } else {
+                    fs::remove_dir_all(&sub).unwrap();
+                }
+                fs::rename(&moved, &sub).unwrap();
+            }
+
+            // Receiver: redirect `sub` after all-skip Requests and before COMMIT.
+            {
+                let sub_mtime = fs::metadata(&sub)
+                    .unwrap()
+                    .modified()
+                    .unwrap()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap();
+                let root_mtime = fs::metadata(&root)
+                    .unwrap()
+                    .modified()
+                    .unwrap()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap();
+                let dest = Target::pin(root.clone()).await.unwrap();
+                let (mut peer, io) = duplex(64 * 1024);
+                let mock_sender = async {
+                    let mut entries = vec![
+                        json!({"directory":["",[0, root_mtime.as_secs(), root_mtime.subsec_nanos(), 0o755]]}),
+                        json!({"directory":["sub",[0, sub_mtime.as_secs(), sub_mtime.subsec_nanos(), 0o755]]}),
+                    ];
+                    for i in 0..file_count {
+                        entries.push(stamped_file(
+                            &format!("f{i}"),
+                            4,
+                            1_710_000_000,
+                            123_456_789,
+                        ));
+                    }
+                    entries.push(json!("leave"));
+                    entries.push(json!("leave"));
+                    send_entries(&mut peer, &entries).await;
+                    let req: Value = frame::read_json(&mut peer).await.unwrap();
+                    assert_eq!(req, json!({"copy":[],"compare":[]}));
+                    fs::rename(&sub, &moved).unwrap();
+                    if replace_with_symlink {
+                        std::os::unix::fs::symlink(&moved, &sub).unwrap();
+                    } else {
+                        fs::create_dir(&sub).unwrap();
+                        for i in 0..file_count {
+                            let p = sub.join(format!("f{i}"));
+                            fs::write(&p, b"body").unwrap();
+                            fs::File::open(&p).unwrap().set_modified(stamp).unwrap();
+                        }
+                    }
+                    frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+                    let reply: Value = frame::read_json(&mut peer).await.unwrap();
+                    assert_eq!(reply["failed"]["code"], "transfer_failed");
+                };
+                let (result, ()) = tokio::join!(
+                    receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES, false),
+                    mock_sender
+                );
+                assert!(
+                    matches!(&result, Err(TransferError::Rejected(msg)) if msg.contains("directory_changed")),
+                    "receiver (files={file_count}, symlink={replace_with_symlink}) expected directory_changed, got {result:?}"
+                );
+            }
+        }
+    }
 }

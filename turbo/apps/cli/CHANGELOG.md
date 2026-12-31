@@ -1,5 +1,98 @@
 # Changelog
 
+## [11.78.0](https://github.com/okou-ai/okou/compare/cli-v11.77.3...cli-v11.78.0) (2026-12-31)
+
+
+### Features
+
+* gate google calendar and contacts agent access on official mcp ([#61735](https://github.com/okou-ai/okou/issues/61735)) ([8aeabe1](https://github.com/okou-ai/okou/commit/8aeabe122e82aa32ebbd5dc917229cc155d0ba63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.137.0
+    * @okouai/connectors bumped to 3.41.0
+    * @okouai/core bumped to 8.1076.0
+    * @okouai/pi-agent-runtime bumped to 1.59.119
+
+## [11.77.3](https://github.com/okou-ai/okou/compare/cli-v11.77.2...cli-v11.77.3) (2026-12-31)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.136.0
+    * @okouai/core bumped to 8.1075.0
+    * @okouai/pi-agent-runtime bumped to 1.59.118
+
+## [11.77.2](https://github.com/okou-ai/okou/compare/cli-v11.77.1...cli-v11.77.2) (2026-12-31)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.135.0
+    * @okouai/core bumped to 8.1074.1
+    * @okouai/pi-agent-runtime bumped to 1.59.117
+
+## [11.77.1](https://github.com/okou-ai/okou/compare/cli-v11.77.0...cli-v11.77.1) (2026-12-31)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.134.1
+    * @okouai/core bumped to 8.1074.0
+    * @okouai/pi-agent-runtime bumped to 1.59.116
+
+## [11.77.0](https://github.com/okou-ai/okou/compare/cli-v11.76.0...cli-v11.77.0) (2026-12-31)
+
+
+### Features
+
+* group approval details and submit approvals inline across clients ([#61666](https://github.com/okou-ai/okou/issues/61666)) ([eded9de](https://github.com/okou-ai/okou/commit/eded9de5d29251b107090e995306eaff4792d149))
+
+
+### Bug Fixes
+
+* **cli:** put slide design guidance in presentation help ([#61444](https://github.com/okou-ai/okou/issues/61444)) ([6cd91e9](https://github.com/okou-ai/okou/commit/6cd91e99346fce461a03d4d61609c72142ce6ad8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.134.0
+    * @okouai/core bumped to 8.1073.0
+    * @okouai/pi-agent-runtime bumped to 1.59.115
+
+## [11.76.0](https://github.com/okou-ai/okou/compare/cli-v11.75.1...cli-v11.76.0) (2026-12-31)
+
+
+### Features
+
+* **browser:** make grouped cloud browser inputs available to everyone ([#61632](https://github.com/okou-ai/okou/issues/61632)) ([466bdb8](https://github.com/okou-ai/okou/commit/466bdb8ca94b7f6ee29c144a91b71f41e2086df2))
+
+
+### Bug Fixes
+
+* **deps:** update ws and patch glob for sentry ([#61635](https://github.com/okou-ai/okou/issues/61635)) ([dd839ce](https://github.com/okou-ai/okou/commit/dd839ce134971be170c0dc0ceedf76119371afe1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.133.0
+    * @okouai/connectors bumped to 3.40.1
+    * @okouai/core bumped to 8.1072.0
+    * @okouai/pi-agent-runtime bumped to 1.59.114
+
 ## [11.75.1](https://github.com/okou-ai/okou/compare/cli-v11.75.0...cli-v11.75.1) (2026-12-31)
 
 

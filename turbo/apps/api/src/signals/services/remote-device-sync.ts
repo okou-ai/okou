@@ -47,13 +47,13 @@ const capture = sql`coalesce((select jsonb_object_agg(h.id,public.remote_device_
   from computer_use_hosts h where h.user_id=d.user_id and h.org_id=d.org_id
   and h.revoked_at is null),'{}'::jsonb)`;
 
-export const syncRemoteDevices$ = command(
+const deviceChanges$ = command(
   async (
     { get },
     owner: RemoteDeviceOwner,
     since: number | undefined,
     signal: AbortSignal,
-  ): Promise<RemoteDevicePage> => {
+  ): Promise<RemoteDevicePage | undefined> => {
     const { orgId, userId } = owner;
     const db = get(rawSqlReadDb$);
     if (since !== undefined) {
@@ -96,6 +96,80 @@ export const syncRemoteDevices$ = command(
         }
         return result;
       }
+    }
+    return undefined;
+  },
+);
+
+const agentBaseline = object({
+  head: position,
+  rows: array(remoteDeviceRowSchema.pick({ id: true, displayName: true })),
+});
+
+// Same per-member cursor as Devices. A cold start or compacted cursor uses
+// the partial index, never the full directory or its live presence checks.
+export const syncAgentHosts$ = command(
+  async (
+    { get, set },
+    owner: RemoteDeviceOwner,
+    since: number | undefined,
+    signal: AbortSignal,
+  ) => {
+    const page = await set(deviceChanges$, owner, since, signal);
+    signal.throwIfAborted();
+    if (page) {
+      const deletes = [...page.deletes];
+      const upserts = [];
+      for (const row of page.upserts) {
+        if (row.hasLocalAgentSession) {
+          upserts.push({ id: row.id, displayName: row.displayName });
+        } else {
+          deletes.push(row.id);
+        }
+      }
+      return {
+        throughSeq: page.throughSeq,
+        reset: false,
+        more: page.more,
+        upserts,
+        deletes,
+      };
+    }
+    const [baseline] = parseRawRows(
+      agentBaseline,
+      await get(rawSqlReadDb$).execute(sql`
+      select ${head(owner)}::float8 as head,
+        coalesce(jsonb_agg(jsonb_build_object('id',id,'displayName',display_name) order by id),'[]'::jsonb) as rows
+      from computer_use_hosts where user_id=${owner.userId} and org_id=${owner.orgId}
+        and revoked_at is null and has_local_agent_session`),
+    );
+    signal.throwIfAborted();
+    if (!baseline) {
+      throw new Error("Missing Agent directory head");
+    }
+    return {
+      throughSeq: baseline.head,
+      reset: true,
+      more: false,
+      upserts: baseline.rows,
+      deletes: [],
+    };
+  },
+);
+
+export const syncRemoteDevices$ = command(
+  async (
+    { get, set },
+    owner: RemoteDeviceOwner,
+    since: number | undefined,
+    signal: AbortSignal,
+  ): Promise<RemoteDevicePage> => {
+    const { orgId, userId } = owner;
+    const db = get(rawSqlReadDb$);
+    const page = await set(deviceChanges$, owner, since, signal);
+    signal.throwIfAborted();
+    if (page) {
+      return page;
     }
     // Cold or expired cursor. Only use a checkpoint at the current head.
     const [baseline] = parseRawRows(

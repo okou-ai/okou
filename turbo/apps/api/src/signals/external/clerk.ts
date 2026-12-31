@@ -599,6 +599,26 @@ async function readClerkAuthorityResource(
   return await response.json();
 }
 
+const oauthApplicationListSchema = object({
+  data: array(object({ client_id: string(), name: string() })),
+});
+
+export async function clerkOAuthApplicationName(
+  clientId: string,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  const query = new URLSearchParams({ name_query: clientId });
+  const result = await readClerkAuthorityResource(
+    `oauth_applications?${query}`,
+    signal,
+  );
+  signal.throwIfAborted();
+  // Clerk also matches substrings of the name. Only an exact ID identifies the client.
+  return oauthApplicationListSchema.parse(result).data.find((app) => {
+    return app.client_id === clientId;
+  })?.name;
+}
+
 const invitationAuthoritySchema = object({
   id: string().min(1),
   organization_id: string().min(1),

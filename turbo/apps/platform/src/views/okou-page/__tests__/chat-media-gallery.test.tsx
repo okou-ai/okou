@@ -315,6 +315,7 @@ test("the gallery reuses a tall attachment preview while the selected image load
     expect.stringContaining("width=128,height=2048,fit=scale-down"),
   );
   expect(placeholder).toHaveAttribute("src", thumbnail?.getAttribute("src"));
+  expect(screen.queryByTestId("gallery-image-loading")).toBeNull();
   Object.defineProperties(selected, {
     naturalWidth: { value: 155 },
     naturalHeight: { value: 2160 },
@@ -495,13 +496,43 @@ test("late thumbnails preserve the selection and swipe order across different sh
   await expect(screen.findByRole("img", { name: "C" })).resolves.toBeVisible();
 });
 
+test("a standalone image keeps its skeleton until the image loads", async () => {
+  const file = attachment("devices.png", "image/png");
+  const address = context.mocks.deferred<void>();
+  context.mocks.api(artifactReferencesContract.resolve, async ({ respond }) => {
+    await address.promise;
+    return respond(200, {
+      artifactId: file.id,
+      url: file.url,
+      downloadUrl: file.url,
+      filename: file.filename,
+      contentType: file.contentType,
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      target: { kind: "file", id: file.id },
+    });
+  });
+  await reply(`![Devices](${file.path} "1920x1052")`);
+  await expect(
+    screen.findByTestId("gallery-image-loading"),
+  ).resolves.toBeVisible();
+
+  address.resolve();
+  const image = await screen.findByRole("img", { name: "Devices" });
+  expect(screen.getByTestId("gallery-image-loading")).toBeVisible();
+
+  loaded(image, 1920, 1052);
+  expect(image).toBeVisible();
+  expect(screen.getByTestId("gallery-image-loading")).not.toBeVisible();
+});
+
 test("a failed standalone image keeps its original destination", async () => {
   await reply(`![Letter](${prefix}letter.png)`);
   const image = await screen.findByRole("img", { name: "Letter" });
-  loaded(image, 900, 1200);
+  expect(screen.getByTestId("gallery-image-loading")).toBeVisible();
   fireEvent.error(image);
   const fallback = screen.getByText("Letter");
   expect(fallback.closest("a")).toHaveAttribute("href", prefix + "letter.png");
+  expect(screen.queryByTestId("gallery-image-loading")).toBeNull();
 });
 
 test("explicit images open in message order", async () => {

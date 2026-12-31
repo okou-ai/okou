@@ -4,7 +4,7 @@ import {
   type IrohHostTransport,
   NODE_V3_PRESENCE,
   NODE_TUNNEL_V3_CAPABILITY,
-  NODE_AGENT_CATALOG,
+  NODE_TERMINAL_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   REMOTE_SHARE_CAPABILITY,
@@ -611,7 +611,7 @@ const v3Access$ = hostBodyHandler(
       body: {
         ...(body.catalog &&
         catalog &&
-        host.supportedCapabilities.includes(NODE_AGENT_CATALOG)
+        host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)
           ? {
               catalog: await catalogAdmission(
                 catalog,

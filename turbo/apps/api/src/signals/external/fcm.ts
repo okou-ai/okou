@@ -57,20 +57,25 @@ function classifyFcmError(status: number, bodyText: string): FcmSendResult {
   const apiStatus = error?.status;
   const errorCode = fcmErrorCode ?? apiStatus;
 
-  if (fcmErrorCode === "UNREGISTERED") {
+  if (status === 404 && fcmErrorCode === "UNREGISTERED") {
     return { kind: "invalid_token", status, errorCode };
   }
 
   if (status === 400 && apiStatus === "INVALID_ARGUMENT") {
-    const targetsTokenField = details.some((detail) => {
-      return (detail.fieldViolations ?? []).some((violation) => {
-        return violation.field === "message.token";
-      });
+    const violations = details.flatMap((detail) => {
+      return detail.fieldViolations ?? [];
     });
-    const mentionsRegistrationToken =
-      error?.message !== undefined &&
-      /registration token/iu.test(error.message);
-    if (targetsTokenField || mentionsRegistrationToken) {
+    // Firebase also documents an invalid token response without field violations.
+    // https://firebase.google.com/docs/cloud-messaging/error-codes
+    const invalidToken =
+      violations.length > 0
+        ? violations.every((violation) => {
+            return violation.field === "message.token";
+          })
+        : fcmErrorCode === "INVALID_ARGUMENT" &&
+          error?.message ===
+            "The registration token is not a valid FCM registration token";
+    if (invalidToken) {
       return { kind: "invalid_token", status, errorCode };
     }
   }

@@ -1,3 +1,4 @@
+import { agentNames as providers } from "../../signals/agent-catalog.ts";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { localAgent, type AgentCatalog } from "@okouai/core/node-tunnel/agent";
@@ -14,15 +15,12 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
   Input,
+  PanelBody,
   ScrollArea,
   ScrollBar,
   Select,
@@ -30,14 +28,11 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  TabsTrigger,
-  TooltipHint,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
   Bot,
-  Check,
-  ChevronDown,
+  ChevronRight,
   Download,
   FolderOpen,
   History,
@@ -61,11 +56,6 @@ import { TerminalLink } from "./terminal-link.tsx";
 
 type AgentSignals = typeof standaloneAgent;
 
-const providers = Object.freeze({
-  codex: "Codex",
-  claude: "Claude Code",
-  antigravity: "Antigravity",
-});
 type Session = AgentCatalog["sessions"][number];
 
 export function AgentIcon({
@@ -130,94 +120,108 @@ export function Status({
   );
 }
 
-export function AgentTab({
-  menuOnly = false,
-}: {
-  readonly menuOnly?: boolean;
-}) {
+export function AgentList({ full = false }: { readonly full?: boolean }) {
   const { t } = useTranslation();
-  const view = useGet(nodePanel.agent.view$);
+  const { sessions, agents, phase } = useGet(nodePanel.agent.view$);
+  const select = useSet(nodePanel.select$);
   const send = useSet(nodePanel.agent.action$);
-  const name = t(($) => {
-    return $.localAgent.title;
+  const live = sessions
+    .filter((s) => {
+      return s.state !== "ended";
+    })
+    .sort((a, b) => {
+      return Number(b.state === "blocked") - Number(a.state === "blocked");
+    });
+  const ended = sessions.filter((s) => {
+    return s.state === "ended";
   });
-  const live = view.sessions.filter((s) => {
-    return s.state !== "ended";
-  });
-  const pending = live.some((s) => {
-    return s.name !== view.name && s.state === "blocked";
-  });
-  const disabled =
-    view.phase !== "ready" &&
-    view.phase !== "empty" &&
-    view.phase !== "unavailable";
-  const items = (
-    <>
-      {live.map((s) => {
-        return (
-          <DropdownMenuItem
-            key={s.name}
-            title={providers[s.agent] + " · " + s.cwd}
-            onClick={() => {
-              if (s.name !== view.name) {
-                send({ type: "attach", name: s.name });
-              }
-            }}
-          >
-            <AgentIcon agent={s.agent} />
-            <span className="flex-1 truncate">{s.name}</span>
-            <Status session={s} />
-            {s.name === view.name ? <Check /> : <span className="size-4" />}
-          </DropdownMenuItem>
-        );
-      })}
-      {live.length > 0 && <DropdownMenuSeparator />}
-      <AgentActions panel={nodePanel.agent} />
-    </>
-  );
-  if (menuOnly) {
-    return disabled ? null : items;
+  function row(s: (typeof sessions)[number]) {
+    const past = s.state === "ended";
+    return (
+      <button
+        key={s.name}
+        type="button"
+        disabled={past && (!s.resumable || !agents.includes(s.agent))}
+        className="flex h-14 w-full items-center gap-3 rounded-lg text-start hover:bg-muted disabled:opacity-50"
+        onClick={() => {
+          if (past) {
+            send({ type: "resume", name: s.name });
+          } else {
+            select("agent", s.name);
+          }
+        }}
+      >
+        <AgentIcon agent={s.agent} size={20} />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="truncate text-sm font-medium" dir="auto">
+            {s.name}
+          </span>
+          <span className="truncate text-xs text-muted-foreground" dir="auto">
+            {providers[s.agent]} · {s.cwd}
+          </span>
+        </span>
+        <Status session={s} />
+        <ChevronRight
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+      </button>
+    );
   }
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        disabled={disabled}
-        render={
-          <TabsTrigger value="agent" className="min-w-0 max-w-64 shrink">
-            <Bot aria-hidden />
-            <TooltipHint
-              delay={300}
-              className="wrap-anywhere"
-              render={
-                <span className="truncate" dir="auto">
-                  {view.name && <span className="sr-only">{name} · </span>}
-                  {view.name || name}
-                </span>
-              }
-            >
-              {view.name || name}
-            </TooltipHint>
-            {pending && (
-              <span
-                role="img"
-                aria-label={t(($) => {
-                  return $.localAgent.blocked;
-                })}
-                className="size-1.5 shrink-0 rounded-full bg-amber-500"
-              />
-            )}
-            <ChevronDown aria-hidden />
-          </TabsTrigger>
-        }
-      />
-      <DropdownMenuContent align="start" localPortal className="w-72">
-        {items}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <section className="min-w-0">
+      {!full && (
+        <div className="flex h-8 items-center gap-2">
+          <h2 className="text-sm font-semibold">
+            {t(($) => {
+              return $.remoteDevices.localAgents;
+            })}
+          </h2>
+          <span className="text-xs text-muted-foreground">{live.length}</span>
+          <Button
+            size="xs"
+            variant="quiet"
+            className="ms-auto"
+            onClick={() => {
+              return select("agent");
+            }}
+          >
+            {t(($) => {
+              return $.localAgent.home.all;
+            })}
+            <ChevronRight />
+          </Button>
+        </div>
+      )}
+      {live.map(row)}
+      {!live.length && (
+        <p className="py-3 text-sm text-muted-foreground">
+          {t(($) => {
+            return phase === "denied"
+              ? $.webTerminal.denied
+              : phase === "disconnected"
+                ? $.localAgent.home.failed
+                : $.remoteDevices.noAgents;
+          })}
+        </p>
+      )}
+      {!!ended.length && (
+        <details className="group">
+          <summary className="flex h-8 cursor-default list-none items-center gap-1 rounded-lg text-xs text-muted-foreground hover:bg-muted">
+            <ChevronRight className="size-3.5 group-open:rotate-90" />
+            {t(($) => {
+              return $.localAgent.history;
+            })}{" "}
+            ({ended.length})
+          </summary>
+          {ended.map(row)}
+        </details>
+      )}
+    </section>
   );
 }
 
-function AgentActions({ panel }: { readonly panel: AgentSignals }) {
+export function AgentActions({ panel }: { readonly panel: AgentSignals }) {
   const { t } = useTranslation();
   const view = useGet(panel.view$);
   const show = useSet(panel.showDialog$);
@@ -712,7 +716,7 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
 
 export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
   const { t } = useTranslation();
-  const { phase, agents, canInstall } = useGet(panel.view$);
+  const { phase, agents, canInstall, sessions } = useGet(panel.view$);
   const mount = useSet(panel.mount$);
   const signal = useViewSignal();
   const show = useSet(panel.showDialog$);
@@ -752,7 +756,11 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
           phase !== "ready" && "hidden",
         )}
       />
-      {empty && canInstall ? (
+      {panel === nodePanel.agent && empty && sessions.length ? (
+        <PanelBody contentClassName="p-4">
+          <AgentList full />
+        </PanelBody>
+      ) : empty && canInstall ? (
         <ScrollArea.Root className="min-h-0 min-w-0 flex-1">
           <ScrollArea.Viewport focusable={false} className="size-full">
             <ScrollArea.Content className="flex min-h-full flex-col p-4 text-sm">

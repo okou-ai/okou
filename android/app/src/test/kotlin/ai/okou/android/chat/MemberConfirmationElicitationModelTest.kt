@@ -118,13 +118,28 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
 
     @Test
     fun chatFormsNeverAllowsWriteInsForMemberProviderOrToolDecisions() {
-        val switches =
-            FeatureSwitchSnapshot(full = setOf("chatForms", "_googleDriveOAuthRemediation"))
-        for (source in listOf("google-drive", "other-service")) runWithModel(switches = switches) {
-            onRead { pendingMemberForm(memberPayload(source = source)) }
+        val switches = FeatureSwitchSnapshot(full = setOf("chatForms", "_googleOAuthRemediation"))
+        val sources =
+            listOf(
+                "google-drive" to "share_file",
+                "google-workspace-docs-mcp" to "update_doc",
+                "google-workspace-sheets-mcp" to "update_formulas",
+                "other-service" to "share_file",
+            )
+        for ((source, tool) in sources) runWithModel(switches = switches) {
+            val server = source.removePrefix("google-workspace-").removeSuffix("-mcp")
+            val context = "$source · $tool · $server · user@example.com"
+            onRead { pendingMemberForm(memberPayload(source = source, toolContext = context)) }
             activate()
             val state = card()
-            assertEquals(source == "google-drive", state.workspaceApproval != null)
+            if (source == "other-service") {
+                assertNull(state.workspaceApproval)
+            } else {
+                assertEquals(
+                    WorkspaceAction(tool, source, "user@example.com"),
+                    state.workspaceApproval?.action,
+                )
+            }
             assertNull(state.inlineWriteIn)
             model.selectInlineChoice(request, JsonPrimitive("other"))
             submit()
@@ -137,6 +152,26 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
             submit(grant)
             assertEquals(0, backend.reverifyCount)
             assertAllTrue(backend.answers.isEmpty(), composer.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun calendarAndContactsConfirmationsUseTheirOwnRollout() {
+        for ((server, tool, key) in
+            listOf(
+                Triple("calendar", "create_event", "_googleCalendarOAuthRemediation"),
+                Triple("people", "search_contacts", "_googleContactsOAuthRemediation"),
+            )) {
+            val source = "google-workspace-$server-mcp"
+            val context = "$source · $tool · $server · user@example.com"
+            runWithModel(switches = FeatureSwitchSnapshot(full = setOf(key))) {
+                onRead { pendingMemberForm(memberPayload(source = source, toolContext = context)) }
+                activate()
+                assertEquals(
+                    WorkspaceAction(tool, source, "user@example.com"),
+                    card().workspaceApproval?.action,
+                )
+            }
         }
     }
 

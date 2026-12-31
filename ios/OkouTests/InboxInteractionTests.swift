@@ -104,18 +104,20 @@ final class InboxInteractionTests: XCTestCase {
   func testLocalSearchAndMentionsShareOneColdSyncWithoutCatalogRequests() async throws {
     let reads = Mutex(0)
     let api = ChatHTTPFixture.api { request in
-      if matchesChatRequest(request, method: "GET", path: "/api/feature-switches/enabled") {
-        return ChatHTTPResponse(body: #"{"enabled":["artifactLocalSync"]}"#)
-      }
-      guard matchesChatRequest(request, method: "GET", path: "/api/artifacts/sync")
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/artifacts/sync", query: ["favoritesSince": "-1"])
       else { throw URLError(.unsupportedURL) }
       reads.withLock { $0 += 1 }
       return ChatHTTPResponse(
         body: """
           {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+          "favorites":{"reset":true,"throughSeq":2,"more":false,"deletes":[],"upserts":[
+          {"artifactId":"a","createdAt":"2026-12-31T00:00:00.000000Z"},
+          {"artifactId":"shared","createdAt":"2026-12-31T00:00:00.000001Z"}]},
           "reset":true,"throughSeq":2,"more":false,"deletes":[],"upserts":[
-          {"threadId":"t","artifact":{"id":"a","kind":"image","title":"Photo"}},
-          {"threadId":"hidden","artifact":{"id":"b","kind":"image","title":"Photo 2"}}]}
+          {"threadId":"t","artifact":{"id":"a","kind":"image","title":"Photo","category":"image"}},
+          {"threadId":"hidden","artifact":{"id":"b","kind":"file","title":"Photo 2","category":"document"}}]}
           """)
     }
     let app = api.workspace()
@@ -126,17 +128,22 @@ final class InboxInteractionTests: XCTestCase {
     let visible = ChatThread(id: "t", title: "Trip", createdAt: .now, updatedAt: .now, sortAt: .now)
     let hidden = ChatThread(
       id: "hidden", title: "Hidden", createdAt: .now, updatedAt: .now, sortAt: .now, isHidden: true)
-    mentions.updateArtifacts(
-      .init(
-        keyword: "ph", threads: [visible, hidden],
-        directory: app.settingsResources.artifactDirectory))
+    let source = ComposerMentionSource(threads: [visible, hidden])
+    let directory = app.settingsResources.artifactDirectory
+    mentions.updateArtifacts(.init(keyword: "ph", source: source, directory: directory))
     let results = try app.graph.get(app.search.artifactsValue)
     let candidates = try app.graph.get(mentions.artifacts)
     let rows = try await results.value
     let matches = try await candidates.value
     XCTAssertEqual(rows.map(\.id), ["b", "a"])
+    XCTAssertNil(rows.first?.favoritedAt)
+    XCTAssertEqual(rows.last?.favoritedAt, "2026-12-31T00:00:00.000000Z")
     XCTAssertEqual(matches.values.map(\.referenceID), ["a"])
     XCTAssertEqual(matches.values.first?.detail, "Trip")
+    mentions.updateArtifacts(
+      .init(keyword: "ph", source: source.rankingArtifacts(true), directory: directory))
+    let ranked = try await app.graph.get(mentions.artifacts).value
+    XCTAssertTrue(ranked.values.isEmpty)
     XCTAssertEqual(reads.withLock { $0 }, 1)
   }
 

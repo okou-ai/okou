@@ -22,7 +22,10 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         "continued":false,"dialog":{"title":"Verified request","description":"Check before continuing",
         "actions":$actions,"details":["Only this account"],"reviewRequired":true}}"""
 
-    private fun open(transport: ApiTransport) {
+    private fun render(
+        transport: ApiTransport,
+        verify: suspend () -> Unit = { error("Unexpected verification") },
+    ) {
         val handler =
             object : UriHandler {
                 override fun openUri(uri: String) {
@@ -37,12 +40,58 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             },
         ) {
             ConversationActionCardStores(
-                approvals = ApprovalService(transport) { error("Unexpected verification") },
+                approvals = ApprovalService(transport, verify),
             )
         }
         compose.waitForCardText("Verified request")
+    }
+
+    private fun open(transport: ApiTransport) {
+        render(transport)
         compose.onNodeWithTag("chat-action-card").performClick()
         compose.waitForCardText("Only this account")
+    }
+
+    private val grouped =
+        view("remote.access", """[{"id":"approve","durations":["1h","24h"]},{"id":"deny"}]""")
+            .replace(
+                """"reviewRequired":true""",
+                """"reviewRequired":false,"groups":[{"type":"group","title":"Devices","description":"Run commands","previewCount":1,"items":[{"label":"Build Mac"},{"label":"Test Mac"}]}]""",
+            )
+
+    @Test
+    fun deviceApprovalChecksIdentityAndSubmitsFromTheCard() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped, view("remote.access", "[]", "approved"))
+            var verified = 0
+            render(transport) { verified++ }
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            compose.onNodeWithText("Only this account").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Access duration").performClick()
+            compose.onNodeWithText("Allow for 24 hours").performClick()
+            compose.runOnIdle { assertEquals(1, server.requestCount) }
+            compose.onNodeWithText("Allow for 24 hours").performClick()
+            compose.waitForCardText("Approved")
+            assertEquals(1, verified)
+            val body =
+                server.requireRequest("POST", "/api/chat/actions/$id/decision").body.readUtf8()
+            assertTrue(body.contains(""""duration":"24h""""))
+            assertTrue(body.contains(""""reviewedPolicy":"1h,24h""""))
+        }
+
+    @Test
+    fun detailsPreviewAndExpandWithoutApproving() = withMockApiTransport { server, transport ->
+        server.enqueueJson(grouped)
+        render(transport)
+        compose.onNodeWithText("Details").performClick()
+        compose.waitForCardText("Build Mac")
+        compose.onNodeWithText("Test Mac").assertDoesNotExist()
+        compose.onNodeWithText("Show more").performClick()
+        compose.onNodeWithText("Test Mac").assertExists()
+        compose.onNodeWithText("Devices").performClick()
+        compose.onNodeWithText("Run commands").assertExists()
+        compose.onNodeWithText("Build Mac").assertDoesNotExist()
+        assertEquals(1, server.requestCount)
     }
 
     @Test
@@ -50,7 +99,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         withMockApiTransport { server, transport ->
             server.enqueueJson(view("gmail.trigger", "[]"))
             open(transport)
-            server.requireRequest("GET", "/api/chat/actions/$id")
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
             assertTrue(opened.isEmpty())
             compose.onNodeWithText("Review").performClick()
             compose.runOnIdle {
@@ -64,7 +113,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         withMockApiTransport { server, transport ->
             server.enqueueJson(view("subscription.reset", """[{"id":"approve"},{"id":"deny"}]"""))
             open(transport)
-            server.requireRequest("GET", "/api/chat/actions/$id")
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
             assertEquals(1, server.requestCount)
             server.enqueueJson(view("subscription.reset", "[]", "completed"))
             compose.onNodeWithText("Allow").performClick()

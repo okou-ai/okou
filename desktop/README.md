@@ -28,9 +28,11 @@ If the chat session ends, Desktop checks the native account and workspace
 before trying one fresh transfer. An expired native session returns to the
 welcome window. Choose **Sign in or sign up** to authenticate again.
 
-In the chat window, Command-W returns to the home page (`/`). On the home
-page, Command-W closes the window. The red close button works from any page.
-The File menu follows the same rule. The chat and native windows share one
+In the chat window, Command-W closes the active main tab and selects the tab
+to its right, or the one to its left if it was last in the row. Closing the
+only chat or project tab returns to Home (`/`). Command-W closes the window
+only when Home is the sole tab. The File menu follows the same rule.
+The red close button works from any page. The chat and native windows share one
 Dock entry, and macOS controls menu bar visibility in full screen. Command-Q,
 **Quit Okou** and Dock Quit all quit the entire app. Okou drains local work
 and stops Computer Use before exiting. Closing a viewer leaves independent
@@ -406,15 +408,8 @@ process below.
 
 ### Error diagnostics
 
-Desktop keeps the five-second Sentry hang threshold. The `desktopHang` context
-records the last known AppKit activation state, the current Sparkle phase and
-seconds since the last observed wake, if any. While a main-queue request is
-still pending, a utility queue takes up to three earlier snapshots. Only the
-last 32 main-thread frames per sample are retained as image names and offsets.
-Use the event's matching binary UUIDs when resolving those offsets. Compare the
-samples with the watchdog stack before attributing the delay to a single call.
-The sample delay measures time since the queue request, not the duration of
-the function at the top of the stack.
+Desktop disables Sentry App Hang tracking on macOS. Crash reporting, uncaught
+Objective-C exception reporting and explicit error events remain enabled.
 
 Host state synchronization failures upload a correlated episode to the Desktop Sentry project.
 The first retryable failed attempt emits an info event; recovery, stopping the host,

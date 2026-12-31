@@ -1,6 +1,7 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { mailUrl } from "./chat-capability-mail-test-helpers.ts";
 import { mockReview } from "./chat-action-fixture.ts";
-import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
@@ -112,12 +113,7 @@ async function mount({
   }
   const mail = mailbox();
   const file = artifactSummary(id(77), "file", "missing-plan.md");
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: query.chatThreadId === left ? [file] : [],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [file], left);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(404, {
       error: {
@@ -393,8 +389,7 @@ test("an unfinished mail list read belongs to the panel across page navigation a
   await manage();
   await started.promise;
   const emails = list();
-  await press("Pin panel", emails);
-  await openWorkspaceChannels();
+  const feedPath = await openWorkspaceFeed();
   expect(emails).toBeInTheDocument();
   expect(reads).toBe(1);
 
@@ -402,7 +397,7 @@ test("an unfinished mail list read belongs to the panel across page navigation a
   await waitFor(() => {
     expect(emails).not.toBeInTheDocument();
   });
-  expect(location.pathname).toBe("/works");
+  expect(location.pathname).toBe(feedPath);
   expect(location.search).toBe("");
 });
 

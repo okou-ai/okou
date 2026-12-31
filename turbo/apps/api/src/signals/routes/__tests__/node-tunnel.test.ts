@@ -594,7 +594,7 @@ describe("node tunnel routes", () => {
   });
 
   it.each([true, false])(
-    "gates signed Agent grants on host capability even with the home list off (capable: %s)",
+    "binds a signed Agent request to the authorized terminal even with the home list off (legacy hints: %s)",
     async (capable) => {
       const owner = member();
       const installationId = randomUUID();
@@ -619,8 +619,8 @@ describe("node tunnel routes", () => {
           return item.id === current.hostId;
         });
       expect(host?.supportsTerminal).toBeTruthy();
-      expect(!!host?.supportsAgent).toBe(capable);
-      expect(!!host?.supportsAgentCatalog).toBe(capable);
+      expect(host?.supportsAgent).toBeTruthy();
+      expect(host?.supportsAgentCatalog).toBeTruthy();
       const sessionId = randomUUID();
       const authorize = (connectionId: string) => {
         return nodeTunnelApi.authorizeStream({
@@ -631,10 +631,6 @@ describe("node tunnel routes", () => {
       await updateFeatureSwitchesForUser(context, owner, {
         [FeatureSwitchKey.LocalCodingAgents]: false,
       });
-      if (!capable) {
-        await accept(authorize(current.hostId), [409]);
-        return;
-      }
       const grant = await accept(authorize(current.hostId), [200]);
       expect(decodeSegment(grant.body.ticket.split(".")[1])).toMatchObject({
         aud: current.hostId,

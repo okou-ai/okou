@@ -1,75 +1,25 @@
 import Foundation
-import Sentry
+import OkouCore
 import XCTest
-
-@testable import OkouCore
 
 @MainActor
 final class StartupTelemetryTests: XCTestCase {
-  func testHangIncludesEarlierMainThreadSamplesAndLifecycleContext() async throws {
-    let collector = try SentryHTTPCollector()
-    addTeardownBlock { try await collector.close() }
-    let diagnostics = try XCTUnwrap(DesktopTelemetry.hangs)
-    diagnostics.setActive(true)
-    diagnostics.didWake()
-    diagnostics.setUpdatePhase(.installing)
-    try collector.blockMainQueueUntilEvent()
-
-    let events = try await collector.events(expectedCount: 1)
-    let event = try XCTUnwrap(events.first)
-    let exception = try XCTUnwrap(event["exception"]["values"].array?.first)
-    XCTAssertEqual(exception["mechanism"]["type"].string, "AppHang")
-    XCTAssertEqual(exception["value"].string, "App hanging for at least 5000 ms.")
-    let hang = event["contexts"]["desktopHang"]
-    XCTAssertEqual(hang["appActive"].bool, true)
-    XCTAssertEqual(hang["updatePhase"].string, "installing")
-    XCTAssertNotNil(hang["secondsSinceWake"].number)
-    let samples = try XCTUnwrap(hang["mainThreadSamples"].array)
-    XCTAssertTrue((2...3).contains(samples.count))
-    var previous = 0.0
-    for sample in samples {
-      let delay = try XCTUnwrap(sample["delayMs"].number)
-      XCTAssertGreaterThan(delay, previous)
-      previous = delay
-      let frames = try XCTUnwrap(sample["frames"].array)
-      XCTAssertTrue((1...32).contains(frames.count))
-      for frame in frames {
-        let text = try XCTUnwrap(frame.string)
-        XCTAssertTrue(text.contains("+0x"))
-        XCTAssertFalse(text.contains("/"))
-      }
-    }
+  private func stallMainThread() {
+    // Block past the former five-second threshold. An async wait would let the main queue run.
+    Thread.sleep(forTimeInterval: 7)
   }
 
-  func testBackgroundHangPreservesExistingContextWithoutInventingAWake() async throws {
-    let collector = try SentryHTTPCollector()
-    addTeardownBlock { try await collector.close() }
-    let diagnostics = try XCTUnwrap(DesktopTelemetry.hangs)
-    diagnostics.setActive(true)
-    diagnostics.setActive(false)
-    diagnostics.setUpdatePhase(.downloading)
-    diagnostics.setUpdatePhase(.idle)
-    let hang = Event(level: .error)
-    let exception = Exception(value: "Test hang", type: "App Hanging")
-    exception.mechanism = Mechanism(type: "AppHang")
-    hang.exceptions = [exception]
-    hang.context = ["existing": ["key": "value"]]
-    SentrySDK.capture(event: hang)
-    let events = try await collector.events(expectedCount: 1)
-    let contexts = try XCTUnwrap(events.first)["contexts"]
-    XCTAssertEqual(contexts["existing"]["key"].string, "value")
-    XCTAssertEqual(contexts["desktopHang"]["appActive"].bool, false)
-    XCTAssertEqual(contexts["desktopHang"]["updatePhase"].string, "idle")
-    XCTAssertEqual(contexts["desktopHang"]["secondsSinceWake"], .null)
-    XCTAssertEqual(contexts["desktopHang"]["mainThreadSamples"], .array([]))
-  }
-
-  func testStartupFailureReportsItsPhaseAndCodeWithoutTheErrorDescription() async throws {
+  func testMainThreadStallReportsOnlySanitizedStartupFailures() async throws {
     let collector = try SentryHTTPCollector(tags: ["readOnlyVolume": "true"])
     addTeardownBlock { try await collector.close() }
     let privatePath = "/Users/private-user/Library/Application Support/Okou/preferences.json"
     DesktopTelemetry.captureStartupFailure(
       DesktopFailure("invalid_preferences", "Unable to read \(privatePath)"), phase: .profile)
+    let beforeStall = try await collector.events(expectedCount: 1)
+    XCTAssertEqual(beforeStall.first?["tags"]["startupPhase"].string, "profile")
+
+    stallMainThread()
+
     DesktopTelemetry.captureStartupFailure(
       CocoaError(.fileReadNoPermission, userInfo: [NSFilePathErrorKey: privatePath]),
       phase: .configuration)
@@ -90,7 +40,6 @@ final class StartupTelemetryTests: XCTestCase {
     XCTAssertEqual(configuration["tags"]["startupFailureCode"].string, "NSCocoaErrorDomain#257")
     for event in events {
       XCTAssertFalse(event.formatted.contains("private-user"))
-      XCTAssertEqual(event["contexts"]["desktopHang"], .null)
     }
   }
 
@@ -112,7 +61,6 @@ final class StartupTelemetryTests: XCTestCase {
       XCTAssertEqual(event["tags"]["startupPhase"].string, "instance_lock")
       XCTAssertEqual(event["tags"]["startupFailureCode"].string, "already_running")
       XCTAssertFalse(event.formatted.contains("private-user"))
-      XCTAssertEqual(event["contexts"]["desktopHang"], .null)
     }
     let readOnly = try XCTUnwrap(
       events.first { $0["tags"]["otherCopyReadOnlyVolume"].string == "true" })

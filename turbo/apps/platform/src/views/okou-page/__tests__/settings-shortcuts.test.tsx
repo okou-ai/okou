@@ -92,8 +92,13 @@ test("installed Mac records a binding, rejects duplicates and immediately retire
     "Search sidebar",
   );
   expect(getAction("button", "Save")).toBeDisabled();
-  await user.keyboard("{Meta>}{Alt>}s{/Alt}{/Meta}");
-  expect(screen.getByRole("alert")).toHaveTextContent("Pin / unpin panel");
+  await user.keyboard("{Meta>}{Shift>}b{/Shift}{/Meta}");
+  expect(screen.getByRole("alert")).toHaveTextContent("Toggle right panel");
+  await user.keyboard("{Meta>}{Shift>}{ArrowUp}{/Shift}{/Meta}");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "reserved or unsupported",
+  );
+  expect(getAction("button", "Save")).toBeDisabled();
   await user.keyboard("{Meta>}j{/Meta}");
   click(getAction("button", "Save"));
   await within(settings).findByLabelText(/Reset Toggle sidebar/);
@@ -277,7 +282,7 @@ test("disabling shortcut customization protects the direct link and leaves insta
   await findAction("button", "Show chat list");
 });
 
-test("installed panel pin uses the saved key in its control and ignores the former default", async () => {
+test("a saved panel toggle still works alongside a legacy binding", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (X11; Linux x86_64)");
   context.mocks.browser.matchMedia((query) => {
     return (
@@ -287,19 +292,23 @@ test("installed panel pin uses the saved key in its control and ignores the form
   context.mocks.data.userPreferences({
     locale: "en-US",
     timezone: "UTC",
-    shortcuts: { linux: { togglePanelPin: "mod+alt+p" } },
+    shortcuts: {
+      linux: { togglePanelPin: "mod+alt+h", toggleWorkspacePanel: "mod+alt+p" },
+    },
   });
   await setupPage({
     context,
     path: "/",
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
-  click(await findAction("button", "Toggle right panel"));
-  const pin = await findAction("button", "Pin panel");
-  expect(pin).toHaveAttribute("aria-keyshortcuts", "Meta+Alt+P Control+Alt+P");
+  const toggle = await findAction("button", "Toggle right panel");
+  expect(toggle).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Meta+Alt+P Control+Alt+P",
+  );
   const user = userEvent.setup({ delay: null });
-  await user.keyboard("{Control>}{Alt>}s{/Alt}{/Control}");
-  expect(pin).toHaveAttribute("aria-pressed", "false");
   await user.keyboard("{Control>}{Alt>}p{/Alt}{/Control}");
-  expect(pin).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    findAction("button", "Toggle right panel"),
+  ).resolves.toHaveAttribute("aria-pressed", "true");
 });

@@ -459,10 +459,12 @@ fun WorkspaceMenu(
     footer: (@Composable () -> Unit)? = null,
     alignment: Alignment.Horizontal = Alignment.End,
 ) {
+    val menuState = remember { WorkspaceMenuState() }
+    // An exiting popup still needs motion and lifecycle updates until it releases its snapshot.
+    if (!expanded && menuState.snapshot == null) return
     val resumed = rememberDestinationResumed()
     val reducedMotion = rememberReducedMotion()
     val open = resumed && expanded && items.isNotEmpty()
-    val menuState = remember { WorkspaceMenuState() }
     val latestOpen = rememberUpdatedState(open)
     if (!resumed || (reducedMotion && !open)) {
         SideEffect {

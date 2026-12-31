@@ -8,6 +8,11 @@ extension ChatSync {
       saved.belongs(to: member)
     {
       try Task.checkCancellation()
+      // Older checkpoints discarded category and updatedAt. Keep them readable offline,
+      // but let the next regular sync restore the complete snapshot without a cursor.
+      if saved.rows.values.contains(where: { $0.artifact.updatedAt == nil }) {
+        return ArtifactIndex(saved)
+      }
       artifactDirectory = saved
     }
     return artifactDirectory.map(ArtifactIndex.init)
@@ -16,19 +21,29 @@ extension ChatSync {
   public func refreshArtifactDirectory() async throws -> ArtifactIndex? {
     guard let member = client.member else { return nil }
     var directory = artifactDirectory
+    var replaced = false
     while true {
-      let query =
-        directory.map { [URLQueryItem(name: "since", value: String($0.throughSeq))] } ?? []
+      var query = [
+        URLQueryItem(
+          name: "favoritesSince", value: String(directory?.favorites?.throughSeq ?? -1))
+      ]
+      if let directory {
+        query.append(URLQueryItem(name: "since", value: String(directory.throughSeq)))
+      }
       let page: ArtifactDirectory.Page = try await client.request(
         "/api/artifacts/sync", query: query)
       try Task.checkCancellation()
       directory = try ArtifactDirectory.applying(page, to: directory, for: member)
-      if !page.more { break }
+      replaced = replaced || page.reset || page.favorites?.reset == true
+      if !page.more && page.favorites?.more != true { break }
     }
-    guard let directory, directory.throughSeq != artifactDirectory?.throughSeq else { return nil }
-    artifactDirectory = directory
+    guard let directory,
+      replaced || directory.throughSeq != artifactDirectory?.throughSeq
+        || directory.favorites?.throughSeq != artifactDirectory?.favorites?.throughSeq
+    else { return nil }
     try await cache?.saveArtifactDirectory(directory)
     try Task.checkCancellation()
+    artifactDirectory = directory
     return ArtifactIndex(directory)
   }
 
@@ -44,19 +59,6 @@ extension ChatSync {
   public func searchWorkflows() async throws -> [ChatSearchWorkflow] {
     let workflows: [ChatSearchWorkflow] = try await client.request("/api/workflows")
     return workflows.filter { $0.official == nil }
-  }
-
-  /// The workspace's results (sites, files, images, decks) whose title matches, as the web's
-  /// search asks the artifact catalog. Shared conversations are left out: the app cannot open them.
-  public func searchArtifacts(keyword: String) async throws -> [ChatSearchArtifact] {
-    struct Response: Decodable { let artifacts: [ChatSearchArtifact] }
-    let response: Response = try await client.request(
-      "/api/artifacts/catalog",
-      query: [
-        URLQueryItem(name: "keyword", value: keyword),
-        URLQueryItem(name: "limit", value: String(ChatSearchArtifact.searchLimit))
-      ])
-    return response.artifacts.filter { $0.kind != "shared-thread" }
   }
 }
 
@@ -102,6 +104,9 @@ public struct ChatSearchArtifact: Codable, Equatable, Identifiable, Sendable {
   public let sourceUrl: String?
   public let aliasUrl: String?
   let createdAt: String?
+  let updatedAt: String?
+  let category: String?
+  public internal(set) var favoritedAt: String?
 
   public init(
     id: String, kind: String, title: String, thumbnail: Thumbnail? = nil, sourceUrl: String? = nil,
@@ -114,5 +119,7 @@ public struct ChatSearchArtifact: Codable, Equatable, Identifiable, Sendable {
     self.sourceUrl = sourceUrl
     self.aliasUrl = aliasUrl
     self.createdAt = nil
+    self.updatedAt = nil
+    self.category = nil
   }
 }

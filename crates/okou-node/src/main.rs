@@ -180,6 +180,11 @@ enum Command {
     Logout,
 }
 
+#[cfg(target_os = "macos")]
+#[global_allocator]
+static ALLOCATOR: okou_node::allocator::MmapThresholdAllocator =
+    okou_node::allocator::MmapThresholdAllocator;
+
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn configure_allocator() {
     // Keep glibc from dynamically inflating M_MMAP_THRESHOLD up to 32 MiB after
@@ -527,6 +532,7 @@ async fn run_login(
                 // Use the short-lived OAuth access token strictly in memory to enroll
                 // this host and mint a per-host credential; never write OAuth tokens to disk.
                 let enroll_body = HostRegisterBody {
+                    has_local_agent_session: None,
                     installation_id: cfg.installation_id.clone(),
                     host_name: cfg.resolved_host_name(None),
                     app_version: NODE_VERSION.to_string(),

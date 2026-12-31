@@ -1,7 +1,13 @@
 import { command } from "ccstate";
 import type { WorkflowFileEntry } from "@okouai/api-contracts/contracts/workflows";
 
-import { detachedNavigateTo$ } from "../route.ts";
+import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
+import {
+  settingsDialogOpen$,
+  closeSettingsModal$,
+} from "../okou-page/settings/settings-dialog.ts";
+import { detachedNavigateTo$, navigatePanel$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import {
   deleteWorkflow$,
@@ -10,13 +16,27 @@ import {
   setWorkflowActionDialog$,
   setWorkflowFileDraft$,
   updateWorkflow$,
+  workflowPanelId$,
 } from "./workflows-signals.ts";
 
+export const prepareWorkflowDetail$ = command(({ get, set }) => {
+  if (get(workspaceModeEnabled$)) {
+    if (get(settingsDialogOpen$)) {
+      set(closeSettingsModal$);
+    }
+    set(prepareNarrowPanelScroll$);
+  }
+});
+
 export const deleteWorkflowAndReturnToList$ = command(
-  async ({ set }, workflowId: string, signal: AbortSignal) => {
+  async ({ get, set }, workflowId: string, signal: AbortSignal) => {
     await set(deleteWorkflow$, workflowId, signal);
     set(setWorkflowActionDialog$, null);
-    set(detachedNavigateTo$, ROUTES.workflows);
+    if (get(workflowPanelId$)) {
+      set(navigatePanel$, new URLSearchParams());
+    } else {
+      set(detachedNavigateTo$, ROUTES.workflows);
+    }
   },
 );
 

@@ -4,7 +4,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.updates.AndroidUpdateClient
-import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
 import ai.okou.android.updates.InstallAttempt
@@ -12,6 +11,7 @@ import ai.okou.android.updates.UpdateHost
 import ai.okou.android.updates.UpdateInstaller
 import ai.okou.android.updates.UpdateRelease
 import ai.okou.android.updates.UpdateUiState
+import ai.okou.android.updates.appUpdateSettings
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
@@ -103,16 +103,14 @@ internal class AppUpdateHost(private val activity: MainActivity) {
         ) { openUpdates ->
             content(
                 AppUpdateControls(
-                    settings = {
-                        AppUpdateSettings(
+                    settings =
+                        appUpdateSettings(
                             updateState,
                             openUpdates,
                             updateDetails.value,
-                            snackbar = it,
                             install = updateInstall::install,
                             installProgress = installProgress,
-                        )
-                    },
+                        ),
                     updateAvailable = updateState.available,
                     dismiss = {
                         updateDetails.value = false

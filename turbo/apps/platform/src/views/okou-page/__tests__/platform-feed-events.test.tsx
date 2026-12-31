@@ -161,6 +161,25 @@ test("a saved notification keeps the workspace and automation when opening Skill
   ).resolves.toHaveAttribute("href", "/skills");
 });
 
+test("A saved automation link checks access inside the workspace panel", async () => {
+  const item = pausedEvent();
+  workflow(item);
+  context.mocks.api(workflowAutomationsContract.get, ({ respond }) => {
+    return respond(403, { error: { code: "FORBIDDEN", message: "Private" } });
+  });
+  await setupPage({
+    context,
+    path: pathTo(item),
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  const panel = screen.getByTestId("chat-thread-sidebar-pane");
+  await within(panel).findByText(
+    "Automation not found or you do not have access",
+  );
+  expect(location.pathname).toBe("/");
+  expect(panel).not.toHaveTextContent("Warehouse report");
+});
+
 test("platform-feed-events-008 an inaccessible automation offers the workflows return link", async () => {
   const item = pausedEvent();
   context.mocks.api(workflowAutomationsContract.get, ({ respond }) => {
