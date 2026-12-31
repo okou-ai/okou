@@ -105,7 +105,6 @@ export function manualHttpCustomConnectorCreateBody(args: {
   readonly prefixTemplates: readonly string[];
   readonly slug?: string;
   readonly permissionBundleRef?: HttpCreateCustomConnectorBody["permissionBundleRef"];
-  readonly skillMarkdown?: HttpCreateCustomConnectorBody["skillMarkdown"];
 }): HttpCreateCustomConnectorBody {
   return {
     displayName: args.displayName,
@@ -130,9 +129,6 @@ export function manualHttpCustomConnectorCreateBody(args: {
     ...(args.permissionBundleRef === undefined
       ? {}
       : { permissionBundleRef: args.permissionBundleRef }),
-    ...(args.skillMarkdown === undefined
-      ? {}
-      : { skillMarkdown: args.skillMarkdown }),
   };
 }
 
@@ -205,10 +201,8 @@ export interface OAuthIdentityFixtureOptions {
   readonly subject: string;
   readonly tokenUsername?: string;
   readonly tokenEmail?: string;
-  readonly tokenIssuedAtOffsetSeconds?: number;
   readonly userInfoUsername?: string;
   readonly userInfoEmail?: string;
-  readonly userInfoSubject?: string;
   readonly invalidIdToken?: boolean;
 }
 
@@ -231,8 +225,7 @@ async function oauthIdentityIdToken(
   if (identity.invalidIdToken) {
     return "invalid-id-token";
   }
-  const timestamp =
-    Math.floor(now() / 1000) + (identity.tokenIssuedAtOffsetSeconds ?? 0);
+  const timestamp = Math.floor(now() / 1000);
   return await new SignJWT({
     ...(identity.tokenUsername
       ? { preferred_username: identity.tokenUsername }
@@ -250,7 +243,6 @@ async function oauthIdentityIdToken(
 
 interface CustomConnectorOAuth2ProviderOptions {
   readonly initialExpiresIn?: number;
-  readonly authorizationCodeScopes?: readonly string[];
   readonly initialRefreshToken?: string | null;
   readonly rotatedRefreshToken?: string;
   readonly initialScope?: string;
@@ -260,7 +252,6 @@ interface CustomConnectorOAuth2ProviderOptions {
   readonly refreshResponse?: (attempt: number) => Response | Promise<Response>;
   readonly identity?: OAuthIdentityFixtureOptions;
   readonly refreshIdentity?: OAuthIdentityFixtureOptions;
-  readonly identityAudience?: string;
 }
 
 export function mockOAuthProviderDns(
@@ -327,7 +318,7 @@ export function mockCustomConnectorOAuth2Provider(
         );
       }
       return HttpResponse.json({
-        sub: identity.userInfoSubject ?? identity.subject,
+        sub: identity.subject,
         ...(identity.userInfoUsername
           ? { preferred_username: identity.userInfoUsername }
           : {}),
@@ -347,7 +338,7 @@ export function mockCustomConnectorOAuth2Provider(
           ? await oauthIdentityIdToken(
               options.refreshIdentity,
               CUSTOM_CONNECTOR_OAUTH2_ISSUER,
-              options.identityAudience ?? "branded-oauth-client-id",
+              "branded-oauth-client-id",
             )
           : undefined;
         return HttpResponse.json({
@@ -367,7 +358,7 @@ export function mockCustomConnectorOAuth2Provider(
         ? await oauthIdentityIdToken(
             options.identity,
             CUSTOM_CONNECTOR_OAUTH2_ISSUER,
-            options.identityAudience ?? "branded-oauth-client-id",
+            "branded-oauth-client-id",
           )
         : "custom-oauth-id-token";
       return HttpResponse.json({
@@ -398,7 +389,6 @@ interface AutomaticMcpOAuthProviderOptions {
   )[];
   readonly registration: "cimd" | "dcr" | "none";
   readonly authentication?: "invalid" | "none" | "oauth" | "mixed";
-  readonly issuerParameterSupported?: boolean;
   readonly dcrTokenEndpointAuthMethod?:
     "none" | "client_secret_basic" | "client_secret_post";
   readonly dcrDefaultTokenEndpointAuthMethod?:
@@ -407,25 +397,16 @@ interface AutomaticMcpOAuthProviderOptions {
   readonly dcrClientId?: string;
   readonly dcrClientSecret?: string;
   readonly dcrFailureStatus?: number;
-  readonly dcrFailureDescription?: string;
-  readonly dcrClientIdIssuedAt?: number | null;
   readonly dcrClientSecretExpiresAt?: number;
-  readonly invalidDcrResponse?: boolean;
-  readonly authorizationCodeSupported?: boolean;
-  readonly pkceS256Supported?: boolean;
   readonly discovery?: "challenge" | "well-known-oidc";
   readonly resourceMetadataStatus?: number;
   readonly challengeScope?: string | null;
   readonly challengeHeader?: string;
   readonly metadataScopes?: readonly string[];
   readonly authorizationServerScopes?: readonly string[];
-  readonly grantTypesSupported?: readonly string[] | null;
   readonly authorizationCodeScopes?: readonly string[];
   readonly refreshError?:
     "invalid_client" | "invalid_grant" | "temporarily_unavailable";
-  readonly refreshErrors?: readonly (
-    "invalid_client" | "invalid_grant" | "temporarily_unavailable"
-  )[];
   readonly refreshResponse?: (
     attempt: number,
     signal: AbortSignal,
@@ -437,8 +418,6 @@ interface AutomaticMcpOAuthProviderOptions {
   readonly initialAccessToken?: string;
   readonly resource?: string;
   readonly issuer?: string;
-  readonly authorizationEndpoint?: string;
-  readonly tokenEndpoint?: string;
   readonly metadataIssuer?: string;
   readonly userInfoEndpoint?: string;
   readonly identity?: OAuthIdentityFixtureOptions;
@@ -513,25 +492,11 @@ function automaticOAuthProviderUrls(options: AutomaticMcpOAuthProviderOptions) {
   return {
     issuer,
     authorizationUrl: `${issuer}/authorize`,
-    tokenUrl: options.tokenEndpoint ?? `${issuer}/token`,
+    tokenUrl: `${issuer}/token`,
     registrationUrl: `${issuer}/register`,
     jwksUrl: `${issuer}/jwks.json`,
     userInfoUrl: options.userInfoEndpoint ?? `${issuer}/userinfo`,
   };
-}
-
-function automaticOAuthGrantTypes(
-  options: AutomaticMcpOAuthProviderOptions,
-): readonly string[] | undefined {
-  if (options.grantTypesSupported === null) {
-    return undefined;
-  }
-  return (
-    options.grantTypesSupported ??
-    (options.authorizationCodeSupported === false
-      ? ["refresh_token"]
-      : ["authorization_code", "refresh_token"])
-  );
 }
 
 function automaticOAuthTokenAuthMethods(
@@ -578,20 +543,17 @@ export function mockAutomaticMcpOAuthProvider(
   const dcrClientSecret = options.dcrClientSecret ?? "automatic-dcr-secret";
   const authorizationServerMetadata = {
     issuer: options.metadataIssuer ?? issuer,
-    authorization_endpoint: options.authorizationEndpoint ?? authorizationUrl,
+    authorization_endpoint: authorizationUrl,
     token_endpoint: tokenUrl,
-    response_types_supported:
-      options.authorizationCodeSupported === false ? ["token"] : ["code"],
-    grant_types_supported: automaticOAuthGrantTypes(options),
+    response_types_supported: ["code"],
+    grant_types_supported: ["authorization_code", "refresh_token"],
     scopes_supported: options.authorizationServerScopes,
-    code_challenge_methods_supported:
-      options.pkceS256Supported === false ? ["plain"] : ["S256"],
+    code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: automaticOAuthTokenAuthMethods(
       options,
       tokenEndpointAuthMethod,
     ),
-    authorization_response_iss_parameter_supported:
-      options.issuerParameterSupported ?? true,
+    authorization_response_iss_parameter_supported: true,
     client_id_metadata_document_supported: options.registration === "cimd",
     ...(options.identity || options.refreshIdentity
       ? {
@@ -762,7 +724,7 @@ export function mockAutomaticMcpOAuthProvider(
         );
       }
       return HttpResponse.json({
-        sub: identity.userInfoSubject ?? identity.subject,
+        sub: identity.subject,
         ...(identity.userInfoUsername
           ? { preferred_username: identity.userInfoUsername }
           : {}),
@@ -795,15 +757,9 @@ export function mockAutomaticMcpOAuthProvider(
               options.dcrFailureStatus >= 500
                 ? "temporarily_unavailable"
                 : "invalid_client_metadata",
-            ...(options.dcrFailureDescription
-              ? { error_description: options.dcrFailureDescription }
-              : {}),
           },
           { status: options.dcrFailureStatus },
         );
-      }
-      if (options.invalidDcrResponse) {
-        return HttpResponse.json({ ...body, client_id: "" });
       }
       return HttpResponse.json({
         ...body,
@@ -811,12 +767,7 @@ export function mockAutomaticMcpOAuthProvider(
         ...(tokenEndpointAuthMethod === "none"
           ? {}
           : { client_secret: dcrClientSecret }),
-        ...(options.dcrClientIdIssuedAt === null
-          ? {}
-          : {
-              client_id_issued_at:
-                options.dcrClientIdIssuedAt ?? Math.floor(now() / 1000),
-            }),
+        client_id_issued_at: Math.floor(now() / 1000),
         ...(options.dcrClientSecretExpiresAt === undefined
           ? {}
           : { client_secret_expires_at: options.dcrClientSecretExpiresAt }),
@@ -869,9 +820,7 @@ export function mockAutomaticMcpOAuthProvider(
           );
         }
       }
-      const refreshError = refresh
-        ? (options.refreshErrors?.[refreshAttempts - 1] ?? options.refreshError)
-        : undefined;
+      const refreshError = refresh ? options.refreshError : undefined;
       if (refreshError) {
         return HttpResponse.json(
           { error: refreshError },
@@ -1097,11 +1046,6 @@ const GOOGLE_OPENID_USERINFO_URL =
 interface GoogleDriveConnectorOAuthOptions {
   readonly grantedScope?: string;
   readonly expiresIn?: number;
-  /**
-   * Omit refresh_token from the authorization-code exchange so the stored
-   * connector has no refresh path (Drive 401s then resolve to "unknown").
-   */
-  readonly omitRefreshToken?: boolean;
   readonly userInfo?: {
     readonly id: string;
     readonly email: string;
@@ -1175,9 +1119,7 @@ export function mockGoogleDriveConnectorOAuth(
       const code = body.get("code") ?? "missing-code";
       return HttpResponse.json({
         access_token: `drive-access-${code}`,
-        ...(options.omitRefreshToken
-          ? {}
-          : { refresh_token: `drive-refresh-${code}` }),
+        refresh_token: `drive-refresh-${code}`,
         expires_in: options.expiresIn ?? 3600,
         token_type: "Bearer",
         scope:
@@ -1200,7 +1142,6 @@ export function mockGoogleDriveConnectorOAuth(
 
 interface GmailConnectorOAuthOptions {
   readonly accessToken?: string;
-  readonly refreshToken?: string;
   readonly subject?: string;
   readonly email?: string;
 }
@@ -1231,7 +1172,7 @@ export function mockGmailConnectorOAuth(
 
       return HttpResponse.json({
         access_token: options.accessToken ?? "gmail-access-token",
-        refresh_token: options.refreshToken ?? "gmail-refresh-token",
+        refresh_token: "gmail-refresh-token",
         expires_in: 3600,
         token_type: "Bearer",
         scope: "https://www.googleapis.com/auth/gmail.modify",
@@ -1248,14 +1189,7 @@ export function mockGmailConnectorOAuth(
   );
 }
 
-export function mockGoogleFormsConnectorOAuth(
-  options: {
-    readonly accessToken?: string;
-    readonly refreshToken?: string;
-    readonly subject?: string;
-    readonly email?: string;
-  } = {},
-): void {
+export function mockGoogleFormsConnectorOAuth(): void {
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
 
@@ -1272,8 +1206,8 @@ export function mockGoogleFormsConnectorOAuth(
         );
       }
       return HttpResponse.json({
-        access_token: options.accessToken ?? "google-forms-access-token",
-        refresh_token: options.refreshToken ?? "google-forms-refresh-token",
+        access_token: "google-forms-access-token",
+        refresh_token: "google-forms-refresh-token",
         expires_in: 3600,
         token_type: "Bearer",
         scope:
@@ -1282,8 +1216,8 @@ export function mockGoogleFormsConnectorOAuth(
     }),
     http.get(GOOGLE_USERINFO_URL, () => {
       return HttpResponse.json({
-        id: options.subject ?? "bdd-google-forms-user-id",
-        email: options.email ?? "bdd-google-forms@example.test",
+        id: "bdd-google-forms-user-id",
+        email: "bdd-google-forms@example.test",
         name: "BDD Google Forms User",
       });
     }),
@@ -1348,7 +1282,6 @@ interface GoogleDriveArtifactUploadRecorder {
   readonly contentLengthHeaders: (string | null)[];
   readonly contentTypeHeaders: (string | null)[];
   readonly contentRangeHeaders: (string | null)[];
-  readonly uploadContentTypeHeaders: (string | null)[];
   readonly folderAuthorizationHeaders: (string | null)[];
   readonly folderQueries: string[];
 }
@@ -1365,7 +1298,6 @@ export function mockGoogleDriveArtifactUpload(
   file: GoogleDriveFileFixture,
   options: {
     readonly reuseUploadedFile?: boolean;
-    readonly createFolderResponse?: (request: Request) => Response;
     readonly sessionResponse?: (request: Request) => Response;
     readonly contentResponse?: (request: Request) => Response;
   } = {},
@@ -1377,20 +1309,11 @@ export function mockGoogleDriveArtifactUpload(
     contentLengthHeaders: [],
     contentTypeHeaders: [],
     contentRangeHeaders: [],
-    uploadContentTypeHeaders: [],
     folderAuthorizationHeaders: [],
     folderQueries: [],
   };
 
-  const createFolderResponse = options.createFolderResponse;
   let appProperties: Record<string, string> | undefined;
-  if (createFolderResponse) {
-    server.use(
-      http.post(GOOGLE_DRIVE_FILES_URL, ({ request }) => {
-        return createFolderResponse(request);
-      }),
-    );
-  }
 
   server.use(
     http.get(GOOGLE_DRIVE_FILES_URL, ({ request }) => {
@@ -1429,9 +1352,6 @@ export function mockGoogleDriveArtifactUpload(
         }).parse(await request.clone().json()).appProperties;
       }
       recorded.metadata.push(await request.text());
-      recorded.uploadContentTypeHeaders.push(
-        request.headers.get("x-upload-content-type"),
-      );
       return (
         options.sessionResponse?.(request) ??
         new HttpResponse(null, {
@@ -1476,7 +1396,6 @@ interface TestOAuthDeviceConnectorProviderOptions {
   readonly interval?: number;
   readonly expiresIn?: number;
   readonly tokenScope?: string | null;
-  readonly tokenBehavior?: "ok" | "emptyJson";
 }
 
 interface TestOAuthDeviceConnectorProviderRecorder {
@@ -1573,9 +1492,6 @@ export function mockTestOAuthDeviceConnectorProvider(
       const body = new URLSearchParams(await request.text());
       recorded.tokenBodies.push(body);
 
-      if (options.tokenBehavior === "emptyJson") {
-        return HttpResponse.json({});
-      }
       if (body.get("grant_type") !== DEVICE_CODE_GRANT_TYPE) {
         return HttpResponse.json(
           { error: "unsupported_grant_type" },
@@ -1737,13 +1653,9 @@ function slockJwtAccessToken(subject: string): string {
   ].join(".");
 }
 
-interface SlockOAuthProviderMock {
-  readonly accessToken: string;
-}
-
 export function mockSlockOAuthProvider(
   options: { readonly deviceCode?: string } = {},
-): SlockOAuthProviderMock {
+): void {
   const accessToken = slockJwtAccessToken("slock-user-id");
 
   server.use(
@@ -1796,17 +1708,13 @@ export function mockSlockOAuthProvider(
       });
     }),
   );
-
-  return { accessToken };
 }
 
 interface StripeCliDashboardAuthMock {
   readonly startBodies: URLSearchParams[];
 }
 
-export function mockStripeCliDashboardAuth(
-  options: { readonly accountId?: string } = {},
-): StripeCliDashboardAuthMock {
+export function mockStripeCliDashboardAuth(): StripeCliDashboardAuthMock {
   const startBodies: URLSearchParams[] = [];
 
   server.use(
@@ -1821,7 +1729,7 @@ export function mockStripeCliDashboardAuth(
     http.get(STRIPE_CLI_POLL_URL, () => {
       return HttpResponse.json({
         redeemed: true,
-        account_id: options.accountId ?? "acct_bdd",
+        account_id: "acct_bdd",
         account_display_name: "BDD Stripe",
         livemode_key_secret: "rk_live_api456",
         livemode_key_publishable: "pk_live_api456",
@@ -1912,21 +1820,10 @@ export function awsStsCallerIdentityXml(accountId = "123456789012"): string {
  * AWS Sign-In external-code provider boundary. The token endpoint enforces
  * the cross-device exchange contract (JSON body shape plus a DPoP proof
  * header) and rejects the synthetic verification code "AWS-BAD" with
- * invalid_grant; the STS endpoint answers GetCallerIdentity, or fails with
- * HTTP 500 when stsFailure is set.
+ * invalid_grant; the STS endpoint answers GetCallerIdentity.
  */
-export function mockAwsExternalCodeProvider(
-  options: {
-    readonly stsFailure?: boolean;
-    readonly accountId?: string;
-    readonly credentialsByRequest?: readonly {
-      readonly accessKeyId: string;
-      readonly secretAccessKey: string;
-      readonly sessionToken: string;
-    }[];
-  } = {},
-): AwsExternalCodeProviderRecorder {
-  let accountId = options.accountId ?? "123456789012";
+export function mockAwsExternalCodeProvider(): AwsExternalCodeProviderRecorder {
+  let accountId = "123456789012";
   const recorded: AwsExternalCodeProviderRecorder = {
     tokenRequests: [],
     setAccountId(value) {
@@ -1956,19 +1853,11 @@ export function mockAwsExternalCodeProvider(
           { status: 400 },
         );
       }
-      const credentials =
-        options.credentialsByRequest?.[recorded.tokenRequests.length - 1];
-      if (options.credentialsByRequest && !credentials) {
-        throw new Error("Missing AWS credentials for token request");
-      }
       return HttpResponse.json({
-        tokenOutput: awsTokenEndpointResponseBody(credentials),
+        tokenOutput: awsTokenEndpointResponseBody(),
       });
     }),
     http.get(AWS_STS_URL, () => {
-      if (options.stsFailure) {
-        return HttpResponse.text("AWS STS unavailable", { status: 500 });
-      }
       return HttpResponse.xml(awsStsCallerIdentityXml(accountId));
     }),
   );
@@ -2013,26 +1902,17 @@ export function createConnectorBddApi(context: TestContext) {
       return response.body;
     },
 
-    async requestSearchConnectors(
-      actor: ApiTestUser | null,
-      keyword: string | undefined,
-      statuses: readonly (200 | 401 | 403)[],
-    ) {
-      const client = setupApp({ context, routes: builtinConnectorsRoutes })(
-        builtinConnectorsSearchContract,
-      );
-      return await accept(
-        client.search({ query: { keyword }, headers: authenticate(actor) }),
-        statuses,
-      );
-    },
-
     async searchConnectors(
       actor: ApiTestUser,
       keyword?: string,
     ): Promise<BuiltinConnectorSearchResponse> {
-      const response = await api.requestSearchConnectors(actor, keyword, [200]);
-      expectStatus(response, 200);
+      const client = setupApp({ context, routes: builtinConnectorsRoutes })(
+        builtinConnectorsSearchContract,
+      );
+      const response = await accept(
+        client.search({ query: { keyword }, headers: authenticate(actor) }),
+        [200],
+      );
       return response.body;
     },
 
@@ -2064,7 +1944,6 @@ export function createConnectorBddApi(context: TestContext) {
         connectorSlug,
         [200],
       );
-      expectStatus(response, 200);
       const account = response.body.defaultConnection;
       if (!account) {
         throw new Error("Expected a saved default connector account");
@@ -2222,7 +2101,6 @@ export function createConnectorBddApi(context: TestContext) {
         account.id,
         [200],
       );
-      expectStatus(response, 200);
       return response.body;
     },
 
@@ -2377,33 +2255,7 @@ export function createConnectorBddApi(context: TestContext) {
         client.getInstallation({ headers: authenticate(actor) }),
         [200],
       );
-      expectStatus(response, 200);
       return response.body;
-    },
-
-    async requestDeviceAuthStart(
-      actor: ApiTestUser | null,
-      connectorSlug: ConnectorSlug,
-      authMethod: ConnectorAuthMethodId,
-      ...request: [
-        options: Readonly<Record<string, string>> | undefined,
-        statuses: readonly (200 | 400 | 401 | 403 | 404 | 409 | 500)[],
-        account?: ConnectorAccountMutationIntent,
-      ]
-    ) {
-      const [options, statuses, account = { intent: "add" }] = request;
-      const client = setupApp({
-        context,
-        routes: builtinConnectorsOauthDeviceAuthRoutes,
-      })(builtinConnectorOauthDeviceAuthSessionContract);
-      return await accept(
-        client.create({
-          params: { connectorSlug },
-          headers: authenticate(actor),
-          body: { authMethod, options, account },
-        }),
-        statuses,
-      );
     },
 
     async startDeviceAuth(
@@ -2413,15 +2265,18 @@ export function createConnectorBddApi(context: TestContext) {
       options?: Readonly<Record<string, string>>,
       account: ConnectorAccountMutationIntent = { intent: "add" },
     ): Promise<BuiltinConnectorOauthDeviceAuthSessionStartResponse> {
-      const response = await api.requestDeviceAuthStart(
-        actor,
-        connectorSlug,
-        authMethod,
-        options,
+      const client = setupApp({
+        context,
+        routes: builtinConnectorsOauthDeviceAuthRoutes,
+      })(builtinConnectorOauthDeviceAuthSessionContract);
+      const response = await accept(
+        client.create({
+          params: { connectorSlug },
+          headers: authenticate(actor),
+          body: { authMethod, options, account },
+        }),
         [200],
-        account,
       );
-      expectStatus(response, 200);
       return response.body;
     },
 
@@ -2628,24 +2483,16 @@ export function createConnectorBddApi(context: TestContext) {
       return response.body;
     },
 
-    async requestListCustomConnectors(
-      actor: ApiTestUser | null,
-      statuses: readonly (200 | 401 | 500)[],
-    ) {
-      const client = setupApp({ context, routes: customConnectorsRoutes })(
-        customConnectorsContract,
-      );
-      return await accept(
-        client.list({ headers: authenticate(actor) }),
-        statuses,
-      );
-    },
-
     async listCustomConnectors(
       actor: ApiTestUser,
     ): Promise<readonly CustomConnectorResponse[]> {
-      const response = await api.requestListCustomConnectors(actor, [200]);
-      expectStatus(response, 200);
+      const client = setupApp({ context, routes: customConnectorsRoutes })(
+        customConnectorsContract,
+      );
+      const response = await accept(
+        client.list({ headers: authenticate(actor) }),
+        [200],
+      );
       return response.body.connectors;
     },
 
@@ -2679,7 +2526,6 @@ export function createConnectorBddApi(context: TestContext) {
         }),
         [200],
       );
-      expectStatus(response, 200);
       return response.body;
     },
 

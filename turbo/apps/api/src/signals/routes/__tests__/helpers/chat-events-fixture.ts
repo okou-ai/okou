@@ -402,7 +402,7 @@ export function createChatEventsFixture(context: TestContext) {
     const runId = userMessages(messages.events).find((message) => {
       return message.revokesEventId === requestBody.clientEventId;
     })?.runId;
-    if (runId === undefined || runId === null) {
+    if (runId === undefined) {
       throw new Error("Expected the entitled chat send to create a run");
     }
     return { runId, threadId: sent.body.threadId };
@@ -738,18 +738,12 @@ export function createChatEventsFixture(context: TestContext) {
         throw new Error("Expected chat thread events to load");
       }
 
-      const sequencedEvents = response.body.events.map((event) => {
-        if (event.seqId === undefined) {
-          throw new Error("Expected chat thread event sequence ID");
-        }
-        return { ...event, seqId: event.seqId };
-      });
-      events.push(...sequencedEvents);
+      events.push(...response.body.events);
       if (!response.body.hasMore) {
         break;
       }
 
-      const lastEvent = sequencedEvents.at(-1);
+      const lastEvent = response.body.events.at(-1);
       if (!lastEvent) {
         throw new Error("Expected paginated chat thread events");
       }

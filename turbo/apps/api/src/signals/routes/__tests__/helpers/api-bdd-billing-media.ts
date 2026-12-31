@@ -1,12 +1,9 @@
 import { mockClerkUsers } from "./clerk-users";
 
 import {
-  billingCheckoutCompletionContract,
-  billingPortalContract,
   billingStatusContract,
   type BillingStatusResponse,
 } from "@okouai/api-contracts/contracts/billing";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import type StripeSDK from "stripe";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
@@ -15,10 +12,7 @@ import {
   mockListStripeInvoices,
   mockStripeClient,
 } from "../../../external/stripe-client";
-import { billingCheckoutRoutes } from "../../billing-checkout";
-import { billingPortalRoutes } from "../../billing-portal";
 import { billingStatusRoutes } from "../../billing-status";
-import { featureSwitchesRoutes } from "../../feature-switches";
 import type { ApiTestUser } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 
@@ -62,10 +56,6 @@ interface StripeInvoice {
   readonly attempted: boolean;
   readonly due_date: number | null;
   readonly hosted_invoice_url: string | null;
-}
-
-interface PortalBody {
-  readonly returnUrl: string;
 }
 
 function authHeaders(actor: ApiTestUser | null): AuthHeaders {
@@ -176,46 +166,6 @@ export function createBillingMediaApi(context: TestContext) {
         [200],
       );
       return response.body;
-    },
-
-    async completeCheckout(
-      actor: ApiTestUser,
-      body: { readonly sessionId: string },
-      statuses: readonly (200 | 400 | 401 | 403 | 500 | 503)[],
-    ) {
-      const client = setupApp({ context, routes: billingCheckoutRoutes })(
-        billingCheckoutCompletionContract,
-      );
-      return await accept(
-        client.complete({ headers: authenticate(actor), body }),
-        statuses,
-      );
-    },
-
-    async openPortal(actor: ApiTestUser, body: PortalBody) {
-      const client = setupApp({ context, routes: billingPortalRoutes })(
-        billingPortalContract,
-      );
-      return await accept(
-        client.create({ headers: authenticate(actor), body }),
-        [200],
-      );
-    },
-
-    async updateFeatureSwitches(
-      actor: ApiTestUser,
-      switches: Readonly<Record<string, boolean>>,
-    ) {
-      const client = setupApp({ context, routes: featureSwitchesRoutes })(
-        featureSwitchesContract,
-      );
-      return await accept(
-        client.update({
-          headers: authenticate(actor),
-          body: { switches },
-        }),
-        [200],
-      );
     },
   };
 }

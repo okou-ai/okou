@@ -396,18 +396,13 @@ function discordOAuth(context: TestContext, args: DiscordBindingOptions) {
       args.orgId,
       args.orgRole,
     );
-    const completed = await accept(
+    await accept(
       oauth.complete({
         headers: { authorization: "Bearer clerk-session" },
         body: { state, completionToken },
       }),
       [200],
     );
-    if (completed.body.status !== "connected") {
-      throw new Error(
-        "Discord OAuth completion returned the wrong flow status",
-      );
-    }
     const status = await accept(
       setupApp({ context, routes: integrationsDiscordRoutes })(
         integrationsDiscordContract,

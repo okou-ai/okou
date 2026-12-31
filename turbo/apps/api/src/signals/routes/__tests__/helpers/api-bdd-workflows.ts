@@ -74,9 +74,7 @@ export function mockGoogleCalendarConnectorOAuth(
 
 interface NotionConnectorOAuthOptions {
   readonly botId?: string;
-  readonly accessToken?: string;
   readonly ownerId?: string;
-  readonly ownerName?: string;
 }
 
 /**
@@ -93,14 +91,14 @@ export function mockNotionConnectorOAuth(
   server.use(
     http.post(NOTION_OAUTH_TOKEN_URL, () => {
       return HttpResponse.json({
-        access_token: options.accessToken ?? "notion-access-token",
+        access_token: "notion-access-token",
         bot_id: options.botId,
         refresh_token: "notion-refresh-token",
         expires_in: 3600,
         owner: {
           user: {
             id: options.ownerId ?? "notion-user-1",
-            name: options.ownerName ?? "Notion User",
+            name: "Notion User",
           },
         },
       });
