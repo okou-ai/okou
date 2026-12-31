@@ -21,6 +21,13 @@ import { initSentry } from "../../../lib/sentry.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import {
+  completedConversation,
+  createChatCapabilityHelpers,
+  readyChat,
+  RUN_PATH,
+  RUN_THREAD_ID,
+} from "./chat-capability-test-helpers.ts";
+import {
   captureAuthorizationTabs,
   customConnector,
   mockOAuthCompletions,
@@ -62,7 +69,7 @@ function enter(
         arguments: { connectorSlug, connectionId },
       },
       reviewId,
-      { threadId: crypto.randomUUID() },
+      { threadId: RUN_THREAD_ID },
     ),
   });
 }
@@ -156,6 +163,10 @@ test("a denied opener write lets the member continue the same Wati authorization
   await expect(
     screen.findByText("Wati connected"),
   ).resolves.toBeInTheDocument();
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
   expect(
     telemetry.reports.filter((item) => {
       return item.type === "exception";
@@ -590,6 +601,52 @@ test("Reopening a manual custom directed-connect dialog clears unsaved credentia
     throw new Error("Missing reopened custom connector secret input");
   }
   expect(secondInput).toHaveValue("");
+});
+
+test("A connected account without a source chat can return to the Okou home page", async () => {
+  const account = connectorAccountFixture({
+    kind: "builtin",
+    connectorSlug: "github",
+  });
+  accounts(() => {
+    return [account];
+  });
+  githubMethods();
+  await setupPage({
+    context,
+    path: mockReview(context, {
+      actionType: "connector.connect",
+      arguments: { connectorSlug: "github" },
+    }),
+  });
+  await screen.findByText("GitHub connected");
+  expect(getConnectorAction("button", "Reconnect")).toBeEnabled();
+  click(getConnectorAction("link", "Return to Okou"));
+  await readyChat();
+  expect(location.pathname).toBe("/");
+});
+
+test("Reopening a completed connection lets the member return to the original conversation", async () => {
+  const path = mockReview(
+    context,
+    { actionType: "connector.connect", arguments: { connectorSlug: "github" } },
+    reviewId,
+    { threadId: RUN_THREAD_ID, status: "completed" },
+  );
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    events: completedConversation(
+      "Connect GitHub.\n\nhttps://app.okou.ai" + path,
+    ),
+  });
+  await setupPage({ context, path, host: "app.okou.ai" });
+  const link = await screen.findByText("Return to Okou", { selector: "a" });
+  link.focus();
+  await userEvent.keyboard("{Enter}");
+  await screen.findByText("Connect GitHub.");
+  expect(location.pathname).toBe(RUN_PATH);
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await card.findByText("Review requested");
+  expect(card.queryByText("Return to Okou")).toBeNull();
 });
 
 test("An exact expired account link identifies Personal without claiming success", async () => {

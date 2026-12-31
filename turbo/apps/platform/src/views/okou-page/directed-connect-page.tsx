@@ -11,6 +11,7 @@ import { connectCustomConnectorAuthorizationAndContinue$ } from "../../signals/o
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   connectDirectedConnector$,
+  directedParams$,
   directedConnectSlug$,
   directedCustomReconnect$,
   directedConnectCustomSlug$,
@@ -24,7 +25,11 @@ import {
 } from "../../signals/connectors-page/directed-connect-slug.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { Check, Loader2 } from "lucide-react";
-import { DirectedActionError, DirectedCardShell } from "./directed-shared.tsx";
+import {
+  ConnectorReturnLink,
+  DirectedActionError,
+  DirectedCardShell,
+} from "./directed-shared.tsx";
 import { ConnectModal } from "./components/settings/add-connection-dialog.tsx";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -57,6 +62,7 @@ function ConnectActions({
   onConnect: () => void;
 }) {
   const { t } = useTranslation();
+  const action = useGet(directedParams$);
   if (isConnected) {
     return (
       <>
@@ -66,6 +72,7 @@ function ConnectActions({
             return $.connectors.card.connected;
           })}
         </div>
+        <ConnectorReturnLink threadId={action?.threadId ?? null} />
         <Button
           type="button"
           variant="link"

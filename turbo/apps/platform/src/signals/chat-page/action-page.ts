@@ -68,7 +68,11 @@ export const setupActionPage$ = command(
       return;
     }
     if (request?.actionType === "connector.connect") {
-      set(bindDirectedAction$, request.arguments, signal);
+      set(
+        bindDirectedAction$,
+        { ...request.arguments, threadId: view.threadId },
+        signal,
+      );
       await set(setupDirectedConnectPage$, signal);
       return;
     }

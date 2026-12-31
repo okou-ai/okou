@@ -25,6 +25,7 @@ import { useTranslation } from "react-i18next";
 import type { ChatActionSignals } from "../../signals/chat-page/chat-action.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { AllowDurationButton } from "./components/allow-duration.tsx";
+import { ConnectorReturnLink } from "./directed-shared.tsx";
 import {
   ChatActionCard,
   ChatActionCardBody,
@@ -275,6 +276,11 @@ function ApprovalControls({
           })}
         </a>
       )}
+      {!signals.threadId &&
+        view?.status === "completed" &&
+        view.request.actionType === "connector.connect" && (
+          <ConnectorReturnLink threadId={view.threadId} />
+        )}
     </>
   );
 }

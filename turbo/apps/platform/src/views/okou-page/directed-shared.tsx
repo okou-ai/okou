@@ -1,7 +1,10 @@
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import type { ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
+import { buttonVariants } from "@okouai/ui";
+import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
+import { ROUTES } from "../../signals/route-paths.ts";
 import { ProductBrandMark } from "../components/product-brand-mark.tsx";
 import { Link } from "../router/link.tsx";
 import { CreditPurchaseConfirmDialog } from "./components/org-manage/credit-purchase-confirm-dialog.tsx";
@@ -39,6 +42,25 @@ export function ProductBrandMarkLink() {
   return (
     <Link pathname="/connectors" className="no-underline text-foreground">
       <ProductBrandMark size="compact" />
+    </Link>
+  );
+}
+
+export function ConnectorReturnLink({
+  threadId,
+}: {
+  readonly threadId: string | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Link
+      pathname={threadId ? ROUTES.chat : ROUTES.home}
+      options={threadId ? { pathParams: { threadId } } : undefined}
+      className={buttonVariants()}
+    >
+      {t(($) => {
+        return $.connectors.actions.returnToOkou;
+      })}
     </Link>
   );
 }
