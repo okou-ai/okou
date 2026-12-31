@@ -1785,18 +1785,17 @@ function concurrencyInvoiceEntitlementValue(args: {
   };
 }
 
+interface PreparedConcurrencyInvoice {
+  readonly orgId: string;
+  readonly subscriptionId: string;
+  readonly values: readonly ConcurrencyInvoiceEntitlementValue[];
+}
+
 const prepareConcurrencyInvoiceEntitlements$ = command(
   async (
     { set },
     invoice: InvoiceInput,
-  ): Promise<
-    | PaidWebhookOutcome
-    | {
-        readonly orgId: string;
-        readonly subscriptionId: string;
-        readonly values: readonly ConcurrencyInvoiceEntitlementValue[];
-      }
-  > => {
+  ): Promise<PaidWebhookOutcome | PreparedConcurrencyInvoice> => {
     const lines = concurrencyInvoiceLines(invoice);
     const hasConcurrencyPurpose = invoiceHasConcurrencyPurpose(invoice);
     if (lines.length === 0 && !hasConcurrencyPurpose) {
@@ -1854,13 +1853,6 @@ const prepareConcurrencyInvoiceEntitlements$ = command(
     return { orgId: org.orgId, subscriptionId, values };
   },
 );
-
-interface PreparedConcurrencyInvoice {
-  readonly invoiceId: string;
-  readonly orgId: string;
-  readonly subscriptionId: string;
-  readonly values: readonly ConcurrencyInvoiceEntitlementValue[];
-}
 
 class ConcurrencyProjectionChangedError extends Error {
   constructor() {
@@ -2526,27 +2518,22 @@ const handleSubscriptionCreated$ = command(
 const handlePlanSubscriptionInvoicePaid$ = command(
   async (
     { set },
-    args: {
-      readonly invoice: InvoiceInput;
-      readonly concurrencyResult: PaidWebhookOutcome;
-      readonly fallbackDrainOrgId: string | null;
-    },
+    invoice: InvoiceInput,
     signal: AbortSignal,
   ): Promise<string | null> => {
     const db = set(writeDb$);
-    const { invoice, concurrencyResult, fallbackDrainOrgId } = args;
     const subscriptionId = subscriptionIdFromInvoice(invoice);
     if (!subscriptionId) {
       L.warn("invoice.paid without subscription; skipping", {
         invoiceId: invoice.id,
       });
-      return concurrencyResult.drainOrgId ?? fallbackDrainOrgId;
+      return null;
     }
 
     const customerId = customerIdFromInvoice(invoice);
     if (!customerId) {
       L.warn("invoice.paid without customer ID", { invoiceId: invoice.id });
-      return concurrencyResult.drainOrgId ?? fallbackDrainOrgId;
+      return null;
     }
 
     const org = await set(invoicePaidOrgForCustomerOrMetadata$, {
@@ -2559,13 +2546,7 @@ const handlePlanSubscriptionInvoicePaid$ = command(
         customerId,
         invoiceId: invoice.id,
       });
-      return concurrencyResult.drainOrgId ?? fallbackDrainOrgId;
-    }
-    if (
-      concurrencyResult.handled &&
-      org.stripeSubscriptionId !== subscriptionId
-    ) {
-      return concurrencyResult.drainOrgId ?? fallbackDrainOrgId;
+      return null;
     }
 
     const details = await subscriptionInvoiceDetails(invoice, {
@@ -2574,7 +2555,7 @@ const handlePlanSubscriptionInvoicePaid$ = command(
     });
     signal.throwIfAborted();
     if (!details) {
-      return concurrencyResult.drainOrgId ?? fallbackDrainOrgId;
+      return null;
     }
 
     const publication = {
@@ -2636,9 +2617,7 @@ const handlePlanSubscriptionInvoicePaid$ = command(
       // this publication; the rejected loser is then refunded here instead.
       const refunded = await refundDuplicateInitialPlanPurchase();
       signal.throwIfAborted();
-      return refunded
-        ? org.orgId
-        : (concurrencyResult.drainOrgId ?? fallbackDrainOrgId);
+      return refunded ? org.orgId : null;
     }
     if (result.cancelReplaced) {
       await cancelReplacedPlanSubscriptions({
@@ -2668,10 +2647,7 @@ const handleConcurrencyInvoicePaid$ = command(
     signal.throwIfAborted();
     return "handled" in prepared
       ? prepared
-      : await set(publishConcurrencyInvoice$, {
-          ...prepared,
-          invoiceId: invoice.id,
-        });
+      : await set(publishConcurrencyInvoice$, prepared);
   },
 );
 
@@ -2730,7 +2706,6 @@ const handleInvoicePaid$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const invoiceLines = invoice.lines?.data ?? [];
     if (usagePackResult.handled) {
       const concurrencyResult = await set(
         handleConcurrencyInvoicePaid$,
@@ -2745,46 +2720,33 @@ const handleInvoicePaid$ = command(
       return { orgId: grantResult.drainOrgId };
     }
 
-    if (!usagePackResult.handled) {
-      const autoRechargeResult = await set(
-        handleAutoRechargeInvoicePaid$,
-        invoice,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (autoRechargeResult.handled) {
-        return { orgId: autoRechargeResult.drainOrgId };
-      }
-
-      const creditPurchaseResult = await set(
-        handleCreditPurchaseInvoicePaid$,
-        invoice,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (creditPurchaseResult.handled) {
-        return { orgId: creditPurchaseResult.drainOrgId };
-      }
+    const autoRechargeResult = await set(
+      handleAutoRechargeInvoicePaid$,
+      invoice,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (autoRechargeResult.handled) {
+      return { orgId: autoRechargeResult.drainOrgId };
     }
 
-    const hasPlanInvoiceLine = invoiceLines.some((line) => {
+    const creditPurchaseResult = await set(
+      handleCreditPurchaseInvoicePaid$,
+      invoice,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (creditPurchaseResult.handled) {
+      return { orgId: creditPurchaseResult.drainOrgId };
+    }
+
+    const hasPlanInvoiceLine = invoice.lines.data.some((line) => {
       const priceId = invoiceLinePriceId(line);
       return priceId ? tierForKnownPlanPrice({ id: priceId }) !== null : false;
     });
-    const shouldHandlePlanInvoice =
-      hasPlanInvoiceLine && !usagePackResult.handled;
-    const componentDrainOrgId = usagePackResult.orgId;
-    const planDrainOrgId = shouldHandlePlanInvoice
-      ? await set(
-          handlePlanSubscriptionInvoicePaid$,
-          {
-            invoice,
-            concurrencyResult: { handled: false, drainOrgId: null },
-            fallbackDrainOrgId: componentDrainOrgId,
-          },
-          signal,
-        )
-      : componentDrainOrgId;
+    const planDrainOrgId = hasPlanInvoiceLine
+      ? await set(handlePlanSubscriptionInvoicePaid$, invoice, signal)
+      : null;
     const concurrencyResult = await set(
       handleConcurrencyInvoicePaid$,
       invoice,
