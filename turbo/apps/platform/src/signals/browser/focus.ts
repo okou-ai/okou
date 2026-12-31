@@ -31,7 +31,7 @@ interface ToolbarMount {
   readonly toolbar: HTMLDivElement;
   readonly signal: AbortSignal;
 }
-export interface ToolbarFocusToken {
+interface ToolbarFocusToken {
   readonly request: object;
 }
 interface SelectedFocus {

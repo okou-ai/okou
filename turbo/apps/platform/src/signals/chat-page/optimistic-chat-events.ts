@@ -14,7 +14,7 @@ export interface OptimisticChatEventInput {
 
 // One ordered local buffer keeps a bubble in place as it moves between
 // sending and retryable. A persistent match retires either state by id.
-export interface OptimisticChatEventEntry extends OptimisticChatEventInput {
+interface OptimisticChatEventEntry extends OptimisticChatEventInput {
   readonly awaitingCreation?: boolean;
   readonly failedRequest?: UserMessageRequest;
 }

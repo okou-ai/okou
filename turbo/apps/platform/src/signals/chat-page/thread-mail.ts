@@ -49,7 +49,7 @@ export interface MailSelectionItem {
   readonly discardable?: boolean;
 }
 
-export type MailSource<Row extends MailSelectionItem> = Computed<
+type MailSource<Row extends MailSelectionItem> = Computed<
   Promise<readonly Row[]>
 >;
 

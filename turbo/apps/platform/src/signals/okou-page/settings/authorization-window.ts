@@ -8,7 +8,7 @@ import type { PlatformConnectorCatalogStatusItem } from "../../connector-domain.
 import { i18n } from "../../../i18n/index.ts";
 import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
 
-export type AuthorizationWindowConnector =
+type AuthorizationWindowConnector =
   | {
       readonly kind: "builtin";
       readonly label: string;
@@ -47,7 +47,7 @@ export function authorizationWindowFeatures(standalone: boolean) {
  * means the user closed the dialog, which abandons the attempt like closing the
  * provider window does.
  */
-export type AuthorizationWindowOutcome =
+type AuthorizationWindowOutcome =
   | { readonly kind: "opened"; readonly window: Window }
   | { readonly kind: "reviewed" }
   | { readonly kind: "blocked" }

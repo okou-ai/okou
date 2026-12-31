@@ -60,7 +60,7 @@ export interface BrowserTab {
   readonly faviconUrl?: string;
 }
 
-export interface BrowserPresentation {
+interface BrowserPresentation {
   readonly status: ViewerStatus;
   readonly error: ViewerError | null;
   readonly loadingPreview: boolean;
@@ -70,7 +70,7 @@ export interface BrowserPresentation {
   readonly blank: boolean;
 }
 
-export interface BrowserControls {
+interface BrowserControls {
   readonly streaming: boolean;
   readonly empty: boolean;
   readonly recovery: boolean;

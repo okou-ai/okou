@@ -27,13 +27,13 @@ import { buildRunWorkFolding } from "./run-work-folding.ts";
 
 const SHARED_THREAD_SELECTION_TEXT_LIMIT_BYTES = 1.5 * 1024 * 1024;
 
-export interface ShareableChatEvent {
+interface ShareableChatEvent {
   readonly id: string;
   readonly text: string;
 }
 
 export type SharedThreadSelectionPhase = "idle" | "selecting" | "created";
-export type ToggleSharedThreadSelectionResult =
+type ToggleSharedThreadSelectionResult =
   "selected" | "deselected" | "too-large";
 
 export interface ChatThreadSharingSignals {

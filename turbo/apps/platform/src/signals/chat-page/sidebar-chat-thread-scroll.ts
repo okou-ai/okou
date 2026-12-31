@@ -64,7 +64,7 @@ interface SidebarChatThreadScrollMetrics {
   readonly clientHeight: number;
 }
 
-export interface ScrollToRowRequest {
+interface ScrollToRowRequest {
   /** The row key of a Project or chat in the list. */
   readonly key: string;
   readonly align?: ChatThreadVirtualListScrollAlign;

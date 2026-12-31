@@ -90,7 +90,7 @@ export const openFriendReferral$ = command(
   },
 );
 
-export function friendReferralUrl(code: string): string {
+function friendReferralUrl(code: string): string {
   const url = new URL("/sign-up", location.origin);
   url.searchParams.set("friend_referral", code);
   return url.href;

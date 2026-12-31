@@ -114,7 +114,7 @@ interface Admission {
   } | null;
   readonly owner: InputOwner | null;
 }
-export interface NativeInput extends NativeInputHost {
+interface NativeInput extends NativeInputHost {
   /** The applied type stays unchanged throughout native composition. */
   readonly proxyType$: Computed<"text" | "password">;
   readonly bind$: Command<

@@ -25,7 +25,7 @@ export interface ComputerSignals {
   readonly online$: Computed<Promise<boolean | null>>;
 }
 
-export function computerSharing(
+function computerSharing(
   device: Pick<RemoteDirectoryDevice, "sharedWithMe" | "sharing">,
 ): ComputerSharing | null {
   if (device.sharedWithMe) {

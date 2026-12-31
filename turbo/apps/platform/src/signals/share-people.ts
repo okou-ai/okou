@@ -49,7 +49,7 @@ export function createAudienceChange(
   };
 }
 
-export interface SharePeopleResource {
+interface SharePeopleResource {
   readonly roles?: boolean;
   readonly artifactId: string;
 }

@@ -44,13 +44,13 @@ const TICK_BASE_WIDTH_PX = 7;
 const TICK_GROW_RATIO = 3.1;
 
 /** One sampled user turn. `turnIndex` indexes the complete turn list. */
-export interface LocatorTurn {
+interface LocatorTurn {
   readonly eventId: string;
   readonly turnIndex: number;
   readonly createdAt: string | undefined;
 }
 
-export interface LocatorTick {
+interface LocatorTick {
   readonly turnIndex: number;
   readonly eventId: string;
   /** Position along the rail track, 0 at the top and 1 at the bottom. */
@@ -59,7 +59,7 @@ export interface LocatorTick {
   readonly width: number;
 }
 
-export interface LocatorLayout {
+interface LocatorLayout {
   /** False until the thread is long enough to be worth an instrument. */
   readonly visible: boolean;
   readonly ticks: readonly LocatorTick[];

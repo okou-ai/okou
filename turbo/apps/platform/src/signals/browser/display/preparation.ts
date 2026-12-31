@@ -38,7 +38,7 @@ export interface DisplaySnapshot {
   readonly nativeSnapshot: NativeSnapshot;
 }
 
-export interface DisplayPreparation {
+interface DisplayPreparation {
   readonly acquire$: Command<
     Promise<DisplaySnapshot | CdpFault | null>,
     [AbortSignal]

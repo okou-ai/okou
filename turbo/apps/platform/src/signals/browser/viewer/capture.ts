@@ -131,7 +131,7 @@ export function capturePreferences(
 }
 
 /** Compare preferences, including quality retained for a later lossy format. */
-export function sameCapture(
+function sameCapture(
   a: ViewerCaptureOptions,
   b: ViewerCaptureOptions,
 ): boolean {

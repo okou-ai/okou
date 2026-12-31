@@ -32,7 +32,7 @@ import {
  * bar and run work folded behind its anchor, plus the row-level facts that
  * depend on its neighbours.
  */
-export interface ChatThreadRowModel {
+interface ChatThreadRowModel {
   readonly group: ChatEventGroup;
   readonly runWorkSection: RunWorkSection | null;
   readonly statusTailCount: number;

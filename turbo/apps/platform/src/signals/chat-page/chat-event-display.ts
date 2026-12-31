@@ -26,7 +26,7 @@ export function isRenderableAssistantEvent(event: EnrichedChatEvent): boolean {
   );
 }
 
-export function isInputChatEvent(event: ChatEvent): event is ChatInputEvent {
+function isInputChatEvent(event: ChatEvent): event is ChatInputEvent {
   return (
     event.eventType === "input.prompt" ||
     event.eventType === "input.automation" ||

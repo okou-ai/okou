@@ -29,7 +29,7 @@ export function onboardingFileKey(file: OnboardingFile): string {
   return `${"id" in file ? file.id : file.hash}:${file.filename}`;
 }
 
-export interface OnboardingDraft {
+interface OnboardingDraft {
   readonly prompt: string;
   readonly files: OnboardingFile[];
   readonly outputs: readonly OnboardingOutputFormat[];
@@ -237,7 +237,7 @@ export const clearOnboardingPasteState$ = command(({ set }) => {
   set(pasteRejection$, null);
 });
 
-export const resetOnboardingDraft$ = command(({ set }) => {
+const resetOnboardingDraft$ = command(({ set }) => {
   set(internalOnboardingDraft$, emptyOnboardingDraft());
   set(clearOnboardingPasteState$);
 });

@@ -93,7 +93,7 @@ function isPanelParam(key: string) {
   return key.startsWith("pnl_");
 }
 
-export function withoutPanel(params: URLSearchParams) {
+function withoutPanel(params: URLSearchParams) {
   return new URLSearchParams(
     [...params].filter(([key]) => {
       return !isPanelParam(key);

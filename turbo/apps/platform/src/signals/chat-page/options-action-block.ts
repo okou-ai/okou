@@ -134,7 +134,7 @@ export function parseOptionsActionUrl(
   };
 }
 
-export interface CreateOptionsActionSignalsDeps {
+interface CreateOptionsActionSignalsDeps {
   readonly receipts$?: CardInputReceipts;
   readonly selections$?: OptionsSelectionReceipts;
   readonly prefillComposer$?: Command<void, [string]>;
@@ -197,7 +197,7 @@ function createOptionsSelectionSignals(
   return { confirmedLabel$, selectedOption$, selectedId$ };
 }
 
-export function createOptionsActionSignals(
+function createOptionsActionSignals(
   descriptor: OptionsActionDescriptor,
   deps: CreateOptionsActionSignalsDeps = {},
 ): OptionsActionSignals {

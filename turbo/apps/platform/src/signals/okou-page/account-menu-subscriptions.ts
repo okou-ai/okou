@@ -19,7 +19,7 @@ import {
   setAccountMenuCodexResetDialog$,
 } from "./settings/personal-model-providers.ts";
 
-export type AccountMenuSubscriptionUsage = NonNullable<
+type AccountMenuSubscriptionUsage = NonNullable<
   ModelProviderResponse["subscriptionUsage"]
 >;
 export type AccountMenuSubscriptionUsageWindow = NonNullable<

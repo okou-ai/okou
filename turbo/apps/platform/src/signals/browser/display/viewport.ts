@@ -95,7 +95,7 @@ export interface WriteRollback {
 }
 
 /** Immutable decode ticket; native sink callbacks invoke stable graph commands. */
-export interface FrameReceipt {
+interface FrameReceipt {
   readonly revision: number;
   readonly viewport: Viewport | null;
   readonly device: Viewport | null;

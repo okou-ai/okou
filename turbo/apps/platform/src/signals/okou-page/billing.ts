@@ -77,7 +77,7 @@ export type CreditCheckoutSelection =
   | { readonly credits: number; readonly customAmount: true };
 type CreditPurchaseOrigin = "billing" | "chat" | "sidebar" | "pwa_me";
 type ConcurrencyPurchaseOrigin = "billing" | "queue";
-export type ConcurrencyChangeMode = "quantity" | "cancel";
+type ConcurrencyChangeMode = "quantity" | "cancel";
 
 // Hosted payment return URLs name the pending plan change. The value moves
 // into memory on arrival so a later billing refresh can still confirm it.
@@ -175,7 +175,7 @@ const usagePackManagementReload$ = state(0);
 const usagePackMigrationReload$ = state(0);
 const internalDowngradeDialogOpen$ = state(false);
 const internalRestoreDialogOpen$ = state(false);
-export interface AutoRechargeDraft {
+interface AutoRechargeDraft {
   readonly enabled?: boolean;
   readonly threshold?: string;
   readonly amount?: string;

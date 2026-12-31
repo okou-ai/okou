@@ -24,7 +24,7 @@ export function permissionChangeRequiresVerification(
   );
 }
 
-export function isActiveUserPermissionGrant(
+function isActiveUserPermissionGrant(
   grant: Pick<PlatformUserPermissionGrant, "expiresAt">,
   checkedAtMs = now(),
 ): boolean {

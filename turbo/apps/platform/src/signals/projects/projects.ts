@@ -379,7 +379,7 @@ export const revealCurrentThreadProject$ = command(({ get, set }) => {
 function operation() {
   return createProjectOperationId(now(), crypto.randomUUID());
 }
-export const waitForProjectCreation$ = command(
+const waitForProjectCreation$ = command(
   async ({ get }, id: string, signal: AbortSignal) => {
     const creation = get(get(projectState$).creates.edits$).find((event) => {
       return event.project.id === id;

@@ -10,7 +10,7 @@ import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
 
-export interface GmailAttachmentDescriptor extends GmailAttachmentRequest {
+interface GmailAttachmentDescriptor extends GmailAttachmentRequest {
   readonly threadId: string;
   readonly sourceEventId: string;
 }

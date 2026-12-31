@@ -116,7 +116,7 @@ export interface MailDraftBatchRow extends MailSelectionItem {
   readonly readFailed: boolean;
 }
 
-export type BatchSelectionPolicy =
+type BatchSelectionPolicy =
   | {
       readonly mode: "initial";
       readonly overrides: ReadonlyMap<string, boolean>;
@@ -223,7 +223,7 @@ export interface MailDraftBatchSignals extends BatchBulk {
   readonly refresh$: Command<void, [AbortSignal]>;
 }
 
-export interface MailDraftBatchCardSignalsRegistry {
+interface MailDraftBatchCardSignalsRegistry {
   readonly values$: Computed<readonly MailDraftBatchSignals[]>;
   readonly register$: Command<MailDraftBatchSignals, [string]>;
   readonly subscribe$: Command<void, [AbortSignal]>;

@@ -3,7 +3,7 @@ import type { ReactZoomPanPinchRef } from "react-zoom-pan-pinch";
 import { onRef } from "./utils.ts";
 
 export const IMAGE_LIGHTBOX_MIN_ZOOM = 0.1;
-export const IMAGE_LIGHTBOX_MAX_ZOOM = 3;
+const IMAGE_LIGHTBOX_MAX_ZOOM = 3;
 const IMAGE_MAX_WIDTH_VIEWPORT_RATIO = 3;
 
 type CanvasRef<T> = Command<(() => void) | undefined, [T | null]>;

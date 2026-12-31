@@ -67,7 +67,7 @@ export type CatalogArtifact = ArtifactSummary & {
   readonly covers$: CatalogCovers;
 };
 
-export interface ArtifactCatalogPage {
+interface ArtifactCatalogPage {
   readonly artifacts: readonly CatalogArtifact[];
   readonly nextCursor: string | null;
 }
@@ -96,7 +96,7 @@ interface CatalogPage {
   readonly nextCursor: string | null;
 }
 
-export interface ArtifactCatalogQuery {
+interface ArtifactCatalogQuery {
   readonly favoritesEnabled: boolean;
   readonly category: ArtifactCatalogCategory | null;
   readonly kind: ArtifactCatalogKind | null;

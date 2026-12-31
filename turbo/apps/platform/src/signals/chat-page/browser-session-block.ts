@@ -126,7 +126,7 @@ export interface BrowserSessionDescriptor {
 }
 
 /** What the panel shows: authorization, the session lifecycle, or nothing. */
-export type BrowserSessionPanelStatus =
+type BrowserSessionPanelStatus =
   "unauthorized" | BrowserSession["status"] | null;
 
 export interface BrowserSessionSignals extends BrowserSessionDescriptor {

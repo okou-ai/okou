@@ -8,7 +8,7 @@ import { type Command, command } from "ccstate";
 import { createInlineMentionNode } from "./composer-artifact-mention-node.ts";
 import { DEVICE_MENTION_NODE_NAME } from "./user-message-document-codec.ts";
 
-export type ChromeSelection = { profileId: string; name: string }[];
+type ChromeSelection = { profileId: string; name: string }[];
 export interface DeviceChip {
   readonly chromeProfiles?: ChromeSelection;
   readonly selectProfiles$: Command<void, [ChromeSelection]>;

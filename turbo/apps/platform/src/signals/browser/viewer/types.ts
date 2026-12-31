@@ -111,7 +111,7 @@ export type NavigationReceipt =
     }
   | { readonly kind: "unavailable" };
 
-export type ViewerCaptureFormat = "webp" | "jpeg" | "png";
+type ViewerCaptureFormat = "webp" | "jpeg" | "png";
 
 /** All capture bounds share a 3840×2160 total-pixel limit. */
 export interface ViewerCaptureOptions {

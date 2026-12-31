@@ -32,7 +32,7 @@ export interface ChatRunSource {
   readonly titleSnapshot: string;
 }
 
-export interface SendInputChatEvent {
+interface SendInputChatEvent {
   readonly suggestionDirection?: SuggestionDirection;
   readonly kind: "input";
   readonly delivery: "run" | "queue";
@@ -45,17 +45,17 @@ export interface SendInputChatEvent {
   readonly onOptimisticSend?: () => void;
 }
 
-export interface SendRevokeChatEvent {
+interface SendRevokeChatEvent {
   readonly kind: "revoke";
   readonly revokesEventId: string;
 }
 
-export interface SendInterruptChatEvent {
+interface SendInterruptChatEvent {
   readonly kind: "interrupt";
   readonly interruptsRunId: string;
 }
 
-export type SendChatEventInput =
+type SendChatEventInput =
   SendInputChatEvent | SendRevokeChatEvent | SendInterruptChatEvent;
 
 interface SendChatEventDependencies {

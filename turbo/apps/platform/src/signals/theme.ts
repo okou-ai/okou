@@ -227,7 +227,7 @@ function applyColorThemeDocumentAttributes(colorTheme: ColorTheme | undefined) {
  * Mount state is owned by the shell ref; semantic setters call this command
  * again when their source state changes without replacing the shell element.
  */
-export const syncShellDocumentAttributes$ = command(
+const syncShellDocumentAttributes$ = command(
   ({ get, set }, mounted?: boolean): void => {
     if (mounted !== undefined) {
       set(shellDocumentAttributesMounted$, mounted);

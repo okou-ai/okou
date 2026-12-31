@@ -2,7 +2,7 @@ import { command, state, type Command, type Computed } from "ccstate";
 import type { TabSpace } from "./viewer/tab-layout.ts";
 import { detach, onRef, Reason, waitForBrowserPaint } from "../utils.ts";
 
-export interface TabStripNodes {
+interface TabStripNodes {
   readonly toolbar: HTMLDivElement;
   readonly tabs: HTMLDivElement;
 }

@@ -46,7 +46,7 @@ function artifactCatalogCategoryFromSearchParams(
   );
 }
 
-export function artifactCatalogKindFromSearchParams(
+function artifactCatalogKindFromSearchParams(
   params: URLSearchParams,
 ): ArtifactCatalogKind | null {
   const tab = params.get("tab");
