@@ -4288,8 +4288,9 @@ test("a shared agent detaches while its end confirmation is open", async () => {
 
 function installTerminalStyles() {
   const sheet = document.createElement("style");
-  // happy-dom has no native window controls to supply the CSS environment value.
+  // happy-dom has no native window controls or CSS max() evaluator.
   sheet.textContent = terminalStyles
+    .replaceAll(/max\(1rem,\s*env\(titlebar-area-x,[^)]+\)\)/gu, "86px")
     .replaceAll(/env\(titlebar-area-height,[^)]+\)/gu, "46px")
     .replaceAll(/env\(safe-area-inset-\w+,[^)]+\)/gu, "0px");
   document.head.append(sheet);
@@ -4312,19 +4313,30 @@ test("the fullscreen computer panel clears the Mac window controls until restore
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   const expand = await findFastControl("button", "Enter fullscreen", panel);
-  const offset = () => {
+  const topOffset = () => {
     return getComputedStyle(panel).paddingTop || "0px";
+  };
+  const headerLeftInset = () => {
+    const header = panel.querySelector<HTMLElement>(
+      '[data-slot="panel-header"]',
+    );
+    expect(header).not.toBeNull();
+    return getComputedStyle(header!).paddingLeft || "0px";
   };
   installTerminalStyles();
   document.documentElement.dataset.macTitlebar = "";
   try {
-    expect(offset()).toBe("0px");
+    expect(topOffset()).toBe("0px");
+    expect(panel).not.toHaveAttribute("data-panel-fullscreen");
     click(expand);
     const restore = await findFastControl("button", "Exit fullscreen", panel);
-    expect(offset()).toBe("46px");
+    expect(panel).toHaveAttribute("data-panel-fullscreen");
+    expect(topOffset()).toBe("0px");
+    expect(headerLeftInset()).toBe("86px");
     click(restore);
     await findFastControl("button", "Enter fullscreen", panel);
-    expect(offset()).toBe("0px");
+    expect(panel).not.toHaveAttribute("data-panel-fullscreen");
+    expect(topOffset()).toBe("0px");
   } finally {
     delete document.documentElement.dataset.macTitlebar;
   }

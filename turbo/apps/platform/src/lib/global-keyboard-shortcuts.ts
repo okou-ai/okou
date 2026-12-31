@@ -23,7 +23,7 @@ export function shortcutPlatform(): ShortcutPlatform | null {
   return /Linux/u.test(agent) ? "linux" : null;
 }
 
-interface ShortcutHint {
+export interface ShortcutHint {
   readonly binding: string;
   readonly ariaKeyShortcuts: string | undefined;
 }

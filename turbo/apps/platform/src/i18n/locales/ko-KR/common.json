@@ -123,6 +123,7 @@
         "switchToPreviousPanel": "이전 패널",
         "switchToPreviousTab": "이전 탭",
         "togglePanel": "오른쪽 패널 표시 전환",
+        "togglePanelFullscreen": "패널 전체 화면 전환",
         "togglePin": "채팅 고정 / 고정 해제",
         "toggleSidebar": "사이드바 토글"
       },

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -46,4 +47,37 @@ test("Hover each action to discover its shortcut and dismiss it when leaving", a
   await waitFor(() => {
     expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
   });
+});
+
+test("A stable item key preserves the trigger element and focus when its label toggles", async () => {
+  const user = userEvent.setup();
+  function Toggle() {
+    const [active, setActive] = useState(false);
+    return (
+      <ShortcutTooltipGroup
+        items={[
+          {
+            key: "panel-fullscreen",
+            shortcut: "mod+alt+e",
+            trigger: (
+              <Button
+                aria-label={active ? "Exit fullscreen" : "Enter fullscreen"}
+                onClick={() => {
+                  setActive(!active);
+                }}
+              >
+                Toggle
+              </Button>
+            ),
+          },
+        ]}
+      />
+    );
+  }
+  render(<Toggle />);
+  const enter = screen.getByRole("button", { name: "Enter fullscreen" });
+  await user.click(enter);
+  const exit = screen.getByRole("button", { name: "Exit fullscreen" });
+  expect(exit).toBe(enter);
+  expect(exit).toHaveFocus();
 });

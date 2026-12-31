@@ -123,6 +123,7 @@
         "switchToPreviousPanel": "上一個面板",
         "switchToPreviousTab": "上一個分頁",
         "togglePanel": "展開或收合右側面板",
+        "togglePanelFullscreen": "切換右側面板全屏",
         "togglePin": "置頂 / 取消置頂聊天",
         "toggleSidebar": "顯示 / 隱藏側邊欄"
       },

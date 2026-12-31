@@ -11,6 +11,7 @@ const SHORTCUT_TOOLTIP_TIMING = isVitestEnvironment()
   : { delay: 200 };
 
 interface ShortcutItem {
+  readonly key?: string;
   readonly shortcut: string;
   /** A toggle can describe the next action while keeping its accessible name stable. */
   readonly tooltip?: string;
@@ -33,7 +34,7 @@ export function ShortcutTooltipGroup({
         {items.map((item) => {
           return (
             <TooltipHint
-              key={item.trigger.props["aria-label"]}
+              key={item.key ?? item.trigger.props["aria-label"]}
               disabled={item.trigger.props.disabled}
               render={item.trigger}
               role="tooltip"

@@ -20,6 +20,9 @@ export function shortcutActionLabels(
     toggleWorkspacePanel: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
+    togglePanelFullscreen: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.togglePanelFullscreen;
+    }),
     switchToPreviousTab: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.switchToPreviousTab;
     }),

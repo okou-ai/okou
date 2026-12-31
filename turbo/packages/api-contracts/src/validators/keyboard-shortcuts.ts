@@ -12,6 +12,7 @@ export const installedShortcutDefaults = {
   searchWorkspace: "mod+shift+f",
   toggleChatList: "mod+b",
   toggleWorkspacePanel: "mod+shift+b",
+  togglePanelFullscreen: "mod+alt+e",
   switchToPreviousTab: "mod+shift+[",
   switchToNextTab: "mod+shift+]",
   switchToPreviousPanel: "mod+alt+[",
@@ -98,6 +99,7 @@ export function currentShortcutOverrides(overrides: ShortcutOverrides) {
   // These keys were previously available for other actions. Never let a new
   // default shadow a saved shortcut, or undo an explicit removal.
   for (const action of [
+    "togglePanelFullscreen",
     "switchToPreviousPanel",
     "switchToNextPanel",
     "closePanelTab",

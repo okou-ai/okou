@@ -123,6 +123,7 @@
         "switchToPreviousPanel": "Previous panel",
         "switchToPreviousTab": "Previous tab",
         "togglePanel": "Toggle right panel",
+        "togglePanelFullscreen": "Toggle panel fullscreen",
         "togglePin": "Pin / unpin chat",
         "toggleSidebar": "Toggle sidebar"
       },

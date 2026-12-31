@@ -29,7 +29,10 @@ import {
 import { shortcuts$ } from "./settings/user-preferences.ts";
 import {
   canToggleWorkspacePanel$,
+  canToggleWorkspacePanelFullscreen$,
+  hasPanelFullscreenControl,
   toggleWorkspacePanel$,
+  toggleWorkspacePanelFullscreen$,
 } from "../chat-page/workspace-panel-shortcut.ts";
 import {
   canCloseActivePanelTab$,
@@ -322,6 +325,21 @@ export const setupGlobalKeyboardShortcuts$ = command(
           },
           run: () => {
             return set(toggleWorkspacePanel$, signal);
+          },
+        },
+        togglePanelFullscreen: {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return (
+              shouldHandleShortcutPress(event) &&
+              !sessionOwnsKeyboard(event) &&
+              !(event.ctrlKey && event.getModifierState("AltGraph")) &&
+              get(canToggleWorkspacePanelFullscreen$) &&
+              hasPanelFullscreenControl()
+            );
+          },
+          run: () => {
+            return set(toggleWorkspacePanelFullscreen$, signal);
           },
         },
         newChat: {

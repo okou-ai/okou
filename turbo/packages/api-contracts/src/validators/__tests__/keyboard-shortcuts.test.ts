@@ -8,6 +8,7 @@ test.each([
   { rename: "x" },
   { rename: "mod+k" },
   { rename: "mod+shift+b" },
+  { togglePanelFullscreen: "mod+alt+e" },
   { rename: "mod+shift+[" },
   { switchToPreviousPanel: "mod+shift+]" },
   { switchToNextTab: "mod+shift+{" },
@@ -71,11 +72,14 @@ test("saved bindings take priority over new panel defaults and remain editable",
   const overrides = currentShortcutOverrides({
     rename: "mod+alt+[",
     newChat: "mod+shift+w",
+    toggleArchive: "mod+alt+e",
     switchToNextPanel: null,
   });
   expect(overrides).toStrictEqual({
     rename: "mod+alt+[",
     newChat: "mod+shift+w",
+    toggleArchive: "mod+alt+e",
+    togglePanelFullscreen: null,
     switchToPreviousPanel: null,
     switchToNextPanel: null,
     closePanelTab: null,

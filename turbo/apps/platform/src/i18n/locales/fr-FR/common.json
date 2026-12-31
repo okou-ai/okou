@@ -124,6 +124,7 @@
         "switchToPreviousPanel": "Panneau précédent",
         "switchToPreviousTab": "Onglet précédent",
         "togglePanel": "Afficher ou masquer le panneau de droite",
+        "togglePanelFullscreen": "Activer ou quitter le plein écran du panneau",
         "togglePin": "Épingler / détacher la discussion",
         "toggleSidebar": "Activer/désactiver la barre latérale"
       },

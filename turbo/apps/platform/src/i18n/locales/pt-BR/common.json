@@ -124,6 +124,7 @@
         "switchToPreviousPanel": "Painel anterior",
         "switchToPreviousTab": "Aba anterior",
         "togglePanel": "Mostrar ou ocultar o painel direito",
+        "togglePanelFullscreen": "Alternar tela cheia do painel",
         "togglePin": "Fixar / desafixar conversa",
         "toggleSidebar": "Alternar barra lateral"
       },

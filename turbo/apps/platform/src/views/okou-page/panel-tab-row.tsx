@@ -397,7 +397,8 @@ function WindowControls() {
       className={cn(
         "absolute top-0 right-2 z-30 flex h-(--panel-header-height) items-center gap-1 border-b border-transparent mac-control:[app-region:no-drag]",
         // Cover FullscreenPanel (z-40), its sibling in the panel frame.
-        fullscreen && "fixed top-(--sat) right-[calc(var(--sar)+0.5rem)] z-41",
+        fullscreen &&
+          "fixed top-(--sat) right-[calc(var(--sar)+0.5rem)] z-41 mac-window:top-0",
       )}
     >
       {!loading && !row && !fullscreen && <NewPanelTab />}
