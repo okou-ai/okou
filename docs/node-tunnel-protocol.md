@@ -1118,18 +1118,21 @@ Derive a deterministic power-of-two block size from the basis length: start at
 to 4 MiB if needed so every basis has at most 65,536 blocks. A file signature
 encodes `[basis_size: u64][block_size: u32][block_count: u32]` (big-endian)
 followed by `block_count` entries of `[weak: u32][strong: 8 bytes]`, where
-`weak` is a 32-bit Adler-like rolling checksum and `strong` is the first 8
-bytes of SHA-256. The final block may be shorter than `block_size`. If opening
+`weak` is a 32-bit Adler-like rolling checksum and `strong` is the 64-bit
+XXH64 (seed 0, big-endian) block digest (reconstructed files and unchanged
+whole-file matches are still verified with a full 32-byte SHA-256 digest).
+The final block may be shorter than `block_size`. If opening
 the verified basis fails with permission denied, the receiver sends an empty
 zero-block signature (`basis_size = 0, block_size = 0, block_count = 0`) so
 the sender falls back to literal ops.
 
 Before each delta payload, the receiver sends one length-prefixed signature
 frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is
-`[raw_len: u32][wire]` (1 B to 2 MiB raw, Zstd-compressed when smaller; because
-`raw_len <= 2 MiB`, its first byte is always `0x00`), whereas a receiver failure
+`[raw_len: u32][wire]` (1 B to 2.5 MiB raw, Zstd-compressed when smaller; because
+`raw_len <= 2.5 MiB`, its first byte is always `0x00`), whereas a receiver failure
 sends the standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`,
-first byte `{`). Closing the stream during signature computation cancels the scan.
+first byte `{`) and an aborted reuse prefetch sends `"committed"` (first byte
+`"`). Closing the stream during signature computation cancels the scan.
 The sender rejects any non-empty signature whose `basis_size` violates the
 4 KiB or one-quarter cost gate.
 
@@ -1179,8 +1182,10 @@ the process soft file descriptor limit, reserving headroom for sockets and
 non-transfer services across every limit tier
 (`clamp(rlim_cur - max(floor(3 * rlim_cur / 8), 32), 16, 512)` — yielding `512`
 shared transfer slots at `>= 1,024` descriptors, `160` at `256`, and `80` at
-`128`). Each transfer caps its own local preparation and writeback bursts (`32`
-open directories and `32` concurrent staged publication descriptors), acquiring
+`128`). Each transfer caps its own local preparation and writeback bursts (`18`
+open directories and `56` concurrent staged publication descriptors on Linux;
+`32` open directories and `32` concurrent staged publication descriptors on
+non-Linux hosts), acquiring
 pool leases only for local filesystem phases and never across network I/O.
 During manifest inspection the receiver drops transient subdirectory scan
 handles on `"leave"` and between windows rather than retaining verification
@@ -1214,7 +1219,7 @@ limit during decompression, even for frames without a content size.
 
 Each array contains 1 to 256 entries. Continue without waiting for a reply
 while the last array contained exactly 256 entries, the window has fewer
-than 2,048 entries and the root directory is still open. A short array ends
+than 8,192 entries and the root directory is still open. A short array ends
 the window, including when the next entry would exceed the decoded size.
 Reject frames exceeding the frame or window entry limits before preparing
 them, and reject depth, name, or attribute errors during manifest preparation
@@ -1301,9 +1306,13 @@ file descriptor at a time.
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the
-sender can start writing one more length-prefixed pure-`copy` block (never
-writing ahead into a batch that requires a signature frame). The receiver can
-decode that block while publishing the
+sender can start writing one more length-prefixed pure-`copy` block, and for a
+following packed (`<= 8 MiB`) `reuse` batch the receiver can send that next
+batch's signature frame (first byte `0x00`) before `"committed"` (first byte
+`"`) while publishing the current batch so the sender can encode and start
+writing the packed reuse payload while awaiting `"committed"` (streaming
+`> 8 MiB` reuse batches remain unpipelined). The receiver can
+decode or buffer that next block while publishing the
 previous one. Neither endpoint may discard the earlier outcome because the
 next block failed. At the last commit the sender can instead stream
 the entire following manifest window. Keep reading failures during writes.
