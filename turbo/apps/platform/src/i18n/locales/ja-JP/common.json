@@ -6279,6 +6279,10 @@
           "regionUnavailable": "現在の地域では、このサブスクリプションを利用できません。",
           "signIn": "ChatGPT でサインインする"
         },
+        "grok": {
+          "connectTitle": "Grokを接続する",
+          "reconnectTitle": "Grokを再接続"
+        },
         "planUsageNotice": "このプランで実行したタスクはプランの利用枠にカウントされ、Okou クレジットは消費しません。",
         "subscriptionScopeNotice": "ご利用のサブスクリプションは、Okou クラウドコンピュータでご自身のタスクを実行する場合にのみ使用されます。",
         "terminalStarting": "starting cloud sandbox",

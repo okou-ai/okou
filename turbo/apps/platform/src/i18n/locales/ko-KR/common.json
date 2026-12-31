@@ -6279,6 +6279,10 @@
           "regionUnavailable": "현재 계신 지역에서는 이 구독을 사용할 수 없습니다.",
           "signIn": "ChatGPT로 로그인"
         },
+        "grok": {
+          "connectTitle": "Grok 연결",
+          "reconnectTitle": "Grok 재연결"
+        },
         "planUsageNotice": "이 요금제로 실행한 작업은 요금제 사용량에 포함되며 Okou 크레딧을 소모하지 않아요.",
         "subscriptionScopeNotice": "구독은 내 Okou 클라우드 컴퓨터에서 내 작업을 실행하는 데만 사용됩니다.",
         "terminalStarting": "starting cloud sandbox",

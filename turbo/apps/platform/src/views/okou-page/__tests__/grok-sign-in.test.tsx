@@ -77,6 +77,10 @@ test("grok-sign-in-002 shows device instructions until approval, then displays t
   );
   click(group.button("Connect account"));
   const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  expect(within(dialog).getByAltText("")).toHaveAttribute(
+    "src",
+    expect.stringContaining("/settings/icons/grok-"),
+  );
   await within(dialog).findByText("TEST-CODE");
   const link = await findAction("link", "Open verification page", dialog);
   expect(link).toHaveAttribute("href", browserUrl);
@@ -102,6 +106,11 @@ test("grok-sign-in-003 allows reconnect, cancel and removal of an existing ident
   });
   context.mocks.api(grokDeviceAuthContract.start, ({ body, respond }) => {
     starts.push(body);
+    if (starts.length === 1) {
+      return respond(503, {
+        error: { code: "PROVIDER_UNAVAILABLE", message: "Unavailable" },
+      });
+    }
     return respond(200, {
       sessionToken: "reconnect",
       browserUrl,
@@ -132,11 +141,15 @@ test("grok-sign-in-003 allows reconnect, cancel and removal of an existing ident
   expect(group.queryByText("Connect account")).toBeNull();
   click(group.button("More options"));
   click(await within(await screen.findByRole("menu")).findByText("Reconnect"));
-  const dialog = await screen.findByRole("dialog", { name: "Connect Grok" });
+  const dialog = await screen.findByRole("dialog", { name: "Reconnect Grok" });
+  click(await findAction("button", "Reconnect Grok", dialog));
   await within(dialog).findByText("RECONNECT");
-  expect(starts).toStrictEqual([
-    { scope: "personal", mode: "reconnect", modelProviderId: account.id },
-  ]);
+  const reconnect = {
+    scope: "personal",
+    mode: "reconnect",
+    modelProviderId: account.id,
+  };
+  expect(starts).toStrictEqual([reconnect, reconnect]);
   click(getAction("button", "Close", dialog));
   await waitFor(() => {
     expect(cancellations).toStrictEqual(["reconnect"]);

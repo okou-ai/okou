@@ -6279,6 +6279,10 @@
           "regionUnavailable": "Langganan ini tidak tersedia di wilayah Anda saat ini.",
           "signIn": "Masuk dengan ChatGPT"
         },
+        "grok": {
+          "connectTitle": "Hubungkan Grok",
+          "reconnectTitle": "Hubungkan ulang Grok"
+        },
         "planUsageNotice": "Tugas yang dijalankan dengan paket ini menggunakan kuota paket dan tidak menghabiskan kredit Okou.",
         "subscriptionScopeNotice": "Langganan Anda hanya digunakan untuk menjalankan tugas Anda sendiri di komputer cloud Okou.",
         "terminalStarting": "starting cloud sandbox",

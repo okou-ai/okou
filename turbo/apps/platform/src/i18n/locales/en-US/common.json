@@ -6303,6 +6303,10 @@
           "regionUnavailable": "This subscription is unavailable in your current region.",
           "signIn": "Sign in with ChatGPT"
         },
+        "grok": {
+          "connectTitle": "Connect Grok",
+          "reconnectTitle": "Reconnect Grok"
+        },
         "planUsageNotice": "Tasks run on this plan count toward its usage limits and don’t use Okou credits.",
         "subscriptionScopeNotice": "Your subscription is used only to run your tasks on your Okou cloud computer.",
         "terminalStarting": "starting cloud sandbox",

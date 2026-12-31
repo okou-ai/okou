@@ -6279,6 +6279,10 @@
           "regionUnavailable": "你所在的地区无法使用此订阅。",
           "signIn": "使用 ChatGPT 登录"
         },
+        "grok": {
+          "connectTitle": "连接 Grok",
+          "reconnectTitle": "重新连接 Grok"
+        },
         "planUsageNotice": "使用此订阅运行任务会占用订阅额度，不会消耗 Okou 积分。",
         "subscriptionScopeNotice": "这份订阅仅用于在你的 Okou 云电脑上运行你自己的任务。",
         "terminalStarting": "starting cloud sandbox",
