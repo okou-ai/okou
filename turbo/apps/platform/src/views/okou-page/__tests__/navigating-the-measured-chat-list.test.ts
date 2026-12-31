@@ -19,7 +19,11 @@ import {
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { openThreadMenu } from "./sidebar-test-helpers.tsx";
 import { chatListThread } from "./chat-list-test-helpers.ts";
-import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
+import {
+  continuityEventRow,
+  installContinuityWorkspace,
+} from "./chat-continuity-test-helpers.ts";
+import { project } from "./project-editor-fixtures.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 const context = testContext();
 function layout(height: number, notice?: string) {
@@ -223,6 +227,151 @@ test("Workspace navigation selects an unmounted neighbor and scrolls it into vie
   await current("History 2");
   await shown("History 2");
   expect(viewport().scrollTop).toBe(36);
+});
+
+async function openLinkedChats({
+  workspace = false,
+  draft,
+}: {
+  workspace?: boolean;
+  draft?: Promise<void>;
+} = {}) {
+  layout(180);
+  const launch = project("Launch");
+  const planning = chatListThread(32, "Planning", { projectId: launch.id });
+  const archived = chatListThread(31, "Archived plan", {
+    projectId: launch.id,
+    archived: true,
+  });
+  const source = chatListThread(30, "Summary");
+  const older = chatListThread(1, "Early notes");
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 916,
+    beforeDraftResponse: async (id) => {
+      if (id === older.id) {
+        await draft;
+      }
+    },
+    threads: [
+      planning,
+      archived,
+      source,
+      ...Array.from({ length: 24 }, (_, i) => {
+        return chatListThread(29 - i, "Update " + i);
+      }),
+      older,
+    ],
+    chatEventRows: [
+      continuityEventRow(916, 1, source.id, "output.message", {
+        runId: crypto.randomUUID(),
+        payload: {
+          content: `[Plan](/chats/${planning.id}) [History](/chats/${older.id}?view=notes#decision) [Archive](/chats/${archived.id})`,
+        },
+      }),
+    ],
+  });
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [launch],
+      latestEventId: null,
+      latestSeqId: 0,
+    });
+  });
+  await setupPage({
+    context,
+    ...pageOptions,
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: workspace },
+    path: "/chats/" + source.id,
+  });
+  await shown("Summary");
+}
+
+test("A chat link reopens a manually folded Project and reveals its selected chat above the viewport", async () => {
+  await openLinkedChats();
+  await toggle("Launch");
+  await shown("Planning");
+  await toggle("Launch");
+  await stableHeight(27);
+  scrollTo(18 * 36);
+  await shown("Update 16");
+  click(await screen.findByLabelText("Open chat Plan"));
+  await current("Planning");
+  await waitFor(() => {
+    expect(row("Planning").closest("a")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(viewport().scrollTop).toBeLessThanOrEqual(36);
+  });
+  expect(row("Launch").closest("button")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+});
+
+test("A chat link reveals a distant chat while its draft loads and keeps the linked location", async () => {
+  const draft = context.mocks.deferred<void>();
+  await openLinkedChats({ draft: draft.promise });
+  click(await screen.findByLabelText("Open chat History"));
+  try {
+    await waitFor(() => {
+      expect(row("Early notes").closest("a")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(
+        viewport().scrollTop + viewport().clientHeight,
+      ).toBeGreaterThanOrEqual(27 * 36);
+    });
+    expect(location.search + location.hash).toBe("?view=notes#decision");
+  } finally {
+    draft.resolve();
+  }
+  await current("Early notes");
+});
+
+test("A chat link opens an archived chat without disturbing the Unarchived list", async () => {
+  await openLinkedChats();
+  click(await screen.findByLabelText("Open chat Archive"));
+  await current("Archived plan");
+  click(await findFastControl("button", "Open chat list menu"));
+  const menu = await screen.findByRole("menu");
+  expect(
+    within(menu).getByText("Unarchived").closest('[role="menuitemradio"]'),
+  ).toHaveAttribute("aria-checked", "true");
+  expect(row("Launch").closest("button")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(viewport().scrollTop).toBe(0);
+});
+
+test("A chat link reveals the hidden sidebar and the archived Project chat when All is selected", async () => {
+  await openLinkedChats();
+  click(await findFastControl("button", "Open chat list menu"));
+  click(within(await screen.findByRole("menu")).getByText("All"));
+  await screen.findByText("All");
+  click(await findFastControl("button", "Hide chat list"));
+  await findFastControl("button", "Show chat list");
+  click(await screen.findByLabelText("Open chat Archive"));
+  await current("Archived plan");
+  await findFastControl("button", "Hide chat list");
+  expect((await shown("Archived plan")).closest("a")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("A chat link returns the workspace sidebar to chats from another directory", async () => {
+  await openLinkedChats({ workspace: true });
+  click(await findFastControl("button", "Device"));
+  await screen.findByPlaceholderText("Search devices");
+  click(await screen.findByLabelText("Open chat Plan"));
+  await current("Planning");
+  expect((await shown("Planning")).closest("a")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 });
 
 test("Workspace arrows open a Project and skip its folded chats", async () => {
