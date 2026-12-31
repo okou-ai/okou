@@ -1487,7 +1487,10 @@ test("A directory link restores the search and filter independently of the fulls
 });
 
 test("Artifact search uses the URL keyword on every cursor page and clears old results", async () => {
-  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  // Show just the unrelated record before loading two pages of matches.
+  const page = workspacePage(
+    threadPath + "?sb_type=artifacts&sb_search=Release",
+  );
   serveArtifactDirectory(context, [
     artifact({
       id: documentId,
@@ -1518,6 +1521,7 @@ test("Artifact search uses the URL keyword on every cursor page and clears old r
   await fill(search, "");
   expect(query().has("sb_search")).toBeFalsy();
   await expect(button("Release.txt")).resolves.toBeInTheDocument();
+  await expect(button("Launch notes.txt")).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Launch plan.txt")).toBeNull();
 });
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.154.0](https://github.com/okou-ai/okou/compare/ios-v0.153.0...ios-v0.154.0) (2026-12-31)
+
+
+### Features
+
+* gate google calendar and contacts agent access on official mcp ([#61735](https://github.com/okou-ai/okou/issues/61735)) ([8aeabe1](https://github.com/okou-ai/okou/commit/8aeabe122e82aa32ebbd5dc917229cc155d0ba63))
+
 ## [0.153.0](https://github.com/okou-ai/okou/compare/ios-v0.152.0...ios-v0.153.0) (2026-12-31)
 
 

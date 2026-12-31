@@ -38,6 +38,7 @@ async function checkActivation(bundle, waitingFor) {
     await check("activation", reopen);
     await check("restart", reopen);
     await check("switch", reopen);
+    await check("fullscreen", reopen);
     await check("dock-quit", ["ready"]);
     await check("host-stop", ["ready"]);
     await check("auth", ["ready", "auth-failed"]);
@@ -64,6 +65,21 @@ async function checkActivation(bundle, waitingFor) {
   } finally {
     rmSync(profile, { recursive: true, force: true });
   }
+}
+
+async function closeFullScreen(win, reopen) {
+  const entered = once(win, "enter-full-screen");
+  win.setFullScreen(true);
+  await entered;
+
+  const closing = once(win, "close");
+  const left = once(win, "leave-full-screen");
+  win.close();
+  await closing;
+  // macOS still reports a visible window during the exit animation.
+  if (reopen) app.emit("activate", {}, true);
+  await left;
+  assert.equal(win.isFullScreen(), false);
 }
 
 async function checkRefresh(win, setResponse) {
@@ -392,7 +408,13 @@ function runChat(scenario) {
         });
       }
       await contents.executeJavaScript("window.draft = 'unsent'");
-      win.close();
+      if (scenario === "fullscreen") {
+        await closeFullScreen(win, true);
+        assert.ok(win.isVisible());
+        await closeFullScreen(win, false);
+      } else {
+        win.close();
+      }
       assert.equal(win.isVisible(), false);
       app.emit("activate", {}, false);
       assert.ok(win.isVisible());
