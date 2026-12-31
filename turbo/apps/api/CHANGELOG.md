@@ -11,6 +11,18 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.142.0](https://github.com/okou-ai/okou/compare/api-v3.141.0...api-v3.142.0) (2026-12-31)
+
+
+### Features
+
+* enable member favorite replay and snapshots after writer cutover ([#61751](https://github.com/okou-ai/okou/issues/61751)) ([8f39f8a](https://github.com/okou-ai/okou/commit/8f39f8ad10b75b68b274dc55807bd6199f025e8f))
+
+
+### Bug Fixes
+
+* **api:** log expected slack oauth code rejections as warnings ([#61752](https://github.com/okou-ai/okou/issues/61752)) ([a214832](https://github.com/okou-ai/okou/commit/a214832909bb509792630903d490043cab1adde6))
+
 ## [3.141.0](https://github.com/okou-ai/okou/compare/api-v3.140.0...api-v3.141.0) (2026-12-31)
 
 
