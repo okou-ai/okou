@@ -1428,7 +1428,12 @@ mod tests {
 
         // Neither a sibling nor a namesake of a Git input changes the rules.
         let before = ctx.fs_index.scans();
-        for path in ["~/other/sidecar", "~/next/config", "~/next/global"] {
+        for path in [
+            "~/other/sidecar",
+            "~/next/config",
+            "~/next/global",
+            "~/next/exclude",
+        ] {
             upload(path, b"").await;
             assert_eq!(search("~/b").await.as_array().unwrap().len(), 2, "{path}");
             assert_eq!(ctx.fs_index.scans(), before, "{path}");
@@ -1518,14 +1523,15 @@ mod tests {
         };
         let home = tmp.path();
         let ctx = context(home);
-        for dir in ["linked", "repo/.git/info", "parent/sub"] {
+        for dir in ["linked", "repo/.git/info", "repo/src", "parent/sub"] {
             fs::create_dir_all(home.join(dir)).unwrap();
         }
         fs::write(home.join("rules"), "").unwrap();
         std::os::unix::fs::symlink(home.join("rules"), home.join("linked/.ignore")).unwrap();
         for (root, rule) in [
             ("linked", "rules"),
-            ("repo", "repo/.git/info/exclude"),
+            // Both repositories are outside the workspace. Only one exists at warm-up.
+            ("repo/src", "repo/.git/info/exclude"),
             ("parent/sub", "parent/.git/info/exclude"),
         ] {
             fs::write(home.join(root).join("note"), "").unwrap();

@@ -4,7 +4,6 @@ use super::rules::{Rules, Source};
 use super::*;
 use crate::node::files::local::FileVersion;
 use ignore::gitignore::{Gitignore, GitignoreBuilder, gitconfig_excludes_path};
-use std::ffi::OsStr;
 use std::fs::{File, FileType};
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -56,13 +55,6 @@ impl WorkspaceFileIndex {
             if cache.entries.is_empty() {
                 return;
             }
-        }
-        // Git may initialize .git/info under any ancestor after the last walk.
-        if path
-            .file_name()
-            .is_none_or(|name| name.eq_ignore_ascii_case(OsStr::new("exclude")))
-        {
-            return self.invalidate();
         }
         let Some(destination) = path.parent().and_then(|dir| dir.canonicalize().ok()) else {
             return self.invalidate();
@@ -221,7 +213,9 @@ struct DirectoryDependency {
     // Ancestors supply rules only. For a directory we listed, also track
     // subdirectory creation on filesystems where timestamps can share a tick.
     listing_links: Option<u64>,
-    check_rules: bool,
+    check_names: bool,
+    // At most one file per source. Most directories have no rules.
+    rules: Box<[(Source, FileVersion)]>,
 }
 
 #[derive(Default)]
@@ -257,19 +251,27 @@ impl DirectoryDependency {
         {
             return false;
         }
-        if unchanged && !self.check_rules {
-            return true;
-        }
-        let local = |name: &str| match self.path.join(name).symlink_metadata() {
-            Ok(meta) => meta.is_file(),
-            Err(e) => e.kind() == ErrorKind::NotFound,
-        };
-        local(".ignore")
-            && local(".gitignore")
-            && match self.path.join(".git").symlink_metadata() {
-                Ok(meta) => meta.is_dir() && local(".git/info/exclude"),
-                Err(e) => e.kind() == ErrorKind::NotFound,
+        // An in-place edit can expose a previously skipped subtree without
+        // changing its parent's metadata. Always verify files we read.
+        let check_names = !unchanged || self.check_names;
+        let version = |source| self.rules.iter().find(|(s, _)| *s == source).map(|r| r.1);
+        let local = |name: &str, source| {
+            let previous = version(source);
+            if !check_names && previous.is_none() {
+                return true;
             }
+            match self.path.join(name).symlink_metadata() {
+                Ok(meta) => meta.is_file() && previous == Some(FileVersion::from(&meta)),
+                Err(e) => e.kind() == ErrorKind::NotFound && previous.is_none(),
+            }
+        };
+        local(".ignore", Source::Ignore)
+            && local(".gitignore", Source::GitIgnore)
+            && (!check_names
+                || match self.path.join(".git").symlink_metadata() {
+                    Ok(meta) => meta.is_dir() && local(".git/info/exclude", Source::Exclude),
+                    Err(e) => e.kind() == ErrorKind::NotFound && version(Source::Exclude).is_none(),
+                })
     }
 }
 
@@ -281,7 +283,13 @@ struct Dependencies<'a> {
 }
 
 impl Dependencies<'_> {
-    fn directory(&mut self, path: &Path, meta: Option<std::fs::Metadata>, has_git: bool) {
+    fn directory(
+        &mut self,
+        path: &Path,
+        meta: Option<std::fs::Metadata>,
+        has_git: bool,
+        rules: Vec<(Source, FileVersion)>,
+    ) {
         let Some(directories) = &mut self.directories else {
             return;
         };
@@ -295,7 +303,8 @@ impl Dependencies<'_> {
                     listing_links: path.starts_with(self.root).then_some(meta.nlink()),
                     // Repository exclusions live below .git/info. Recent or
                     // coarse timestamps can also hide a change to a rule link.
-                    check_rules: has_git || meta.ctime_nsec() == 0 || meta.ctime() >= self.started,
+                    check_names: has_git || meta.ctime_nsec() == 0 || meta.ctime() >= self.started,
+                    rules: rules.into_boxed_slice(),
                 };
                 if directories.insert(id, directory).is_some() {
                     // One path cannot represent two different mount locations.
@@ -369,7 +378,18 @@ fn rule_type(path: &Path, deps: &mut Dependencies<'_>) -> io::Result<Option<File
     }
 }
 
-fn open_regular(path: &Path, kind: FileType) -> Result<BufReader<File>, RuleError> {
+struct RuleFile {
+    reader: BufReader<File>,
+    version: FileVersion,
+}
+
+impl RuleFile {
+    fn first_line(self) -> Result<Option<String>, RuleError> {
+        Ok(self.reader.lines().next().transpose()?)
+    }
+}
+
+fn open_regular(path: &Path, kind: FileType) -> Result<RuleFile, RuleError> {
     if kind.is_dir() {
         return Err(RuleError::Unreadable);
     }
@@ -382,16 +402,17 @@ fn open_regular(path: &Path, kind: FileType) -> Result<BufReader<File>, RuleErro
         .read(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(path)?;
-    if !file.metadata()?.is_file() {
+    let meta = file.metadata()?;
+    if !meta.is_file() {
         return Err(RuleError::Special);
     }
-    Ok(BufReader::new(file))
+    Ok(RuleFile {
+        reader: BufReader::new(file),
+        version: FileVersion::from(&meta),
+    })
 }
 
-fn open_rule(
-    path: &Path,
-    deps: &mut Dependencies<'_>,
-) -> Result<Option<BufReader<File>>, RuleError> {
+fn open_rule(path: &Path, deps: &mut Dependencies<'_>) -> Result<Option<RuleFile>, RuleError> {
     rule_type(path, deps)?
         .map(|kind| open_regular(path, kind))
         .transpose()
@@ -401,7 +422,7 @@ fn git_exclude(
     dir: &Path,
     kind: FileType,
     deps: &mut Dependencies<'_>,
-) -> Result<Option<BufReader<File>>, RuleError> {
+) -> Result<Option<RuleFile>, RuleError> {
     let git = dir.join(".git");
     if kind.is_dir() {
         return open_rule(&git.join("info/exclude"), deps);
@@ -410,7 +431,7 @@ fn git_exclude(
     deps.directories = None;
     // Each Git pointer is relative to its containing directory. A separate
     // gitdir owns its own exclusions unless a worktree names a common one.
-    let Some(line) = open_regular(&git, kind)?.lines().next().transpose()? else {
+    let Some(line) = open_regular(&git, kind)?.first_line()? else {
         return Ok(None);
     };
     let Some(git_dir) = line.strip_prefix("gitdir: ") else {
@@ -418,10 +439,7 @@ fn git_exclude(
     };
     let git_dir = dir.join(git_dir);
     let common = match open_rule(&git_dir.join("commondir"), deps)? {
-        Some(marker) => {
-            let line = marker.lines().next().ok_or(RuleError::Unreadable)??;
-            git_dir.join(line)
-        }
+        Some(marker) => git_dir.join(marker.first_line()?.ok_or(RuleError::Unreadable)?),
         None => git_dir,
     };
     open_rule(&common.join("info/exclude"), deps)
@@ -436,7 +454,8 @@ fn add_rules(
     // Observe the directory before inspecting any of its rule paths.
     let meta = deps.directories.as_ref().and_then(|_| dir.metadata().ok());
     let git = rule_type(&dir.join(".git"), deps);
-    deps.directory(dir, meta, !matches!(git, Ok(None)));
+    let has_git = !matches!(git, Ok(None));
+    let mut versions = Vec::new();
     for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
         let result = match source {
             Source::Ignore => open_rule(&dir.join(".ignore"), deps),
@@ -448,7 +467,12 @@ fn add_rules(
             },
         };
         match result {
-            Ok(Some(reader)) => rules.add(dir, source, reader, truncated),
+            Ok(Some(file)) => {
+                if deps.directories.is_some() {
+                    versions.push((source, file.version));
+                }
+                rules.add(dir, source, file.reader, truncated);
+            }
             Ok(None) => {}
             Err(RuleError::Special) => {
                 *truncated = true;
@@ -457,6 +481,7 @@ fn add_rules(
             Err(RuleError::Unreadable) => *truncated = true,
         }
     }
+    deps.directory(dir, meta, has_git, versions);
     true
 }
 
@@ -630,32 +655,20 @@ mod tests {
         .unwrap();
     }
 
-    #[tokio::test]
-    async fn search_sees_a_new_subtree_when_the_upload_link_switches_after_publication() {
+    // A switched link models the same missing path evidence as a bind mount.
+    // The upload is published under the original parent before invalidation.
+    async fn upload_through_alias(index: &Arc<WorkspaceFileIndex>, target: &Path) {
         use std::fs;
         use std::os::unix::fs::symlink;
 
-        let Some(tmp) = search_test_dir() else { return };
-        let [project, alias, other, next] =
-            ["project", "alias", "other", "next"].map(|name| tmp.path().join(name));
-        fs::create_dir_all(project.join("src")).unwrap();
-        fs::create_dir(&other).unwrap();
-        fs::create_dir(&next).unwrap();
-        let index = Arc::new(WorkspaceFileIndex::default());
-        let search = async |root: &Path| index.search(root, "note", 10).await.unwrap().items;
-        assert!(search(&project).await.is_empty());
-        assert!(search(&other).await.is_empty());
-
-        // The new parent was absent from the walk. After publication the alias
-        // can resolve outside the workspace, just as it can on a bind mount.
-        let new = project.join("src/new");
-        fs::create_dir(&new).unwrap();
-        symlink(new, &alias).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let alias = tmp.path().join("alias");
+        symlink(target, &alias).unwrap();
         let path = alias.join("note");
         let parent = alias.metadata().unwrap();
         fs::write(&path, "").unwrap();
         let switch = tmp.path().join("switch");
-        symlink(next, &switch).unwrap();
+        symlink(tmp.path(), &switch).unwrap();
         fs::rename(switch, alias).unwrap();
         let writer = index.clone();
         tokio::task::spawn_blocking(move || {
@@ -663,11 +676,57 @@ mod tests {
         })
         .await
         .unwrap();
+    }
 
+    #[tokio::test]
+    async fn search_sees_a_new_subtree_when_the_upload_link_switches_after_publication() {
+        use std::fs;
+
+        let Some(tmp) = search_test_dir() else { return };
+        let project = tmp.path().join("project");
+        let other = tmp.path().join("other");
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::create_dir(&other).unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let search = async |root: &Path| index.search(root, "note", 10).await.unwrap().items;
+        assert!(search(&project).await.is_empty());
+        assert!(search(&other).await.is_empty());
+
+        let new = project.join("src/new");
+        fs::create_dir(&new).unwrap();
+        upload_through_alias(&index, &new).await;
         assert_eq!(search(&project).await, [item("src/new/note", "file")]);
         let scans = index.scans();
         assert!(search(&other).await.is_empty());
         assert_eq!(index.scans(), scans);
+    }
+
+    #[tokio::test]
+    async fn aliased_upload_reaches_a_previously_ignored_directory() {
+        use std::fs;
+
+        let Some(tmp) = search_test_dir() else { return };
+        for rule in ["project/.ignore", ".gitignore", "project/.git/info/exclude"] {
+            let dir = tempfile::tempdir_in(tmp.path()).unwrap();
+            let root = dir.path().join("project");
+            let skipped = root.join("generated");
+            let rule = dir.path().join(rule);
+            fs::create_dir_all(&skipped).unwrap();
+            fs::create_dir_all(rule.parent().unwrap()).unwrap();
+            fs::write(&rule, "generated/\n").unwrap();
+            let index = Arc::new(WorkspaceFileIndex::default());
+            let search = async || index.search(&root, "note", 10).await.unwrap().items;
+            assert!(search().await.is_empty());
+
+            upload_through_alias(&index, &skipped).await;
+            assert!(search().await.is_empty());
+            assert_eq!(index.scans(), 1);
+
+            // An editor can change the rule without changing its parent directory.
+            fs::write(&rule, "").unwrap();
+            upload_through_alias(&index, &skipped).await;
+            assert_eq!(search().await, [item("generated/note", "file")]);
+        }
     }
 
     #[tokio::test]
