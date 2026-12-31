@@ -1580,10 +1580,9 @@ fn collect_basis_specs(batch: &[CopyFile]) -> files::Result<Vec<(PathBuf, Stat, 
 fn recycle_basis_caches(caches: Vec<Vec<u8>>, pool: &mut Vec<Vec<u8>>) {
     let mut retained: usize = pool.iter().map(Vec::capacity).sum();
     let limit = super::MAX_BYTES as usize;
-    for mut buf in caches {
+    for buf in caches {
         let cap = buf.capacity();
         if cap > 0 && retained.saturating_add(cap) <= limit {
-            buf.clear();
             pool.push(buf);
             retained += cap;
         }
@@ -1607,10 +1606,9 @@ fn prepare_sig_shard(
         })
         .fold(0usize, |acc, n| acc.saturating_add(n))
         .min(cache_cap);
-    basis_cache.clear();
-    if basis_cache.capacity() < planned_cache {
-        basis_cache.reserve_exact(planned_cache);
-    }
+    // Reuse initialized storage. Only ranges filled by read_exact belong to this batch.
+    block::ensure_scratch_len_capped(&mut basis_cache, planned_cache, cache_cap);
+    let mut used = 0usize;
     let mut sigs = Vec::with_capacity(specs.len());
     let mut raw_sigs = Vec::new();
     let mut basis_ranges = Vec::with_capacity(specs.len());
@@ -1625,21 +1623,19 @@ fn prepare_sig_shard(
                 if want_cache
                     && let Some(len) = usize::try_from(basis_size)
                         .ok()
-                        .filter(|&n| basis_cache.len().saturating_add(n) <= cache_cap)
+                        .filter(|&n| used.saturating_add(n) <= cache_cap)
                 {
-                    let start = basis_cache.len();
+                    let start = used;
                     let end = start + len;
-                    basis_cache.resize(end, 0);
+                    // The planned size includes every eligible range up to cache_cap.
                     let dst = basis_cache.get_mut(start..end).ok_or_else(|| {
                         Error::Internal("Reuse basis cache buffer unavailable".into())
                     })?;
                     std::io::Read::read_exact(&mut basis, dst)?;
                     verify_version(old, &basis.metadata()?)?;
                     drop(basis);
-                    let slice = basis_cache.get(start..end).ok_or_else(|| {
-                        Error::Internal("Reuse basis cache slice unavailable".into())
-                    })?;
-                    let sig = delta::Signature::from_slice(slice, include_whole_digest, cancelled)?;
+                    let sig = delta::Signature::from_slice(dst, include_whole_digest, cancelled)?;
+                    used = end;
                     (
                         sig,
                         Some(BasisSlice {
@@ -3368,7 +3364,7 @@ mod tests {
         }
 
         // Start with a 4.5 MiB pooled buffer (e.g. recycled from a 2-worker shard):
-        // growing to 7.5 MiB must reserve_exact without exponential doubling past 8 MiB
+        // growing to 7.5 MiB must not double capacity past 8 MiB
         // so recycle_basis_caches keeps pooling it across batches.
         let seeded = Vec::with_capacity(4_500_000);
         let cache_cap = block::MAX_BYTES as usize;
@@ -3383,5 +3379,17 @@ mod tests {
         let mut pool = Vec::new();
         recycle_basis_caches(vec![shard.basis_cache], &mut pool);
         assert_eq!(pool.len(), 1);
+
+        // A shorter batch in a different order must use just the freshly read ranges.
+        let buf = pool.pop().unwrap();
+        assert_eq!(buf.len(), 15 * file_size);
+        let shard =
+            prepare_sig_shard(&specs[4..6], 0, cache_cap, buf, &CancellationToken::new()).unwrap();
+        for (i, range) in shard.basis_ranges.into_iter().enumerate() {
+            let range = range.unwrap();
+            let bytes = &shard.basis_cache[range.start..range.end];
+            assert_eq!(bytes, vec![(i + 4) as u8; file_size]);
+            assert!(shard.sigs[i].matches_whole(file_size as u64, &delta::sha256_bytes(bytes)));
+        }
     }
 }

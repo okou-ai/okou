@@ -1311,10 +1311,13 @@ following packed (`<= 8 MiB`) `reuse` batch the receiver can send that next
 batch's signature frame (first byte `0x00`) before `"committed"` (first byte
 `"`) while publishing the current batch so the sender can encode and start
 writing the packed reuse payload while awaiting `"committed"` (streaming
-`> 8 MiB` reuse batches remain unpipelined). The receiver can
-decode or buffer that next block while publishing the
-previous one. Neither endpoint may discard the earlier outcome because the
-next block failed. At the last commit the sender can instead stream
+`> 8 MiB` reuse batches remain unpipelined). After sending the current commit,
+the sender can read one such packed batch and compute its source SHA-256
+digests while the receiver prepares signatures. The sender still rechecks
+the source versions before committing that batch. The receiver can decode
+or buffer the next block while publishing the previous one. Neither endpoint
+may discard the earlier outcome because the next block failed. At the last
+commit the sender can instead stream
 the entire following manifest window. Keep reading failures during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
@@ -1324,11 +1327,15 @@ up to two. A 164-directory receiver can use 48 while no other receiver
 needs the shared slots. Otherwise it also uses two. A second receiver
 can wait for local writeback to finish before opening directories.
 For each published file, flush the stage, set its modification time, sync it,
-and check the pinned parent; apply the source mode subject to creation defaults
+and check the pinned parent. Apply the source mode subject to creation defaults
 (umask or inherited permissions) before exclusive creation, retain existing
 access rules on version-checked replacement as in PUT, and leave skipped files
-untouched. Where available on Linux, create new buffered files
-as unnamed inodes in the destination directory and link them exclusively
+untouched. On Linux, grouped buffered writes can start writeback with
+`sync_file_range`. Each staged file must still pass `fsync` before the group
+starts publishing. This checks for write errors before replacement without
+requesting a mount-wide flush. It does not guarantee that a new directory
+entry survives power loss. Where available on Linux, create new buffered
+files as unnamed inodes in the destination directory and link them exclusively
 after sync. Other files use private named stages. Recheck each directory and
 its links on the sender before the commit that publishes or closes it, and
 finish any remaining open-ancestor links and directory times at the last commit,
