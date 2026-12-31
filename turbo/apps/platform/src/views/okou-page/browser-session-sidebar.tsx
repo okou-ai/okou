@@ -1,4 +1,7 @@
-import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
+import {
+  WorkspacePanelClose,
+  WorkspacePanelFullscreen,
+} from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { Command } from "ccstate";
@@ -22,7 +25,6 @@ import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { BrowserSessionPanel } from "./browser-session-panel.tsx";
-import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 
 interface BrowserSessionSidebarProps {
   readonly signals: BrowserSessionSignals;
@@ -48,7 +50,7 @@ function BrowserSessionActions({
   return (
     <PanelControls
       fullscreen={
-        <SidebarFullscreenAction
+        <WorkspacePanelFullscreen
           fullscreen={fullscreen}
           onToggleFullscreen={onToggleFullscreen}
         />

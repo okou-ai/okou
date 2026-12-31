@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "关闭标签页",
+    "closeOtherTabs": "关闭其他标签页",
     "homeTab": "首页",
     "mainTabs": "主内容区标签页",
     "panelStart": {

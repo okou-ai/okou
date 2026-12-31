@@ -5,7 +5,8 @@ import { now } from "../../lib/time.ts";
 import { command, computed, state } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { focusAfterTabClose } from "../view-router.ts";
-import { onDomEventFn } from "../utils.ts";
+import { onDomEventFn, onRef } from "../utils.ts";
+import { catalogComputers$ } from "../agent-catalog.ts";
 import {
   authenticatedSessionKey$,
   currentWorkspaceIdentity$,
@@ -274,7 +275,54 @@ export const panelTabs$ = computed(async (get) => {
   return { tabs, recent, active };
 });
 
-// Keep the rail stable. Only the all-tabs picker follows recency.
+export type PanelTabState = "blocked" | "working";
+type AgentStates = ReadonlyMap<string, PanelTabState>;
+
+// Reuse the sidebar's live agent list. A tab never opens its own connection.
+export const agentStates$ = computed((get): AgentStates => {
+  const states = new Map<string, PanelTabState>();
+  for (const { id, reading } of get(catalogComputers$)) {
+    if (typeof reading === "string") {
+      continue;
+    }
+    for (const { state } of reading) {
+      if (
+        state === "blocked" ||
+        (state === "working" && states.get(id) !== "blocked")
+      ) {
+        states.set(id, state);
+      }
+    }
+  }
+  return states;
+});
+
+export function panelTabState(tab: PanelTab, states: AgentStates) {
+  const id = new URLSearchParams(tab.query).get("pnl_connectionId");
+  return tab.icon === "node" && id ? states.get(id) : undefined;
+}
+
+// Tools render their fullscreen button into the panel's own controls.
+const controls$ = state<HTMLElement | null>(null);
+export const panelControls$ = computed((get) => {
+  return get(controls$);
+});
+export const mountPanelControls$ = onRef(
+  command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
+    set(controls$, element);
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (get(controls$) === element) {
+          set(controls$, null);
+        }
+      },
+      { once: true },
+    );
+  }),
+);
+
+// Keep the row stable. Only the all-tabs picker follows recency.
 const search$ = state("");
 export const panelTabSearch$ = computed((get) => {
   return get(search$);
@@ -485,5 +533,21 @@ export const closePanelTab$ = command(
         },
       },
     );
+  },
+);
+
+export const closeOtherPanelTabs$ = command(
+  async ({ get, set }, tab: PanelTab, signal: AbortSignal) => {
+    const { tabs } = await get(panelTabs$);
+    signal.throwIfAborted();
+    if (get(activePanelTab$)?.id !== tab.id) {
+      set(activatePanelTab$, tab);
+    }
+    // Leaving a tab saves it, so remove the others afterwards.
+    for (const { id } of tabs) {
+      if (id !== tab.id) {
+        set(persist$, id, null);
+      }
+    }
   },
 );

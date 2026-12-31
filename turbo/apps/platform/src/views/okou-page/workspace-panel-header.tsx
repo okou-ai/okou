@@ -1,9 +1,11 @@
-import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
+import {
+  WorkspacePanelClose,
+  WorkspacePanelFullscreen,
+} from "./workspace-panel-toggle.tsx";
 import type { ReactNode } from "react";
 import { PanelHeader, PanelBack, PanelTitle, PanelControls } from "@okouai/ui";
 
 import { useTranslation } from "react-i18next";
-import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 
 export function ThreadPanelHeader({
   title,
@@ -48,7 +50,7 @@ export function ThreadPanelHeader({
       <PanelControls
         fullscreen={
           onToggleFullscreen && (
-            <SidebarFullscreenAction
+            <WorkspacePanelFullscreen
               fullscreen={fullscreen ?? false}
               onToggleFullscreen={onToggleFullscreen}
               testId="thread-sidebar-fullscreen-toggle"

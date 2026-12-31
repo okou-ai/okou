@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "關閉分頁",
+    "closeOtherTabs": "關閉其他分頁",
     "homeTab": "首頁",
     "mainTabs": "主內容區分頁",
     "panelStart": {

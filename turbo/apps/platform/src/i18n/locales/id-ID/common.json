@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "Tutup tab",
+    "closeOtherTabs": "Tutup tab lainnya",
     "homeTab": "Beranda",
     "mainTabs": "Tab utama",
     "panelStart": {

@@ -71,6 +71,7 @@
   },
   "appShell": {
     "closeMainTab": "タブを閉じる",
+    "closeOtherTabs": "他のタブを閉じる",
     "homeTab": "ホーム",
     "mainTabs": "メインタブ",
     "panelStart": {

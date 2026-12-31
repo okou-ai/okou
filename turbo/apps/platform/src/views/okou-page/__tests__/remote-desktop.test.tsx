@@ -2444,6 +2444,35 @@ test("Home discovers the first and last Agent sessions without listing all devic
   expect(syncReads).toBe(1);
 });
 
+test("A computer's tab follows its agent while another item is open", async () => {
+  const session = liveAgent("home", "docs", "blocked");
+  const { id, status } = agentComputers([session, liveAgent("okou", "okou")]);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  const path = completedMarkdownReply(context, "The build is waiting.");
+  await setupPage({
+    context,
+    path:
+      path +
+      "?sb_type=agents&pnl_type=node&pnl_tool=agent&pnl_connectionId=" +
+      id,
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  const panel = await screen.findByTestId("chat-thread-sidebar-pane");
+  click(await findFastControl("button", "Open in the right panel", panel));
+  click(await findFastControl("menuitem", "Artifacts"));
+  const tab = await findFastControl("tab", "Build Mac", panel);
+  expect(tab).toHaveAttribute("aria-selected", "false");
+  await waitFor(() => {
+    expect(tab).toHaveTextContent("Needs input");
+  });
+  await status(session.name, "working");
+  await waitFor(() => {
+    expect(tab).toHaveTextContent("Working");
+  });
+});
+
 test("Agent switches between filtered live instances and retires only the device that lost its last session", async () => {
   const first = liveAgent("one", "private-source");
   const last = liveAgent("two", "private-source");
