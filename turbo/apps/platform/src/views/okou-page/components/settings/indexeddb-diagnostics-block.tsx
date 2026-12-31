@@ -23,9 +23,9 @@ import {
 } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { cn } from "@okouai/ui";
+import { cn, listRowDividerClassName } from "@okouai/ui";
 import { SettingLanding } from "./setting-landing.tsx";
-import { SETTINGS_ROW_DIVIDER, SettingsRow } from "./settings-list.tsx";
+import { SettingsRow } from "./settings-list.tsx";
 
 interface SizeFormats {
   readonly ungrouped: Intl.NumberFormat;
@@ -289,12 +289,15 @@ export function IndexedDbDiagnosticsBlock() {
     <section
       aria-labelledby="indexeddb-diagnostics-title"
       tabIndex={-1}
-      className={cn(SETTINGS_ROW_DIVIDER, "relative outline-none")}
+      className={cn(listRowDividerClassName, "relative outline-none")}
     >
       {diagnostics ? (
         <Collapsible.Root>
           <IndexedDbDiagnosticsSummary diagnostics={diagnostics} />
-          <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden data-ending-style:h-0 data-starting-style:h-0 motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out">
+          <Collapsible.Panel
+            keepMounted
+            className="h-[var(--collapsible-panel-height)] overflow-hidden data-ending-style:h-0 data-starting-style:h-0 motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out"
+          >
             <IndexedDbDiagnosticsContent
               diagnostics={diagnostics}
               failed={loadableState === "hasError"}

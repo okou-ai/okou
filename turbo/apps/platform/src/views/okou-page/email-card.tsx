@@ -142,7 +142,11 @@ function EmailAccountSummary({
         <TooltipTrigger
           render={
             <span className="flex min-w-0 gap-1.5">
-              <ConnectedIndicator variant="text" connectedDetail={emails[0]} />
+              <ConnectedIndicator
+                variant="text"
+                wrap
+                connectedDetail={emails[0]}
+              />
               {emails.length > 1 ? (
                 <span className="shrink-0">+{emails.length - 1}</span>
               ) : null}

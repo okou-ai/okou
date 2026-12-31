@@ -2,7 +2,7 @@ import { useSet, useLastLoadable, useLastResolved } from "ccstate-react";
 import type { ComponentType, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, Clock3 } from "lucide-react";
-import { Button, Skeleton, cn } from "@okouai/ui";
+import { Button, Skeleton, cn, listRowDividerClassName } from "@okouai/ui";
 import type { QueueResponse } from "@okouai/api-contracts/contracts/runs";
 import { user$ } from "../../signals/auth.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
@@ -14,10 +14,7 @@ import {
   reloadQueueData$,
 } from "../../signals/queue-page/queue-signals.ts";
 
-import {
-  SETTINGS_ROW_DIVIDER,
-  SettingsGroup,
-} from "./components/settings/settings-list.tsx";
+import { SettingsGroup } from "./components/settings/settings-list.tsx";
 import { ChatThreadStateIndicator } from "./sidebar-shared.tsx";
 import { Link } from "../router/link.tsx";
 
@@ -147,7 +144,7 @@ function ActiveChats({
       ) : (
         chats.map((item, index) => {
           return (
-            <div key={item.id} className={SETTINGS_ROW_DIVIDER}>
+            <div key={item.id} className={listRowDividerClassName}>
               <Link
                 pathname="/chats/:threadId"
                 beforeNavigate={

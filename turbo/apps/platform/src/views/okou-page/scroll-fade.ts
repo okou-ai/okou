@@ -56,8 +56,8 @@ export const SCROLL_FADE_Y_END = [
  * decision; change them together.
  */
 export const SCROLL_FADE_Y_START_WHEN_OVERFLOWING = [
-  "data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_min(20px,var(--scroll-area-overflow-y-start,20px)))]",
-  "data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_min(20px,var(--scroll-area-overflow-y-start,20px)))]",
+  "data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_min(20px,var(--scroll-area-overflow-y-start)))]",
+  "data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_min(20px,var(--scroll-area-overflow-y-start)))]",
 ].join(" ");
 
 /**

@@ -1,11 +1,11 @@
 import { LoadingSkeleton } from "../../../components/loading-skeleton.tsx";
-import { cn } from "@okouai/ui";
+import { cn, listRowDividerClassName } from "@okouai/ui";
 import { useLoadable } from "ccstate-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { connectorCatalogRelease$ } from "../../../../signals/okou-page/settings/connector-catalog-release.ts";
-import { SETTINGS_ROW_DIVIDER, SettingsGroup } from "./settings-list.tsx";
+import { SettingsGroup } from "./settings-list.tsx";
 
 function CatalogFact({
   label,
@@ -17,7 +17,7 @@ function CatalogFact({
   return (
     <div
       className={cn(
-        SETTINGS_ROW_DIVIDER,
+        listRowDividerClassName,
         "flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-0.5 py-3",
       )}
     >

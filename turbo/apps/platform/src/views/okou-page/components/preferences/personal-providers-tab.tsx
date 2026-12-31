@@ -16,7 +16,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  IconButton,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -996,16 +995,18 @@ function OAuthAccountMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <IconButton
+          <Button
+            variant="quiet"
+            size="icon-sm"
             showTooltip
-            className="size-8 shrink-0 text-muted-foreground"
+            className="shrink-0"
             aria-label={t(($) => {
               return $.settings.shared.moreOptions;
             })}
           />
         }
       >
-        <EllipsisVertical size={16} />
+        <EllipsisVertical />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
         {menuItems.map((item) => {

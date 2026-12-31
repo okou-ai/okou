@@ -162,7 +162,7 @@ export function ColorThemeSettings() {
         </div>
       }
     >
-      <span className="text-[13px] text-muted-foreground @md/settings:mr-1">
+      <span className="text-[13px] text-muted-foreground @md/list-group:mr-1">
         {
           options.find((option) => {
             return option.value === colorTheme;
@@ -170,7 +170,7 @@ export function ColorThemeSettings() {
         }
       </span>
       <div
-        className="flex flex-wrap items-center gap-2 @md/settings:gap-3"
+        className="flex flex-wrap items-center gap-2 @md/list-group:gap-3"
         role="group"
         aria-label={title}
       >

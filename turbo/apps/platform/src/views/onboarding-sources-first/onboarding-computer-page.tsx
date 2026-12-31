@@ -1,17 +1,13 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Check, Laptop } from "lucide-react";
-import { cn, surfaceVariants } from "@okouai/ui";
+import { cn, surfaceVariants, ListGroup, ListRow } from "@okouai/ui";
 import type { DesktopComputer } from "../../lib/desktop-chat.ts";
 import { captureDeveloperSetup$ } from "../../signals/bootstrap/source-onboarding-telemetry.ts";
 import { thisMac$ } from "../../signals/desktop-computer.ts";
 import { onboardingComputer$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { onboardingSubscriptionStatus$ } from "../../signals/onboarding/onboarding-subscription-connect.ts";
 import { ComputerInstallOptions } from "../okou-page/computer-use-download-dialog.tsx";
-import {
-  SettingsGroup,
-  SettingsRow,
-} from "../okou-page/components/settings/settings-list.tsx";
 import { MacStatusText } from "../okou-page/components/settings/sections/this-mac-section.tsx";
 import { MacSetupButton } from "../okou-page/mac-setup-button.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
@@ -19,8 +15,8 @@ import { useSourcesFirstFlow } from "./use-sources-first-flow.ts";
 
 function MacSetup({ mac }: { readonly mac: DesktopComputer }) {
   return (
-    <SettingsGroup>
-      <SettingsRow
+    <ListGroup>
+      <ListRow
         below
         icon={Laptop}
         title={<span className="wrap-anywhere">{mac.name}</span>}
@@ -31,8 +27,8 @@ function MacSetup({ mac }: { readonly mac: DesktopComputer }) {
         }
       >
         <MacSetupButton />
-      </SettingsRow>
-    </SettingsGroup>
+      </ListRow>
+    </ListGroup>
   );
 }
 

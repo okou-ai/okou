@@ -4115,7 +4115,7 @@
         "authorizedSender": "अधिकृत प्रेषक",
         "codeExpiry": "10 मिनट में समाप्त होगा",
         "codeLabel": "कोड",
-        "connectAria": "फ़ोन कनेक्ट करें",
+        "connectAria": "फ़ोन जोड़ना",
         "connectDescription": "अपने कैमरे से स्कैन करें, फिर पहले से भरा हुआ कोड भेजें।",
         "connectTitle": "अपने iPhone से {{assistantName}} को मैसेज करें",
         "copyAria": "{{phone}} कॉपी करें",
@@ -8057,7 +8057,7 @@
     },
     "whatsapp": {
       "codeError": "कनेक्शन कोड नहीं बनाया जा सका। फिर से कोशिश करें।",
-      "connect": "WhatsApp कनेक्ट करें",
+      "connect": "WhatsApp जोड़ना",
       "connectDescription": "Okou से चैट करने के लिए अपना WhatsApp खाता {{brandName}} से लिंक करें।",
       "connected": "WhatsApp कनेक्ट हो गया",
       "description": "WhatsApp से सीधे Okou के साथ चैट करें",

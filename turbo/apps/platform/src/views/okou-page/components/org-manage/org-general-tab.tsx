@@ -258,7 +258,8 @@ function ProfileSection({
               return setName(e.target.value);
             }}
             placeholder={labels.name.placeholder}
-            className="h-8 w-56 @max-md/settings:w-full"
+            size="sm"
+            className="w-56 @max-md/list-group:w-full"
           />
         ) : (
           <span className="text-sm text-foreground">{org.name ?? ""}</span>

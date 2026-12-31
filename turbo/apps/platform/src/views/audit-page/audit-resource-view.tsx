@@ -1,9 +1,8 @@
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
-import { cn, surfaceVariants } from "@okouai/ui";
+import { cn, surfaceVariants, ListGroupHeading } from "@okouai/ui";
 import { nowDate } from "../../lib/time.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 import { groupEventsByDay } from "../../signals/audit-page/audit-page-model.ts";
-import { SettingsGroupHeading } from "../okou-page/components/settings/settings-list.tsx";
 import { AuditEventRow } from "./audit-event-row.tsx";
 import { formatAuditDayHeading } from "./audit-labels.ts";
 
@@ -31,7 +30,7 @@ export function AuditResourceView({
             {/* A day reads as any other settings group. Its rows are inset and
               divided by hairlines that stop short of the edge. Each row draws
               its own hairline, so an open row can hide the two that touch it. */}
-            <SettingsGroupHeading
+            <ListGroupHeading
               title={formatAuditDayHeading(
                 section.sampleDate,
                 current,

@@ -10,6 +10,9 @@ import {
   SelectTrigger,
   SelectValue,
   cn,
+  SelectionIndicator,
+  selectionAnchorVariants,
+  selectionScopeClassName,
 } from "@okouai/ui";
 import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { useLastResolved, useGet, useSet } from "ccstate-react";
@@ -649,14 +652,9 @@ function SettingsNavigation({
       aria-label={t(($) => {
         return $.settings.dialog.sectionNavigation;
       })}
-      className="relative isolate flex flex-col gap-4 [anchor-scope:--settings-section]"
+      className={cn(selectionScopeClassName, "flex flex-col gap-4")}
     >
-      {/* One selection travels between the rows, as it does in Tabs. Without
-          anchor positioning the current row keeps its own fill. */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute top-[anchor(top)] left-[anchor(left)] -z-10 hidden h-[anchor-size(height)] w-[anchor-size(width)] rounded-lg bg-state-selected [position-anchor:--settings-section] supports-[anchor-scope:--settings-section]:block motion-safe:transition-[top,height] motion-safe:duration-250 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]"
-      />
+      <SelectionIndicator className="rounded-lg bg-state-selected" />
       {groups.map((group) => {
         return (
           <div
@@ -690,7 +688,10 @@ function SettingsNavigation({
                         "flex w-full h-8 items-center gap-2 rounded-lg p-2 text-left text-sm leading-5 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                         wrapTitle && "h-auto min-h-8 py-1",
                         isActive
-                          ? "bg-state-selected font-medium text-foreground [anchor-name:--settings-section] supports-[anchor-scope:--settings-section]:bg-transparent"
+                          ? cn(
+                              "bg-state-selected font-medium text-foreground",
+                              selectionAnchorVariants({ when: "always" }),
+                            )
                           : "text-sidebar-foreground hover:bg-state-hover",
                       )}
                     >
@@ -881,7 +882,7 @@ function SettingsDialog({
               resolvedSection={resolvedSection}
               onSectionChange={onSectionChange}
             />
-            <SettingsSearch pages={pages}>
+            <SettingsSearch pages={pages} currentSection={resolvedSection}>
               <SettingsNavigation
                 groups={groups}
                 pages={pages}

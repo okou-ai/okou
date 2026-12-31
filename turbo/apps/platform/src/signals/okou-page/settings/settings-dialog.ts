@@ -243,6 +243,7 @@ export const setMyOkouTab$ = command(
       params.delete("focus");
     }
     set(replaceSearchParams$, params, get(historyState$), get(hash$));
+    set(clearSettingLanding$);
     return set(enterSection$, signal);
   },
 );

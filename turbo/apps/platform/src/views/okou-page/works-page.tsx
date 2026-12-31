@@ -2,7 +2,6 @@ import {
   ChannelConnectButton,
   WorksChannelCardContent,
 } from "./components/works-channel-card-content.tsx";
-import { SettingsGroupHeading } from "./components/settings/settings-list.tsx";
 import { EmailCard } from "./email-card.tsx";
 import type { TeamsConnectStatus } from "@okouai/api-contracts/contracts/teams-connect";
 import type { Command } from "ccstate";
@@ -18,7 +17,12 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { surfaceVariants, Button, buttonVariants } from "@okouai/ui";
+import {
+  surfaceVariants,
+  Button,
+  buttonVariants,
+  ListGroupHeading,
+} from "@okouai/ui";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/validators/integrations-telegram";
 import type { TelegramBot } from "@okouai/api-contracts/contracts/integrations-telegram";
@@ -1006,14 +1010,18 @@ function ChannelCards() {
   );
 }
 
-/** The channels inside Settings, whose dialog supplies title and scrolling. */
-export function ChannelsSection() {
+/**
+ * The channels on `/works` and inside Settings. Each supplies the title and the
+ * scrolling, and says which heading level comes next.
+ */
+export function ChannelsSection({ level = 3 }: { readonly level?: 2 | 3 }) {
   const { t } = useTranslation();
   return (
     <div className="@container flex flex-col gap-8">
-      <ChannelAppDownloads />
+      <ChannelAppDownloads level={level} />
       <section className="flex min-w-0 flex-col gap-3">
-        <SettingsGroupHeading
+        <ListGroupHeading
+          level={level}
           title={t(($) => {
             return $.works.apps.otherChannels;
           })}
@@ -1054,7 +1062,7 @@ export function WorksPage() {
       <main className="flex min-h-0 flex-1 flex-col">
         <PageScrollArea className="px-4 pt-3 pb-safe-or-8 sm:px-6">
           <div className="mx-auto max-w-[900px]">
-            <ChannelsSection />
+            <ChannelsSection level={2} />
           </div>
         </PageScrollArea>
       </main>

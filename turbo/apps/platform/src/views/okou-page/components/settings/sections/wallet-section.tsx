@@ -6,7 +6,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  IconButton,
   LoadErrorRow,
 } from "@okouai/ui";
 import { useGet, useLastLoadable } from "ccstate-react";
@@ -134,9 +133,11 @@ function WalletActions({
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <IconButton
+              <Button
+                variant="quiet"
+                size="icon-sm"
                 showTooltip
-                className="-mr-2 size-8 text-muted-foreground disabled:opacity-50"
+                className="-mr-2"
                 disabled={disabled}
                 aria-label={t(($) => {
                   return $.settings.shared.moreOptions;
@@ -144,7 +145,7 @@ function WalletActions({
               />
             }
           >
-            <EllipsisVertical size={16} />
+            <EllipsisVertical />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {!disconnectOnly && status.connectionStatus === "connected" && (

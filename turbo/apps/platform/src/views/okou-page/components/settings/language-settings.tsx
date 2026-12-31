@@ -1,3 +1,4 @@
+import { listRowDividerClassName } from "@okouai/ui";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import { useGet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -22,7 +23,7 @@ import {
   updateLocalePreference$,
 } from "../../../../signals/locale.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { SETTINGS_ROW_DIVIDER, SettingsRow } from "./settings-list.tsx";
+import { SettingsRow } from "./settings-list.tsx";
 
 interface LanguageSelectItem {
   readonly label: string;
@@ -177,7 +178,7 @@ export function LanguageSettings() {
   };
 
   return (
-    <div data-slot="language-setting" className={SETTINGS_ROW_DIVIDER}>
+    <div data-slot="language-setting" className={listRowDividerClassName}>
       <SettingsRow
         setting="language"
         below

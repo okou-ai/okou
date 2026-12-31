@@ -1,3 +1,4 @@
+import { listRowDividerClassName } from "@okouai/ui";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -23,7 +24,7 @@ import {
   getTimezoneLabel,
 } from "../../../../signals/okou-page/cron.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { SETTINGS_ROW_DIVIDER, SettingsRow } from "./settings-list.tsx";
+import { SettingsRow } from "./settings-list.tsx";
 
 function useTimezoneNames(): Readonly<Record<string, string>> {
   const { t } = useTranslation();
@@ -155,7 +156,10 @@ export function TimezoneSettings() {
   });
 
   return (
-    <Field.Root data-slot="timezone-setting" className={SETTINGS_ROW_DIVIDER}>
+    <Field.Root
+      data-slot="timezone-setting"
+      className={listRowDividerClassName}
+    >
       <SettingsRow
         setting="timezone"
         below

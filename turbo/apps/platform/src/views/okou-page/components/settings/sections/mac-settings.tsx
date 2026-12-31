@@ -98,7 +98,7 @@ function DeviceRow({ mac }: { readonly mac: DesktopComputer }) {
         <Button
           variant="quiet"
           size="sm"
-          className="font-normal text-muted-foreground @max-md/settings:-ml-3 @md/settings:-mr-3"
+          className="font-normal text-muted-foreground @max-md/list-group:-ml-3 @md/list-group:-mr-3"
           onClick={show}
         >
           <span>
@@ -267,7 +267,7 @@ function PermissionRow({
       <Button
         variant="quiet"
         size="sm"
-        className="@md/settings:-mr-3"
+        className="@md/list-group:-mr-3"
         onClick={() => {
           open(screen ? "recordingSettings" : "accessibilitySettings");
         }}

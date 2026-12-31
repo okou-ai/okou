@@ -4115,7 +4115,7 @@
         "authorizedSender": "Autorisierter Absender",
         "codeExpiry": "Läuft in 10 Minuten ab",
         "codeLabel": "Code",
-        "connectAria": "Telefon anschließen",
+        "connectAria": "Telefon verbinden",
         "connectDescription": "Scannen Sie mit Ihrer Kamera und senden Sie dann den vorausgefüllten Code.",
         "connectTitle": "Schreiben Sie {{assistantName}} von Ihrem iPhone",
         "copyAria": "Kopieren Sie {{phone}}",

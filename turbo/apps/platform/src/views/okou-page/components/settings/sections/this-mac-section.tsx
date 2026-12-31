@@ -95,7 +95,7 @@ function MacActions({ mac }: { readonly mac: DesktopComputer }) {
       <Button
         variant="quiet"
         size="sm"
-        className="@max-md/settings:-ml-3"
+        className="@max-md/list-group:-ml-3"
         onClick={() => {
           open("logs");
         }}

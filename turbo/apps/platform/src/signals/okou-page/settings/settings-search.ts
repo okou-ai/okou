@@ -70,6 +70,8 @@ export const settingsSearchQuery$ = computed((get) => {
 export const setSettingsSearchQuery$ = command(({ set }, query: string) => {
   set(internalQuery$, query);
   set(internalOpenedResult$, null);
+  // A row that is still loading must not take focus from someone typing.
+  set(internalLanding$, null);
 });
 
 /** The result opened last, so the list shows where the reader is. */
@@ -111,7 +113,6 @@ export const clearSettingLanding$ = command(({ set }) => {
 
 export const resetSettingsSearch$ = command(({ set }) => {
   set(setSettingsSearchQuery$, "");
-  set(clearSettingLanding$);
 });
 
 /** As long as the mark takes to fade, see `okou-setting-landed`. */

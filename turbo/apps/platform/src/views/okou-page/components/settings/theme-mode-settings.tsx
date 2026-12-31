@@ -87,7 +87,7 @@ export function ThemeModeSettings() {
       <div
         role="group"
         aria-label={labels.title}
-        className="grid w-full max-w-xs grid-cols-3 gap-3 pt-0.5 @md/settings:w-76"
+        className="grid w-full max-w-xs grid-cols-3 gap-3 pt-0.5 @md/list-group:w-76"
       >
         {THEME_OPTIONS.map((value) => {
           return (

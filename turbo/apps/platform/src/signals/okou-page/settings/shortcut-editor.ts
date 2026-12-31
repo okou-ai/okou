@@ -11,6 +11,7 @@ import {
   shortcutOverrides$,
   updateUserPreference$,
 } from "./user-preferences.ts";
+import { clearSettingLanding$ } from "./settings-search.ts";
 
 type ShortcutEdit = {
   readonly action: ShortcutAction;
@@ -34,6 +35,8 @@ export const editShortcuts$ = command(({ set }, change: Partial<Editor>) => {
   set(editor$, (previous) => {
     return { ...previous, ...change };
   });
+  // Filtering rows in and out must not land on one of them again.
+  set(clearSettingLanding$);
 });
 export const resetShortcutEditor$ = command(({ set }) => {
   set(editor$, initial);

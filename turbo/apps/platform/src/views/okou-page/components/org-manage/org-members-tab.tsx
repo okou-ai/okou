@@ -30,7 +30,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  IconButton,
   Skeleton,
   Table,
   TableBody,
@@ -156,7 +155,9 @@ function MembersTableHeader({
             return $.settings.workspace.members.role;
           })}
         </TableHead>
-        <TableHead className={hasRequests ? "w-20" : "w-13"}>
+        <TableHead
+          className={hasRequests ? "w-21 pointer-coarse:w-27" : "w-13"}
+        >
           <span className="sr-only">
             {t(($) => {
               return $.settings.shared.moreOptions;
@@ -234,7 +235,7 @@ function PersonRow({
       <TableCell className="py-2.5">
         {/* The button's own inset hangs outside the column, so its mark ends
             on the same line as every other control. */}
-        <div className="-mr-2 flex min-h-8 items-center justify-end">
+        <div className="-mr-2 flex min-h-8 items-center justify-end gap-1">
           {children}
         </div>
       </TableCell>
@@ -1362,7 +1363,9 @@ function RowConfirmActionMenu({
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <IconButton
+            <Button
+              variant="quiet"
+              size="icon-sm"
               showTooltip
               aria-label={t(
                 ($) => {
@@ -1371,11 +1374,10 @@ function RowConfirmActionMenu({
                 { email },
               )}
               disabled={triggerDisabled}
-              className="size-8 text-muted-foreground disabled:opacity-50"
             />
           }
         >
-          <EllipsisVertical size={16} />
+          <EllipsisVertical />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className={menuClassName}>
           {menuItems}
@@ -1722,9 +1724,11 @@ function MembershipRequestRow({
       })}
       roleTone="attention"
     >
-      <IconButton
+      <Button
+        variant="quiet"
+        size="icon-sm"
         showTooltip
-        className="size-8 text-foreground disabled:opacity-50"
+
         onClick={() => {
           detach(doAccept(request.id, pageSignal), Reason.DomCallback);
         }}
@@ -1733,11 +1737,13 @@ function MembershipRequestRow({
           return $.settings.workspace.members.membershipRequest.acceptTitle;
         })}
       >
-        <Check size={16} />
-      </IconButton>
-      <IconButton
+        <Check />
+      </Button>
+      <Button
+        variant="quiet"
+        size="icon-sm"
         showTooltip
-        className="size-8 text-muted-foreground disabled:opacity-50"
+        className="pointer-coarse:w-11"
         onClick={() => {
           detach(doReject(request.id, pageSignal), Reason.DomCallback);
         }}
@@ -1746,8 +1752,8 @@ function MembershipRequestRow({
           return $.settings.workspace.members.membershipRequest.rejectTitle;
         })}
       >
-        <X size={16} />
-      </IconButton>
+        <X />
+      </Button>
     </PersonRow>
   );
 }

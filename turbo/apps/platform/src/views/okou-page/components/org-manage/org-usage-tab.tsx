@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 import { useGet, useLoadable } from "ccstate-react";
-import { Button, cn, Skeleton, surfaceVariants } from "@okouai/ui";
+import {
+  Button,
+  cn,
+  Skeleton,
+  surfaceVariants,
+  listRowDividerClassName,
+} from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import type { OrgMember } from "@okouai/api-contracts/contracts/org-members";
 import type { BillingStatusResponse } from "@okouai/api-contracts/contracts/billing";
@@ -19,10 +25,7 @@ import {
 } from "../../../../signals/locale-formatters.ts";
 import { currentLocale, i18n } from "../../../../i18n/index.ts";
 import { now } from "../../../../lib/time.ts";
-import {
-  SETTINGS_ROW_DIVIDER,
-  SettingsRow,
-} from "../settings/settings-list.tsx";
+import { SettingsRow } from "../settings/settings-list.tsx";
 import { UserAvatar } from "../../../components/avatar.tsx";
 import { UsageBreakdownBar } from "../usage-breakdown-bar.tsx";
 
@@ -666,7 +669,7 @@ export function MemberUsageTable({
             <div
               key={member.userId}
               data-testid={`member-usage-${member.userId}`}
-              className={SETTINGS_ROW_DIVIDER}
+              className={listRowDividerClassName}
             >
               <div className="flex items-center gap-3 py-3.5">
                 <UserAvatar

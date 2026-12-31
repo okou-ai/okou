@@ -224,7 +224,7 @@ export function BuyCreditsSection() {
         className="pb-5"
         extra={
           <>
-            <div className="mt-3 grid grid-cols-2 gap-2.5 @lg/settings:grid-cols-4">
+            <div className="mt-3 grid grid-cols-2 gap-2.5 @lg/list-group:grid-cols-4">
               {PRESETS.map((dollars) => {
                 return (
                   <CreditTileButton

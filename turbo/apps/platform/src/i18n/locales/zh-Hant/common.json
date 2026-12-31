@@ -8031,7 +8031,7 @@
     },
     "whatsapp": {
       "codeError": "無法產生連接碼，請重試。",
-      "connect": "連接 WhatsApp",
+      "connect": "連線 WhatsApp",
       "connectDescription": "將 WhatsApp 帳號連結至 {{brandName}}，即可與 Okou 聊天。",
       "connected": "WhatsApp 已連接",
       "description": "在 WhatsApp 中直接與 Okou 對話",

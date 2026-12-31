@@ -5,11 +5,9 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  IconButton,
   cn,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { brandName$ } from "../../../../signals/branding.ts";
@@ -120,13 +118,20 @@ function useSettingsResults(
         terms: [page.label, page.description],
       },
       ...settingsOnPage(section, t, locale, facts).map(
-        ({ id, tab, title, terms = [] }, index) => {
+        ({ id, tab, title, terms = [] }) => {
+          const englishTitles = englishSettings
+            .filter((setting) => {
+              return setting.id === id && setting.tab === tab;
+            })
+            .map((setting) => {
+              return setting.title;
+            });
           return {
             key: `${section}/${id ?? tab}`,
             page,
             destination: { section, setting: id, tab },
             title,
-            names: [title, englishSettings[index]?.title ?? title],
+            names: [title, ...englishTitles],
             terms,
           };
         },
@@ -156,9 +161,11 @@ function MatchedName({
 
 function SettingsResults({
   pages,
+  currentSection,
   query,
 }: {
   readonly pages: readonly SettingsPage[];
+  readonly currentSection: SettingsSection;
   readonly query: string;
 }) {
   const { t } = useTranslation();
@@ -175,14 +182,17 @@ function SettingsResults({
     >
       {results.map(({ key, page, destination, title }) => {
         const Icon = page.icon;
+        // The page can change under the results, through a link on it.
+        const current =
+          opened === key && destination.section === currentSection;
         return (
           <CommandItem
             key={key}
             value={key}
-            aria-current={opened === key ? "true" : undefined}
+            aria-current={current ? "true" : undefined}
             className={cn(
               "gap-2 px-2 py-1.5 text-sidebar-foreground",
-              opened === key && "bg-state-selected",
+              current && "bg-state-selected",
             )}
             onClick={() => {
               detach(open(key, destination, signal), Reason.DomCallback);
@@ -219,9 +229,11 @@ function SettingsResults({
  */
 export function SettingsSearch({
   pages,
+  currentSection,
   children,
 }: {
   readonly pages: readonly SettingsPage[];
+  readonly currentSection: SettingsSection;
   /** The navigation, shown while there is nothing to search for. */
   readonly children: ReactNode;
 }) {
@@ -254,25 +266,9 @@ export function SettingsSearch({
           placeholder={label}
           wrapperClassName="pl-[7px]"
           className="text-ellipsis"
-          suffix={
-            value ? (
-              <IconButton
-                className="size-7 shrink-0 text-muted-foreground"
-                aria-label={t(($) => {
-                  return $.workflows.list.clearSearch;
-                })}
-                onClick={(event) => {
-                  setValue("");
-                  event.currentTarget
-                    .closest("[data-slot=command-input-wrapper]")
-                    ?.querySelector("input")
-                    ?.focus();
-                }}
-              >
-                <X size={14} />
-              </IconButton>
-            ) : undefined
-          }
+          clearLabel={t(($) => {
+            return $.workflows.list.clearSearch;
+          })}
           onKeyDown={(event) => {
             // The first Escape clears the search, the next one closes Settings.
             if (event.key === "Escape" && value) {
@@ -284,7 +280,11 @@ export function SettingsSearch({
       </div>
       {query ? (
         <PageScrollArea key="results" className="scroll-py-6 px-3 pt-2 pb-4">
-          <SettingsResults pages={pages} query={query} />
+          <SettingsResults
+            pages={pages}
+            currentSection={currentSection}
+            query={query}
+          />
         </PageScrollArea>
       ) : (
         <PageScrollArea key="navigation" className="px-3 pt-2 pb-4">

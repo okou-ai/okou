@@ -18,12 +18,12 @@ import {
   DialogTitle,
   getShortcutLabel,
   getShortcutParts,
-  IconButton,
   Input,
   Kbd,
   KbdGroup,
   SegmentControl,
   SegmentControlItem,
+  listRowDividerClassName,
 } from "@okouai/ui";
 import { useGet, useLoadableState, useSet } from "ccstate-react";
 import { ListFilter, RotateCcw, Search } from "lucide-react";
@@ -51,7 +51,7 @@ import {
   shortcutActionLabels,
   type KeyboardAction,
 } from "../shortcut-action-labels.ts";
-import { SETTINGS_ROW_DIVIDER, SettingsGroup } from "../settings-list.tsx";
+import { SettingsGroup } from "../settings-list.tsx";
 
 /**
  * Every binding on this page is drawn here, so a key looks the same in a row,
@@ -353,7 +353,7 @@ function SendMessageRow({ label }: { readonly label: string }) {
     <div
       tabIndex={-1}
       className={cn(
-        SETTINGS_ROW_DIVIDER,
+        listRowDividerClassName,
         "relative flex min-h-12 items-center justify-between gap-3 py-2 outline-none",
       )}
     >
@@ -407,7 +407,7 @@ function ShortcutRow({
       <div
         tabIndex={-1}
         className={cn(
-          SETTINGS_ROW_DIVIDER,
+          listRowDividerClassName,
           "relative flex min-h-12 items-center justify-between gap-3 py-2 text-sm font-medium text-foreground outline-none",
         )}
       >
@@ -420,7 +420,7 @@ function ShortcutRow({
   return (
     <div
       tabIndex={-1}
-      className={cn(SETTINGS_ROW_DIVIDER, "relative outline-none")}
+      className={cn(listRowDividerClassName, "relative outline-none")}
     >
       {/* The whole row records. It spans the three columns, so Reset can sit
           between the name and the keys as a control of its own. */}
@@ -436,7 +436,7 @@ function ShortcutRow({
           <span className="flex min-w-0 items-center justify-between gap-3">
             <span className="min-w-0 font-medium text-foreground">{label}</span>
             {dirty && (
-              <span className="shrink-0 text-[13px] text-muted-foreground @max-sm/settings:hidden">
+              <span className="shrink-0 text-[13px] text-muted-foreground @max-sm/list-group:hidden">
                 {changed}
               </span>
             )}
@@ -446,8 +446,10 @@ function ShortcutRow({
           </span>
         </button>
         {dirty && (
-          <IconButton
-            className="relative col-start-2 row-start-1 size-8 text-muted-foreground"
+          <Button
+            variant="quiet"
+            size="icon-sm"
+            className="relative col-start-2 row-start-1"
             disabled={saving}
             aria-label={t(
               ($) => {
@@ -464,8 +466,8 @@ function ShortcutRow({
             )}
             onClick={reset}
           >
-            <RotateCcw size={14} />
-          </IconButton>
+            <RotateCcw />
+          </Button>
         )}
       </div>
       <SettingLanding id={`shortcut:${action}`} />

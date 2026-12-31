@@ -8,7 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-  IconButton,
 } from "@okouai/ui";
 import { CopyButton } from "@okouai/ui/components/ui/copy-button";
 import { useGet, useSet } from "ccstate-react";
@@ -58,7 +57,8 @@ export function ChromeName({
             event.currentTarget.select();
           }}
           aria-label={label}
-          className="h-8 min-w-28 max-w-72 flex-1"
+          size="sm"
+          className="min-w-28 max-w-72 flex-1"
           value={draft.name}
           onChange={(event) => {
             edit(profileId, event.target.value);
@@ -110,16 +110,18 @@ export function ChromeName({
         {name}
       </span>
       {mac?.supportsInWindowSettings && (
-        <IconButton
-          className="-my-1 size-7 shrink-0 text-muted-foreground"
+        <Button
+          variant="quiet"
+          size="icon-xs"
+          className="-my-1 shrink-0"
           aria-label={label}
           disabled={mac.busy}
           onClick={() => {
             edit(profileId, name);
           }}
         >
-          <Pencil size={14} />
-        </IconButton>
+          <Pencil />
+        </Button>
       )}
     </div>
   );

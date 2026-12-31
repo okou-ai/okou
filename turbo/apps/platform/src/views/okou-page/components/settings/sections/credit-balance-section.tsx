@@ -12,7 +12,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  IconButton,
   surfaceVariants,
 } from "@okouai/ui";
 import {
@@ -335,8 +334,10 @@ function UsagePackMemberBalancesDialog({
         <Tooltip>
           <TooltipTrigger
             render={
-              <IconButton
-                className="size-7 text-muted-foreground"
+              <Button
+                variant="quiet"
+                size="icon-xs"
+
                 aria-label={t(($) => {
                   return $.billing.usage.usagePack.viewMembers;
                 })}
@@ -344,8 +345,8 @@ function UsagePackMemberBalancesDialog({
                   openDialog(settingsDialogSignal);
                 }}
               >
-                <Users size={15} />
-              </IconButton>
+                <Users />
+              </Button>
             }
           />
           <TooltipContent>

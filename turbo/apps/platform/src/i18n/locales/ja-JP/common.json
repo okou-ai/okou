@@ -8031,7 +8031,7 @@
     },
     "whatsapp": {
       "codeError": "接続コードを作成できませんでした。もう一度お試しください。",
-      "connect": "WhatsAppを接続",
+      "connect": "WhatsAppを接続する",
       "connectDescription": "WhatsApp アカウントを {{brandName}} に連携して Okou とチャットできます。",
       "connected": "WhatsAppに接続しました",
       "description": "WhatsAppから直接Okouとチャット",

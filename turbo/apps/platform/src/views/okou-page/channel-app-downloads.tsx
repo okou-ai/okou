@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { Badge, Button, IconButton } from "@okouai/ui";
+import { Badge, Button } from "@okouai/ui";
 import {
   Popover,
   PopoverClose,
@@ -64,15 +64,17 @@ function IosDownload() {
           </h3>
           <PopoverClose
             render={
-              <IconButton
-                className="size-7 shrink-0"
+              <Button
+                variant="quiet"
+                size="icon-xs"
+
                 aria-label={t(($) => {
                   return $.actions.close;
                 })}
               />
             }
           >
-            <X size={16} aria-hidden="true" />
+            <X aria-hidden="true" />
           </PopoverClose>
         </div>
         <p className="mt-2 text-xs leading-5 text-muted-foreground">
@@ -176,9 +178,10 @@ function LinuxDownload() {
   );
 }
 
-export function ChannelAppDownloads() {
+export function ChannelAppDownloads({ level }: { readonly level: 2 | 3 }) {
   const { t } = useTranslation();
   const brandName = useGet(brandName$);
+  const AppHeading = level === 2 ? "h3" : "h4";
   const title = t(
     ($) => {
       return $.works.apps.title;
@@ -187,21 +190,21 @@ export function ChannelAppDownloads() {
   );
 
   return (
-    <SettingsGroup title={title} label={title}>
+    <SettingsGroup title={title} label={title} level={level}>
       <SettingsRow
         setting="ios-app"
         below
         icon={Smartphone}
         title={
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <h4>
+            <AppHeading>
               {t(
                 ($) => {
                   return $.works.apps.ios.title;
                 },
                 { brandName },
               )}
-            </h4>
+            </AppHeading>
             <Badge className="py-0 text-xs font-normal text-muted-foreground">
               {t(($) => {
                 return $.works.apps.ios.beta;
@@ -220,14 +223,14 @@ export function ChannelAppDownloads() {
         below
         icon={Laptop}
         title={
-          <h4>
+          <AppHeading>
             {t(
               ($) => {
                 return $.works.apps.desktop.title;
               },
               { brandName },
             )}
-          </h4>
+          </AppHeading>
         }
         description={t(($) => {
           return $.works.apps.desktop.description;

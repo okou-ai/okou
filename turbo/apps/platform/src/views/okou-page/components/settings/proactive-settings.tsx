@@ -1,3 +1,4 @@
+import { listRowDividerClassName } from "@okouai/ui";
 import type { ProactivePreference as ProactivePreferenceValue } from "@okouai/api-contracts/contracts/proactive";
 import {
   Select,
@@ -13,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { myOkouSuggestionsSignals } from "../../../../signals/okou-page/settings/proactive-preferences.ts";
-import { SETTINGS_ROW_DIVIDER, SettingsRow } from "./settings-list.tsx";
+import { SettingsRow } from "./settings-list.tsx";
 
 function preferenceStatusKey(
   value: ProactivePreferenceValue | undefined,
@@ -117,7 +118,7 @@ export function ProactiveSuggestionsSettings() {
 
   return (
     <div
-      className={SETTINGS_ROW_DIVIDER}
+      className={listRowDividerClassName}
       data-testid="proactive-suggestions-preference"
     >
       <SettingsRow

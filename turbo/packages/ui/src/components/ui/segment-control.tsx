@@ -6,6 +6,11 @@ import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { cva } from "class-variance-authority";
 
 import { cn } from "../../lib/utils";
+import {
+  SelectionIndicator,
+  selectionAnchorVariants,
+  selectionScopeClassName,
+} from "./selection-indicator";
 
 type SegmentControlSize = "xs" | "sm" | "default" | "lg";
 
@@ -35,24 +40,15 @@ const SegmentControlContext = React.createContext<SegmentControlContextValue>({
   indicator: false,
 });
 
-/**
- * One element travels between segments, the way `TabsList`'s indicator does,
- * so choosing a segment slides the selection instead of cutting it across.
- * Radio groups have no measured indicator, so CSS anchor positioning ties this
- * one to the checked segment and `anchor-scope` keeps two controls apart. A
- * browser without anchors hides it, and each checked segment keeps its fill.
- */
-const segmentControlIndicatorVariants = cva(
-  "pointer-events-none absolute top-[anchor(top)] left-[anchor(left)] -z-10 hidden h-[anchor-size(height)] w-[anchor-size(width)] rounded-md [position-anchor:--segment-selected] supports-[anchor-scope:--segment-selected]:block motion-safe:transition-[left,top,width] motion-safe:duration-250 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]",
-  {
-    variants: {
-      variant: {
-        default: "bg-segment-selected shadow-segment-selected",
-        plain: "bg-state-selected",
-      },
+/** The checked segment's look, drawn once by the indicator that slides to it. */
+const segmentControlIndicatorVariants = cva("rounded-md", {
+  variants: {
+    variant: {
+      default: "bg-segment-selected shadow-segment-selected",
+      plain: "bg-state-selected",
     },
   },
-);
+});
 
 /**
  * The track carries the same heights and radius as the rest of the control
@@ -122,7 +118,7 @@ const segmentControlItemVariants = cva(
         plain: "data-checked:bg-state-selected",
       },
       indicator: {
-        true: "supports-[anchor-scope:--segment-selected]:data-checked:bg-transparent supports-[anchor-scope:--segment-selected]:data-checked:shadow-none data-checked:[anchor-name:--segment-selected]",
+        true: selectionAnchorVariants({ when: "checked" }),
         false: "",
       },
     },
@@ -158,15 +154,13 @@ function SegmentControl<Value>({
         data-slot="segment-control"
         className={cn(
           segmentControlVariants({ size, variant }),
-          indicator && "relative isolate [anchor-scope:--segment-selected]",
+          indicator && selectionScopeClassName,
           className,
         )}
         {...props}
       >
         {indicator && (
-          <span
-            aria-hidden="true"
-            data-slot="segment-control-indicator"
+          <SelectionIndicator
             className={segmentControlIndicatorVariants({ variant })}
           />
         )}

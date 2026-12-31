@@ -1,5 +1,5 @@
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
-import { Button, IconButton, type ButtonProps } from "@okouai/ui";
+import { Button, type ButtonProps } from "@okouai/ui";
 import { Settings } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -107,16 +107,21 @@ export function ChannelConnectButton({
 export function ChannelMenuButton({
   "aria-label": label,
   ...props
-}: Omit<ComponentProps<typeof IconButton>, "children" | "showTooltip">) {
+}: Omit<
+  ComponentProps<typeof Button>,
+  "aria-label" | "children" | "variant" | "size" | "showTooltip"
+> & { readonly "aria-label": string }) {
   return (
-    <IconButton
+    <Button
+      variant="quiet"
+      size="icon-sm"
       type="button"
       {...props}
       showTooltip
       aria-label={label}
-      className="-mr-2 size-8 shrink-0 text-muted-foreground"
+      className="-mr-2 shrink-0"
     >
-      <Settings size={16} aria-hidden="true" />
-    </IconButton>
+      <Settings aria-hidden="true" />
+    </Button>
   );
 }

@@ -1,5 +1,5 @@
 import type { MorningBriefPreferenceResponse } from "@okouai/api-contracts/contracts/morning-brief-preference";
-import { cn } from "@okouai/ui";
+import { cn, listRowDividerClassName } from "@okouai/ui";
 import { Switch } from "@okouai/ui/components/ui/switch";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -14,7 +14,7 @@ import {
 } from "../../../../signals/okou-page/settings/morning-brief-preference.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { SETTINGS_ROW_DIVIDER, SettingsRow } from "./settings-list.tsx";
+import { SettingsRow } from "./settings-list.tsx";
 
 interface MorningBriefStatusProps {
   readonly state: MorningBriefPreferenceState | undefined;
@@ -126,7 +126,7 @@ export function MorningBriefSettings() {
       tabIndex={-1}
       data-testid="morning-brief-preference"
       className={cn(
-        SETTINGS_ROW_DIVIDER,
+        listRowDividerClassName,
         "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
       )}
     >

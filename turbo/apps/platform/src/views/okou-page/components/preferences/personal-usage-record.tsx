@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
   Skeleton,
   surfaceVariants,
+  listRowDividerClassName,
 } from "@okouai/ui";
 import { TooltipProvider } from "@okouai/ui/components/ui/tooltip";
 import {
@@ -38,7 +39,6 @@ import { orgMembers$ } from "../../../../signals/external/org-members.ts";
 import { closeSettingsModal$ } from "../../../../signals/okou-page/settings/settings-dialog.ts";
 import { nowDate } from "../../../../lib/time.ts";
 import { Link } from "../../../router/link.tsx";
-import { SETTINGS_ROW_DIVIDER } from "../settings/settings-list.tsx";
 import { MemberUsageTable } from "../org-manage/org-usage-tab.tsx";
 import { emptyUsageImg } from "../../platform-assets.ts";
 import { useTranslation } from "react-i18next";
@@ -58,7 +58,7 @@ const RANGE_OPTIONS = [
 ] as const satisfies readonly UsageRecordRange[];
 
 // Only the title is a link, so a row never fills on hover.
-const ROW_CLASS = cn(SETTINGS_ROW_DIVIDER, "py-3.5");
+const ROW_CLASS = cn(listRowDividerClassName, "py-3.5");
 
 // Dotted-underline link affordance for navigable titles. leading-6 keeps the line box
 // tall enough that the offset-4 underline isn't clipped by `truncate`'s

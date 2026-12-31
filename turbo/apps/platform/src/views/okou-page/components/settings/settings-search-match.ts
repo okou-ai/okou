@@ -8,44 +8,53 @@ interface Searchable {
   readonly terms: readonly string[];
 }
 
-function tokens(text: string) {
-  return text.split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+/** Words without their punctuation, so "what's new" finds "What’s new". */
+function wordsOf(text: string) {
+  return fold(text)
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
 }
 
 /** Scripts that put no space between words are matched anywhere in the text. */
 const UNSPACED =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
-function describedBy(text: string, word: string) {
-  return UNSPACED.test(word)
-    ? text.includes(word)
-    : tokens(text).some((token) => {
-        return token.startsWith(word);
-      });
+function hasWord(text: readonly string[], word: string) {
+  return text.some((candidate) => {
+    return UNSPACED.test(word)
+      ? candidate.includes(word)
+      : candidate.startsWith(word);
+  });
 }
 
 /** Lower is better. `null` means the result does not answer the query. */
-function rank({ names, terms }: Searchable, query: string): number | null {
-  const text = names.map(fold);
-  const words = query.split(/\s+/u);
-  if (text.includes(query)) {
+function rank(
+  { names, terms }: Searchable,
+  words: readonly string[],
+): number | null {
+  if (words.length === 0) {
+    return null;
+  }
+  const query = words.join(" ");
+  const named = names.map((name) => {
+    return wordsOf(name).join(" ");
+  });
+  if (named.includes(query)) {
     return 0;
   }
-  const starts = text.some((name) => {
+  const starts = named.some((name) => {
     return name.startsWith(query);
   });
   if (starts) {
     return 1;
   }
-  const startsWord = text.some((name) => {
-    return tokens(name).some((token) => {
-      return token.startsWith(query);
-    });
+  const startsWord = named.some((name) => {
+    return name.includes(` ${query}`);
   });
   if (startsWord) {
     return 2;
   }
-  const contains = text.some((name) => {
+  const contains = named.some((name) => {
     return words.every((word) => {
       // One letter is in almost every name, so it has to begin a word.
       return (word.length > 1 || UNSPACED.test(word)) && name.includes(word);
@@ -54,9 +63,9 @@ function rank({ names, terms }: Searchable, query: string): number | null {
   if (contains) {
     return 3;
   }
-  const described = fold([...names, ...terms].join(" "));
+  const described = [...names, ...terms].flatMap(wordsOf);
   return words.every((word) => {
-    return describedBy(described, word);
+    return hasWord(described, word);
   })
     ? 4
     : null;
@@ -67,10 +76,10 @@ export function searchSettings<T extends Searchable>(
   items: readonly T[],
   query: string,
 ): readonly T[] {
-  const folded = fold(query).trim();
+  const words = wordsOf(query);
   return items
     .flatMap((item) => {
-      const score = rank(item, folded);
+      const score = rank(item, words);
       return score === null ? [] : [{ item, score }];
     })
     .sort((a, b) => {
@@ -89,7 +98,7 @@ interface TextPart {
 
 /** Splits a name at the words of the query, so a result can show why it is here. */
 export function matchedParts(name: string, query: string): TextPart[] {
-  const words = fold(query).trim().split(/\s+/u).filter(Boolean);
+  const words = wordsOf(query);
   // Folding can change the length of a character, so remember where each came from.
   let folded = "";
   const origin: number[] = [];

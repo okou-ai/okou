@@ -68,7 +68,8 @@ function AutoRechargeFields({
           placeholder={t(($) => {
             return $.billing.autoRecharge.thresholdPlaceholder;
           })}
-          className="h-8 w-48 tabular-nums"
+          size="sm"
+          className="w-48 tabular-nums"
           aria-label={t(($) => {
             return $.billing.autoRecharge.thresholdAria;
           })}
@@ -88,7 +89,8 @@ function AutoRechargeFields({
             value={amountValue}
             onChange={onDigitsChange(onAmountChange)}
             placeholder="100000"
-            className="h-8 pr-[4.25rem] tabular-nums"
+            size="sm"
+            className="pr-[4.25rem] tabular-nums"
             aria-label={t(($) => {
               return $.billing.autoRecharge.amountAria;
             })}
