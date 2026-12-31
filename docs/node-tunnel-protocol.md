@@ -1347,7 +1347,8 @@ Created directories and committed children can remain after interruption.
 The receiver also removes temporary owner access from new directories on
 failure or cancellation. It leaves existing directory permissions unchanged.
 A failed write of the next offer does not supersede the current receipt.
-A missing commit receipt leaves the sender uncertain. Never replay writes.
+A missing or malformed commit receipt leaves the sender uncertain. Never
+replay writes.
 The receiver knows the local result even if it cannot deliver the final
 receipt. An interruption before the root is complete still fails the transfer.
 Record one host activity result for the operation.

@@ -1408,18 +1408,6 @@ fn verify_commit_items(
     Ok(())
 }
 
-fn early_reuse_reply_error(
-    phase: stream::Phase,
-    reply: Result<delta::SignatureOrReceipt, TransferError>,
-) -> TransferError {
-    match reply {
-        Err(TransferError::Rejected(msg)) => TransferError::Rejected(msg),
-        _ if !matches!(phase, stream::Phase::SendingData) => TransferError::UnknownOutcome,
-        Ok(_) => TransferError::Rejected("Invalid or premature receipt".into()),
-        Err(error) => error,
-    }
-}
-
 /// Commit the current batch while overlapping the next packed (`<= 8 MiB`) reuse
 /// batch: receiver may send the next signature frame before `"committed"`, letting
 /// the sender encode and stream the next packed reuse payload while awaiting the
@@ -1431,12 +1419,6 @@ async fn commit_then_reuse<W: AsyncWrite + Unpin>(
     next_size: u64,
     mut scratch: BlockScratch,
 ) -> Result<(Block, BlockScratch), TransferError> {
-    let mut decompressor = scratch.decompressor.take();
-    let first_reply = async move {
-        let result = delta::read_signature_frame_or_receipt(&mut reader, &mut decompressor).await;
-        (reader, decompressor, result)
-    };
-    tokio::pin!(first_reply);
     let writing_commit = std::sync::atomic::AtomicBool::new(false);
     let transmit = async {
         let mut writer = payload.await?;
@@ -1453,35 +1435,45 @@ async fn commit_then_reuse<W: AsyncWrite + Unpin>(
     let load = PackedInput::read(next_files, next_size, std::mem::take(&mut scratch.raw));
     tokio::pin!(load);
     let mut loaded = None;
-    let (mut reader, mut writer, decompressor, reply) = tokio::select! {
-        biased;
-        (reader, decompressor, early) = &mut first_reply => {
-            let cur_phase = if writing_commit.load(std::sync::atomic::Ordering::Relaxed) {
-                stream::Phase::WritingCommit
-            } else {
-                stream::Phase::SendingData
-            };
-            match (cur_phase, early) {
-                (stream::Phase::WritingCommit, Ok(reply)) => {
-                    let writer = transmit.await?;
-                    (reader, writer, decompressor, Ok(reply))
-                }
-                (cur_phase, early) => return Err(early_reuse_reply_error(cur_phase, early)),
+    let (mut writer, raw_sigs) = {
+        let first_reply = async {
+            let reply =
+                delta::read_signature_frame_or_receipt(&mut reader, &mut scratch.decompressor)
+                    .await;
+            // A malformed first frame cannot establish whether the previous batch
+            // was published. Only the peer's failure receipt can reject it.
+            let commit_started = writing_commit.load(std::sync::atomic::Ordering::Relaxed);
+            match reply {
+                Ok(delta::SignatureOrReceipt::Failure(msg)) => Err(TransferError::Rejected(msg)),
+                Err(_) if commit_started => Err(TransferError::UnknownOutcome),
+                Err(err) => Err(err),
+                Ok(_) if !commit_started => Err(TransferError::Rejected(
+                    "Invalid or premature receipt".into(),
+                )),
+                Ok(delta::SignatureOrReceipt::Committed) => Ok(None),
+                Ok(delta::SignatureOrReceipt::Signature(raw)) => Ok(Some(raw)),
+            }
+        };
+        tokio::pin!(first_reply);
+        tokio::select! {
+            biased;
+            reply = &mut first_reply => {
+                let reply = reply?;
+                (transmit.await?, reply)
+            }
+            sent = &mut transmit => {
+                let writer = sent?;
+                let reply = tokio::select! {
+                    reply = &mut first_reply => reply?,
+                    result = &mut load => {
+                        loaded = Some(result);
+                        first_reply.await?
+                    }
+                };
+                (writer, reply)
             }
         }
-        sent = &mut transmit => {
-            let writer = sent?;
-            let (reader, decompressor, reply) = tokio::select! {
-                reply = &mut first_reply => reply,
-                result = &mut load => {
-                    loaded = Some(result);
-                    first_reply.await
-                }
-            };
-            (reader, writer, decompressor, reply)
-        }
     };
-    scratch.decompressor = decompressor;
     let prepare = async move |raw: Vec<u8>, scratch: BlockScratch| {
         let input = match loaded {
             Some(result) => result?,
@@ -1490,15 +1482,10 @@ async fn commit_then_reuse<W: AsyncWrite + Unpin>(
         let sigs = decode_batch_sigs(&input.batch, &raw)?;
         Block::prepare_reuse_packed(input, sigs, next_size, scratch).await
     };
-    let raw_sigs = match reply {
-        Ok(delta::SignatureOrReceipt::Committed) => {
-            // The peer committed before sending signatures. Reuse the same source read.
-            let raw = delta::read_signature_frame(&mut reader, &mut scratch.decompressor).await?;
-            return prepare(raw, scratch).await;
-        }
-        Ok(delta::SignatureOrReceipt::Signature(raw)) => raw,
-        Err(TransferError::Rejected(msg)) => return Err(TransferError::Rejected(msg)),
-        Err(_) => return Err(TransferError::UnknownOutcome),
+    let Some(raw_sigs) = raw_sigs else {
+        // The peer committed before sending signatures. Reuse the same source read.
+        let raw = delta::read_signature_frame(&mut reader, &mut scratch.decompressor).await?;
+        return prepare(raw, scratch).await;
     };
     let receipt = async move {
         let result = frame::read_json::<stream::Receipt>(&mut reader).await;

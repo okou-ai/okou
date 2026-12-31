@@ -725,6 +725,7 @@ pub(super) async fn write_signature_frame(
 pub(super) enum SignatureOrReceipt {
     Signature(Vec<u8>),
     Committed,
+    Failure(String),
 }
 
 /// Read one signature frame, `"committed"` receipt (when pipelining aborted reuse
@@ -745,7 +746,7 @@ pub(super) async fn read_signature_frame_or_receipt(
                         .get("message")
                         .is_some_and(serde_json::Value::is_string) =>
             {
-                Err(TransferError::Rejected(failed.to_string()))
+                Ok(SignatureOrReceipt::Failure(failed.to_string()))
             }
             _ => Err(Error::BadRequest("Invalid delta failure frame").into()),
         };
@@ -801,6 +802,7 @@ pub(super) async fn read_signature_frame(
 ) -> Result<Vec<u8>, TransferError> {
     match read_signature_frame_or_receipt(reader, decompressor).await? {
         SignatureOrReceipt::Signature(decoded) => Ok(decoded),
+        SignatureOrReceipt::Failure(msg) => Err(TransferError::Rejected(msg)),
         SignatureOrReceipt::Committed => {
             Err(Error::BadRequest("Unexpected commit receipt before signature").into())
         }
@@ -2798,7 +2800,7 @@ mod tests {
             Err(TransferError::Rejected(msg)) if msg.contains("Invalid delta receipt frame")
         ));
 
-        // Failure receipt (first byte b'{') propagates TransferError::Rejected.
+        // Only a validated peer failure is an explicit rejection.
         let (mut writer, mut reader) = tokio::io::duplex(4096);
         let err = Error::PreconditionFailed(crate::node::files::Conflict::VersionMismatch);
         let receipt = Receipt::Failure {
@@ -2811,7 +2813,7 @@ mod tests {
         w_res.unwrap();
         assert!(matches!(
             r_res,
-            Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")
+            Ok(SignatureOrReceipt::Failure(msg)) if msg.contains("version_mismatch")
         ));
     }
 }

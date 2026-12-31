@@ -4292,6 +4292,8 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
 
     #[derive(Clone, Copy, Debug)]
     enum Case {
+        RejectBeforeSignature,
+        MalformedReceipt,
         RejectCommit,
         RejectCommitAndChangeSource,
         RejectSignature,
@@ -4305,6 +4307,8 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
         .unwrap()
         .encode_into(&mut raw);
     for case in [
+        Case::RejectBeforeSignature,
+        Case::MalformedReceipt,
         Case::RejectCommit,
         Case::RejectCommitAndChangeSource,
         Case::RejectSignature,
@@ -4344,12 +4348,23 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                     .await
                     .unwrap();
             }
-            if !matches!(case, Case::RejectSignature) {
+            if matches!(
+                case,
+                Case::RejectCommit
+                    | Case::RejectCommitAndChangeSource
+                    | Case::CommittedBeforeSignature
+            ) {
                 delta::write_signature_frame(&mut peer, &raw, &mut None)
                     .await
                     .unwrap();
             }
             let err = match case {
+                Case::MalformedReceipt => {
+                    frame::write_json(&mut peer, &json!({"failed": {"code": "conflict"}}))
+                        .await
+                        .unwrap();
+                    return;
+                }
                 Case::CommittedBeforeSignature => {
                     assert_eq!(peer.read_u32().await.unwrap(), 1);
                     assert_eq!(peer.read_u32().await.unwrap(), 1);
@@ -4364,7 +4379,9 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                     return;
                 }
                 // Distinguish this rejection from the sender's own version mismatch.
-                Case::RejectCommitAndChangeSource => Error::InsufficientSpace,
+                Case::RejectBeforeSignature | Case::RejectCommitAndChangeSource => {
+                    Error::InsufficientSpace
+                }
                 Case::RejectCommit | Case::RejectSignature => {
                     Error::PreconditionFailed(Conflict::VersionMismatch)
                 }
@@ -4388,7 +4405,14 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
                 assert_eq!(sent.unwrap().batches, 2);
                 continue;
             }
-            Case::RejectCommitAndChangeSource => "insufficient_space",
+            Case::MalformedReceipt => {
+                assert!(
+                    matches!(sent, Err(TransferError::UnknownOutcome)),
+                    "{sent:?}"
+                );
+                continue;
+            }
+            Case::RejectBeforeSignature | Case::RejectCommitAndChangeSource => "insufficient_space",
             Case::RejectCommit | Case::RejectSignature => "version_mismatch",
         };
         assert!(
