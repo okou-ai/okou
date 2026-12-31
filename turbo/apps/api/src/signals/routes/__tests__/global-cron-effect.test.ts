@@ -2,6 +2,8 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
+import { connectedConnectorsRoutes } from "../connected-connectors";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { artifactCatalogRoutes } from "../artifact-catalog";
@@ -882,6 +884,62 @@ describe("chat event snapshots", () => {
     ).toBeFalsy();
   }
 
+  async function expectConnectorRecovery(
+    owner: ApiTestUser,
+    compact: () => Promise<unknown>,
+  ) {
+    const connectors = createConnectorBddApi(context);
+    const access = createChatConnectorAccessApi(context);
+    const target = { kind: "builtin", connectorSlug: "gitlab" } as const;
+    await connectors.updateFeatureSwitches(owner, { connectorLocalSync: true });
+    const account = await connectors.connectManualGrant(
+      owner,
+      "gitlab",
+      "api-token",
+      { accessToken: randomUUID() },
+    );
+    await access.applyPermissions(owner, {
+      target,
+      mode: "patch",
+      grants: [{ permission: "__unknown__", action: "deny" }],
+    });
+    const app = setupApp({ context, routes: connectedConnectorsRoutes });
+    const read = async (accountsSince?: number, permissionsSince?: number) => {
+      const response = await accept(
+        app(connectorSyncContract).read({
+          headers: signIn(owner),
+          query: { accountsSince, permissionsSince },
+        }),
+        [200],
+      );
+      return response.body;
+    };
+    const initial = await read();
+    expect(initial.accounts.upserts).toMatchObject([{ id: account.id }]);
+    expect(initial.permissions.upserts).toHaveLength(1);
+    await withMockNowForTest(now() + 2 * 24 * 60 * 60 * 1000, compact);
+    await expect(read(0, 0)).resolves.toStrictEqual(initial);
+    await access.applyPermissions(owner, {
+      target,
+      mode: "replace",
+      grants: [],
+    });
+    const suffix = await read(0, initial.permissions.throughSeq);
+    expect(suffix.accounts).toStrictEqual(initial.accounts);
+    expect(suffix.permissions).toMatchObject({
+      reset: false,
+      deletes: [initial.permissions.upserts[0]?.id],
+      upserts: [],
+    });
+    const cold = await read();
+    expect(cold.permissions).toMatchObject({
+      reset: true,
+      upserts: [],
+      deletes: [],
+      throughSeq: suffix.permissions.throughSeq,
+    });
+  }
+
   it("recovers unreadable chat snapshots after retention, replays the MCP sidebar and shares an archived message", async () => {
     const operator = await setupApp({
       context,
@@ -1181,6 +1239,7 @@ describe("chat event snapshots", () => {
       compactDirectories,
     );
     await expectDeviceRecovery(owner, compactDirectories);
+    await expectConnectorRecovery(owner, compactDirectories);
   });
 });
 

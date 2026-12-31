@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { connectorConnectionExternalPrincipal } from "./connector-account-mutation.service";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -121,7 +122,7 @@ export function tokenPublicationDefaultFirstAccountClauses(args: {
   const defaultCte = sql.identifier(`${prefix}_default`);
   const siblingCte = sql.identifier(`${prefix}_sibling`);
   const connectionCte = sql.identifier(`${prefix}_connection`);
-  const returning = sql`id, ${connectorAccountAuditSql("account.connected")} AS audit_event_id`;
+  const returning = sql`id, ${connectorAccountAuditSql("account.connected")} AS audit_event_id, ${connectorMutation()} as stream_seq`;
   const conflict = sql`ON CONFLICT ${tokenPublicationConflictTargetSql(write.conflict)} DO NOTHING`;
   return [
     sql`${defaultCte} AS (${tokenPublicationConditionalInsert(connectors, write.values, admitted, conflict, returning)})`,
@@ -190,7 +191,7 @@ function tokenMetadataInsert(
     write.values,
     eligible,
     conflict,
-    sql`${connectors.id}, ${contextJsonProjection(connectorConnectionSelection())} AS payload, ${connectorAccountAuditSql(sql`CASE WHEN xmax = 0 THEN 'account.connected' ELSE 'account.reconnected' END`)} AS audit_event_id`,
+    sql`${connectors.id}, ${contextJsonProjection(connectorConnectionSelection())} AS payload, ${connectorAccountAuditSql(sql`CASE WHEN xmax = 0 THEN 'account.connected' ELSE 'account.reconnected' END`)} AS audit_event_id, ${connectorMutation()} as stream_seq`,
   );
 }
 
@@ -254,6 +255,10 @@ export function tokenConnectionMetadataClauses(
                 : undefined,
             ),
             returning: [
+              {
+                path: ["streamSeq"],
+                field: connectorMutation().as("stream_seq"),
+              },
               {
                 path: ["auditEventId"],
                 field: connectorAccountAuditSql("account.reconnected").as(

@@ -1,3 +1,7 @@
+import {
+  startConnectorDirectory$,
+  retireConnectorDirectory$,
+} from "./connector-directory.ts";
 import { startComputers$, retireComputers$ } from "./owned-computers.ts";
 import { routeSessionChanged$ } from "./route.ts";
 import {
@@ -79,6 +83,7 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   if (change === "replaced") {
     set(retireComputers$);
     set(retireArtifactDirectory$);
+    set(retireConnectorDirectory$);
     set(resetMemberRealtime$);
   }
   set(resetForYouFeedVersion$);
@@ -121,6 +126,11 @@ const initializeAuthenticatedRealtime$ = command(
       set(startComputers$, signal),
       Reason.Daemon,
       "personal computer directory",
+    );
+    detach(
+      set(startConnectorDirectory$, signal),
+      Reason.Daemon,
+      "personal connector directory",
     );
     await get(chatDatabaseReady$);
     signal.throwIfAborted();

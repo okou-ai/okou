@@ -31,6 +31,9 @@ public actor ChatSync {
   }
   let cache: ChatCache?
   var artifactDirectory: ArtifactDirectory?
+  var connectorDirectory: MemberConnectorDirectory?
+  var connectorRevision = 0
+  var loadedConnectorRevision = 0
   private var indicatorState = ChatIndicatorCacheState()
   private var histories: [String: CachedHistory] = [:]
   private var readingHistories = Set<String>()

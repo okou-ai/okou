@@ -182,6 +182,17 @@ async function setupAdmin(options: {
   return admin;
 }
 
+async function setupQwenImage3() {
+  const admin = await setupAdmin({
+    credits: 1000,
+    model: "alibaba/qwen-image-3/text-to-image",
+  });
+  await createAuthDeviceSupportApi(context).updateFeatureSwitches(admin, {
+    qwenImage35: false,
+  });
+  return admin;
+}
+
 function setupNanoBanana3() {
   return setupAdmin({
     credits: 1000,
@@ -907,10 +918,7 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-065 rejects a Qwen Image 3 size above the provider's pixel cap", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "alibaba/qwen-image-3/text-to-image",
-    });
+    const admin = await setupQwenImage3();
 
     const response = await accept(
       generateClient(admin).post({
@@ -1352,9 +1360,6 @@ describe("POST /api/image-io/generate", () => {
         credits: 1000,
         model: "alibaba/qwen-image-3/text-to-image",
       });
-      await createAuthDeviceSupportApi(context).updateFeatureSwitches(admin, {
-        qwenImage35: true,
-      });
       const storage = installStorageTracker();
       const prompt =
         count === 1
@@ -1460,9 +1465,6 @@ describe("POST /api/image-io/generate", () => {
       credits: 1000,
       model: "alibaba/qwen-image-3/text-to-image",
     });
-    await createAuthDeviceSupportApi(context).updateFeatureSwitches(admin, {
-      qwenImage35: true,
-    });
     const imageUrl = "https://images.example.test/teapot.png";
     const client = generateClient(admin);
     for (const options of [
@@ -1497,9 +1499,6 @@ describe("POST /api/image-io/generate", () => {
         credits: 1000,
         model: "alibaba/qwen-image-3/text-to-image",
       });
-      await createAuthDeviceSupportApi(context).updateFeatureSwitches(admin, {
-        qwenImage35: true,
-      });
       const fal = installFalSuccessFixture({
         endpointPath: "alibaba/qwen-image-3.5/text-to-image",
         imageUrl: "https://fal.media/unused.png",
@@ -1530,10 +1529,7 @@ describe("POST /api/image-io/generate", () => {
   );
 
   it("image-io-generate-073 generates Qwen Image 3 images through fal and bills the standard resolution tier", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "alibaba/qwen-image-3/text-to-image",
-    });
+    const admin = await setupQwenImage3();
     installStorageTracker();
     const fal = installFalSuccessFixture({
       endpointPath: "alibaba/qwen-image-3/text-to-image",
@@ -1595,10 +1591,7 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-074 bills Qwen Image 3 at the high resolution tier above 2,250,000 output pixels", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "alibaba/qwen-image-3/text-to-image",
-    });
+    const admin = await setupQwenImage3();
     installStorageTracker();
     const fal = installFalSuccessFixture({
       endpointPath: "alibaba/qwen-image-3/text-to-image",
@@ -1644,10 +1637,7 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-075 edits with Qwen Image 3 through fal and caps its reference images at three", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "alibaba/qwen-image-3/text-to-image",
-    });
+    const admin = await setupQwenImage3();
     const firstKey = "artifacts/abcdef1234.png";
     const secondKey = "artifacts/xyzabc5678.png";
     const storage = installStorageTracker({

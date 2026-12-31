@@ -29,7 +29,7 @@ final class RemoteConsentTests: XCTestCase {
     XCTAssertEqual(blocks(absolute, streaming: true), [.markdown(AttributedString(absolute))])
     for text in [
       "https://app.okou.ai.evil.test" + path, "https://user@app.okou.ai" + path,
-      absolute + "?duration=24h", absolute + "#allow", path + "/",
+      "." + path, absolute + "?duration=24h", absolute + "#allow", path + "/", "/actions/invalid",
       "/actions/00000000-0000-0000-0000-000000000000",
       "/chats/\(storeThreadID)?remoteConnectionApproval=\(device)&actionId=\(requestID)",
       "/mail/drafts/" + requestID, "/connectors/github/connect?threadId=" + storeThreadID,

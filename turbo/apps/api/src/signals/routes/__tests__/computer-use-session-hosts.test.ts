@@ -82,6 +82,12 @@ const supportedDesktopVersion = "1.66.0";
 const previousNodeVersion = "1.55.0";
 const supportedNodeVersion = "1.56.0";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
+const previousDesktopHeaders = Object.freeze({
+  ...sessionHeaders,
+  "Content-Type": "application/json",
+  "X-Client-Type": "Desktop",
+  "X-Client-Version": previousDesktopVersion,
+});
 
 function tokenPayload(token: string): unknown {
   return JSON.parse(
@@ -333,6 +339,80 @@ describe("Native Computer Use session authentication", () => {
     );
 
     expect(accepted.body.endpointId).toHaveLength(64);
+  });
+
+  it.each(["state", "realtimeToken"] as const)(
+    "requires a Desktop upgrade before validating a generation-based %s request",
+    async (operation) => {
+      desktopCompatibility.minimumSupportedVersion =
+        shippedDesktopMinimumVersion;
+      const request = setupRawAppRequest({ context, routes: nodeTunnelRoutes });
+      const route = deviceNodeContract[operation];
+      const response = await request(route.path, {
+        method: route.method,
+        headers: previousDesktopHeaders,
+        body: JSON.stringify({
+          hostId: randomUUID(),
+          connectionGeneration: 1,
+          ...(operation === "state"
+            ? runtimeBody({ appVersion: previousDesktopVersion })
+            : {}),
+        }),
+      });
+
+      expect(response.status).toBe(426);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.body).toMatchObject({
+        error: { code: "DESKTOP_UPDATE_REQUIRED" },
+        minimumSupportedVersion: supportedDesktopVersion,
+      });
+    },
+  );
+
+  it("acknowledges a signed-in Desktop's pre-upgrade stop without disconnecting its replacement", async () => {
+    desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
+    const owner = createBddApi(context).user({ orgRole: "org:admin" });
+    const { hostId, endpointId, installationId, sessionId } =
+      await registerDesktopHost(owner);
+    const request = setupRawAppRequest({ context, routes: nodeTunnelRoutes });
+    const stop = (version: string, endpoint?: string) => {
+      return request(deviceNodeContract.unregister.path, {
+        method: "POST",
+        headers: { ...previousDesktopHeaders, "X-Client-Version": version },
+        body: JSON.stringify({
+          hostId,
+          connectionGeneration: 1,
+          endpointId: endpoint,
+        }),
+      });
+    };
+
+    setAuthToken(owner, undefined);
+    expect((await stop(previousDesktopVersion)).status).toBe(401);
+    setAuthToken(owner, sessionId);
+    expect((await stop(supportedDesktopVersion)).status).toBe(400);
+    expect((await stop(previousDesktopVersion, endpointId)).status).toBe(400);
+    const stopped = await stop(previousDesktopVersion);
+    expect(stopped.status).toBe(200);
+    expect(stopped.body).toStrictEqual({ ok: true, hostId });
+
+    const current = await accept(
+      deviceHost().state({
+        headers: sessionHeaders,
+        extraHeaders: {
+          "X-Client-Type": "Desktop",
+          "X-Client-Version": supportedDesktopVersion,
+        },
+        body: {
+          ...runtimeBody({ installationId }),
+          irohTransport: undefined,
+          hostId,
+          endpointId,
+        },
+      }),
+      [200],
+    );
+    expect(current.body.hostId).toBe(hostId);
   });
 
   it("computer-use-session-hosts-002 allows an old host to stop after state sync requires an upgrade", async () => {

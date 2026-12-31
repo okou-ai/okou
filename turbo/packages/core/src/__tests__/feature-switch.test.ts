@@ -98,6 +98,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.UnifiedBuildHome, "released"],
     [FeatureSwitchKey.GooglePostmasterConnector, "released"],
     [FeatureSwitchKey.ImagePreviewMode, "released"],
+    [FeatureSwitchKey.QwenImage35, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {

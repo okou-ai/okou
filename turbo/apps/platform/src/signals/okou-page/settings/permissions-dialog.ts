@@ -1,3 +1,4 @@
+import { refreshConnectorDirectory$ } from "../../connector-directory.ts";
 import { command, computed, state } from "ccstate";
 import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
 import { accept } from "../../../lib/accept.ts";
@@ -276,6 +277,7 @@ export const applyPermissionDrawer$ = command(
       signal,
     );
     signal.throwIfAborted();
+    set(refreshConnectorDirectory$);
     if (get(internalPermissionDrawerUiState$).key === key) {
       set(dismissPermissionDrawer$);
     }

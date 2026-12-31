@@ -339,11 +339,6 @@ describe("okou browser user-action commands", () => {
   }
 
   it("captures ordered targets under one key and keeps the next field independent", async () => {
-    server.use(
-      http.get("*/api/feature-switches/enabled", () => {
-        return HttpResponse.json({ enabled: ["browserInputTargets"] });
-      }),
-    );
     installCdp();
     let sent: unknown;
     installCreateRoute((body) => {
@@ -399,20 +394,6 @@ describe("okou browser user-action commands", () => {
       expect(spawnSyncMock).not.toHaveBeenCalled();
     },
   );
-
-  it("explains how to use individual controls when grouping is disabled", async () => {
-    server.use(
-      http.get("*/api/feature-switches/enabled", () => {
-        return HttpResponse.json({ enabled: [] });
-      }),
-    );
-    await expect(
-      requestFields({ ...codeField, targets: ["@e1", "@e2"] }),
-    ).rejects.toThrow("process.exit called");
-    expect(consoleError.mock.calls.flat().join("\n")).toContain(
-      "BROWSER_INPUT_TARGETS_DISABLED",
-    );
-  });
 
   it.each([
     [{ ...codeField, target: "@e1", targets: ["@e1", "@e2"] }],

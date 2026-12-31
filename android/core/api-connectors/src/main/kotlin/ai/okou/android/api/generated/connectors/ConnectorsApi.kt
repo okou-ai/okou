@@ -222,6 +222,13 @@ interface ConnectorsApi {
         @Body body: ConnectorExternalCompleteRequest,
     ): Response<ConnectorExternalComplete>
 
+    @GET("/api/connector-sync")
+    suspend fun `syncConnectors`(
+        @Header("Authorization") token: String,
+        @Query("accountsSince") `queryAccountsSince`: Long? = null,
+        @Query("permissionsSince") `queryPermissionsSince`: Long? = null,
+    ): Response<ConnectorSyncPage>
+
     @GET("/api/custom-connectors")
     suspend fun `customConnectors`(
         @Header("Authorization") token: String,

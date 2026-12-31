@@ -4114,7 +4114,7 @@ const WEBSITE_TEMPLATE_ARCHIVE_SHA256: Record<string, string> = {
   "frame-stack":
     "b00cbbe2a39486545d695986b6d2be2def28916d4d21fc80591c64d326ddaa5a",
   "frosted-scatter":
-    "3aa13240db1b905b8222c3eb7eccacfeec44f93aba30e3f495e0e2f1dc395e58",
+    "d64ee407ac534d0486b4c7199435d6ceb4d7ed6b5505b53d46c73278b1d38b04",
   "gallery-wall":
     "41941dd3c92814efc30a36ec8c4929aecda48335619c8684c2e0d3c3d0cbd1fa",
   "glass-bloom":

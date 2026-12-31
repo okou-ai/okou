@@ -463,9 +463,9 @@ test("mobile Image settings group the model and size and reset size on removal",
   const drawer = within(
     await screen.findByRole("dialog", { name: "Image model" }),
   );
-  click(drawer.getByText("Qwen Image 3"));
+  click(drawer.getByText("Qwen Image 3.5"));
   await waitFor(() => {
-    expect(model).toHaveTextContent("Qwen Image 3");
+    expect(model).toHaveTextContent("Qwen Image 3.5");
   });
   click(await findAction("button", "Image size · Auto size"));
   const size = within(
@@ -477,7 +477,7 @@ test("mobile Image settings group the model and size and reset size on removal",
     "Image size · Instagram · 1080 × 1350",
   );
   expect(selected).toHaveTextContent("1080 × 1350");
-  expect(model).toHaveTextContent("Qwen Image 3");
+  expect(model).toHaveTextContent("Qwen Image 3.5");
   click(await findAction("button", "Remove Image"));
   await openCreateTab("Image");
   click(await findAction("button", "Image settings"));

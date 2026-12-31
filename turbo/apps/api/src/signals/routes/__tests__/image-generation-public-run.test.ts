@@ -682,15 +682,15 @@ test(
 );
 
 test(
-  "a dispatched Qwen Run keeps its fal endpoint and price after the member switches to 3.5",
+  "a dispatched Qwen Image 3.5 Run keeps its fal endpoint and price after the member switches back to 3",
   { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const model = "alibaba/qwen-image-3/text-to-image";
-    const image = await activeImage(model, 0);
+    const qwen3 = "alibaba/qwen-image-3/text-to-image";
+    const image = await activeImage(qwen3, 0);
     await createAuthDeviceSupportApi(context).updateFeatureSwitches(
       image.actor,
       {
-        qwenImage35: true,
+        qwenImage35: false,
       },
     );
     const fromMember = await accept(image.submit({}, image.session()), [202]);
@@ -700,12 +700,19 @@ test(
         return path;
       }),
     ).toStrictEqual([
-      "/alibaba/qwen-image-3.5/text-to-image",
       "/alibaba/qwen-image-3/text-to-image",
+      "/alibaba/qwen-image-3.5/text-to-image",
     ]);
     await image.settle(fromMember.body.generationId, successfulImage());
     await expect(
       readGeneration(image, fromMember.body.generationId, image.session()),
+    ).resolves.toMatchObject({
+      status: "completed",
+      result: { model: qwen3, provider: "fal", creditsCharged: 40 },
+    });
+    await image.settle(body.generationId, successfulImage());
+    await expect(
+      readGeneration(image, body.generationId),
     ).resolves.toMatchObject({
       status: "completed",
       result: {
@@ -713,13 +720,6 @@ test(
         provider: "fal",
         creditsCharged: 12,
       },
-    });
-    await image.settle(body.generationId, successfulImage());
-    await expect(
-      readGeneration(image, body.generationId),
-    ).resolves.toMatchObject({
-      status: "completed",
-      result: { model, provider: "fal", creditsCharged: 40 },
     });
   },
 );
