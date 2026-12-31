@@ -62,10 +62,13 @@ class CachedMentionApplication : FreshWorkspaceAccessApplication() {
     ): WorkspaceSession {
         val base = super.createWorkspaceSession(identity, tokens)
         return object : WorkspaceSession by base {
-            override suspend fun featureSwitches(): EnabledFeatureSwitches {
-                authorizationResponse.await()
-                return EnabledFeatureSwitches(listOf("artifactLocalSync"))
-            }
+            override val settings =
+                object : WorkspaceSettingsService by base.settings {
+                    override suspend fun featureSwitches(): EnabledFeatureSwitches {
+                        authorizationResponse.await()
+                        return EnabledFeatureSwitches(listOf("artifactLocalSync"))
+                    }
+                }
         }
     }
 }
@@ -176,10 +179,7 @@ open class CachedConversationStartupApplication : HeldConversationStartupApplica
                     item("gpt-test", "GPT 5.6 Sol", ModelProvider.CODEX),
                 ),
             )
-        recoveryService =
-            object : AssistantRecoveryService by TestAssistantRecoveryService() {
-                override suspend fun userModels() = models
-            }
+        recoveryService = TestAssistantRecoveryService { models }
         super.onCreate()
     }
 

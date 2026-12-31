@@ -50,7 +50,9 @@ class CanonicalWorkspaceSessionTest {
     @Test
     fun preferenceUpdateUsesTheCanonicalScopedRouteAndOnlyTheSelectedFields() = sessionTest {
         enqueuePreferences()
-        it.updatePreferences(MemberPreferencesUpdate(locale = MemberLocale.ZH_HANT))
+        it.memberPreferences.updatePreferences(
+            MemberPreferencesUpdate(locale = MemberLocale.ZH_HANT),
+        )
         val request = server.requireRequest("POST", "/api/user-preferences")
         assertEquals("Bearer token", request.getHeader("Authorization"))
         assertEquals("Android", request.getHeader("X-Client-Type"))
@@ -60,7 +62,7 @@ class CanonicalWorkspaceSessionTest {
     @Test
     fun initializedCanonicalPreferencesNeedNoWrite() = sessionTest {
         enqueuePreferences(timezone = "America/Coyhaique")
-        assertEquals("America/Coyhaique", it.preferences().timezone)
+        assertEquals("America/Coyhaique", it.memberPreferences.preferences().timezone)
         assertEquals(1, server.requestCount)
         assertEquals("/api/user-preferences", server.requireRequest().path)
     }
@@ -76,7 +78,7 @@ class CanonicalWorkspaceSessionTest {
             )) {
             server.enqueue(response)
             enqueuePreferences()
-            owner().use { assertEquals("UTC", it.preferences().timezone) }
+            owner().use { assertEquals("UTC", it.memberPreferences.preferences().timezone) }
             server.requireRequest()
             val initialize = server.requireRequest("POST", "/api/user-preferences/initialize")
             val expected = """{"timezone":"Asia/Shanghai","locale":"zh-Hant"}"""
@@ -90,7 +92,9 @@ class CanonicalWorkspaceSessionTest {
         assertNull(timezone)
         server.enqueue(httpStatusResponse(409))
         enqueuePreferences(timezone = "America/Los_Angeles")
-        owner(timezone).use { assertEquals("America/Los_Angeles", it.preferences().timezone) }
+        owner(timezone).use {
+            assertEquals("America/Los_Angeles", it.memberPreferences.preferences().timezone)
+        }
         server.requireRequest()
         val initialize = server.requireRequest()
         assertEquals("/api/user-preferences/initialize", initialize.path)
@@ -119,6 +123,40 @@ class CanonicalWorkspaceSessionTest {
         expectFailure<IllegalStateException> { session.composer.newChatReady() }
         assertEquals(1, server.requestCount)
     }
+
+    @Test
+    fun settingsPreferencesAndInstructionsShareTheWorkspaceTransportAndRetireTogether() =
+        sessionTest { session ->
+            server.enqueueJson(
+                """{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""",
+                """{"enabled":["_debug"]}""",
+                preferencesBody(),
+                """{"orgId":"org-a","userId":"user-a","content":"Notes","updatedAt":"2026-11-14T00:00:00Z","version":"v1"}""",
+            )
+            val settings = session.settings
+            val preferences = session.memberPreferences
+            val instructions = session.personalInstructions
+            assertEquals("org-a", session.organization().id)
+            assertEquals(listOf("_debug"), settings.featureSwitches().enabled)
+            assertEquals("UTC", preferences.preferences().timezone)
+            assertEquals("Notes", instructions.personalInstructions().content)
+
+            val header = "X-Client-Session-Id"
+            val id = checkNotNull(server.requireRequest("GET", "/api/org").getHeader(header))
+            for (path in
+                listOf(
+                    "/api/feature-switches/enabled",
+                    "/api/user-preferences",
+                    "/api/instructions",
+                )) {
+                assertEquals(id, server.requireRequest("GET", path).getHeader(header))
+            }
+            session.close()
+            expectFailure<IllegalStateException> { settings.featureSwitches() }
+            expectFailure<IllegalStateException> { preferences.preferences() }
+            expectFailure<IllegalStateException> { instructions.personalInstructions() }
+            assertEquals(4, server.requestCount)
+        }
 
     @Test
     fun listAndHistoryShareOneSessionWhilePreservingTheDisplayedReadBoundary() = sessionTest {
@@ -246,6 +284,6 @@ class CanonicalWorkspaceSessionTest {
     fun incompleteInitializationNeverGrantsReadyPreferences() = sessionTest {
         enqueuePreferences(memoryInitialized = false)
         enqueuePreferences(memoryInitialized = false)
-        expectFailure<IllegalStateException> { it.preferences() }
+        expectFailure<IllegalStateException> { it.memberPreferences.preferences() }
     }
 }

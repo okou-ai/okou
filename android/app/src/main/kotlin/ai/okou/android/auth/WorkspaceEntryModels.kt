@@ -140,7 +140,7 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val instructions = workspaceModel {
         PersonalInstructionsModel(
-            owner,
+            owner.personalInstructions,
             instructionsDrafts,
             identity,
             authorized,
@@ -154,7 +154,7 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val featureSwitches = workspaceModel {
         WorkspaceFeatureSwitches(
-            readEnabled = { owner.featureSwitches().enabled.toSet() },
+            readEnabled = { owner.settings.featureSwitches().enabled.toSet() },
             authorized = authorized,
         )
     }
@@ -176,7 +176,7 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val settings = workspaceModel {
         WorkspaceSettingsModel(
-                owner,
+                owner.settings,
                 identity,
                 defaultModelStore,
                 role == "org:admin",

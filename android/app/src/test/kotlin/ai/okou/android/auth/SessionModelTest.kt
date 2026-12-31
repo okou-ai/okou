@@ -259,7 +259,9 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         check(
             auth,
             configure = { resource ->
-                resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
+                resource.personalInstructions.read = {
+                    heldInstructions?.await() ?: savedInstructions
+                }
                 resource.update = { if (rejectPreferenceWrite) throw ApiFailure.Unauthenticated() }
             },
         ) { model, _ ->
@@ -294,7 +296,9 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         check(
             auth,
             configure = { resource ->
-                resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
+                resource.personalInstructions.read = {
+                    heldInstructions?.await() ?: savedInstructions
+                }
             },
         ) { model, _ ->
             primeInstructions(model, "Admin instructions")
@@ -1715,7 +1719,7 @@ class SessionModelTest : SessionModelTestFixture() {
                 if (resource.identity.userId == "user-a")
                     resource.loadPreferences = {
                         withContext(NonCancellable) { old.await() }
-                        testPreferences()
+                        testPreferences().copy(timezone = "Asia/Tokyo")
                     }
             },
         ) {
@@ -1725,6 +1729,7 @@ class SessionModelTest : SessionModelTestFixture() {
             assertEquals("user-b", model.readyWorkspace().identity.userId)
             open(old)
             assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals("UTC", model.readyWorkspace().preferences.uiState.value.timezone)
         }
     }
 
@@ -2059,7 +2064,7 @@ class SessionUnauthorizedVerificationTest : SessionModelTestFixture() {
             auth,
             configure = { resource ->
                 resource.update = { throw httpError(401) }
-                resource.readInstructions = { throw httpError(401) }
+                resource.personalInstructions.read = { throw httpError(401) }
                 resource.verifyOrganization = {
                     orgCalls++
                     updatedOrg
@@ -2188,7 +2193,7 @@ class SessionUnauthorizedVerificationTest : SessionModelTestFixture() {
                 auth,
                 configure = { resource ->
                     resource.update = { throw failure }
-                    resource.readInstructions = { throw failure }
+                    resource.personalInstructions.read = { throw failure }
                 },
             ) { model, resources ->
                 runCurrent()
