@@ -66,7 +66,7 @@ export interface AppRouteSpec {
   readonly pathParams?: ContractSchema;
   readonly body?: ContractSchema;
   readonly contentType?: string;
-  /** Preserve upstream redirects, parse complete JSON and stream other bodies. */
+  /** Preserve upstream redirects and return the unread Fetch Response. */
   readonly responseMode?: "proxy";
   readonly responses: ResponseMap;
   readonly summary?: string;
@@ -232,10 +232,6 @@ export function isNoBody(value: unknown): value is NoBodyMarker {
   return typeof value === "object" && value !== null && noBodySymbol in value;
 }
 
-function isTypeMarker(value: unknown): value is TypeMarker<unknown> {
-  return typeof value === "object" && value !== null && typeSymbol in value;
-}
-
 function isZodLikeSchema(value: unknown): value is ZodLikeSchema {
   return (
     typeof value === "object" &&
@@ -253,19 +249,7 @@ function responseBodySchema(response: ResponseSchema): ContractSchema {
   return response;
 }
 
-function validateSchema(schema: ContractSchema, body: unknown): unknown {
-  if (isNoBody(schema)) {
-    return body;
-  }
-
-  if (isTypeMarker(schema)) {
-    return body;
-  }
-
-  if (!isZodLikeSchema(schema)) {
-    return body;
-  }
-
+function validateSchema(schema: ZodLikeSchema, body: unknown): unknown {
   const result = schema.safeParse(body);
   if (!result.success) {
     throw new Error(
@@ -306,13 +290,16 @@ export function validateResponse<
   const response = args.response;
   const { responses } = args.appRoute;
   const schema = responses[response.status] ?? responses.default;
-  if (!schema) {
-    return args.response;
+  const bodySchema = schema && responseBodySchema(schema);
+  // Type-only contracts have nothing to parse. Preserve the original object,
+  // including Fetch Response methods and its single-use body.
+  if (!isZodLikeSchema(bodySchema)) {
+    return response;
   }
 
   let body: unknown;
   try {
-    body = validateSchema(responseBodySchema(schema), response.body);
+    body = validateSchema(bodySchema, response.body);
   } catch (error) {
     if (isFrameworkErrorResponse(response)) {
       return response;

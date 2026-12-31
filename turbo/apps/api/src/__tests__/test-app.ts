@@ -1,5 +1,5 @@
 import { captureException } from "@sentry/node";
-import { parseResponseBody } from "@okouai/api-contracts/client/transport";
+import { readApiResponse } from "@okouai/api-contracts/client/transport";
 import {
   initClient,
   type ApiFetcher,
@@ -35,11 +35,7 @@ async function requestApp(
     body: args.body,
   });
 
-  return {
-    status: response.status,
-    body: await parseResponseBody(response, args),
-    headers: response.headers,
-  };
+  return readApiResponse(response, args);
 }
 
 function cachedApp({
@@ -126,11 +122,7 @@ export function setupRawAppRequestWithRoutes({
       routes,
     });
     const response = await app.request(path, init);
-    return {
-      status: response.status,
-      body: await parseResponseBody(response, init),
-      headers: response.headers,
-    };
+    return readApiResponse(response, init);
   };
 }
 

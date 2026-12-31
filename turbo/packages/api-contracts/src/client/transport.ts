@@ -101,9 +101,9 @@ function hasResponseStatus(route: ClientRoute, status: number): boolean {
   return Object.hasOwn(statuses, status) || Object.hasOwn(statuses, "default");
 }
 
-export async function parseResponseBody(
+async function parseResponseBody(
   response: Response,
-  { headers, route }: Partial<Pick<ApiFetcherArgs, "headers" | "route">>,
+  headers: RequestInit["headers"],
 ): Promise<unknown> {
   if (
     response.status === 204 ||
@@ -114,23 +114,6 @@ export async function parseResponseBody(
   }
 
   const contentType = response.headers.get("content-type") ?? "";
-  if (route?.responseMode === "proxy") {
-    const type = contentType.split(";", 1)[0]?.trim().toLowerCase();
-    // Only decode complete JSON documents. Files, ranges and event feeds
-    // belong to the reader and may have no end to wait for.
-    if (
-      (type !== "application/json" && !type?.endsWith("+json")) ||
-      response.status === 206 ||
-      /^attachment\s*(?:;|$)/iu.test(
-        response.headers.get("content-disposition") ?? "",
-      )
-    ) {
-      return response.body ?? undefined;
-    }
-    const text = await response.text();
-    return text === "" ? undefined : (JSON.parse(text) as unknown);
-  }
-
   // Only opt-in readers consume the stream. NDJSON file downloads stay blobs.
   if (
     contentType.split(";")[0] === "application/x-ndjson" &&
@@ -149,13 +132,35 @@ export async function parseResponseBody(
   return response.blob();
 }
 
+interface ResponseOptions {
+  readonly parseResponseBody?: boolean;
+}
+
+export async function readApiResponse(
+  response: Response,
+  { headers, route }: Partial<Pick<ApiFetcherArgs, "headers" | "route">>,
+  options: ResponseOptions = {},
+): Promise<ApiFetcherResponse> {
+  if (route?.responseMode === "proxy") {
+    return response;
+  }
+  return {
+    status: response.status,
+    body:
+      options.parseResponseBody === false
+        ? undefined
+        : await parseResponseBody(response, headers),
+    headers: response.headers,
+  };
+}
+
 const { process: nodeProcess } = globalThis as {
   process?: { versions?: { undici?: string } };
 };
 
 export async function trpcRestFetchApi(
   args: ApiFetcherArgs,
-  options: { readonly parseResponseBody?: boolean } = {},
+  options?: ResponseOptions,
 ): Promise<ApiFetcherResponse> {
   const init: RequestInit = {
     ...args.fetchOptions,
@@ -173,15 +178,7 @@ export async function trpcRestFetchApi(
     init.redirect = "manual";
   }
   const response = await fetch(args.path, init);
-
-  return {
-    status: response.status,
-    body:
-      options.parseResponseBody === false
-        ? undefined
-        : await parseResponseBody(response, args),
-    headers: response.headers,
-  };
+  return readApiResponse(response, args, options);
 }
 
 function createClientMethod<R extends ClientRoute>(

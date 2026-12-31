@@ -11,6 +11,9 @@ export const CONNECTOR_RETURN_HEADER = "X-Okou-Connector-Return";
 export const CONNECTOR_PROXY_TARGET_HEADER = "x-okou-target-url";
 export const CONNECTOR_PROXY_FORWARD_PREFIX = "x-okou-forward-";
 
+// Response only. The proxy identifies replies from the provider or Okou.
+export const CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER = "X-Okou-Response-Source";
+
 // Response only. The API rejected a session bearer before running the handler.
 export const SESSION_TOKEN_EXPIRED_HEADER = "X-Okou-Session-Token-Expired";
 

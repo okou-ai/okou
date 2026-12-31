@@ -1,3 +1,4 @@
+import { CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import type { HttpMethod } from "@okouai/api-contracts/contracts/trpc-contract";
 import { AWS_S3_PERMISSION_HEADER_NAMES } from "@okouai/connectors/firewall-expander";
 import type { FirewallAwsDiagnosticContext } from "@okouai/connectors/firewall-rule-matcher";
@@ -373,6 +374,7 @@ function connectorResponseHeaders(
     }
     headers.set(name, value);
   }
+  headers.set(CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER, "upstream");
   headers.set("Cache-Control", "no-store");
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set(

@@ -55,6 +55,7 @@ export interface ApiFetcherResponse {
   readonly headers: Headers;
 }
 
+/** Custom fetchers must return the unread Fetch Response for proxy routes. */
 export type ApiFetcher<TRoute extends ClientRoute = ClientRoute> = (
   args: ApiFetcherArgs<TRoute>,
 ) => Promise<ApiFetcherResponse>;
@@ -78,11 +79,20 @@ export type ClientInferRequest<R extends ClientRoute> = NonNullable<
   R["__types"]
 >["clientRequest"];
 
-export type ClientInferResponses<R extends ClientRoute> = NonNullable<
-  R["__types"]
->["response"] & {
-  readonly headers: Headers;
-};
+export type ClientInferResponses<R extends ClientRoute> = R extends {
+  readonly responseMode: "proxy";
+}
+  ? Response
+  : NonNullable<R["__types"]>["response"] & { readonly headers: Headers };
+
+// A Fetch Response has an open numeric status. Narrow just that field while
+// retaining its methods. For a declared status union, keep the matching cases.
+export type AcceptedResponse<
+  T extends { status: number },
+  S extends number,
+> = number extends T["status"]
+  ? T & { readonly status: S }
+  : Extract<T, { status: S }>;
 
 export type ClientMethod<R extends ClientRoute> =
   undefined extends ClientInferRequest<R>

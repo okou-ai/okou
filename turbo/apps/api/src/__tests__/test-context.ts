@@ -6,6 +6,7 @@ import {
   onTestFinished,
 } from "vitest";
 import type { Hono } from "hono";
+import type { AcceptedResponse } from "@okouai/api-contracts/client/types";
 import type { IosCompatibilityPolicy } from "@okouai/api-contracts/contracts/ios-client-compatibility";
 import { createStore } from "ccstate";
 import { closeDbPool } from "../lib/db";
@@ -62,12 +63,6 @@ function formatBody(body: unknown): string {
 
   return JSON.stringify(body) ?? String(body);
 }
-
-// A provider response has a numeric status instead of a closed union.
-type AcceptedResponse<
-  T extends { status: number },
-  S extends number,
-> = number extends T["status"] ? T & { status: S } : Extract<T, { status: S }>;
 
 export async function accept<
   TResponse extends { status: number; body: unknown },

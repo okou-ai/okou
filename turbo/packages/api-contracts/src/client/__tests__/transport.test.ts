@@ -349,6 +349,12 @@ describe.each([
     { baseUrl, throwOnUnknownStatus: true },
   );
 
+  const request = {
+    params: { connectionId: "00000000-0000-4000-8000-000000276861" },
+    query: { kind: "builtin", connectorSlug: "github" },
+    headers: { "x-okou-target-url": "https://api.github.com/user" },
+  } as const;
+
   it("sends the target in a header and keeps native form and stream bodies", async () => {
     const target = "https://api.example.org/upload?tag=a&tag=b";
     const server = setupServer(
@@ -372,16 +378,12 @@ describe.each([
     );
     server.listen({ onUnhandledRequest: "error" });
     try {
-      const common = {
-        params: { connectionId: "00000000-0000-4000-8000-000000276861" },
-        headers: { "x-okou-target-url": target },
-        query: { kind: "builtin", connectorSlug: "github" },
-      } as const;
+      const common = { ...request, headers: { "x-okou-target-url": target } };
       const form = new FormData();
       form.append("name", "a");
       form.append("name", "b");
       const fields = await client.proxy({ ...common, body: form });
-      expect(fields.body).toStrictEqual(["a", "b"]);
+      await expect(fields.json()).resolves.toStrictEqual(["a", "b"]);
       const bytes = new Uint8Array([0, 128, 255]);
       const file = await client.proxy({
         ...common,
@@ -391,7 +393,7 @@ describe.each([
         },
         body: new Blob([bytes]).stream(),
       });
-      expect(file.body).toStrictEqual(Array.from(bytes));
+      await expect(file.json()).resolves.toStrictEqual(Array.from(bytes));
     } finally {
       server.close();
     }
@@ -452,15 +454,11 @@ describe.each([
       );
       server.listen({ onUnhandledRequest: "error" });
       try {
-        const response = await client.proxy({
-          params: { connectionId: "00000000-0000-4000-8000-000000276861" },
-          query: { kind: "builtin", connectorSlug: "github" },
-          headers: { "x-okou-target-url": "https://api.github.com/user" },
-        });
-        expectTypeOf(response.status).toEqualTypeOf<number>();
-        expectTypeOf(response.body).toBeUnknown();
+        const response = await client.proxy(request);
+        expectTypeOf(response).toEqualTypeOf<Response>();
+        expect(response).toBeInstanceOf(Response);
         expect(response.status).toBe(status);
-        expect(response.body).toStrictEqual({ message });
+        await expect(response.json()).resolves.toStrictEqual({ message });
         expect(response.headers.get("cache-control")).toBe("no-store");
       } finally {
         server.close();
@@ -469,38 +467,36 @@ describe.each([
   );
 
   it.each([
-    { payload: "", expected: undefined },
-    { payload: "null", expected: null },
-    { payload: '{"ok":true}', expected: { ok: true } },
+    { status: 502, type: "application/json", payload: "partial response" },
+    { status: 200, type: "application/json", payload: "" },
+    {
+      status: 200,
+      type: "application/problem+json; charset=utf-8",
+      payload: '{"id":9007199254740993,"cost":1.00}',
+    },
   ])(
-    "distinguishes an empty provider response from JSON values ($payload)",
-    async ({ payload, expected }) => {
-      const response = await trpcRestFetchApi(
-        dataRequest(
-          "data:application/json," + encodeURIComponent(payload),
-          proxy,
-        ),
+    "returns status and headers before reading $status $type ($payload)",
+    async ({ status, type, payload }) => {
+      const server = setupServer(
+        http.post(baseUrl + proxy.path, () => {
+          return new HttpResponse(payload, {
+            status,
+            headers: { "Content-Type": type, "Retry-After": "12" },
+          });
+        }),
       );
-      expect(response.status).toBe(200);
-      expect(response.body).toStrictEqual(expected);
+      server.listen({ onUnhandledRequest: "error" });
+      try {
+        const response = await client.proxy(request);
+        expect(response.status).toBe(status);
+        expect(response.headers.get("retry-after")).toBe("12");
+        expect(response.bodyUsed).toBeFalsy();
+        await expect(response.text()).resolves.toBe(payload);
+      } finally {
+        server.close();
+      }
     },
   );
-
-  it("rejects malformed provider JSON", async () => {
-    await expect(
-      trpcRestFetchApi(dataRequest("data:application/json,not-json", proxy)),
-    ).rejects.toThrow(SyntaxError);
-  });
-
-  it("reads provider JSON media types with parameters", async () => {
-    const response = await trpcRestFetchApi(
-      dataRequest(
-        "data:application/problem+json;charset=utf-8,%7B%22id%22:4%7D",
-        proxy,
-      ),
-    );
-    expect(response.body).toStrictEqual({ id: 4 });
-  });
 
   it.each([
     "text/event-stream;charset=utf-8",
@@ -511,12 +507,12 @@ describe.each([
     const response = await trpcRestFetchApi(
       dataRequest(`data:${type};base64,AP8B`, proxy),
     );
-    if (!(response.body instanceof ReadableStream)) {
-      throw new Error("Expected a provider stream");
+    if (!(response instanceof Response)) {
+      throw new Error("Expected a Fetch response");
     }
-    expect(
-      new Uint8Array(await new Response(response.body).arrayBuffer()),
-    ).toStrictEqual(new Uint8Array([0, 255, 1]));
+    expect(new Uint8Array(await response.arrayBuffer())).toStrictEqual(
+      new Uint8Array([0, 255, 1]),
+    );
   });
 });
 

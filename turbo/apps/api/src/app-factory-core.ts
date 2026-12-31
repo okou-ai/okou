@@ -11,9 +11,11 @@ import {
   CLIENT_TYPE_IOS,
   CLIENT_TYPE_ANDROID,
   CLIENT_VERSION_HEADER,
+  CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER,
   SESSION_TOKEN_EXPIRED_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { deviceNodeContract } from "@okouai/api-contracts/contracts/computer-use";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { command } from "ccstate";
 // oxlint-disable-next-line no-restricted-imports -- app factory owns the Hono instance
@@ -577,6 +579,19 @@ export function createAppWithRoutes({
   // wrap access checks as well as route handlers so preview denials remain
   // readable and OPTIONS preflight short-circuits before authentication.
   app.use("*", corsMiddleware);
+  // Access and version checks can answer before the proxy handler runs.
+  // Only a forwarded response already carries the source and exposes it.
+  app.use(connectorAccountsContract.proxyGet.path, async (context, next) => {
+    await next();
+    const { headers } = context.res;
+    if (!headers.has(CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER)) {
+      headers.set(CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER, "okou");
+      headers.append(
+        "Access-Control-Expose-Headers",
+        CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER,
+      );
+    }
+  });
   app.use("*", previewAutomationBypassMiddleware);
   app.use("/mcp", bodyLimit({ maxSize: 64 * 1024 }));
 
