@@ -123,24 +123,30 @@ export const startConnectorDirectory$ = command(
       set(retireConnectorDirectory$);
       return;
     }
-    const cache = connectorCache(
-      { userId: clerk.user.id, orgId: clerk.organization.id },
-      signal,
-    );
-    signal.addEventListener(
-      "abort",
-      onDomEventFn(async () => {
-        if (owner !== get(active$) || key !== get(authenticatedSessionKey$)) {
-          await cache.retire();
-        } else {
-          await cache.close();
-        }
-      }),
-      { once: true },
-    );
+    const member = { userId: clerk.user.id, orgId: clerk.organization.id };
+    let cache: Awaited<ReturnType<typeof connectorCache>> | undefined;
     const client = get(apiClient$)(connectorSyncContract);
-    async function readDirectory(restore: boolean) {
-      if (restore) {
+    async function readDirectory() {
+      // Keep the subscription alive if storage fails to open. The next
+      // invalidation can restore both cursors before making a network read.
+      if (!cache) {
+        const opened = await connectorCache(member, signal);
+        const release = async () => {
+          if (owner !== get(active$) || key !== get(authenticatedSessionKey$)) {
+            await opened.retire();
+          } else {
+            opened.close();
+          }
+        };
+        if (signal.aborted) {
+          await release();
+          signal.throwIfAborted();
+        }
+        signal.addEventListener("abort", onDomEventFn(release), { once: true });
+        cache = opened;
+      }
+      const base = get(saved$);
+      if (!base) {
         const stored = await cache.read();
         signal.throwIfAborted();
         if (stored) {
@@ -153,7 +159,6 @@ export const startConnectorDirectory$ = command(
           pending = createDeferredPromise<void>(signal);
         }
       }
-      const base = get(saved$);
       const result = await accept(
         client.read({
           query: base
@@ -199,7 +204,7 @@ export const startConnectorDirectory$ = command(
         await pending.promise;
         signal.throwIfAborted();
         pending = createDeferredPromise<void>(signal);
-        const reading = readDirectory(!first.settled());
+        const reading = readDirectory();
         if (!first.settled()) {
           first.resolve(reading);
         }
