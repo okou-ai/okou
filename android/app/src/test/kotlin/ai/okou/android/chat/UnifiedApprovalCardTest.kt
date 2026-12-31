@@ -223,7 +223,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun aRetiredReviewCannotOpenInAnotherChatOrAfterReopening() =
+    fun aRetiredReviewCannotOpenInAnotherChatOrAfterDismissal() =
         withMockApiTransport { server, transport ->
             server.enqueueJson(view("gmail.trigger", "[]"))
             open(transport)
@@ -233,12 +233,12 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
                 assertTrue(review())
                 activeThread = thread
             }
-            desc("Close").performClick()
+            clickBeforeNextFrame(desc("Close"), text("Review"))
             waitGone(hasText("Review"))
-            tag("chat-action-card").performClick()
-            awaitLabel("Review").assertIsEnabled()
-            compose.runOnIdle { assertTrue(review()) }
             assertTrue(opened.isEmpty())
+            tag("chat-action-card").performClick()
+            awaitLabel("Review").performClick()
+            assertEquals(listOf(BuildConfig.WEB_ORIGIN.trimEnd('/') + "/actions/$id"), opened)
             assertEquals(1, server.requestCount)
         }
 
