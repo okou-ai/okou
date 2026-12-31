@@ -1,5 +1,6 @@
 import ChatData
 import ChatDataTestSupport
+import ChatDomain
 import Foundation
 import XCTest
 
@@ -54,6 +55,46 @@ final class MemberConnectorDirectoryTests: XCTestCase {
     XCTAssertTrue(updated.grants.isEmpty)
   }
 
+  func testRevokedAccessRemovesBothCursorsAndSavedAccountsBeforeReopening() async throws {
+    let directory = CacheTestDirectory(owner: self)
+    let api = ChatHTTPFixture.api { request in
+      if request.url?.query != nil {
+        try request.require(
+          "GET", "/api/connector-sync", query: ["accountsSince": "7", "permissionsSince": "2"])
+        return .init(status: 403, errorCode: "FORBIDDEN", message: "Access revoked")
+      }
+      try request.require("GET", "/api/connector-sync")
+      return .init(
+        body: """
+          {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+          "accounts":{"throughSeq":7,"reset":true,"deletes":[],"upserts":[
+            {"id":"work","connectorSlug":"gitlab","isDefault":true,"chatAccessAllowed":true,"createdAt":"2026-01-01"}]},
+          "permissions":{"throughSeq":2,"reset":true,"deletes":[],"upserts":[
+            {"id":"one","connectorSlug":"gitlab","permission":"read","action":"allow"}]}}
+          """)
+    }
+    let access = ChatComposerAccess(client: api.client, sync: directory.open(api)) { true }
+    let original = try await access.accountPolicies(target: .builtin("gitlab"))
+    XCTAssertEqual(original.map(\.connectionId), ["work"])
+    do {
+      try await access.refreshDirectory()
+      XCTFail("Refresh must surface the loss of access")
+    } catch let error as APIClientError { XCTAssertEqual(error.statusCode, 403) }
+
+    let empty = ChatHTTPFixture.api { request in
+      try request.require("GET", "/api/connector-sync")
+      return .init(
+        body: """
+          {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+          "accounts":{"throughSeq":0,"reset":true,"deletes":[],"upserts":[]},
+          "permissions":{"throughSeq":0,"reset":true,"deletes":[],"upserts":[]}}
+          """)
+    }
+    let reopened = ChatComposerAccess(client: empty.client, sync: directory.open(empty)) { true }
+    let remaining = try await reopened.accountPolicies(target: .builtin("gitlab"))
+    XCTAssertTrue(remaining.isEmpty)
+  }
+
   func testLocalOverviewUsesOnlyCustomIdentitiesAndInspectsTheSavedDefault() async throws {
     let directory = CacheTestDirectory(owner: self)
     let accountID = "a0000000-0000-4000-a000-000000000001"
@@ -98,9 +139,8 @@ final class MemberConnectorDirectoryTests: XCTestCase {
     XCTAssertEqual(page.defaultConnection?.ready, false)
   }
 
-  func testCardDisplaysSavedGrantsButConfirmationReadsCurrentRules() async throws {
-    let directory = CacheTestDirectory(owner: self)
-    let api = ChatHTTPFixture.api { request in
+  private func revokedPermissionAPI(writeAllowed: Bool = false) -> ChatHTTPFixture {
+    ChatHTTPFixture.api { request in
       if request.url?.path == "/api/connector-sync" {
         try request.require("GET", "/api/connector-sync")
         return .init(
@@ -122,8 +162,43 @@ final class MemberConnectorDirectoryTests: XCTestCase {
       }
       try request.require(
         "GET", "/api/connector-permissions", query: ["kind": "builtin", "connectorSlug": "gitlab"])
-      return .init(body: #"{"target":{"kind":"builtin","connectorSlug":"gitlab"},"grants":[]}"#)
+      let grants = writeAllowed ? #"{"permission":"write","action":"allow","expiresAt":null}"# : ""
+      return .init(
+        body: #"{"target":{"kind":"builtin","connectorSlug":"gitlab"},"grants":[\#(grants)]}"#)
     }
+  }
+
+  func testBatchCannotRegrantARevokedPermissionOutsideTheReviewedSelection() async throws {
+    try await assertBatchStopsAfterRevocation(writeAllowed: false)
+    // A matching count is insufficient when the allowed permission changed.
+    try await assertBatchStopsAfterRevocation(writeAllowed: true)
+  }
+
+  private func assertBatchStopsAfterRevocation(writeAllowed: Bool) async throws {
+    let api = revokedPermissionAPI(writeAllowed: writeAllowed)
+    let directory = CacheTestDirectory(owner: self)
+    let access = ChatComposerAccess(client: api.client, sync: directory.open(api)) { true }
+    let service = ChatBatchPermissions(client: api.client)
+    let link = PermissionBatchHTTPFixture.actionURL(
+      items: [
+        ["connectorSlug": "gitlab", "permission": "read"],
+        ["connectorSlug": "gitlab", "permission": "write"]
+      ], callback: false)
+    let action = try XCTUnwrap(
+      ChatPermissionBatchAction(value: link, webURL: api.baseURL, threadID: UUID().uuidString))
+    let reviewed = try await service.load(action, forDisplay: access)
+    XCTAssertEqual(reviewed.allowedCount, 1)
+    do {
+      _ = try await service.apply(action, duration: .hour, reviewing: reviewed)
+      XCTFail("Approving write must not re-grant read")
+    } catch ChatError.invalidContract {}
+    let current = try await service.load(action)
+    XCTAssertEqual(current.allowedCount, writeAllowed ? 1 : 0)
+  }
+
+  func testCardDisplaysSavedGrantsButConfirmationReadsCurrentRules() async throws {
+    let directory = CacheTestDirectory(owner: self)
+    let api = revokedPermissionAPI()
     let link = try XCTUnwrap(
       URL(
         string:

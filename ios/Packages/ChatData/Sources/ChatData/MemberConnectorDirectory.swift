@@ -118,7 +118,7 @@ extension ChatSync {
       } catch let error as APIClientError where [401, 403, 404].contains(error.statusCode ?? 0) {
         if revision == connectorRevision {
           connectorDirectory = nil
-          try await cache?.clearConnectorDirectory()
+          try await cache?.saveConnectorDirectory(nil)
         }
         throw error
       }

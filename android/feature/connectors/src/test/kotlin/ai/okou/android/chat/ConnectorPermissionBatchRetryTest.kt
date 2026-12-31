@@ -172,6 +172,10 @@ class ConnectorPermissionBatchRetryTest {
                    {"id":"work","connectorSlug":"github","displayName":"Work","externalEmail":null,
                     "externalId":null,"externalUsername":null,"authMethod":"oauth","isDefault":true,
                     "chatAccessAllowed":true,"chatAccessExpiresAt":null,"needsReconnect":false,
+                    "reconnectReason":null,"createdAt":"2026-01-01","updatedAt":"2026-01-01"},
+                   {"id":"chat","connectorSlug":"slack","displayName":"Chat","externalEmail":null,
+                    "externalId":null,"externalUsername":null,"authMethod":"oauth","isDefault":true,
+                    "chatAccessAllowed":true,"chatAccessExpiresAt":null,"needsReconnect":false,
                     "reconnectReason":null,"createdAt":"2026-01-01","updatedAt":"2026-01-01"}]},
                  "permissions":{"throughSeq":2,"reset":true,"deletes":[],"upserts":[
                    {"id":"rule","connectorSlug":"github","permission":"repo:read","action":"allow",
@@ -414,6 +418,28 @@ class ConnectorPermissionBatchRetryTest {
                 .getValue(id)
         assertEquals(setOf(github), changed.permissionsNeedingChange)
         assertEquals(1, env.api.grantReads("github"))
+        assertEquals(emptyList<String>(), env.api.writes)
+        assertEquals(emptyList<String>(), env.continuation.accepted)
+    }
+
+    @Test
+    fun batchDoesNotGrantNewlyRevokedOrPartiallySaveReviewedRules() = withBatchEnv { env ->
+        val id = cardId(22)
+        env.service.directory.refresh("user", "org")
+        env.policy.activate(id, batchReq())
+        val reviewed = env.policy.awaitPhase(id, Phase.Ready)
+        assertEquals(setOf(slack), reviewed.permissionsNeedingChange)
+
+        env.api.setGrant("github", "repo:read", "deny")
+        env.policy.confirmPolicy(id, reviewed)
+        val changed =
+            env.policy.entries
+                .first {
+                    it[id]?.phase == Phase.Ready &&
+                        it[id]?.permissionsNeedingChange == setOf(github, slack)
+                }
+                .getValue(id)
+        assertEquals(setOf(github, slack), changed.permissionsNeedingChange)
         assertEquals(emptyList<String>(), env.api.writes)
         assertEquals(emptyList<String>(), env.continuation.accepted)
     }

@@ -1,5 +1,3 @@
-import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { openDB } from "idb";
 import { mockConnectorDirectory } from "./connector-directory-fixture.ts";
 import {
@@ -14,6 +12,8 @@ import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contra
 import { browserAuthMethod } from "./chat-capability-connector-test-helpers.ts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";

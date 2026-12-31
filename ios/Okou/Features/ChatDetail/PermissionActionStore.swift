@@ -146,11 +146,15 @@ final class PermissionActionStore {
     }
   }
 
-  func confirm(reviewing reviewed: ChatPermissionSnapshot? = nil) async {
+  func confirm(reviewing reviewed: ChatPermissionSnapshot? = nil, continueOnly: Bool = false) async
+  {
     let reviewed = reviewed ?? snapshot
     guard canConfirm(reviewing: reviewed), operation == nil, !Task.isCancelled else { return }
+    // Expiry during confirmation must never turn "Continue chat" into a grant.
+    guard !continueOnly || needsContinuation else { return }
     let continuing =
-      needsContinuation && PermissionActionReview(action: action, snapshot: reviewed).applied
+      continueOnly
+      || (needsContinuation && PermissionActionReview(action: action, snapshot: reviewed).applied)
     let retrying = error != nil || needsContinuation
     update {
       $0.isBusy = true

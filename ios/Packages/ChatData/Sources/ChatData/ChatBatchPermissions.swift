@@ -22,6 +22,15 @@ public struct ChatPermissionBatchSnapshot: Sendable {
   }
 
   public let groups: [Group]
+  // Pin the exact connector/permission pairs when the review is built. A temporary
+  // grant expiring while the sheet is open cannot enlarge the user's selection.
+  fileprivate let requested: Set<ChatPermissionBatchAction.Item>
+
+  init(groups: [Group]) {
+    self.groups = groups
+    requested = Set(groups.flatMap { group in group.items.filter { !group.allows($0) } })
+  }
+
   public var complete: Bool {
     !groups.isEmpty
       && groups.allSatisfy { group in
@@ -93,15 +102,19 @@ public struct ChatBatchPermissions: Sendable {
     // Fresh rules preserve existing expirations. The write endpoint validates its current catalog.
     let current = try await ChatPermissionBatchSnapshot(
       groups: loadGroups(action, reviewing: reviewed))
-    guard current.complete else {
+    guard reviewed.complete, current.complete else {
       throw ChatError.invalidContract("These permissions are no longer available.")
+    }
+    // Validate the entire batch before the first write, including later connectors.
+    guard current.requested.isSubset(of: reviewed.requested) else {
+      throw ChatError.invalidContract("Some permissions are no longer allowed. Review again.")
     }
     try Task.checkCancellation()
     if current.allAllowed { return current }
     var groups: [ChatPermissionBatchSnapshot.Group] = []
     // A write can partially succeed across connectors. The owner reads back on failure.
     for group in current.groups {
-      let missing = group.items.filter { !group.allows($0) }
+      let missing = group.items.filter { current.requested.contains($0) }
       if missing.isEmpty {
         groups.append(group)
         continue

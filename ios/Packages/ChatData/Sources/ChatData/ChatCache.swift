@@ -106,20 +106,16 @@ public actor ChatCache {
     }
   }
 
-  func clearConnectorDirectory() throws {
-    try withDatabase { database in
-      let clear = try database.prepare("DELETE FROM connector_directory WHERE id = 1")
-      try clear.run()
-    }
-  }
-
-  func saveConnectorDirectory(_ directory: MemberConnectorDirectory) throws {
+  func saveConnectorDirectory(_ directory: MemberConnectorDirectory?) throws {
     try Task.checkCancellation()
-    let data = try JSONEncoder().encode(directory)
     try withDatabase { database in
+      guard let directory else {
+        try database.prepare("DELETE FROM connector_directory WHERE id = 1").run()
+        return
+      }
       let write = try database.prepare(
         "INSERT OR REPLACE INTO connector_directory (id, snapshot) VALUES (1, ?)")
-      try write.bind(data, at: 1)
+      try write.bind(JSONEncoder().encode(directory), at: 1)
       try write.run()
     }
   }
