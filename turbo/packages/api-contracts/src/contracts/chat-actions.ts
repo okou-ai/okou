@@ -1,3 +1,4 @@
+import { workspaceOAuthSchema } from "../validators/workspace-operation";
 import { object, string, uuid } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { toolConfirmationSchema } from "./mcp-connectors";
@@ -41,6 +42,15 @@ export const chatActionsContract = c.router({
       ...errors,
     },
     summary: "Create an approval bound to the authenticated source",
+  },
+  workspaceAccess: {
+    method: "GET",
+    path: "/api/chat/actions/:actionId/workspace-access",
+    headers: authHeadersSchema,
+    pathParams,
+    responses: { 200: workspaceOAuthSchema, ...errors },
+    summary:
+      "Read the matching Google connection for a pending Workspace review",
   },
   toolConfirmation: {
     method: "GET",

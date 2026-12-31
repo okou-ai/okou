@@ -13,7 +13,6 @@ import { and, eq } from "drizzle-orm";
 
 import { conflict, notFound } from "../../lib/error";
 import { createChatAction$ } from "../services/chat-actions";
-import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
@@ -21,10 +20,11 @@ import type { RouteEntry } from "../route-entry";
 import { startCustomConnectorMcpOAuthReauthorization$ } from "../services/custom-connector-oauth2.service";
 import { db$ } from "../external/db";
 import {
-  chatConnectorExecutionReadPlan,
-  chatConnectorExecutionFromRows,
-} from "../services/chat-connector-execution";
-import { runMcpConnectorList } from "../services/run-mcp-connectors.service";
+  runMcpAuth$,
+  runMcpScope$,
+  runMcpConnectors$,
+  builtinMcpConnectors$,
+} from "../services/run-mcp-connectors.service";
 import {
   consumeMcpElicitation$,
   createMcpElicitation$,
@@ -33,42 +33,6 @@ import {
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { runGmailForward$ } from "../services/gmail-forward.service";
 import { runConnectorTool$ } from "../services/connector-tools.service";
-
-const runMcpAuth$ = computed((get) => {
-  const auth = get(organizationAuthContext$);
-  if (auth.tokenType !== "agent") {
-    throw new Error("Run MCP connector route requires agent authentication");
-  }
-  return auth;
-});
-const runMcpScope$ = computed(async (get) => {
-  const { orgId, userId, runId } = get(runMcpAuth$);
-  const query = chatConnectorExecutionReadPlan({
-    orgId,
-    userId,
-    kind: "run",
-    runId,
-  }).as("mcp_chat_accounts");
-  const execution = chatConnectorExecutionFromRows(
-    await get(db$).select().from(query),
-  );
-  const builtinAccounts = new Map<string, string>();
-  const customAccounts = new Map<string, string>();
-  for (const { target, connectionId } of execution.selections) {
-    if (target.kind === "builtin") {
-      builtinAccounts.set(target.connectorSlug, connectionId);
-    } else {
-      customAccounts.set(target.customConnectorId, connectionId);
-    }
-  }
-  return { orgId, userId, runId, builtinAccounts, customAccounts };
-});
-const builtinMcpScope$ = computed(async (get) => {
-  const scope = await get(runMcpScope$);
-  return { ...scope, customAccounts: new Map<string, string>() };
-});
-const runMcpConnectors$ = runMcpConnectorList(runMcpScope$);
-const builtinMcpConnectors$ = runMcpConnectorList(builtinMcpScope$);
 
 const mcpElicitationAccess$ = computed(async (get) => {
   const { orgId, userId, runId } = get(runMcpAuth$);

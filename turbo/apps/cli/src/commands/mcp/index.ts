@@ -4,6 +4,7 @@ import {
   requestChatAction,
   trustedActionUrl,
 } from "../../lib/api/domains/chat-actions";
+import { requestActionCommand } from "./request-action";
 import { approvalOption } from "../../lib/approval";
 import { randomUUID } from "node:crypto";
 
@@ -991,6 +992,7 @@ export const mcpCommand = new Command()
   .addCommand(listCommand)
   .addCommand(listToolsCommand)
   .addCommand(createMcpCallCommand())
+  .addCommand(requestActionCommand)
   .addCommand(createFormCommand("elicitation-url"))
   .addHelpText(
     "after",

@@ -1396,6 +1396,7 @@
       "changed": "Options changed. Review before approving.",
       "checkStatus": "Check status",
       "completed": "Completed",
+      "connectAndAllow": "Connect and allow",
       "deferred": "No files requested. You can reopen this link.",
       "denied": "Denied",
       "deny": "Deny",

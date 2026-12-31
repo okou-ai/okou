@@ -1,3 +1,4 @@
+import { operationDetails } from "./workspace-operation";
 import type {
   ChatAction,
   ChatActionDialog,
@@ -339,6 +340,31 @@ function decisionDetails(
   }
 }
 
+function workspaceReceipt(row: ActionRow) {
+  if (row.outcome !== "cancelled") {
+    return "Waiting for Google. Do not repeat this request.";
+  }
+  const receipt =
+    row.result && "receipt" in row.result ? row.result.receipt : undefined;
+  switch (receipt) {
+    case "blocked": {
+      return "Google access changed or approval expired. No request sent.";
+    }
+    case "permissionChanged": {
+      return "Could not verify the Drive permission. No change made.";
+    }
+    case "rejected": {
+      return "Google declined this request.";
+    }
+    case "incomplete": {
+      return "Google accepted the request, but the result is unavailable. Check Google before trying again.";
+    }
+    default: {
+      return "Outcome unclear. Check Google before trying again.";
+    }
+  }
+}
+
 function reviewHistory(
   row: ActionRow,
   request: ChatAction,
@@ -393,6 +419,37 @@ function reviewHistory(
 
 // Only display known receipt fields. The stored answer may contain private
 // form values and the continuation prompt is never display copy.
+function permissionHistory(
+  row: ActionRow,
+  { items }: Args<"connector.permission">,
+  dialog: ChatActionDialog,
+) {
+  const result = row.result;
+  dialog.title = "Connector permissions";
+  dialog.details = permissionWarning(items);
+  dialog.groups = permissionGroups(items);
+  if (result && "retained" in result && result.retained?.length) {
+    dialog.details.push(
+      "Previously allowed · Original expiry retained · " +
+        result.retained.join(", "),
+    );
+  }
+}
+
+function workspaceHistory(
+  row: ActionRow,
+  { operation }: Args<"google.workspace">,
+  dialog: ChatActionDialog,
+) {
+  // Keep only the reviewed scope and the receipt. The connection prompt
+  // and warnings about an upcoming action no longer apply.
+  dialog.details = operationDetails(operation);
+  if (row.outcome && row.outcome !== "denied" && !row.continuationEventId) {
+    dialog.details.unshift(dialog.title);
+    dialog.title = workspaceReceipt(row);
+  }
+}
+
 export function historyDialog(
   row: ActionRow,
   request: ChatAction,
@@ -400,24 +457,13 @@ export function historyDialog(
   status: ChatActionView["status"],
   copy: ApprovalCopy,
 ) {
-  const result = row.result;
-
   switch (request.actionType) {
     case "remote.access": {
       deviceHistory(row, request.arguments, dialog, copy);
       break;
     }
     case "connector.permission": {
-      const { items } = request.arguments;
-      dialog.title = "Connector permissions";
-      dialog.details = permissionWarning(items);
-      dialog.groups = permissionGroups(items);
-      if (result && "retained" in result && result.retained?.length) {
-        dialog.details.push(
-          "Previously allowed · Original expiry retained · " +
-            result.retained.join(", "),
-        );
-      }
+      permissionHistory(row, request.arguments, dialog);
       break;
     }
     case "connector.account":
@@ -433,6 +479,10 @@ export function historyDialog(
     case "wallet.connect":
     case "wallet.approval": {
       providerHistory(row, request, dialog, status);
+      break;
+    }
+    case "google.workspace": {
+      workspaceHistory(row, request.arguments, dialog);
       break;
     }
     case "gmail.attachment":
