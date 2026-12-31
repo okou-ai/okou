@@ -15,9 +15,11 @@ class MailReviewStreamingAndTimeoutModelTest {
             fixture.readFailure = gmailTimeoutFailure()
 
             val ids = listOf(firstMailId)
-            idle {
+            withHeldRead({
                 model.activate(ids)
                 model.observeDraftsResumed(ids, refresh = false)
+            }) {
+                step { fixture.changes.emit(ChatChanges(resync = true)) }
             }
             assertEquals(listOf(firstMailId), fixture.reads)
             assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
@@ -50,6 +52,27 @@ class MailReviewStreamingAndTimeoutModelTest {
         }
 
     @Test
+    fun aDraftChangeQueuedWithResyncStillRefreshesAfterAGmailTimeout() = mailTest {
+        val sent = fixture[firstMailId].copy(status = MailDraftStatus.SENT)
+        val release = CompletableDeferred<Unit>()
+        fixture.onGet = {
+            if (fixture.reads.size == 1) {
+                release.await()
+                throw gmailTimeoutFailure()
+            }
+            sent
+        }
+        activate(firstMailId)
+        step { fixture.emitDraftChange(firstMailId) }
+        step { fixture.changes.emit(ChatChanges(resync = true)) }
+        idle { release.complete(Unit) }
+
+        assertEquals(2, fixture.reads.size)
+        assertEquals(sent, entryOf(firstMailId).draft)
+        assertNull(errorOf(firstMailId))
+    }
+
+    @Test
     fun nonTimeoutErrorsIgnoreManualRetryAndUnconfirmedWritePrecedesTimeout() = mailTest {
         fixture.readFailure = httpError(409, "OTHER_CONFLICT")
 
@@ -70,7 +93,13 @@ class MailReviewStreamingAndTimeoutModelTest {
         assertEquals(MailDraftModel.Error.SendUnconfirmed, errorOf(firstMailId))
 
         fixture.readFailure = gmailTimeoutFailure()
-        idle { model.checkStatus(firstMailId) }
+        val readsBeforeCheck = fixture.reads.size
+        withHeldRead({ model.checkStatus(firstMailId) }) {
+            step { fixture.changes.emit(ChatChanges(resync = true)) }
+        }
+        // Status reconciliation keeps its queued read without repeating the send.
+        assertEquals(readsBeforeCheck + 2, fixture.reads.size)
+        assertEquals(listOf(firstMailId), fixture.sends)
         assertEquals(MailDraftModel.Error.SendUnconfirmed, errorOf(firstMailId))
         val readsAfterCheck = fixture.reads.size
         idle { model.retryTimedOutDraft(firstMailId) }

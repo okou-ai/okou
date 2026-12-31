@@ -633,12 +633,11 @@ class MailDraftModel(
         for (id in drafts.visibleKeys + draftReads.keys) {
             val entry = mutable.value[id]
             val provider = entry?.draft?.provider?.connectorSlug
-            if (
-                changes.resync && entry.allowsPassiveRefresh ||
-                    id in changes.mailDraftIds ||
+            val targeted =
+                id in changes.mailDraftIds ||
                     provider != null && provider in changes.mailConnectorSlugs
-            ) {
-                refresh(id)
+            if (targeted || changes.resync && entry.allowsPassiveRefresh) {
+                readForRefresh(id)?.refresh(targeted)
             } else if (provider == null && changes.mailConnectorSlugs.isNotEmpty()) {
                 // The first detail response will tell us which provider owns this draft.
                 draftReads[id]?.observeConnectorChanges(changes.mailConnectorSlugs)
@@ -2087,13 +2086,17 @@ class MailDraftModel(
         drafts.isVisible(id) && id !in pausedDrafts || needsBatchRecheck(id)
 
     fun refresh(id: String) {
-        if (!scope.isActive || !observesDraft(id)) return
+        readForRefresh(id)?.refresh()
+    }
+
+    private fun readForRefresh(id: String): DraftRead? {
+        if (!scope.isActive || !observesDraft(id)) return null
         if (mutable.value[id].defersRefresh) {
             drafts.requestPending(id)
-            return
+            return null
         }
         drafts.clearPending(id)
-        draftReads.getOrPut(id) { DraftRead(id) }.request.refresh()
+        return draftReads.getOrPut(id) { DraftRead(id) }
     }
 
     private inner class DraftRead(private val id: String) {
@@ -2101,15 +2104,11 @@ class MailDraftModel(
         private val batchesWithDraftHeaders = mutableSetOf<String>()
         private val batchStatuses = EnumSet.noneOf(MailDraftStatus::class.java)
         private var approvalWaiter: CompletableDeferred<Unit>? = null
+        private var targetedRefresh = false
         val request =
             mailRead(
                 canRead = { observesDraft(id) && !mutable.value[id].defersRefresh },
-                read = {
-                    changedConnectorSlugs.clear()
-                    batchesWithDraftHeaders.clear()
-                    batchStatuses.clear()
-                    service.get(id)
-                },
+                read = ::read,
                 onSuccess = ::accept,
                 onFailure = { error ->
                     if (id in gmailReviews.value) cancelGmailRead(id)
@@ -2129,6 +2128,31 @@ class MailDraftModel(
                     approvalWaiter?.cancel()
                 },
             )
+
+        fun refresh(targeted: Boolean = true) {
+            if (targeted) targetedRefresh = true
+            request.refresh()
+        }
+
+        private suspend fun read(): MailDraft {
+            targetedRefresh = false
+            changedConnectorSlugs.clear()
+            batchesWithDraftHeaders.clear()
+            batchStatuses.clear()
+            return try {
+                service.get(id)
+            } catch (error: ApiFailure.Http) {
+                // A resync queued during the GET must not retry a manual Gmail timeout.
+                if (
+                    error.isGmailDraftReadTimeout() &&
+                        !targetedRefresh &&
+                        unconfirmedReadError(id) == null
+                ) {
+                    request.takePending()
+                }
+                throw error
+            }
+        }
 
         suspend fun awaitForApproval() {
             val waiter = approvalWaiter ?: CompletableDeferred<Unit>().also { approvalWaiter = it }
@@ -2377,7 +2401,7 @@ class MailDraftModel(
         }
         // acceptBatch can refresh a loaded draft, but the first read may still be in flight
         // when the batch learns about a bounce. Recheck once if that read missed it.
-        if (missingBounce && mutable.value[id]?.draft == null) draftReads[id]?.request?.refresh()
+        if (missingBounce && mutable.value[id]?.draft == null) draftReads[id]?.refresh()
         pruneBatchReviewSelectionsForDraft(id)
         reconcileDraftReview(id)
     }
