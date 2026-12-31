@@ -1,3 +1,4 @@
+import { syncComputers$ } from "./owned-computers.ts";
 import { command, computed, state } from "ccstate";
 import type {
   RemoteDeviceConnection,
@@ -33,6 +34,7 @@ export const directoryRevision$ = computed((get) => {
   return get(revision$);
 });
 export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
+  set(syncComputers$);
   set(recentAccess$, null);
   set(revision$, (current) => {
     return current + 1;

@@ -97,6 +97,7 @@ import {
 } from "../contracts/personal-model-providers";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { projectsContract } from "../contracts/projects";
+import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 import { remotesContract } from "../contracts/remotes";
 import { runModelsMainContract } from "../contracts/run-models";
@@ -646,6 +647,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.chatActionsContract.decide",
     route: chatActionsContract.decide,
+  },
+  {
+    id: "ios.remoteDeviceSyncContract.read",
+    route: remoteDeviceSyncContract.read,
   },
   {
     id: "ios.remoteDevicesContract.directory",

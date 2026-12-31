@@ -1,3 +1,4 @@
+import { startComputers$ } from "../owned-computers.ts";
 import { startArtifactDirectory$ } from "../artifacts-page/owned-artifacts.ts";
 import { command, computed, state } from "ccstate";
 import { featureSwitchesContract } from "@okouai/api-contracts/client/feature-switches";
@@ -59,6 +60,8 @@ export const setLabFeatureSwitch$ = command(
     signal.throwIfAborted();
     await set(startArtifactDirectory$, root);
     signal.throwIfAborted();
+    await set(startComputers$, root);
+    signal.throwIfAborted();
     await set(reloadLabFeatureSwitches$, signal);
     signal.throwIfAborted();
     await set(refreshChatListLayout$, signal);
@@ -73,6 +76,8 @@ export const resetLabFeatureSwitches$ = command(
     await set(resetFeatureSwitches$, signal);
     signal.throwIfAborted();
     await set(startArtifactDirectory$, root);
+    signal.throwIfAborted();
+    await set(startComputers$, root);
     signal.throwIfAborted();
     await set(reloadLabFeatureSwitches$, signal);
     signal.throwIfAborted();

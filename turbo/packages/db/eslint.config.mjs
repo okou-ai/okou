@@ -133,6 +133,17 @@ export default [
     ],
     rules: { "api/no-direct-artifact-write": "error" },
   },
+  {
+    files: ["src/**/*.{ts,sql}"],
+    ignores: [
+      "src/migrations/1251_computer_use_commands_required_host_timeout.sql",
+      "src/migrations/1369_prepare_computer_use_host_token_retirement.sql",
+      "src/migrations/1641_remote_device_access.sql",
+      "src/migrations/1689_delete_revoked_desktop_hosts.sql",
+      "src/migrations/1826_computer_use_host_kind.sql",
+    ],
+    rules: { "api/no-direct-remote-device-write": "error" },
+  },
   // Public package entry points may aggregate implementation modules.
   {
     files: ["src/schema/*.ts"],

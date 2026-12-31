@@ -39,12 +39,10 @@ import {
 import { recipientAccess, sharedConnection } from "./remote-audience";
 import {
   remoteDeviceStatementTime,
+  ownedConnection,
   type RemoteDeviceOwner,
 } from "./remote-device-access";
-import {
-  ownedConnection,
-  readRemoteDeviceDirectory$,
-} from "./remote-device-directory";
+import { readRemoteDeviceDirectory$ } from "./remote-device-directory";
 
 function payload(request: RemoteBatchRequest) {
   return "callbackPrompt" in request

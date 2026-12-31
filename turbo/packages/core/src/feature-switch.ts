@@ -152,6 +152,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.RemoteDeviceLocalSync]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show saved personal computers while the live directory is unavailable.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ArtifactLocalSync]: {
     maintainer: "ethan@okou.ai",
     description:
