@@ -715,13 +715,13 @@ const deliverNativePushRegistration$ = command(
     }
     if (result.value.kind === "invalid_token") {
       // APNs 400 can indicate a mismatched environment or topic.
-      const level =
-        isIos && result.value.fields.status === 400 ? "warn" : "debug";
-      log[level](`${provider} rejected device token`, {
-        notificationId,
-        runId,
-        ...result.value.fields,
-      });
+      if (isIos && result.value.fields.status === 400) {
+        log.warn("APNs rejected device token", {
+          notificationId,
+          runId,
+          ...result.value.fields,
+        });
+      }
       const table = isIos ? iosPushRegistrations : androidPushRegistrations;
       await set(writeDb$)
         .update(table)
