@@ -300,6 +300,11 @@ impl<T: Operation> Saf<T> {
                     };
                     if plan == Plan::Copy {
                         target.plan = target.copy_plan(reuse);
+                    } else if plan == Plan::Compare
+                        && target.existing.as_ref().is_some_and(|old| !old.readable)
+                    {
+                        // A write-only target cannot use a digest. Avoid a full source scan.
+                        target.plan = Plan::Copy;
                     }
                     files.push(target);
                 }
@@ -334,11 +339,9 @@ impl<T: Operation> Saf<T> {
                     .zip(hashes.as_chunks::<32>().0.iter().copied())
                 {
                     let item = files.get_mut(index).ok_or_else(unavailable)?;
-                    item.plan = if !item.existing.as_ref().is_some_and(|old| old.readable) {
-                        Plan::Copy
-                    } else if wire::scan_while_connected(io, self.digest(index, item.size)).await?
-                        == expected
-                    {
+                    let digest =
+                        wire::scan_while_connected(io, self.digest(index, item.size)).await?;
+                    item.plan = if digest == expected {
                         Plan::Skip
                     } else {
                         item.copy_plan(reuse && item.size >= delta::MIN_DELTA_BYTES)

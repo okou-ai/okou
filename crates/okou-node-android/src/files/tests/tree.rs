@@ -273,10 +273,14 @@ async fn new_write_only_and_unchanged_files_do_not_scan_a_delta_basis() {
     let bytes = content(65536);
     save(&local, &bytes, 1725000000);
     let path = tmp.path().join("phone");
-    for kind in ["new", "write-only", "unchanged"] {
+    for kind in ["new", "write-only", "write-only-match", "unchanged"] {
         let mut phone = Provider::new(path.clone());
         if kind == "write-only" {
             save(&path, &content(65000), 1725000001);
+            phone.readable = false;
+        }
+        if kind == "write-only-match" {
+            save(&path, &vec![0; bytes.len()], 1725000000);
             phone.readable = false;
         }
         if kind == "unchanged" {
@@ -287,9 +291,11 @@ async fn new_write_only_and_unchanged_files_do_not_scan_a_delta_basis() {
         assert_eq!(*phone.basis_opens.lock().unwrap(), 0);
         assert_eq!(phone.commits.lock().unwrap().len(), 1);
         if kind == "unchanged" {
+            assert_eq!(stats.comparison_batches, 1);
             assert_eq!((stats.skipped, stats.payload_bytes), (1, 0));
             assert_eq!(phone.commits.lock().unwrap()[0]["skips"], json!([0]));
         } else {
+            assert_eq!(stats.comparison_batches, 0, "{kind}");
             assert_eq!(stats.payload_bytes, bytes.len() as u64);
             assert!(phone.docs.written.lock().unwrap().as_slice() == bytes);
         }
