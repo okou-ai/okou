@@ -113,6 +113,8 @@
         "sendMessage": "Nachricht senden",
         "setIcon": "Symbol festlegen (Strg+Umschalt+1-9)",
         "showShortcuts": "Tastaturkürzel anzeigen",
+        "switchToNextPanel": "Nächstes Panel",
+        "switchToPreviousPanel": "Vorheriges Panel",
         "togglePanel": "Rechten Bereich ein- oder ausblenden",
         "togglePanelPin": "Panel anheften / lösen",
         "togglePin": "Chat anheften / lösen",

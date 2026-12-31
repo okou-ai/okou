@@ -113,6 +113,8 @@
         "sendMessage": "메시지 보내기",
         "setIcon": "아이콘 설정 (Ctrl+Shift+1-9)",
         "showShortcuts": "단축키 표시",
+        "switchToNextPanel": "다음 패널",
+        "switchToPreviousPanel": "이전 패널",
         "togglePanel": "오른쪽 패널 표시 전환",
         "togglePanelPin": "패널 고정 / 고정 해제",
         "togglePin": "채팅 고정 / 고정 해제",

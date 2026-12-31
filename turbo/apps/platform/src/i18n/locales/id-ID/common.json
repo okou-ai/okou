@@ -113,6 +113,8 @@
         "sendMessage": "Kirim pesan",
         "setIcon": "Atur ikon (Ctrl+Shift+1-9)",
         "showShortcuts": "Tampilkan pintasan",
+        "switchToNextPanel": "Panel berikutnya",
+        "switchToPreviousPanel": "Panel sebelumnya",
         "togglePanel": "Tampilkan atau sembunyikan panel kanan",
         "togglePanelPin": "Sematkan / lepas sematan panel",
         "togglePin": "Sematkan / lepas sematan chat",
