@@ -3085,6 +3085,7 @@ function ChatThreadBody({ thread }: { thread: ChatPanelSignals }) {
   return (
     <>
       <ChatPageLayout
+        divided
         header={<ChatThreadHeader thread={thread} />}
         footer={<ChatThreadBottomBar thread={thread} />}
       >

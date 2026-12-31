@@ -256,7 +256,7 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
           activate(next);
         }
       }}
-      className="flex w-12 shrink-0 flex-col border-l border-divider bg-background pt-14 mac-control:[app-region:no-drag]"
+      className="flex w-12 shrink-0 flex-col border-l border-divider bg-background pt-(--panel-header-height) mac-control:[app-region:no-drag]"
     >
       <ScrollArea.Root className="min-h-0 flex-1 overflow-clip">
         <ScrollArea.Viewport

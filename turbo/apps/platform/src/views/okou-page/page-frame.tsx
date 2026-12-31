@@ -386,7 +386,6 @@ function PanelContent({
   readonly showTabs: boolean;
 }) {
   const unified = useGet(desktopWorkspaceMode$);
-  const titlebar = useGet(macWorkspaceTitlebar$);
   if (!unified) {
     return panel.content;
   }
@@ -397,13 +396,7 @@ function PanelContent({
       </div>
       {showTabs && <PanelTabs />}
       {showTabs && !panel.fullscreen && (
-        <div
-          className={cn(
-            "absolute top-0 right-2 z-30 flex items-center gap-0.5 mac-control:[app-region:no-drag]",
-            // Match the chat header's divider even at fractional display scales.
-            titlebar ? "h-12" : "h-14 border-b border-transparent",
-          )}
-        >
+        <div className="absolute top-0 right-2 z-30 flex h-(--panel-header-height) items-center gap-0.5 border-b border-transparent mac-control:[app-region:no-drag]">
           <WorkspacePanelToggle pressed />
         </div>
       )}
@@ -514,6 +507,8 @@ export function PageFrame(props: FrameProps) {
           "md:my-2 md:mr-2",
           unified ? "md:ml-2" : "md:rounded-2xl md:border md:border-border",
         ],
+        // Every pane's header lines up with the 48px title bar.
+        titlebar && "[--panel-header-height:3rem]",
         // A 32px toggle, 4px gap and 64px create menu stay outside the clipped list.
         // Offset the drag region itself so Electron doesn't swallow their clicks.
         titlebar &&

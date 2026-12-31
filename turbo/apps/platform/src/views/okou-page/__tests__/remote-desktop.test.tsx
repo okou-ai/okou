@@ -1,4 +1,4 @@
-import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import {
   CipherSuite,
   DhkemP256HkdfSha256,
@@ -4124,7 +4124,8 @@ test("the terminal keeps its selected shell across pages and new chats", async (
       shell,
     );
   });
-  await openWorkspaceChannels();
+  click(await findFastControl("button", "Okou"));
+  await openWorkspaceFeed();
   expect(screen.getByLabelText("Terminal input")).toBeEnabled();
   expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
   const query = location.search;
@@ -4138,7 +4139,7 @@ test("the terminal keeps its selected shell across pages and new chats", async (
     expect(location.pathname + location.search).toBe("/" + query);
   });
   expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
-  await openWorkspaceChannels();
+  await openWorkspaceFeed();
   expect(location.search).toBe(query);
   expect(screen.getByLabelText("Terminal input")).toBeEnabled();
 });

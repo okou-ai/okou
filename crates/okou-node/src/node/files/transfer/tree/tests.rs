@@ -2491,7 +2491,7 @@ async fn tree_reuse_rejects_stale_basis_and_corrupt_packed_delta() {
         fs::rename(&swap, &file_path).unwrap();
         // Either signature phase fails with version_mismatch or final commit does;
         // feed valid delta if signature already passed before the rename race.
-        match delta::read_signature_frame(&mut peer).await {
+        match delta::read_signature_frame(&mut peer, &mut None).await {
             Err(TransferError::Rejected(msg)) => {
                 assert!(msg.contains("version_mismatch"), "{msg}");
             }
@@ -2540,7 +2540,9 @@ async fn tree_reuse_rejects_stale_basis_and_corrupt_packed_delta() {
         .await;
         let reqs: Requests = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(reqs.reuse, vec![0]);
-        let raw_sig = delta::read_signature_frame(&mut peer).await.unwrap();
+        let raw_sig = delta::read_signature_frame(&mut peer, &mut None)
+            .await
+            .unwrap();
         let mut slice = raw_sig.as_slice();
         let sig = delta::Signature::decode_from(&mut slice).unwrap();
         let (ops, mut digest) = delta::encode_slice(&concurrent, sig);
@@ -2685,7 +2687,9 @@ async fn tree_reuse_large_file_rejects_stale_basis_corrupt_stream_and_cancellati
             .await;
             let reqs: Requests = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reqs.reuse, vec![0]);
-            let raw_sig = delta::read_signature_frame(&mut peer).await.unwrap();
+            let raw_sig = delta::read_signature_frame(&mut peer, &mut None)
+                .await
+                .unwrap();
             let mut slice = raw_sig.as_slice();
             let sig = delta::Signature::decode_from(&mut slice).unwrap();
             assert!(slice.is_empty());
@@ -2755,7 +2759,7 @@ async fn tree_reuse_large_file_rejects_stale_basis_corrupt_stream_and_cancellati
         let swap = tmp.path().join("swap_big");
         fs::write(&swap, &concurrent).unwrap();
         fs::rename(&swap, &file_path).unwrap();
-        match delta::read_signature_frame(&mut peer).await {
+        match delta::read_signature_frame(&mut peer, &mut None).await {
             Err(TransferError::Rejected(msg)) => {
                 assert!(msg.contains("version_mismatch"), "{msg}");
             }
@@ -2846,7 +2850,9 @@ async fn tree_reuse_sender_rejects_ineligible_signatures_and_propagates_failure_
             .await
             .unwrap();
             if let Some(raw) = sig_bytes {
-                delta::write_signature_frame(&mut peer, &raw).await.unwrap();
+                delta::write_signature_frame(&mut peer, &raw, &mut None)
+                    .await
+                    .unwrap();
             } else {
                 let failed = Error::PreconditionFailed(Conflict::VersionMismatch)
                     .details()
@@ -3215,4 +3221,73 @@ async fn full_frame_with_second_root_directory_rejects_without_waiting_for_next_
         "expected Unexpected second root, got {res:?}"
     );
     assert!(!root.exists());
+}
+
+#[tokio::test]
+async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(&dst).unwrap();
+
+    // 10 MiB across 10 x 1 MiB files forces two packed reuse batches (> 8 MiB MAX_BYTES),
+    // exercising BlockScratch, Decoder, and signature codec reuse across batches, with both
+    // compressible 0%-match overwrites and partial-match overwrites.
+    let mut expected = Vec::new();
+    for i in 0..10usize {
+        let name = format!("f{i:02}.bin");
+        let basis = vec![b'A'.wrapping_add(i as u8); 1024 * 1024];
+        fs::write(dst.join(&name), &basis).unwrap();
+
+        let mut updated = if i % 2 == 0 {
+            // 0% block matches (all literal ops), compressible.
+            let mut buf = Vec::with_capacity(1024 * 1024);
+            for j in 0..(1024 * 1024 / 16) {
+                buf.extend_from_slice(&((i as u64) << 40 | j as u64).to_be_bytes());
+                buf.extend_from_slice(b"okou!!!!");
+            }
+            buf
+        } else {
+            // Partial match: overwrite middle 128 KiB.
+            let mut buf = basis;
+            buf[256 * 1024..384 * 1024].fill(0x3C);
+            buf
+        };
+        if i == 9 {
+            // Also exercise an incompressible tail file in batch 2.
+            updated = pseudo_random(1024 * 1024, 99);
+        }
+        fs::write(src.join(&name), &updated).unwrap();
+        // Ensure distinct mtime so receiver selects Plan::Reuse without compare.
+        filetime_offset(&src.join(&name), 10);
+        expected.push((name, updated));
+    }
+
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (a, b) = duplex(128 * 1024);
+    let (send_res, recv_res) = tokio::join!(
+        send::tree(a, src.clone(), true),
+        receive::tree(b, dest, None, MAX_DIRECTORIES, true),
+    );
+    let send_stats = send_res.unwrap();
+    let recv_stats = recv_res.unwrap();
+    assert!(send_stats.batches >= 2);
+    assert_eq!(send_stats.files, 10);
+    assert_eq!(recv_stats.files, 10);
+
+    for (name, content) in expected {
+        assert_eq!(fs::read(dst.join(&name)).unwrap(), content, "{name}");
+    }
+}
+
+fn filetime_offset(path: &std::path::Path, delta_secs: u64) {
+    let meta = fs::metadata(path).unwrap();
+    let modified = meta.modified().unwrap() + std::time::Duration::from_secs(delta_secs);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
 }

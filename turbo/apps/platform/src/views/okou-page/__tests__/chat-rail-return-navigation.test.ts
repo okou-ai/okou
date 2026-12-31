@@ -1,5 +1,5 @@
 import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
-import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
@@ -417,11 +417,11 @@ test("Returning home restores the guide after reloading Channels with a retained
   ).resolves.toBeInTheDocument();
 });
 
-test("A retained guide leaves the shortcut alone on Channels", async () => {
+test("A retained guide leaves the shortcut alone in For you", async () => {
   await openChatWorkspace([release], "/", true);
   click(await findFastControl("button", "Toggle right panel"));
   await screen.findByRole("heading", { name: "Open from the sidebar" });
-  await openWorkspaceChannels("Chat list user");
+  await openWorkspaceFeed();
   const user = userEvent.setup();
   await user.keyboard("{Control>}{Shift>}b{/Shift}{/Control}");
   expect(location.search).toBe("?pnl_type=start");
@@ -750,7 +750,7 @@ test("leaving chat and returning from Workflows clears the panel by default", as
 });
 
 test.each([true, false])(
-  "Returning from Channels remembers a side chat toggled in place from open=%s",
+  "Returning from For you remembers a side chat toggled in place from open=%s",
   async (open) => {
     const path = "/chats/" + release.id;
     const split = path + sideChatQuery;
@@ -766,7 +766,7 @@ test.each([true, false])(
       expect(location.pathname + location.search).toBe(expected);
     });
     expect(primary).toBeInTheDocument();
-    await openWorkspaceChannels("Chat list user");
+    await openWorkspaceFeed();
     click(await findFastControl("link", "Release plan"));
     await waitFor(() => {
       expect(location.pathname + location.search).toBe(expected);
@@ -783,7 +783,7 @@ test("Workspace navigation keeps the side chat on the last thread and at home", 
     true,
   );
 
-  await openWorkspaceChannels("Chat list user");
+  await openWorkspaceFeed();
   click(await findFastControl("link", "Release plan"));
   await expect(
     screen.findByText("Release plan", {
@@ -794,7 +794,7 @@ test("Workspace navigation keeps the side chat on the last thread and at home", 
     expectedReturn,
   );
   await startNewChat(home);
-  await openWorkspaceChannels("Chat list user");
+  await openWorkspaceFeed();
   await startNewChat(home);
   await expect(
     screen.findByText("Incident notes", {
@@ -818,7 +818,7 @@ test("Cmd+Shift+O closes the side chat when going home by default", async () => 
   });
 });
 
-test("Cmd+Shift+O from Channels starts a new chat without losing the side chat or the list filter", async () => {
+test("Cmd+Shift+O from For you starts a new chat without losing the side chat or the list filter", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   const splitChat = `/chats/${release.id}${sideChatQuery}`;
   await openChatWorkspace([release, incident, archived], splitChat, true);
@@ -828,10 +828,10 @@ test("Cmd+Shift+O from Channels starts a new chat without losing the side chat o
     expect(sidebarThreadTitles()).toContain("Archived context");
   });
 
-  await openWorkspaceChannels("Chat list user");
+  const feedPath = await openWorkspaceFeed();
   const shortcut = newChatKey();
   fireEvent.keyDown(document, { ...shortcut, repeat: true });
-  expect(location.pathname).toBe("/works");
+  expect(location.pathname).toBe(feedPath);
   fireEvent.keyDown(document, shortcut);
   await waitFor(() => {
     expect(location.pathname + location.search).toBe(`/${sideChatQuery}`);
@@ -845,12 +845,12 @@ test("Cmd+Shift+O from Channels starts a new chat without losing the side chat o
   await expect(findComposerEditor()).resolves.toBeInTheDocument();
 });
 
-test("Starting a new chat from Channels keeps the project queue open", async () => {
+test("Starting a new chat from For you keeps the project queue open", async () => {
   const projectPath = `/projects/${projectId}`;
   const queue = "?pnl_type=queue";
   mockLaunchProject();
   await openChatWorkspace([release], projectPath + queue, true);
-  await openWorkspaceChannels("Chat list user");
+  await openWorkspaceFeed();
   await startNewChat("/" + queue);
   await expect(
     findFastControl("button", "Toggle right panel"),

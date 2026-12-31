@@ -870,6 +870,10 @@ function BrowserNavigationErrors({
   );
 }
 
+// Center the 32px controls in the header, then keep that same gap at its sides.
+// The address row shares the inset so both rows' last buttons stay in line.
+const TOOLBAR_INSET = "px-[calc((var(--panel-header-height)-2rem)/2)]";
+
 function BrowserNavigation({
   signals,
   settingsDisabled,
@@ -881,7 +885,12 @@ function BrowserNavigation({
   const [operation, navigate] = useLoadableSet(signals.navigate$);
   const navigating = operation.state === "loading";
   return (
-    <div className="relative flex shrink-0 items-center gap-1 border-b border-divider px-2 py-1.5">
+    <div
+      className={cn(
+        "relative flex shrink-0 items-center gap-1 border-b border-divider py-1.5",
+        TOOLBAR_INSET,
+      )}
+    >
       <BrowserHistoryButtons
         signals={signals}
         streaming={streaming}
@@ -1159,7 +1168,7 @@ function BrowserTabs({
       render={<div />}
       ref={toolbarRef}
       data-browser-toolbar
-      className="gap-1 px-2"
+      className={cn("h-(--panel-header-height) gap-1 py-0", TOOLBAR_INSET)}
     >
       <div
         data-browser-tab-budget

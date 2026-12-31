@@ -1,4 +1,4 @@
-import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import {
   act,
   fireEvent,
@@ -11,6 +11,7 @@ import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { openBrowserChat } from "./conversation-browser-fixtures.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 const context = testContext();
 function nativeGeometry(budget: number) {
   let surface = 800;
@@ -111,13 +112,7 @@ async function backToChat() {
   act(() => {
     history.back();
   });
-  const dialog = await screen.findByRole("dialog", { name: "Settings" });
-  act(() => {
-    history.back();
-  });
-  await waitFor(() => {
-    expect(dialog).not.toBeInTheDocument();
-  });
+  await findComposerEditor();
 }
 function nativeTransitions() {
   const style = document.createElement("style");
@@ -233,7 +228,7 @@ test.each([
   ["panel", true],
   ["chat-list", true],
 ] as const)(
-  "Returning from Channels waits for both widths when %s finishes first (remote active notification: %s)",
+  "Returning from For you waits for both widths when %s finishes first (remote active notification: %s)",
   async (firstOwner, reportsActivePage) => {
     const resize = nativeGeometry(180);
     const motion = nativeTransitions();
@@ -260,9 +255,9 @@ test.each([
       return owner("chat-list");
     });
     motion(leavingList, true);
-    await openWorkspaceChannels();
+    const feedPath = await openWorkspaceFeed();
     await waitFor(() => {
-      expect(location.pathname).toBe("/works");
+      expect(location.pathname).toBe(feedPath);
       expect(owner("panel")).toBe(old);
     });
     await expect(
@@ -332,7 +327,7 @@ test.each(["panel", "chat-list"] as const)(
     paint.mockRestore();
     setMotion(leaving, true);
     setMotion(owner("chat-list"), true);
-    await openWorkspaceChannels();
+    await openWorkspaceFeed();
     expect(readyBrowserInput()).toBe(originalInput);
     click(await findFastControl("button", "Close cloud browser"));
     await waitFor(() => {
@@ -385,9 +380,9 @@ test("Native tab activation and a provider active-target report have different s
   await waitFor(readyBrowserInput);
   click(await findFastControl("tab", "Page 12"));
   await admission(12, "Page 12");
-  await openWorkspaceChannels();
+  const feedPath = await openWorkspaceFeed();
   await waitFor(() => {
-    return expect(location.pathname).toBe("/works");
+    return expect(location.pathname).toBe(feedPath);
   });
   await backToChat();
   await findFastControl("button", /Open .*browser/i);

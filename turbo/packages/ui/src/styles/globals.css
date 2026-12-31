@@ -577,6 +577,9 @@
 @layer base {
   :root {
     color-scheme: light;
+    /* One height for the headers that sit side by side in a workspace. A host
+       with a shorter title bar overrides it for every pane at once. */
+    --panel-header-height: 3.5rem;
     --surface-shadow:
       0 2px 12px hsl(30 6% 45% / 0.05), 0 0 0 0.5px hsl(30 6% 45% / 0.025);
     /* ===================================
