@@ -680,9 +680,12 @@ function hostedDomainCertificateCheck(
           : "HTTPS certificate setup usually takes a few minutes; no additional DNS records are needed."),
   };
 }
+type DnsObservations = Record<"TXT" | "CNAME", string[]>;
+
 async function checkHostedDomainDns(
   domain: Domain,
   verification: HostedDomainVerification,
+  observations: DnsObservations,
   signal: AbortSignal,
 ) {
   const { observedValues: txt, ...ownership } = await verifyDomainOwnership(
@@ -691,8 +694,9 @@ async function checkHostedDomainDns(
     signal,
   );
   verification.checks.ownership = ownership;
+  observations.TXT = txt;
   if (ownership.status !== "passed") {
-    return { TXT: txt };
+    return;
   }
   const { observedValues, ...dns } = await verifyDomainRouting(
     domain.hostname,
@@ -703,13 +707,13 @@ async function checkHostedDomainDns(
     signal,
   );
   verification.checks.dns = dns;
-  return { TXT: txt, CNAME: observedValues };
+  observations.CNAME = observedValues;
 }
 
 function checkDomainRecords(
   domain: Domain,
   verification: HostedDomainVerification,
-  observations: Partial<Record<"TXT" | "CNAME", string[]>>,
+  observations: DnsObservations,
   bounded: AbortSignal,
   signal: AbortSignal,
 ): Promise<HostedDomainVerification["recordChecks"]> {
@@ -723,12 +727,17 @@ function checkDomainRecords(
           record.type === "TXT"
             ? verification.checks.ownership
             : verification.checks.dns;
-        if (check.status !== "not_checked") {
+        // Before TXT passes, a literal CNAME lookup would incorrectly tell
+        // owners to add a record that their DNS provider has flattened.
+        if (
+          check.status !== "not_checked" ||
+          (record.type === "CNAME" && hostedSiteApexHostname(record.name))
+        ) {
           return {
             ...record,
             ...check,
             checkedAt: verification.checkedAt,
-            observedValues: observations[record.type] ?? [],
+            observedValues: observations[record.type],
           };
         }
       }
@@ -761,8 +770,9 @@ const checkHostedDomain$ = command(
     bounded: AbortSignal,
     signal: AbortSignal,
   ) => {
+    const observations: DnsObservations = { TXT: [], CNAME: [] };
     const dns = await settleIncludingAbort(
-      checkHostedDomainDns(domain, verification, bounded),
+      checkHostedDomainDns(domain, verification, observations, bounded),
     );
     signal.throwIfAborted();
     if (!dns.ok) {
@@ -771,7 +781,7 @@ const checkHostedDomain$ = command(
     verification.recordChecks = await checkDomainRecords(
       domain,
       verification,
-      dns.ok ? dns.value : {},
+      observations,
       bounded,
       signal,
     );

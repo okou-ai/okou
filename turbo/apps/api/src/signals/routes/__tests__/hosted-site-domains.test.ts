@@ -613,9 +613,14 @@ describe("hosted site custom domains", () => {
 
     flattenApex(dns, hostname);
     dns.set(ownership.name, "TXT", []);
-    expect((await verify()).verification?.checks.ownership.status).toBe(
-      "failed",
-    );
+    const missingTxt = await verify();
+    expect(missingTxt.verification).toMatchObject({
+      checks: { ownership: { status: "failed" } },
+      recordChecks: [
+        { type: "TXT", status: "failed" },
+        { type: "CNAME", status: "not_checked" },
+      ],
+    });
     expect(provider.patches).toStrictEqual([]);
 
     dns.set(ownership.name, "TXT", [`"${ownership.value}"`]);
@@ -642,6 +647,49 @@ describe("hosted site custom domains", () => {
     expect((await verify()).ready).toBeTruthy();
     expect(provider.patches).toHaveLength(1);
     expect(provider.created).toStrictEqual([hostname]);
+  });
+
+  it("retains the verified TXT answer when a flattened address lookup fails", async () => {
+    const { owner, site } = await paidOwnerWithSite();
+    const dns = installDns();
+    installProvider().activate();
+    const hostname = `${site.publicSlug}.net`;
+    const { domain, ownership } = await addDomain(owner, site.siteId, hostname);
+    dns.set(ownership.name, "TXT", [`"${ownership.value}"`]);
+    flattenApex(dns, hostname);
+    server.use(
+      http.get("https://cloudflare-dns.com/dns-query", ({ request }) => {
+        const { searchParams } = new URL(request.url);
+        if (
+          searchParams.get("name") === hostname &&
+          searchParams.get("type") === "AAAA"
+        ) {
+          return HttpResponse.json({ Status: 2 });
+        }
+      }),
+    );
+    const verified = await accept(
+      verifyDomain(owner, site.siteId, domain),
+      [200],
+    );
+    expect(domainOf(verified.body, domain.id)).toMatchObject({
+      ready: false,
+      verification: {
+        status: "unavailable",
+        recordChecks: [
+          { type: "TXT", status: "passed", observedValues: [ownership.value] },
+          { type: "CNAME", status: "unavailable" },
+        ],
+      },
+    });
+    await accept(
+      domainsApi().selectSiteDomain({
+        headers: signIn(owner),
+        params: { siteId: site.siteId },
+        body: { domainId: domain.id, expectedRevision: verified.body.revision },
+      }),
+      [409],
+    );
   });
 
   it.each([404, 503])(
