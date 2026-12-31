@@ -65,15 +65,15 @@ pub fn remote_session() -> bool {
 }
 
 pub fn local_desktop() -> bool {
-    if !interactive() || remote_session() {
-        return false;
-    }
+    let local_session = interactive() && !remote_session();
+
     #[cfg(target_os = "linux")]
     {
-        crate::doctor::linux::session().is_some()
+        local_session && crate::doctor::linux::session().is_some()
     }
+
     #[cfg(not(target_os = "linux"))]
     {
-        true
+        local_session
     }
 }
