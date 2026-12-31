@@ -17,6 +17,68 @@ import org.robolectric.annotation.*
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     @Test
+    fun liveContentAppearsDuringTheSlideAndBackReversesBothPages() {
+        render()
+        val origin = pageLeft(0)
+        val width = containerWidth.value
+        fun assertSlide(): Float {
+            val offset = pageLeft(1, unmerged = true) - origin
+            assertTrue(
+                "Top page should be partway across, offset=$offset",
+                offset > 0f && offset < width,
+            )
+            assertEquals(-(width - offset) / 4, pageLeft(0, unmerged = true) - origin, 1f)
+            return offset
+        }
+        withManualClock {
+            applyOnIdle { backStack = listOf(0, 1) }
+            compose.advanceAndSettle(144)
+            val before = assertSlide()
+            applyOnIdle { label = "First reply\nSecond line" }
+            compose.drawFrames(2)
+            compose.onNodeWithText("Page 1: First reply\nSecond line").assertIsDisplayed()
+            val after = assertSlide()
+            assertTrue(after < before)
+            val pixels = capturePixels()
+            val underlay = pixels.sample(0.02f)
+            assertDimmedRed(underlay)
+            val shadow = pixels.sample((after - 3f) / width)
+            assertDimmedRed(shadow, 0.65f..(underlay.red - 0.01f))
+            assertEquals(Color.Blue, pixels.sample(0.98f))
+
+            applyOnIdle { backStack = listOf(0) }
+            compose.drawFrames(5)
+            assertTrue(assertSlide() > after)
+        }
+        compose.waitForIdle()
+        assertLeftMatchesBounds(0, expectedLeft = origin.dp)
+        pageNode(1, unmerged = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun rtlPopRevealsTheLiveUnderlayAndReducedMotionSettlesIt() {
+        layoutDirection = LayoutDirection.Rtl
+        renderOnPage1()
+        val origin = pageLeft(1)
+        withManualClock {
+            applyOnIdle { backStack = listOf(0) }
+            compose.advanceAndSettle(160)
+            val offset = origin - pageLeft(1, unmerged = true)
+            assertTrue(offset > 0f && offset < containerWidth.value)
+            assertEquals((containerWidth.value - offset) / 4, pageLeft(0) - origin, 1f)
+            val pixels = capturePixels()
+            assertEquals(Color.Blue, pixels.sample(0.02f))
+            assertDimmedRed(pixels.sample(0.98f))
+
+            applyOnIdle { scale.floatValue = 0f }
+            compose.drawFrames(2)
+            assertLeftMatchesBounds(0, expectedLeft = origin.dp)
+            assertEquals(Color.Red, capturePixels().sample())
+        }
+        pageNode(1, unmerged = true).assertDoesNotExist()
+    }
+
+    @Test
     fun aSecondGestureCanTakeOverWhenBackLeavesTheStackUnchanged() {
         backStack = listOf(0, 1)
         render(ignoreBack = true)
