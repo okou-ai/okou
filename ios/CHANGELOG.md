@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.152.0](https://github.com/okou-ai/okou/compare/ios-v0.151.0...ios-v0.152.0) (2026-12-31)
+
+
+### Features
+
+* **app:** show live local agent sessions in the workspace sidebar ([#61698](https://github.com/okou-ai/okou/issues/61698)) ([add1344](https://github.com/okou-ai/okou/commit/add13443c75efa5810d1e5f532dbb950e46d99f2))
+
+
+### Bug Fixes
+
+* **ci:** restore all deployment inputs after partial release retries ([#61728](https://github.com/okou-ai/okou/issues/61728)) ([6b513d0](https://github.com/okou-ai/okou/commit/6b513d0a1f2d950af11244b0d8aca31d8560f32c))
+
 ## [0.151.0](https://github.com/okou-ai/okou/compare/ios-v0.150.0...ios-v0.151.0) (2026-12-31)
 
 

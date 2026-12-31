@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.139.0](https://github.com/okou-ai/okou/compare/api-v3.138.1...api-v3.139.0) (2026-12-31)
+
+
+### Features
+
+* **app:** show live local agent sessions in the workspace sidebar ([#61698](https://github.com/okou-ai/okou/issues/61698)) ([add1344](https://github.com/okou-ai/okou/commit/add13443c75efa5810d1e5f532dbb950e46d99f2))
+* attribute new signups to the first authorized mcp client ([#61720](https://github.com/okou-ai/okou/issues/61720)) ([89088d2](https://github.com/okou-ai/okou/commit/89088d2074385d83f79a442f6d1effafc1654925))
+
+
+### Bug Fixes
+
+* **api:** verify flattened apex domains and reactivate moved hostnames ([#61705](https://github.com/okou-ai/okou/issues/61705)) ([4dcc0e5](https://github.com/okou-ai/okou/commit/4dcc0e5c11cf41062a9726874b2079a6bf43ef4e))
+* **slack:** request group dm history in bot install oauth ([#61732](https://github.com/okou-ai/okou/issues/61732)) ([f19badd](https://github.com/okou-ai/okou/commit/f19badde25d36b8dcd92e5106b6a5358f52808d4))
+
+
+### Refactoring
+
+* remove zoom connector feature switch ([#61731](https://github.com/okou-ai/okou/issues/61731)) ([320f580](https://github.com/okou-ai/okou/commit/320f580af350f988baccc4e4523e5c805cace146))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.135.0
+    * @okouai/core bumped to 8.1074.1
+    * @okouai/db bumped to 3.65.0
+    * @okouai/pi-agent-runtime bumped to 1.59.117
+
 ## [3.138.1](https://github.com/okou-ai/okou/compare/api-v3.138.0...api-v3.138.1) (2026-12-31)
 
 
