@@ -42,7 +42,10 @@ export function customConnector(
   return connector;
 }
 
-export function managedCustomConnector(providerAdapter: "feishu" | "teams") {
+export function managedCustomConnector(
+  providerAdapter: "feishu" | "teams",
+  connectedAccountId = crypto.randomUUID(),
+) {
   const id = crypto.randomUUID();
   return customConnector({
     id,
@@ -62,7 +65,7 @@ export function managedCustomConnector(providerAdapter: "feishu" | "teams") {
       authorizationParams: {},
     },
     connected: true,
-    connectedAccountId: crypto.randomUUID(),
+    connectedAccountId,
     missingRequiredFields: [],
     configuredFieldKeys: [],
   });

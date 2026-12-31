@@ -119,6 +119,13 @@ describe("okou connector custom readers", () => {
           allowedInChat: true,
         },
         {
+          slug: managed.slug,
+          target: { kind: "custom", customConnectorId: managed.id },
+          integrationManaged: true,
+          hasSavedAccounts: true,
+          allowedInChat: false,
+        },
+        {
           kind: "mcp",
           connectorType: "custom-mcp",
           target: { kind: "custom", customConnectorId: mcp.id },
@@ -264,16 +271,16 @@ describe("okou connector custom readers", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("lists user-defined HTTP connectors even with an integration-like slug", async () => {
-    const connector = customConnector({ slug: "_teams-files" });
-    server.use(
-      stubCustomConnectors([managedCustomConnector("feishu"), connector]),
-    );
+  it("lists managed and user-defined HTTP connectors", async () => {
+    const connector = customConnector();
+    const managed = managedCustomConnector("feishu");
+    server.use(stubCustomConnectors([managed, connector]));
 
     await customConnectorCommand.parseAsync(["node", "okou", "list"]);
 
-    expect(consoleLog.mock.calls).toHaveLength(2);
     const output = consoleLog.mock.calls.flat().join("\n");
+    expect(output).toContain(managed.slug);
+    expect(output).toContain(managed.id);
     expect(output).toContain("KIND");
     expect(output).toContain("SLUG");
     expect(output).toContain(connector.id);

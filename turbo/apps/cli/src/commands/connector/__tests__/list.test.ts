@@ -100,8 +100,8 @@ describe("okou connector list command", () => {
       expect(logCalls).toContain("(no saved accounts)");
     });
 
-    it("lists member connectors separately from integration-managed accounts", async () => {
-      const connectedCustom = customConnector({ slug: "_feishu-reports" });
+    it("lists both ordinary and managed connectors with saved-account membership", async () => {
+      const connectedCustom = customConnector();
       const managed = managedCustomConnector("feishu");
       const missingCustom = customConnector({
         id: "44444444-4444-4444-8444-444444444444",
@@ -116,14 +116,17 @@ describe("okou connector list command", () => {
 
       await listCommand.parseAsync(["node", "cli"]);
 
-      expect(mockConsoleLog.mock.calls.flat()).toEqual([
-        expect.stringContaining("SLUG"),
-        expect.stringMatching(/^github\s/u),
-        expect.stringMatching(
-          /^_feishu-reports\s+saved accounts \(inspect status\)/u,
-        ),
-        expect.stringMatching(/^_weather-api\s+\(no saved accounts\)/u),
-      ]);
+      const lines = mockConsoleLog.mock.calls.flat() as string[];
+      for (const connector of [connectedCustom, managed]) {
+        const connectedRow = lines.find((line) => {
+          return line.startsWith(connector.slug);
+        });
+        expect(connectedRow).toContain("saved accounts (inspect status)");
+      }
+      const missingRow = lines.find((line) => {
+        return line.startsWith("_weather-api");
+      });
+      expect(missingRow).toContain("(no saved accounts)");
     });
 
     it("emits current-context JSON with directory membership and no inferred account facts", async () => {
@@ -143,7 +146,7 @@ describe("okou connector list command", () => {
       expect(json).toStrictEqual(
         expect.objectContaining({
           context: "current",
-          connectors: [
+          connectors: expect.arrayContaining([
             expect.objectContaining({
               kind: "builtin",
               connectorType: "builtin",
@@ -159,12 +162,19 @@ describe("okou connector list command", () => {
             }),
             expect.objectContaining({
               kind: "custom",
+              id: teams.id,
+              slug: teams.slug,
+              integrationManaged: true,
+              hasSavedAccounts: true,
+            }),
+            expect.objectContaining({
+              kind: "custom",
               id: mcp.id,
               connectorType: "custom-mcp",
               target: { kind: "custom", customConnectorId: mcp.id },
               hasSavedAccounts: true,
             }),
-          ],
+          ]),
         }),
       );
       expect(output).not.toContain("\u001b[");

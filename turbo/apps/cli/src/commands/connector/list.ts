@@ -10,7 +10,6 @@ import { padEndAnsi, stripAnsi } from "./connected-as";
 import {
   connectorDiscoveryItems,
   connectorDiscoveryJson,
-  isListedCustomConnector,
   renderConnectorDiscoveryConnectedAsCell,
 } from "./discovery";
 import {
@@ -31,7 +30,7 @@ function runAccountCell(connector: RunConnectorAccountEntry): string {
 }
 
 async function printRunConnectorList(json: boolean): Promise<void> {
-  const view = await resolveRunConnectorAccountView(isListedCustomConnector);
+  const view = await resolveRunConnectorAccountView();
   if (json) {
     console.log(JSON.stringify(view, null, 2));
     return;
@@ -70,7 +69,6 @@ Inside a Run, lists builtin and custom HTTP/MCP targets with the exact
 account used by this Run and any unavailable account state.
 Outside a Run, lists the catalog, workspace custom definitions and your saved
 accounts. Use connector status or connector account list for account details.
-Custom connectors managed by a messaging integration are omitted in both cases.
 
 Examples
   okou connector list --json
@@ -90,7 +88,7 @@ Examples
       ]);
       const discoveredConnectors = connectorDiscoveryItems(
         connectors,
-        customConnectors.filter(isListedCustomConnector),
+        customConnectors,
       );
 
       if (options.json) {

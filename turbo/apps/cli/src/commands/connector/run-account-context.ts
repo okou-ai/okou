@@ -284,7 +284,7 @@ async function enrichTargets(
 function connectorIdentity(
   target: ConnectorAccountTarget,
   catalog: readonly ConnectorCatalogItem[],
-  custom: CustomConnectorResponse | undefined,
+  customConnectors: readonly CustomConnectorResponse[],
 ): {
   readonly slug: string;
   readonly label: string;
@@ -302,11 +302,14 @@ function connectorIdentity(
       definitionAvailable: definition !== undefined,
     };
   }
+  const definition = customConnectors.find((connector) => {
+    return connector.id === target.customConnectorId;
+  });
   return {
-    slug: custom?.slug ?? `custom:${target.customConnectorId}`,
-    label: custom?.displayName ?? target.customConnectorId,
-    connectorType: connectorInspectionType(target, custom ?? null),
-    definitionAvailable: custom !== undefined,
+    slug: definition?.slug ?? `custom:${target.customConnectorId}`,
+    label: definition?.displayName ?? target.customConnectorId,
+    connectorType: connectorInspectionType(target, definition ?? null),
+    definitionAvailable: definition !== undefined,
   };
 }
 
@@ -432,9 +435,7 @@ export async function resolveRunConnectorActionLookups(
   });
 }
 
-export async function resolveRunConnectorAccountView(
-  includeCustom?: (connector: CustomConnectorResponse) => boolean,
-): Promise<RunConnectorAccountView> {
+export async function resolveRunConnectorAccountView(): Promise<RunConnectorAccountView> {
   const projection = await readProjection();
   if (projection.state === "unavailable") {
     return {
@@ -455,32 +456,20 @@ export async function resolveRunConnectorAccountView(
       listCustomConnectors(),
       enrichTargets(projection.targets),
     ]);
-  const customById = new Map(
-    customConnectors.map((connector) => {
-      return [connector.id, connector] as const;
-    }),
-  );
   return {
     context: "run",
     state: "available",
-    connectors: projection.targets.flatMap((projected) => {
+    connectors: projection.targets.map((projected) => {
       const target = projectionTarget(projected);
-      const custom =
-        target.kind === "custom"
-          ? customById.get(target.customConnectorId)
-          : undefined;
-      if (custom && includeCustom && !includeCustom(custom)) return [];
-      const identity = connectorIdentity(target, catalog, custom);
-      return [
-        {
-          target,
-          connectorType: identity.connectorType,
-          definitionAvailable: identity.definitionAvailable,
-          slug: identity.slug,
-          connectorLabel: identity.label,
-          account: accountState(projected, metadata),
-        },
-      ];
+      const identity = connectorIdentity(target, catalog, customConnectors);
+      return {
+        target,
+        connectorType: identity.connectorType,
+        definitionAvailable: identity.definitionAvailable,
+        slug: identity.slug,
+        connectorLabel: identity.label,
+        account: accountState(projected, metadata),
+      };
     }),
   };
 }
