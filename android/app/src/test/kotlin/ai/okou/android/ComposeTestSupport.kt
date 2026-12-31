@@ -583,6 +583,11 @@ internal fun ComposeTestRule.openChatListSettings(settings: String = "Settings")
     onNodeWithContentDescription(settings).performClick()
 }
 
+internal fun ComposeTestRule.settingsRow(label: String): SemanticsNodeInteraction {
+    onNode(hasScrollToIndexAction()).performScrollToNode(hasText(label))
+    return onNodeWithText(label).performScrollTo().assertIsDisplayed()
+}
+
 internal fun testPopupWindows() =
     WindowInspector.getGlobalWindowViews().filter {
         (it.layoutParams as? WindowManager.LayoutParams)?.type ==
