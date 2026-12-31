@@ -8,12 +8,10 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -87,13 +85,10 @@ fun ConversationRequestCard(
                             )
                         },
                 trailing = {
-                    if (onOpen != null)
-                        ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_chevron_right)
-                    else
-                        Spacer(
-                            Modifier.padding(start = ChatCardDefaults.trailingIconInset)
-                                .width(OkouIconSize.inline),
-                        )
+                    ConversationResourceCardTrailingIcon(
+                        UiR.drawable.okou_ic_chevron_right,
+                        visible = onOpen != null,
+                    )
                 },
             ) {
                 if (loading != null) loading()

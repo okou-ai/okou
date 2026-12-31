@@ -57,6 +57,22 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h780dp-448dpi")
+    fun resolvingWorkflowAccessPreservesTheTitleWidth() {
+        val row = reply(recapEvent(1))
+        var available by mutableStateOf(false)
+        val links = testLinkActions(canOpenTrigger = { available })
+        setThemedContent { ConversationMessageRow(row, links = links) }
+        val title = compose.onNodeWithText("Morning digest", useUnmergedTree = true)
+        val chevron = compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
+        chevron.assertDoesNotExist()
+        val before = title.textLayoutResult().layoutInput.constraints.maxWidth
+        compose.runOnIdle { available = true }
+        chevron.assertExists()
+        assertEquals(before, title.textLayoutResult().layoutInput.constraints.maxWidth)
+    }
+
+    @Test
     fun touchReturnKeepsTheWorkflowHeaderUnfocused() {
         returningHeader().assertIsNotFocused()
     }
