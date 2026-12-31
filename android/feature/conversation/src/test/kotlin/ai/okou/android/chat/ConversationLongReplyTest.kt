@@ -291,22 +291,30 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     @Test
-    fun findCanRevealAnInitiallyDistantBlock() {
+    fun findRevealsADistantBlockAndReleasesTheTailAfterPositioning() {
         val entry = ConversationMessage(testReply(mixedReply(6)))
+        val position = LazyListState()
+        val target = ConversationFindTarget(entry.key, "0")
         var highlight by mutableStateOf<ConversationFindHighlight?>(null)
-        var revealed = false
-        compose.setOkouContent { Timeline(entry, rememberLazyListState(), highlight) }
+        compose.setOkouContent { Timeline(entry, position, highlight) }
         val first = text("Section 6.", substring = true)
         first.assertDoesNotExist()
+        val end = text("End of reply")
+        end.assertIsDisplayed()
         onIdle {
             highlight =
                 ConversationFindHighlight(
-                    ConversationFindTarget(entry.key, "0"),
-                    { revealed = it.isAttached },
+                    target,
+                    { hit ->
+                        val top = (position.layoutInfo.viewportSize.height - hit.size.height) / 2f
+                        position.scrollBy(top - hit.positionInRoot().y)
+                        target.finishPositioning()
+                    },
                 )
         }
-        first.assertExists()
-        waitIdle { revealed }
+        waitIdle { target.positioned }
+        first.assertIsDisplayed()
+        end.assertDoesNotExist()
     }
 
     @Test

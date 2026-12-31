@@ -275,8 +275,10 @@ fun ConversationMessageRow(
                 val turnArtifacts = replyActions?.rememberTurnPresentation(entry.key)
                 // Find scrolls from the bottom of the turn. A hit in an earlier step or card
                 // needs the full height of the final reply below it before we reveal the hit.
+                // The target can outlive both the scroll and the highlight.
                 val replyHeight =
-                    if (findHighlight != null) measureFromEnd?.expandMarkdownWhen { true }
+                    if (findHighlight != null)
+                        measureFromEnd?.expandMarkdownWhen { !findHighlight.target.positioned }
                     else measureFromEnd
                 Column(Modifier.fillMaxWidth()) {
                     for ((index, result) in entry.results.withIndex()) {
