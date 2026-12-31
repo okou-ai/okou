@@ -8,7 +8,6 @@ import { command } from "ccstate";
 import { delay } from "signal-timers";
 import { number, object, string } from "zod";
 
-import { optionalEnv } from "../../lib/env";
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import { deadlineAfter, nowDate } from "../../lib/time";
 import { rootSignal$ } from "../context/root";
@@ -37,6 +36,7 @@ import {
   runSubscriptionQuery$,
   type ExpectedRefreshSecret,
 } from "./personal-subscription-refresh-persistence.service";
+import { subscriptionOAuthClientId } from "./subscription-oauth-client-id";
 
 export const RUN_ACCESS_SECRETS = {
   antigravity: ANTIGRAVITY_FIREWALL_SECRET,
@@ -274,10 +274,10 @@ async function exchangeRefreshToken(
   if (type === "antigravity") {
     return refreshAntigravityToken(refreshToken, signal);
   }
-  const clientId = optionalEnv("GROK_OAUTH_CLIENT_ID")?.trim();
-  if (!clientId || !subject) {
-    throw new RunTokenRefreshError("Grok sign-in is not configured");
+  if (!subject) {
+    throw new RunAccountUnavailable("missing");
   }
+  const clientId = subscriptionOAuthClientId("GROK_OAUTH_CLIENT_ID");
   // A rotating grant may be consumed even if the response is lost.
   const result = await settle(
     refreshGrokToken(
