@@ -7,13 +7,7 @@ import {
   CircleCheck,
   CircleUserRound,
   Laptop,
-  LockKeyhole,
-  Monitor,
-  Moon,
-  MousePointer2,
   Plus,
-  Puzzle,
-  SquareTerminal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -34,15 +28,11 @@ import {
 } from "../../../../../signals/okou-page/settings/settings-dialog.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { OkouLogomark } from "../../../../components/okou-logomark.tsx";
-import { PreferenceCardRow } from "../preference-card-row.tsx";
-import { SettingsSectionHeading } from "../settings-section-heading.tsx";
-import { macStatusDot, useMacStatus } from "./this-mac-section.tsx";
+import { SettingsGroup, SettingsRow } from "../settings-list.tsx";
+import { MacStatusText } from "./this-mac-section.tsx";
 
 import { MacAccessMenu, StopChromeButton } from "./mac-settings-actions.tsx";
 import { ChromeName, ChromeGuide } from "./mac-chrome-settings.tsx";
-
-const group =
-  "divide-y divide-divider overflow-hidden rounded-xl border border-surface-border";
 
 function useShowComputerUse() {
   const setSection = useSet(setSettingsActiveSection$);
@@ -92,48 +82,37 @@ function ConnectionButton({ mac }: { readonly mac: DesktopComputer }) {
 
 function DeviceRow({ mac }: { readonly mac: DesktopComputer }) {
   const { t } = useTranslation();
-  const status = useMacStatus(mac);
   const show = useShowComputerUse();
   return (
-    <PreferenceCardRow
-      grouped
+    <SettingsRow
+      below
       icon={Laptop}
       title={
         <div className="truncate" title={mac.name}>
           {mac.name}
         </div>
       }
-      description={
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className={cn("size-1.5 rounded-full", macStatusDot(mac))} />
-          {status}
-          {mac.access && (
-            <Button
-              variant="quiet"
-              size="xs"
-              className="h-auto min-h-7 max-w-full whitespace-normal text-left"
-              onClick={show}
-            >
-              <LockKeyhole />
-              <span>
-                {t(($) => {
-                  return $.remoteDevices.quickAccess;
-                })}{" "}
-                · {mac.access}
-              </span>
-              <ChevronRight />
-            </Button>
-          )}
-        </div>
-      }
+      description={<MacStatusText mac={mac} />}
     >
+      {mac.access && (
+        <Button
+          variant="quiet"
+          size="sm"
+          className="font-normal text-muted-foreground @max-md/list-group:-ml-3 @md/list-group:-mr-3"
+          onClick={show}
+        >
+          <span>
+            {t(($) => {
+              return $.remoteDevices.quickAccess;
+            })}{" "}
+            · {mac.access}
+          </span>
+          <ChevronRight />
+        </Button>
+      )}
       <ConnectionButton mac={mac} />
-    </PreferenceCardRow>
+    </SettingsRow>
   );
-}
-
-function MacIcon() {
-  return <OkouLogomark className="size-6 text-primary" />;
 }
 
 export function MacGeneral() {
@@ -149,11 +128,16 @@ export function MacGeneral() {
   });
   return (
     <div className="flex flex-col gap-8">
-      <div className={group}>
+      <SettingsGroup
+        label={t(($) => {
+          return $.thisMac.title;
+        })}
+      >
         <DeviceRow mac={mac} />
-        <PreferenceCardRow
-          grouped
-          icon={Moon}
+      </SettingsGroup>
+      <SettingsGroup>
+        <SettingsRow
+          setting="keep-awake"
           title={keepAwake}
           description={t(($) => {
             return $.thisMac.awakeHint;
@@ -167,10 +151,10 @@ export function MacGeneral() {
               open(value ? "keepAwake" : "allowSleep");
             }}
           />
-        </PreferenceCardRow>
-        <PreferenceCardRow
-          grouped
-          icon={SquareTerminal}
+        </SettingsRow>
+        <SettingsRow
+          setting="command-logs"
+          below
           title={t(($) => {
             return $.thisMac.commands;
           })}
@@ -190,26 +174,30 @@ export function MacGeneral() {
             })}
             <ArrowUpRight />
           </Button>
-        </PreferenceCardRow>
-      </div>
-      <section className="flex flex-col gap-3">
-        <SettingsSectionHeading
-          title={t(($) => {
-            return $.thisMac.about;
-          })}
-        />
-        <PreferenceCardRow
-          icon={MacIcon}
-          iconContainerClassName="rounded-lg bg-gray-50"
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup
+        title={t(($) => {
+          return $.thisMac.about;
+        })}
+      >
+        <SettingsRow
+          setting="app-version"
+          below
+          media={<OkouLogomark className="size-5 shrink-0 text-primary" />}
           title={t(($) => {
             return $.thisMac.product;
           })}
-          description={t(
-            ($) => {
-              return $.thisMac.version;
-            },
-            { version: mac.version },
-          )}
+          description={
+            <span className="tabular-nums">
+              {t(
+                ($) => {
+                  return $.thisMac.version;
+                },
+                { version: mac.version },
+              )}
+            </span>
+          }
         >
           {mac.canCheckForUpdates && (
             <Button
@@ -224,8 +212,8 @@ export function MacGeneral() {
               })}
             </Button>
           )}
-        </PreferenceCardRow>
-      </section>
+        </SettingsRow>
+      </SettingsGroup>
     </div>
   );
 }
@@ -245,54 +233,51 @@ function PermissionRow({
     return screen ? $.thisMac.recording : $.thisMac.accessibility;
   });
   return (
-    <PreferenceCardRow
-      grouped
-      icon={screen ? Monitor : MousePointer2}
+    <SettingsRow
+      setting={screen ? "screen-recording" : "accessibility"}
+      below
+      role="group"
+      aria-label={title}
       title={title}
       description={t(($) => {
         return screen ? $.thisMac.recordingHint : $.thisMac.accessibilityHint;
       })}
     >
-      <div
-        className="flex flex-wrap items-center gap-2 sm:max-w-1/2 sm:justify-end"
-        role="group"
-        aria-label={title}
-      >
-        {enabled ? (
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            <CircleCheck size={16} className="text-emerald-600" />
-            {t(($) => {
-              return $.thisMac.enabled;
-            })}
-          </span>
-        ) : (
-          <Button
-            variant="neutral"
-            size="sm"
-            disabled={busy}
-            onClick={() => {
-              open(screen ? "enableScreenRecording" : "enableAccessibility");
-            }}
-          >
-            {t(($) => {
-              return $.thisMac.enable;
-            })}
-          </Button>
-        )}
+      {enabled ? (
+        <span className="inline-flex items-center gap-2 text-[13px] text-muted-foreground">
+          <CircleCheck size={16} className="text-emerald-600" />
+          {t(($) => {
+            return $.thisMac.enabled;
+          })}
+        </span>
+      ) : (
         <Button
-          variant="quiet"
+          variant="neutral"
           size="sm"
+          disabled={busy}
           onClick={() => {
-            open(screen ? "recordingSettings" : "accessibilitySettings");
+            open(screen ? "enableScreenRecording" : "enableAccessibility");
           }}
         >
           {t(($) => {
-            return $.thisMac.systemSettings;
+            return $.thisMac.enable;
           })}
-          <ArrowUpRight />
         </Button>
-      </div>
-    </PreferenceCardRow>
+      )}
+      <Button
+        variant="quiet"
+        size="sm"
+        className="@md/list-group:-mr-3"
+        onClick={() => {
+          open(screen ? "recordingSettings" : "accessibilitySettings");
+        }}
+      >
+        {t(($) => {
+          return $.thisMac.systemSettings;
+        })}
+        <ArrowUpRight />
+      </Button>
+    </SettingsRow>
   );
 }
 
@@ -310,71 +295,69 @@ export function ComputerUse() {
   return (
     <div className="flex flex-col gap-8">
       {mac.permissionsReady && (mac.status !== "online" || mac.access) && (
-        <PreferenceCardRow
-          icon={LockKeyhole}
-          title={accessLabel}
-          description={t(($) => {
-            return mac.status === "online"
-              ? $.thisMac.accessHint
-              : $.thisMac.offlineAccess;
-          })}
-          status={
-            settings.accessError && (
-              <p role="alert" className="text-sm text-destructive">
-                {settings.accessError}
-              </p>
-            )
-          }
-        >
-          {mac.status !== "online" ? (
-            <ConnectionButton mac={mac} />
-          ) : mac.supportsInWindowSettings ? (
-            <MacAccessMenu mac={mac} label={accessLabel} />
-          ) : (
-            mac.access && (
-              <Button
-                size="sm"
-                variant="neutral"
-                aria-haspopup="menu"
-                aria-label={accessLabel}
-                disabled={settings.accessUpdating}
-                onClick={() => {
-                  open("accessMenu");
-                }}
-              >
-                {mac.access}
-                <ChevronDown />
-              </Button>
-            )
-          )}
-        </PreferenceCardRow>
+        <SettingsGroup>
+          <SettingsRow
+            setting="computer-access"
+            below
+            title={accessLabel}
+            description={t(($) => {
+              return mac.status === "online"
+                ? $.thisMac.accessHint
+                : $.thisMac.offlineAccess;
+            })}
+            status={
+              settings.accessError && (
+                <p role="alert" className="text-[13px] text-destructive">
+                  {settings.accessError}
+                </p>
+              )
+            }
+          >
+            {mac.status !== "online" ? (
+              <ConnectionButton mac={mac} />
+            ) : mac.supportsInWindowSettings ? (
+              <MacAccessMenu mac={mac} label={accessLabel} />
+            ) : (
+              mac.access && (
+                <Button
+                  size="sm"
+                  variant="neutral"
+                  aria-haspopup="menu"
+                  aria-label={accessLabel}
+                  disabled={settings.accessUpdating}
+                  onClick={() => {
+                    open("accessMenu");
+                  }}
+                >
+                  {mac.access}
+                  <ChevronDown />
+                </Button>
+              )
+            )}
+          </SettingsRow>
+        </SettingsGroup>
       )}
-      <section className="flex flex-col gap-3">
-        <SettingsSectionHeading
-          title={t(($) => {
-            return $.thisMac.permissions;
-          })}
+      <SettingsGroup
+        title={t(($) => {
+          return $.thisMac.permissions;
+        })}
+        footer={t(($) => {
+          return mac.permissionsReady
+            ? $.thisMac.permissionNotice
+            : $.thisMac.setupNotice;
+        })}
+      >
+        <PermissionRow
+          screen={false}
+          enabled={settings.accessibility}
+          busy={mac.busy}
         />
-        <div className={group}>
-          <PermissionRow
-            screen={false}
-            enabled={settings.accessibility}
-            busy={mac.busy}
-          />
-          <PermissionRow
-            screen
-            enabled={settings.screenRecording}
-            busy={mac.busy}
-          />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return mac.permissionsReady
-              ? $.thisMac.permissionNotice
-              : $.thisMac.setupNotice;
-          })}
-        </p>
-      </section>
+        <PermissionRow
+          screen
+          enabled={settings.screenRecording}
+          busy={mac.busy}
+        />
+      </SettingsGroup>
     </div>
   );
 }
@@ -400,55 +383,54 @@ function ChromeProfileRow({
           return $.thisMac.connected;
         });
   return (
-    <PreferenceCardRow
-      grouped
+    <SettingsRow
+      role="group"
+      aria-label={profile.name}
       icon={CircleUserRound}
       title={<ChromeName profile={profile} />}
       description={
-        <span>
-          {profile.profileId.slice(0, 6)} ·{" "}
-          {t(
-            ($) => {
-              return $.thisMac.version;
-            },
-            { version: profile.version },
-          )}
-        </span>
-      }
-    >
-      <div
-        role="group"
-        aria-label={profile.name}
-        className="flex items-center gap-2 text-sm text-muted-foreground"
-      >
-        <span
-          className={cn(
-            "size-1.5 shrink-0 rounded-full",
-            profile.compatible && !profile.active
-              ? "bg-emerald-500"
-              : "bg-amber-500",
-          )}
-        />
-        {status}
-        {profile.active > 0 && (
-          <StopChromeButton
-            request={{
-              action: "stopChromeProfile",
-              profileId: profile.profileId,
-            }}
-            label={t(($) => {
-              return $.chat.actions.stop;
-            })}
-            description={t(
-              ($) => {
-                return $.thisMac.chromeStopHint;
-              },
-              { profile: profile.name },
+        <div className="flex flex-wrap items-center gap-x-1.5">
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              profile.compatible && !profile.active
+                ? "bg-emerald-500"
+                : "bg-amber-500",
             )}
           />
-        )}
-      </div>
-    </PreferenceCardRow>
+          <span>{status}</span>
+          <span aria-hidden="true">·</span>
+          <span className="tabular-nums">
+            {profile.profileId.slice(0, 6)} ·{" "}
+            {t(
+              ($) => {
+                return $.thisMac.version;
+              },
+              { version: profile.version },
+            )}
+          </span>
+        </div>
+      }
+    >
+      {profile.active > 0 && (
+        <StopChromeButton
+          request={{
+            action: "stopChromeProfile",
+            profileId: profile.profileId,
+          }}
+          label={t(($) => {
+            return $.chat.actions.stop;
+          })}
+          description={t(
+            ($) => {
+              return $.thisMac.chromeStopHint;
+            },
+            { profile: profile.name },
+          )}
+        />
+      )}
+    </SettingsRow>
   );
 }
 
@@ -481,69 +463,66 @@ export function ChromeExtension() {
       })}
     </Button>
   );
+  const notice =
+    online && chromeNotice ? <p role="status">{chromeNotice}</p> : undefined;
   return (
-    <section ref={mount} className="flex flex-col gap-3">
+    <div ref={mount}>
       {online && <ChromeGuide settings={mac.settings} busy={mac.busy} />}
       {online && add ? (
-        <>
-          <div className="flex items-center justify-between gap-3">
-            <SettingsSectionHeading
-              title={t(($) => {
-                return $.remoteDevices.chromeProfiles;
-              })}
-            />
-            {guide}
-          </div>
-          <div className={group}>
-            {profiles.map((profile) => {
-              return (
-                <ChromeProfileRow key={profile.profileId} profile={profile} />
-              );
-            })}
-          </div>
-          {active.length > 1 && (
-            <div className="self-end">
-              <StopChromeButton
-                key={active
-                  .map((p) => {
-                    return p.profileId;
-                  })
-                  .join(",")}
-                request={{ action: "stopAllChrome" }}
-                label={t(($) => {
-                  return $.thisMac.stopAll;
-                })}
-                description={t(($) => {
-                  return $.thisMac.chromeStopAllHint;
-                })}
-              />
-            </div>
-          )}
-        </>
-      ) : (
-        <PreferenceCardRow
-          icon={Puzzle}
+        <SettingsGroup
           title={t(($) => {
-            return $.thisMac.chrome;
+            return $.remoteDevices.chromeProfiles;
           })}
-          description={t(($) => {
-            return online
-              ? reconnecting
-                ? $.thisMac.reconnectHint
-                : $.thisMac.installHint
-              : mac.permissionsReady
-                ? $.thisMac.chromeOffline
-                : $.thisMac.permissionHint;
-          })}
+          action={
+            <>
+              {active.length > 1 && (
+                <StopChromeButton
+                  key={active
+                    .map((p) => {
+                      return p.profileId;
+                    })
+                    .join(",")}
+                  request={{ action: "stopAllChrome" }}
+                  label={t(($) => {
+                    return $.thisMac.stopAll;
+                  })}
+                  description={t(($) => {
+                    return $.thisMac.chromeStopAllHint;
+                  })}
+                />
+              )}
+              {guide}
+            </>
+          }
+          footer={notice}
         >
-          {online ? guide : <ConnectionButton mac={mac} />}
-        </PreferenceCardRow>
+          {profiles.map((profile) => {
+            return (
+              <ChromeProfileRow key={profile.profileId} profile={profile} />
+            );
+          })}
+        </SettingsGroup>
+      ) : (
+        <SettingsGroup footer={notice}>
+          <SettingsRow
+            below
+            title={t(($) => {
+              return $.thisMac.chrome;
+            })}
+            description={t(($) => {
+              return online
+                ? reconnecting
+                  ? $.thisMac.reconnectHint
+                  : $.thisMac.installHint
+                : mac.permissionsReady
+                  ? $.thisMac.chromeOffline
+                  : $.thisMac.permissionHint;
+            })}
+          >
+            {online ? guide : <ConnectionButton mac={mac} />}
+          </SettingsRow>
+        </SettingsGroup>
       )}
-      {online && chromeNotice && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {chromeNotice}
-        </p>
-      )}
-    </section>
+    </div>
   );
 }

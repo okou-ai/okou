@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -7,12 +6,13 @@ import type { UsagePackCreditsResponse } from "@okouai/api-contracts/contracts/b
 import { ArrowRight, ChevronRight, Loader2, Users } from "lucide-react";
 import {
   Button,
+  cn,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  Skeleton,
+  surfaceVariants,
 } from "@okouai/ui";
 import {
   Tooltip,
@@ -23,6 +23,8 @@ import {
 import {
   CreditAdditionTable,
   CreditBalanceCard,
+  CreditFigure,
+  CreditFigureSkeleton,
   CreditSegmentBar,
   type CreditAddition,
   type CreditBarSegment,
@@ -160,32 +162,6 @@ function UsagePackCreditDetails({ data }: { data: UsagePackCreditsResponse }) {
   );
 }
 
-function UsagePackCreditHeader({
-  action,
-  totalCredits,
-}: {
-  action?: ReactNode;
-  totalCredits: number;
-}) {
-  const { t } = useTranslation();
-  const numberFormat = useGet(numberFormat$);
-  return (
-    <div className="flex items-baseline justify-between gap-3">
-      <div className="flex items-center gap-1">
-        <p className="text-sm font-semibold text-foreground">
-          {t(($) => {
-            return $.billing.usage.usagePack.title;
-          })}
-        </p>
-        {action}
-      </div>
-      <p className="text-xl font-medium tabular-nums text-foreground">
-        {numberFormat.format(totalCredits)}
-      </p>
-    </div>
-  );
-}
-
 function usagePackMemberName(member: OrgMember): string {
   const fullName = [member.firstName, member.lastName]
     .filter((part): part is string => {
@@ -223,7 +199,7 @@ function UsagePackMemberHeader({
           ) : null}
         </div>
       </div>
-      <p className="shrink-0 text-xl font-medium tabular-nums text-foreground">
+      <p className="shrink-0 text-xl font-semibold tracking-tight tabular-nums text-foreground">
         {numberFormat.format(credits.totalCredits)}
       </p>
     </div>
@@ -256,19 +232,22 @@ function UsagePackMemberCreditAdditions({
         variant="ghost"
         size="sm"
         data-testid={`${testIdPrefix}-grants-toggle`}
-        className="-mx-2 h-8 w-[calc(100%+1rem)] justify-between px-2"
+        className="-mx-2 w-[calc(100%+1rem)] justify-between px-2"
         aria-expanded={expanded}
         aria-label={`${creditAdditionsLabel}: ${grants.length}`}
         onClick={() => {
           toggleExpanded(memberId);
         }}
       >
-        <span className="text-sm font-semibold text-foreground">
+        <span className="text-sm font-medium text-foreground">
           {creditAdditionsLabel}
         </span>
         <ChevronRight
           size={13}
-          className={`shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-90" : ""}`}
+          className={cn(
+            "shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:duration-200",
+            expanded && "rotate-90",
+          )}
         />
       </Button>
       {expanded ? (
@@ -293,7 +272,7 @@ function UsagePackMemberCard({ row }: { row: UsagePackMemberRow }) {
     <div
       role="listitem"
       data-testid={`usage-pack-member-credit-${member.userId}`}
-      className="overflow-hidden rounded-xl bg-card border border-surface-border"
+      className="rounded-surface-compact border border-surface-border bg-card"
     >
       <div className="px-5 py-4">
         <UsagePackMemberHeader credits={credits} member={member} />
@@ -356,10 +335,9 @@ function UsagePackMemberBalancesDialog({
           <TooltipTrigger
             render={
               <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 text-muted-foreground"
+                variant="quiet"
+                size="icon-xs"
+
                 aria-label={t(($) => {
                   return $.billing.usage.usagePack.viewMembers;
                 })}
@@ -367,7 +345,7 @@ function UsagePackMemberBalancesDialog({
                   openDialog(settingsDialogSignal);
                 }}
               >
-                <Users size={15} />
+                <Users />
               </Button>
             }
           />
@@ -448,31 +426,28 @@ function UsagePackCreditCard({ isAdmin }: { isAdmin: boolean }) {
   return (
     <div
       data-testid="usage-pack-credit-card"
-      className="overflow-hidden rounded-xl bg-card px-5 py-4 border border-surface-border"
+      className={surfaceVariants({ className: "overflow-hidden" })}
     >
-      {creditsLoadable.state === "loading" && !data ? (
-        <div className="space-y-2">
-          <Skeleton className="h-4 w-48 rounded" />
-          <Skeleton className="h-2 w-full rounded-full" />
-        </div>
-      ) : data ? (
-        <>
-          <UsagePackCreditHeader
-            action={
+      {data ? (
+        <div className="px-5 pt-4 pb-5">
+          <CreditFigure
+            lead={!isAdmin}
+            title={t(($) => {
+              return $.billing.usage.usagePack.title;
+            })}
+            titleAction={
               isAdmin && data.memberCredits !== undefined ? (
                 <UsagePackMemberBalancesDialog
                   memberCredits={data.memberCredits}
                 />
               ) : undefined
             }
-            totalCredits={data.totalCredits}
-          />
-          <UsagePackCreditDetails data={data} />
-          {isAdmin && capabilities?.showUsagePack ? (
-            <div className="-mx-5 -mb-4 mt-4 flex items-center justify-end gap-3 border-t border-border px-5 py-[18px]">
+            total={data.totalCredits}
+          >
+            {isAdmin && capabilities?.showUsagePack ? (
               <Button
                 type="button"
-                variant="default"
+                variant="neutral"
                 size="sm"
                 data-testid="usage-pack-credit-configure"
                 disabled={configuring}
@@ -488,10 +463,13 @@ function UsagePackCreditCard({ isAdmin }: { isAdmin: boolean }) {
                   return $.billing.plans.usagePacks.configurePackages;
                 })}
               </Button>
-            </div>
-          ) : null}
-        </>
-      ) : null}
+            ) : null}
+          </CreditFigure>
+          <UsagePackCreditDetails data={data} />
+        </div>
+      ) : (
+        <CreditFigureSkeleton lead={!isAdmin} />
+      )}
     </div>
   );
 }
@@ -528,12 +506,12 @@ export function CreditBalanceSection() {
 
   return (
     <div className="flex flex-col gap-4">
-      {usagePackCreditCard}
       {creditCard}
+      {usagePackCreditCard}
       <button
         type="button"
         data-testid="credit-balance-see-usage"
-        className="flex w-fit items-center gap-1.5 rounded-md px-1 py-0.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+        className="flex w-fit items-center gap-1.5 rounded-md text-[13px] text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => {
           detach(setActiveSection("usage-records", signal), Reason.DomCallback);
         }}

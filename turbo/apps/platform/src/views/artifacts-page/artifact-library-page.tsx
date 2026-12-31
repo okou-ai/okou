@@ -127,7 +127,7 @@ const LIBRARY_GRID_CLASS_NAME = "grid gap-3 @xl:grid-cols-2 @2xl:grid-cols-3";
  * over a divider. Cells paint the fill, since a table row cannot be rounded.
  */
 const LIBRARY_ROW_CELL_CLASS_NAME =
-  "relative transition-colors first:rounded-l-xl last:rounded-r-xl before:pointer-events-none before:absolute before:inset-x-0 before:-top-px before:h-px before:bg-divider/50 first:before:left-3 last:before:right-3 in-[tr:first-child]:before:hidden";
+  "relative transition-colors first:rounded-l-xl last:rounded-r-xl before:pointer-events-none before:absolute before:inset-x-0 before:-top-px before:border-t before:border-t-divider first:before:left-3 last:before:right-3 in-[tr:first-child]:before:hidden";
 
 function ArtifactTimestamp({ value }: { readonly value: string }) {
   const exactFormat = useLastResolved(displayExactDateTimeFormat$);
@@ -939,7 +939,9 @@ function ArtifactLibraryLoading({ view }: { readonly view: LibraryView }) {
           {items.map((index) => {
             return (
               <div key={index}>
-                {index > 0 ? <div className="mx-3 h-px bg-divider/50" /> : null}
+                {index > 0 ? (
+                  <div className="mx-3 border-t border-t-divider" />
+                ) : null}
                 <div className="flex items-center gap-3 px-3 py-3">
                   <Skeleton className="size-8 shrink-0 rounded-lg" />
                   <Skeleton className="h-3.5 w-2/5" />

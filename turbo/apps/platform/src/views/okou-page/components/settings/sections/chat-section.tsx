@@ -1,7 +1,6 @@
-import { ToggleButton } from "@okouai/ui";
+import { SegmentControl, SegmentControlItem } from "@okouai/ui";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Cpu, ImageIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { userModels$ } from "../../../../../signals/external/user-models.ts";
@@ -18,8 +17,8 @@ import {
   ModelProviderPicker,
   useExplicitModelSelectionChange,
 } from "../../model-provider-picker.tsx";
-import { PreferenceCardRow } from "../preference-card-row.tsx";
 import { SendModePreference } from "../send-mode-preference.tsx";
+import { SettingsGroup, SettingsRow } from "../settings-list.tsx";
 
 function DefaultModelPreference() {
   const { t } = useTranslation();
@@ -31,8 +30,9 @@ function DefaultModelPreference() {
   const current = resolveModelFirstStoredUserSelection(models);
 
   return (
-    <PreferenceCardRow
-      icon={Cpu}
+    <SettingsRow
+      setting="default-model"
+      below
       title={t(($) => {
         return $.settings.preferences.chat.defaultModel.title;
       })}
@@ -43,10 +43,10 @@ function DefaultModelPreference() {
       <ModelProviderPicker
         value={current}
         onChange={handleChange}
-        triggerClassName="h-9 w-full sm:w-[260px]"
+        triggerClassName="h-8 w-auto max-w-full"
         disabled={models === undefined || mutating}
       />
-    </PreferenceCardRow>
+    </SettingsRow>
   );
 }
 
@@ -65,31 +65,27 @@ function ImagePreviewPreference() {
     return $.settings.preferences.chat.imagePreview.title;
   });
   return (
-    <PreferenceCardRow
-      icon={ImageIcon}
+    <SettingsRow
+      setting="image-preview"
+      below
       title={title}
       description={t(($) => {
         return $.settings.preferences.chat.imagePreview.description;
       })}
     >
-      <div
-        role="group"
+      <SegmentControl
+        indicator
+        size="sm"
         aria-label={title}
-        className="flex flex-wrap gap-2 shrink-0"
+        value={current}
+        disabled={save.state === "loading"}
+        onValueChange={(mode: ImagePreviewMode) => {
+          detach(setMode(mode, rootSignal), Reason.DomCallback);
+        }}
       >
         {PREVIEW_MODES.map((mode) => {
           return (
-            <ToggleButton
-              key={mode}
-              type="button"
-              selected={current === mode}
-              disabled={save.state === "loading"}
-              onClick={() => {
-                if (current !== mode) {
-                  detach(setMode(mode, rootSignal), Reason.DomCallback);
-                }
-              }}
-            >
+            <SegmentControlItem key={mode} value={mode}>
               {mode === "dialog"
                 ? t(($) => {
                     return $.settings.preferences.chat.imagePreview.dialog;
@@ -97,20 +93,20 @@ function ImagePreviewPreference() {
                 : t(($) => {
                     return $.settings.preferences.chat.imagePreview.sidebar;
                   })}
-            </ToggleButton>
+            </SegmentControlItem>
           );
         })}
-      </div>
-    </PreferenceCardRow>
+      </SegmentControl>
+    </SettingsRow>
   );
 }
 
 export function ChatSection() {
   return (
-    <section className="flex flex-col gap-3">
+    <SettingsGroup>
       <DefaultModelPreference />
       <SendModePreference />
       <ImagePreviewPreference />
-    </section>
+    </SettingsGroup>
   );
 }

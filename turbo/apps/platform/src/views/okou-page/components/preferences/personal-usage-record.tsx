@@ -1,6 +1,6 @@
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ChevronDown, MessageCircle } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { OrgMember } from "@okouai/api-contracts/contracts/org-members";
 import type {
   UsageRecordKind,
@@ -11,11 +11,14 @@ import type {
 import type { UsageMembersResponse } from "@okouai/api-contracts/contracts/usage";
 import {
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   Skeleton,
+  surfaceVariants,
+  listRowDividerClassName,
 } from "@okouai/ui";
 import { TooltipProvider } from "@okouai/ui/components/ui/tooltip";
 import {
@@ -54,11 +57,8 @@ const RANGE_OPTIONS = [
   "billingPeriod",
 ] as const satisfies readonly UsageRecordRange[];
 
-// Row divider is an inset hairline (pseudo-element with horizontal margin) so
-// it doesn't run edge-to-edge into the card border. The row itself is no longer
-// clickable — only the title text is — so there's no row-wide hover fill.
-const ROW_CLASS =
-  "relative px-5 py-3.5 [&:not(:first-child)]:before:absolute [&:not(:first-child)]:before:inset-x-5 [&:not(:first-child)]:before:top-0 [&:not(:first-child)]:before:border-t [&:not(:first-child)]:before:border-border/50 [&:not(:first-child)]:before:content-['']";
+// Only the title is a link, so a row never fills on hover.
+const ROW_CLASS = cn(listRowDividerClassName, "py-3.5");
 
 // Dotted-underline link affordance for navigable titles. leading-6 keeps the line box
 // tall enough that the offset-4 underline isn't clipped by `truncate`'s
@@ -68,7 +68,7 @@ const ROW_CLASS =
 // stays flush with the title text and the breakdown bar below. The keyboard
 // focus ring is inset so the list card's overflow-hidden cannot clip it.
 const TITLE_LINK_CLASS =
-  "inline-block max-w-full -mr-1.5 truncate rounded-md pr-1.5 py-1 text-sm leading-6 font-medium text-foreground decoration-dotted underline decoration-foreground/40 decoration-[1px] underline-offset-4 transition-colors hover:bg-state-hover hover:decoration-foreground focus-visible:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  "inline-block max-w-full -mr-1.5 truncate rounded-md pr-1.5 text-sm leading-6 font-medium text-foreground decoration-dotted underline decoration-foreground/40 decoration-[1px] underline-offset-4 transition-colors hover:bg-state-hover hover:decoration-foreground focus-visible:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 type UsageRecordLoadable =
   | { readonly state: "loading" }
@@ -135,16 +135,10 @@ export function UsageRangeSelect({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={
-          <Button
-            variant="neutral"
-            size="sm"
-            className="h-9 shrink-0 rounded-lg"
-          />
-        }
+        render={<Button variant="neutral" className="shrink-0 px-3" />}
       >
         {rangeLabel(value)}
-        <ChevronDown size={14} className="ml-1.5 text-muted-foreground" />
+        <ChevronDown className="text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
         {RANGE_OPTIONS.map((option) => {
@@ -170,13 +164,6 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
   const monthDayFormat = useGet(monthDayFormat$);
   const monthDayYearFormat = useGet(monthDayYearFormat$);
   const compactNumberFormat = useGet(compactNumberFormat$);
-  const label = row.threadId
-    ? t(($) => {
-        return $.usage.records.thread;
-      })
-    : t(($) => {
-        return $.usage.records.unavailableThread;
-      });
   const title = row.threadId
     ? row.title && row.title.length > 0
       ? row.title
@@ -222,38 +209,26 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
 
   return (
     <div className={ROW_CLASS}>
-      <div className="flex min-w-0 items-center gap-3">
-        <span
-          aria-label={label}
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted/50 text-muted-foreground"
-        >
-          <MessageCircle size={20} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex min-h-8 min-w-0 items-center gap-3">
-            {titleNode}
-            <span className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
-              {formatDate(
-                row.lastActivityAt,
-                monthDayFormat,
-                monthDayYearFormat,
-              )}
-            </span>
-            <span className="shrink-0 whitespace-nowrap text-right text-sm font-medium text-foreground tabular-nums">
-              {credits}
-            </span>
+      <div className="min-w-0">
+        <span className="flex min-w-0 items-center gap-3">
+          {titleNode}
+          <span className="shrink-0 text-right text-[13px] text-muted-foreground tabular-nums">
+            {formatDate(row.lastActivityAt, monthDayFormat, monthDayYearFormat)}
           </span>
-          {row.member ? (
-            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-              {row.member.email}
-            </span>
-          ) : null}
-          <UsageBreakdownBar
-            credits={row.credits}
-            breakdown={row.breakdown}
-            max={max}
-          />
+          <span className="shrink-0 whitespace-nowrap min-w-12 text-right text-sm font-medium text-foreground tabular-nums">
+            {credits}
+          </span>
         </span>
+        {row.member ? (
+          <span className="block truncate text-[13px] text-muted-foreground">
+            {row.member.email}
+          </span>
+        ) : null}
+        <UsageBreakdownBar
+          credits={row.credits}
+          breakdown={row.breakdown}
+          max={max}
+        />
       </div>
     </div>
   );
@@ -261,19 +236,19 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
 
 function UsageRecordSkeleton() {
   return (
-    <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
+    <div className={surfaceVariants({ className: "px-5" })}>
+      <div className="flex h-12 items-center">
+        <Skeleton className="h-3.5 w-36" />
+      </div>
       {[0, 1, 2].map((i) => {
         return (
-          <div
-            key={i}
-            className="flex items-center gap-3 px-5 py-3.5 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-border/50"
-          >
-            <Skeleton className="h-8 w-8 shrink-0" />
-            <div className="min-w-0 flex-1">
-              <Skeleton className="h-4 w-40 rounded" />
-              <Skeleton className="mt-2 h-2 w-full rounded" />
+          <div key={i} className={ROW_CLASS}>
+            <div className="flex h-6 items-center justify-between gap-3">
+              <Skeleton className="h-3.5 w-48 max-w-full" />
+              <Skeleton className="h-3.5 w-20 shrink-0" />
             </div>
-            <Skeleton className="h-4 w-12 shrink-0 rounded" />
+            <Skeleton className="my-1 h-3 w-32" />
+            <Skeleton className="mt-2.5 h-1.5 w-full rounded-full" />
           </div>
         );
       })}
@@ -303,7 +278,9 @@ function UsageRecordEmpty({
 }) {
   return (
     <div
-      className="flex flex-col items-center rounded-xl bg-card px-6 py-12 text-center border border-surface-border"
+      className={surfaceVariants({
+        className: "flex flex-col items-center px-5 py-12 text-center",
+      })}
       data-testid="usage-records-empty"
     >
       <img
@@ -314,7 +291,7 @@ function UsageRecordEmpty({
         className="h-24 w-36 object-contain"
       />
       <p className="mt-3 text-sm font-medium text-foreground">{title}</p>
-      <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+      <p className="mt-0.5 max-w-sm text-[13px] text-muted-foreground">
         {description}
       </p>
     </div>
@@ -353,7 +330,7 @@ function UsageRecordSummary({
     },
   );
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3.5">
       <p className="text-sm text-muted-foreground">
         <span className="font-medium text-foreground tabular-nums">
           {threads}
@@ -393,7 +370,7 @@ function UsageRecordList({ data }: { data: UsageRecordResponse }) {
   return (
     <div className="flex flex-col gap-3">
       <TooltipProvider delay={100}>
-        <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
+        <div className={surfaceVariants({ className: "px-5" })}>
           <UsageRecordSummary
             count={data.pagination.total}
             totalCredits={data.totalCredits}
@@ -409,10 +386,10 @@ function UsageRecordList({ data }: { data: UsageRecordResponse }) {
         <div className="flex justify-center">
           <Button
             type="button"
-            variant="ghost"
+            variant="quiet"
             disabled={paging.state === "loading"}
             size="sm"
-            className="h-9 rounded-lg text-muted-foreground hover:bg-state-hover hover:text-foreground"
+
             onClick={() => {
               detach(
                 loadMore(pageSignal),
@@ -444,7 +421,12 @@ function UsageRecordContent({
     <section ref={mount} className="flex flex-col gap-4">
       {loadable.state === "loading" && <UsageRecordSkeleton />}
       {loadable.state === "hasError" && (
-        <p className="text-sm text-muted-foreground" role="alert">
+        <p
+          className={surfaceVariants({
+            className: "px-5 py-5 text-sm text-muted-foreground",
+          })}
+          role="alert"
+        >
           {t(($) => {
             return $.usage.records.loadError;
           })}
@@ -486,7 +468,12 @@ function TeamMemberUsageContent({
     <section className="flex flex-col gap-4">
       {loadable.state === "loading" && <UsageRecordSkeleton />}
       {loadable.state === "hasError" && (
-        <p className="text-sm text-muted-foreground" role="alert">
+        <p
+          className={surfaceVariants({
+            className: "px-5 py-5 text-sm text-muted-foreground",
+          })}
+          role="alert"
+        >
           {t(($) => {
             return $.usage.records.teamLoadError;
           })}

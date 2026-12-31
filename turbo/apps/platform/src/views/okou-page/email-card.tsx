@@ -1,7 +1,12 @@
-import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
+import {
+  ChannelConnectButton,
+  ChannelMenuButton,
+  WorksChannelCardContent,
+} from "./components/works-channel-card-content.tsx";
+import { ConnectedIndicator } from "./components/connected-indicator.tsx";
 import { useLastLoadable, useSet } from "ccstate-react";
-import { Settings, Mail, Link2 } from "lucide-react";
-import { Button, surfaceVariants } from "@okouai/ui";
+import { Mail } from "lucide-react";
+import { surfaceVariants } from "@okouai/ui";
 import {
   Popover,
   PopoverContent,
@@ -44,8 +49,9 @@ export function EmailCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="email"
           loading={status.state === "loading"}
-          actionsPlacement={email ? "footer" : "header"}
+          status={email ? <EmailAccountSummary emails={emails} /> : null}
           icon={<EmailMark />}
           title={t(($) => {
             return $.works.email.title;
@@ -56,95 +62,67 @@ export function EmailCard() {
                 return $.works.channelExamples.email;
               })}
               {address ? (
-                <a
-                  data-mac-app-link=""
-                  href={`mailto:${address}`}
-                  className="block break-all underline underline-offset-4 hover:text-foreground"
-                >
-                  {address}
-                </a>
+                <>
+                  {" "}
+                  <a
+                    data-mac-app-link=""
+                    href={`mailto:${address}`}
+                    className="wrap-anywhere text-foreground underline underline-offset-4 decoration-border transition-colors hover:decoration-current"
+                  >
+                    {address}
+                  </a>
+                </>
               ) : null}
             </>
           }
-          actions={
-            <>
-              {email ? (
-                <>
-                  <EmailAccountSummary emails={emails} />
-                  <Popover>
-                    <PopoverTrigger
-                      render={
-                        <Button
-                          showTooltip
-                          type="button"
-                          variant="quiet"
-                          size="icon-xs"
-                          className="shrink-0"
-                          aria-label={t(($) => {
-                            return $.works.email.options;
-                          })}
-                        >
-                          <Settings />
-                        </Button>
-                      }
+          action={
+            email ? (
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <ChannelMenuButton
+                      aria-label={t(($) => {
+                        return $.works.email.options;
+                      })}
                     />
-                    <PopoverContent
-                      align="end"
-                      className="flex w-40 flex-col gap-0.5 p-2"
-                    >
-                      {address ? (
-                        <PopoverClose
-                          nativeButton={false}
-                          role="link"
-                          render={
-                            <a
-                              data-mac-app-link=""
-                              href={`mailto:${address}`}
-                            />
-                          }
-                          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
-                        >
-                          <Mail
-                            size={16}
-                            className="shrink-0"
-                            aria-hidden="true"
-                          />
-                          <span className="min-w-0 break-all">{address}</span>
-                        </PopoverClose>
-                      ) : null}
-                      <PopoverClose
-                        className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
-                        onClick={() => {
-                          setConnectOpen(true);
-                        }}
-                      >
-                        {t(($) => {
-                          return $.works.email.manage;
-                        })}
-                      </PopoverClose>
-                    </PopoverContent>
-                  </Popover>
-                </>
-              ) : status.state === "hasData" && status.data.configured ? (
-                <Button
-                  showTooltip
-                  type="button"
-                  variant="quiet"
-                  size="icon-xs"
-                  className="shrink-0 rounded-md border border-border/60"
-                  aria-label={t(($) => {
-                    return $.works.actions.connect;
-                  })}
-                  onClick={() => {
-                    detach(addEmail(signal), Reason.DomCallback);
-                  }}
+                  }
+                />
+                <PopoverContent
+                  align="end"
+                  className="flex w-40 flex-col gap-0.5 p-2"
                 >
-                  <Link2 aria-hidden="true" />
-                </Button>
-              ) : (
-                <span className="size-7 shrink-0" aria-hidden="true" />
-              )}
-            </>
+                  {address ? (
+                    <PopoverClose
+                      nativeButton={false}
+                      role="link"
+                      render={
+                        <a data-mac-app-link="" href={`mailto:${address}`} />
+                      }
+                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
+                    >
+                      <Mail size={16} className="shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 break-all">{address}</span>
+                    </PopoverClose>
+                  ) : null}
+                  <PopoverClose
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
+                    onClick={() => {
+                      setConnectOpen(true);
+                    }}
+                  >
+                    {t(($) => {
+                      return $.works.email.manage;
+                    })}
+                  </PopoverClose>
+                </PopoverContent>
+              </Popover>
+            ) : status.state === "hasData" && status.data.configured ? (
+              <ChannelConnectButton
+                onClick={() => {
+                  detach(addEmail(signal), Reason.DomCallback);
+                }}
+              />
+            ) : null
           }
         />
       </div>
@@ -163,8 +141,12 @@ function EmailAccountSummary({
       <Tooltip>
         <TooltipTrigger
           render={
-            <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="whitespace-normal break-all">{emails[0]}</span>
+            <span className="flex min-w-0 gap-1.5">
+              <ConnectedIndicator
+                variant="text"
+                wrap
+                connectedDetail={emails[0]}
+              />
               {emails.length > 1 ? (
                 <span className="shrink-0">+{emails.length - 1}</span>
               ) : null}

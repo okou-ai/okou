@@ -3,7 +3,7 @@
  * diacritics block is dropped: vowel signs and voicing marks in other scripts
  * (Devanagari matras, kana dakuten) change the word, so they stay.
  */
-function fold(text: string) {
+export function fold(text: string) {
   return text
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/gu, "")

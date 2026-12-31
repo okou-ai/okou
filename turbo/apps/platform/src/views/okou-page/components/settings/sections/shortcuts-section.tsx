@@ -9,7 +9,6 @@ import {
 } from "@okouai/api-contracts/validators/keyboard-shortcuts";
 import {
   Button,
-  Card,
   cn,
   Dialog,
   DialogContent,
@@ -19,12 +18,12 @@ import {
   DialogTitle,
   getShortcutLabel,
   getShortcutParts,
-  IconButton,
   Input,
   Kbd,
   KbdGroup,
   SegmentControl,
   SegmentControlItem,
+  listRowDividerClassName,
 } from "@okouai/ui";
 import { useGet, useLoadableState, useSet } from "ccstate-react";
 import { ListFilter, RotateCcw, Search } from "lucide-react";
@@ -47,89 +46,29 @@ import {
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { useSendModePreference } from "../send-mode-preference.tsx";
+import { SettingLanding } from "../setting-landing.tsx";
+import {
+  shortcutActionLabels,
+  type KeyboardAction,
+} from "../shortcut-action-labels.ts";
+import { SettingsGroup } from "../settings-list.tsx";
 
-type KeyboardAction = ShortcutAction | "sendMessage";
-
-function useActionLabels(): Record<KeyboardAction, string> {
-  const { t } = useTranslation();
-  return {
-    searchSidebar: t(($) => {
-      return $.settings.shortcuts.sidebar;
-    }),
-    searchWorkspace: t(($) => {
-      return $.appShell.sidebar.searchWorkspace;
-    }),
-    toggleChatList: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.toggleSidebar;
-    }),
-    toggleWorkspacePanel: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.togglePanel;
-    }),
-    switchToPreviousTab: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.switchToPreviousTab;
-    }),
-    switchToNextTab: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.switchToNextTab;
-    }),
-    switchToPreviousPanel: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.switchToPreviousPanel;
-    }),
-    switchToNextPanel: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.switchToNextPanel;
-    }),
-    showShortcuts: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.showShortcuts;
-    }),
-    sendMessage: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.sendMessage;
-    }),
-    newChat: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.newChat;
-    }),
-    copyLink: t(($) => {
-      return $.chat.resources.copyLink;
-    }),
-    rename: t(($) => {
-      return $.settings.shortcuts.rename;
-    }),
-    toggleChatPin: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.togglePin;
-    }),
-    toggleUnreadOnly: t(($) => {
-      return $.settings.shortcuts.unread;
-    }),
-    toggleArchive: t(($) => {
-      return $.settings.shortcuts.archive;
-    }),
-    newProject: t(($) => {
-      return $.projects.create;
-    }),
-    collapseProject: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.collapseProject;
-    }),
-    expandProject: t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.expandProject;
-    }),
-    moveChatPinUp: t(($) => {
-      return $.chat.sidebar.movePinUp;
-    }),
-    moveChatPinDown: t(($) => {
-      return $.chat.sidebar.movePinDown;
-    }),
-  };
-}
-
+/**
+ * Every binding on this page is drawn here, so a key looks the same in a row,
+ * in the send switch and in the recorder. `plain` drops the cap where the
+ * control around it already is one.
+ */
 function ShortcutKeys({
   binding,
-  selected = false,
+  variant = "cap",
 }: {
   readonly binding: string;
-  readonly selected?: boolean;
+  readonly variant?: "cap" | "plain" | "large";
 }) {
   const { t } = useTranslation();
   if (!binding) {
     return (
-      <span className="text-muted-foreground">
+      <span className="text-[13px] font-normal text-muted-foreground">
         {t(($) => {
           return $.settings.shortcuts.unassigned;
         })}
@@ -143,10 +82,10 @@ function ShortcutKeys({
           <Kbd
             key={part}
             className={cn(
-              "h-6 min-w-6 rounded-md border px-1.5 shadow-sm",
-              selected
-                ? "border-primary/40 bg-primary/10 text-selected-foreground dark:border-primary/50 dark:bg-primary/15"
-                : "border-border bg-card text-foreground",
+              variant === "plain"
+                ? "min-w-0 bg-transparent px-0 text-current"
+                : "h-6 min-w-6 rounded-md border border-border bg-card px-1.5 text-foreground",
+              variant === "large" && "h-8 min-w-8 rounded-lg px-2 text-sm",
             )}
           >
             {part.length === 1 || /^f[0-9]+$/u.test(part)
@@ -236,49 +175,64 @@ function ShortcutRecorder({
   const record = t(($) => {
     return $.settings.shortcuts.record;
   });
+  const shown = draft || current;
   return (
-    <Input
-      readOnly
-      disabled={saving}
-      aria-label={record}
-      aria-invalid={invalid}
-      className="h-16 text-center text-lg font-medium"
-      value={draft ? getShortcutLabel(draft) : ""}
-      placeholder={
-        current
-          ? getShortcutLabel(current)
-          : t(($) => {
-              return $.settings.shortcuts.unassigned;
-            })
-      }
-      onKeyDown={(event) => {
-        const key = event.nativeEvent;
-        if (
-          key.isComposing ||
-          key.keyCode === 229 ||
-          key.key === "Escape" ||
-          key.key === "Tab"
-        ) {
-          return;
+    <div className="relative">
+      <Input
+        readOnly
+        disabled={saving}
+        aria-label={record}
+        aria-invalid={invalid}
+        // The caps below show the value. The field keeps it for assistive
+        // technology and takes the keys.
+        className="h-20 rounded-surface-compact bg-muted/40 text-center text-transparent caret-transparent placeholder:text-transparent"
+        value={draft ? getShortcutLabel(draft) : ""}
+        placeholder={
+          current
+            ? getShortcutLabel(current)
+            : t(($) => {
+                return $.settings.shortcuts.unassigned;
+              })
         }
-        event.preventDefault();
-        event.stopPropagation();
-        if (
-          !key.repeat &&
-          !["Control", "Meta", "Alt", "Shift", "AltGraph"].includes(key.key)
-        ) {
-          edit({
-            dialog: { action, draft: recordShortcut(key, platform) },
-          });
-        }
-      }}
-    />
+        onKeyDown={(event) => {
+          const key = event.nativeEvent;
+          if (
+            key.isComposing ||
+            key.keyCode === 229 ||
+            key.key === "Escape" ||
+            key.key === "Tab"
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          if (
+            !key.repeat &&
+            !["Control", "Meta", "Alt", "Shift", "AltGraph"].includes(key.key)
+          ) {
+            edit({
+              dialog: { action, draft: recordShortcut(key, platform) },
+            });
+          }
+        }}
+      />
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute inset-0 flex items-center justify-center motion-safe:transition-opacity motion-safe:duration-150",
+          // The current keys wait quietly until new ones are pressed.
+          !draft && "opacity-50",
+        )}
+      >
+        <ShortcutKeys binding={shown} variant="large" />
+      </span>
+    </div>
   );
 }
 
 function ShortcutDialog({ platform }: { readonly platform: ShortcutPlatform }) {
   const { t } = useTranslation();
-  const labels = useActionLabels();
+  const labels = shortcutActionLabels(t);
   const { dialog } = useGet(shortcutEditor$);
   const edit = useSet(editShortcuts$);
   const overrides = useGet(shortcutOverrides$);
@@ -342,11 +296,13 @@ function ShortcutDialog({ platform }: { readonly platform: ShortcutPlatform }) {
           saving={saving}
           invalid={!!error}
         />
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <div className="min-h-5 text-[13px]">
+          {error && (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
         <DialogFooter>
           {current && (
             <Button
@@ -392,39 +348,35 @@ function useSendKeyLabels() {
 
 function SendMessageRow({ label }: { readonly label: string }) {
   const { current, disabled, onChange } = useSendModePreference();
-  const platform = useGet(editableShortcutPlatform$);
   const { enter, modEnter } = useSendKeyLabels();
   return (
-    <div className="flex min-h-12 items-center gap-2 text-sm">
-      <span className="mr-auto">{label}</span>
+    <div
+      tabIndex={-1}
+      className={cn(
+        listRowDividerClassName,
+        "relative flex min-h-12 items-center justify-between gap-3 py-2 outline-none",
+      )}
+    >
+      <span className="min-w-0 text-sm font-medium text-foreground">
+        {label}
+      </span>
       <SegmentControl
+        indicator
         aria-label={label}
         size="sm"
-        variant="plain"
-        className={cn("shrink-0 gap-1", platform ? "mr-9" : "-mr-2")}
+        className="shrink-0"
         value={current}
         disabled={disabled}
         onValueChange={onChange}
       >
-        <SegmentControlItem
-          className="px-2 data-checked:bg-transparent"
-          value="enter"
-          aria-label={enter}
-        >
-          <ShortcutKeys binding="enter" selected={current === "enter"} />
+        <SegmentControlItem value="enter" aria-label={enter}>
+          <ShortcutKeys binding="enter" variant="plain" />
         </SegmentControlItem>
-        <span aria-hidden="true" className="h-4 w-px bg-border" />
-        <SegmentControlItem
-          className="px-2 data-checked:bg-transparent"
-          value="cmd-enter"
-          aria-label={modEnter}
-        >
-          <ShortcutKeys
-            binding="mod+enter"
-            selected={current === "cmd-enter"}
-          />
+        <SegmentControlItem value="cmd-enter" aria-label={modEnter}>
+          <ShortcutKeys binding="mod+enter" variant="plain" />
         </SegmentControlItem>
       </SegmentControl>
+      <SettingLanding id="shortcut:sendMessage" />
     </div>
   );
 }
@@ -450,39 +402,54 @@ function ShortcutRow({
   const { binding } = shortcuts[action];
   const original = installedShortcutDefaults[action];
   const dirty = overrides[action] !== undefined;
-  const content = (
-    <>
-      <span className="mr-auto">{label}</span>
-      {dirty && (
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          <span className="size-1.5 rounded-full bg-amber-500" />
-          {changed}
-        </span>
-      )}
-      <ShortcutKeys binding={binding} />
-    </>
-  );
   if (!platform) {
     return (
-      <div className="flex min-h-12 items-center gap-2 text-sm">{content}</div>
+      <div
+        tabIndex={-1}
+        className={cn(
+          listRowDividerClassName,
+          "relative flex min-h-12 items-center justify-between gap-3 py-2 text-sm font-medium text-foreground outline-none",
+        )}
+      >
+        <span className="min-w-0">{label}</span>
+        <ShortcutKeys binding={binding} />
+        <SettingLanding id={`shortcut:${action}`} />
+      </div>
     );
   }
   return (
-    <div className="flex items-center gap-1 py-1">
-      <button
-        type="button"
-        className="-ml-2 flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-state-hover focus-visible:bg-state-hover"
-        disabled={saving}
-        onClick={() => {
-          edit({ dialog: { action } });
-        }}
-      >
-        {content}
-      </button>
-      <div className="size-8 shrink-0">
+    <div
+      tabIndex={-1}
+      className={cn(listRowDividerClassName, "relative outline-none")}
+    >
+      {/* The whole row records. It spans the three columns, so Reset can sit
+          between the name and the keys as a control of its own. */}
+      <div className="-mx-5 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2">
+        <button
+          type="button"
+          className="col-span-full row-start-1 grid min-h-12 grid-cols-subgrid items-center px-5 py-2 text-left text-sm outline-none transition-colors hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          disabled={saving}
+          onClick={() => {
+            edit({ dialog: { action } });
+          }}
+        >
+          <span className="flex min-w-0 items-center justify-between gap-3">
+            <span className="min-w-0 font-medium text-foreground">{label}</span>
+            {dirty && (
+              <span className="shrink-0 text-[13px] text-muted-foreground @max-sm/list-group:hidden">
+                {changed}
+              </span>
+            )}
+          </span>
+          <span className="col-start-3 flex shrink-0 justify-end">
+            <ShortcutKeys binding={binding} />
+          </span>
+        </button>
         {dirty && (
-          <IconButton
-            className="size-8 text-muted-foreground"
+          <Button
+            variant="quiet"
+            size="icon-sm"
+            className="relative col-start-2 row-start-1"
             disabled={saving}
             aria-label={t(
               ($) => {
@@ -499,10 +466,11 @@ function ShortcutRow({
             )}
             onClick={reset}
           >
-            <RotateCcw size={14} />
-          </IconButton>
+            <RotateCcw />
+          </Button>
         )}
       </div>
+      <SettingLanding id={`shortcut:${action}`} />
     </div>
   );
 }
@@ -602,7 +570,7 @@ export function ShortcutsSection() {
   const save = useSet(saveShortcut$);
   const saving = useLoadableState(shortcutSave$) === "loading";
   const count = Object.keys(overrides).length;
-  const labels = useActionLabels();
+  const labels = shortcutActionLabels(t);
   const search = t(($) => {
     return $.settings.shortcuts.search;
   });
@@ -612,8 +580,8 @@ export function ShortcutsSection() {
   const groups = useShortcutGroups();
   const visible = useVisibleShortcuts(labels);
   return (
-    <section className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="flex flex-col gap-8">
+      <div className="-mb-2 flex flex-wrap items-center justify-between gap-3">
         <div className="relative min-w-40 max-w-sm flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -627,10 +595,11 @@ export function ShortcutsSection() {
             }}
           />
         </div>
-        {platform && (
-          <div className="flex items-center gap-2">
+        {platform && (count > 0 || modified) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
             <Button
-              variant={modified ? "secondary" : "outline"}
+              variant={modified ? "secondary" : "neutral"}
+              className="px-3"
               aria-pressed={modified}
               onClick={() => {
                 edit({ modified: !modified });
@@ -646,7 +615,8 @@ export function ShortcutsSection() {
             </Button>
             <Button
               variant="quiet"
-              disabled={saving || !count}
+              className="px-3"
+              disabled={saving}
               onClick={() => {
                 edit({ dialog: "reset" });
               }}
@@ -660,11 +630,13 @@ export function ShortcutsSection() {
         )}
       </div>
       {!visible.length && (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          {t(($) => {
-            return $.sidebar.noResults;
-          })}
-        </p>
+        <SettingsGroup>
+          <p className="py-4 text-sm text-muted-foreground">
+            {t(($) => {
+              return $.sidebar.noResults;
+            })}
+          </p>
+        </SettingsGroup>
       )}
       {groups.map(({ title, actions }) => {
         const rows = actions.filter((action) => {
@@ -674,39 +646,37 @@ export function ShortcutsSection() {
           return null;
         }
         return (
-          <section key={title} className="flex flex-col gap-3">
-            <h3 className="font-semibold">{title}</h3>
-            <Card
-              surface="composer"
-              className="divide-y divide-border px-5 py-1"
-            >
-              {rows.map((action) => {
-                if (action === "sendMessage") {
-                  return <SendMessageRow key={action} label={labels[action]} />;
-                }
-                return (
-                  <ShortcutRow
-                    key={action}
-                    action={action}
-                    label={labels[action]}
-                    changed={changed}
-                    saving={saving}
-                    reset={() => {
-                      const original = installedShortcutDefaults[action];
-                      if (shortcutConflict(action, original, overrides)) {
-                        edit({ dialog: { action, draft: original } });
-                        return;
-                      }
-                      detach(
-                        save({ action, binding: original }, signal),
-                        Reason.DomCallback,
-                      );
-                    }}
-                  />
-                );
-              })}
-            </Card>
-          </section>
+          <SettingsGroup
+            key={title}
+            title={title}
+            surfaceClassName="overflow-hidden"
+          >
+            {rows.map((action) => {
+              if (action === "sendMessage") {
+                return <SendMessageRow key={action} label={labels[action]} />;
+              }
+              return (
+                <ShortcutRow
+                  key={action}
+                  action={action}
+                  label={labels[action]}
+                  changed={changed}
+                  saving={saving}
+                  reset={() => {
+                    const original = installedShortcutDefaults[action];
+                    if (shortcutConflict(action, original, overrides)) {
+                      edit({ dialog: { action, draft: original } });
+                      return;
+                    }
+                    detach(
+                      save({ action, binding: original }, signal),
+                      Reason.DomCallback,
+                    );
+                  }}
+                />
+              );
+            })}
+          </SettingsGroup>
         );
       })}
       {platform && <ShortcutDialog platform={platform} />}

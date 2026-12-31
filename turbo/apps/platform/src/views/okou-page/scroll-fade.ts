@@ -47,13 +47,17 @@ export const SCROLL_FADE_Y_END = [
  * place, so content fades as it passes under the header instead of the header
  * painting a backdrop over the canvas.
  *
+ * The fade grows with the distance scrolled until it reaches its full depth, so
+ * the first pixel of a scroll does not dim 20px of content at once. Base UI
+ * publishes that distance on the same viewport.
+ *
  * The 20px matches the end fade, and is spelled literally because Tailwind
  * scans for class names rather than resolving constants. The two are one
  * decision; change them together.
  */
 export const SCROLL_FADE_Y_START_WHEN_OVERFLOWING = [
-  "data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
-  "data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
+  "data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_min(20px,var(--scroll-area-overflow-y-start)))]",
+  "data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_min(20px,var(--scroll-area-overflow-y-start)))]",
 ].join(" ");
 
 /**

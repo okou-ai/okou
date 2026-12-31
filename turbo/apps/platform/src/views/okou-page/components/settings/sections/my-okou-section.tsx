@@ -42,6 +42,7 @@ export function MyOkouSection() {
       }}
     >
       <TabsList
+        indicator
         aria-label={t(($) => {
           return $.myOkou.title;
         })}
@@ -254,7 +255,7 @@ function InstructionsHints({ dirty }: { readonly dirty: boolean }) {
   const { t } = useTranslation();
   return (
     <>
-      <p className="mt-3 text-sm text-muted-foreground">
+      <p className="mt-3 text-[13px] text-muted-foreground">
         {t(($) => {
           return $.myOkou.timing;
         })}
