@@ -84,12 +84,49 @@ internal class SettingsReadRetryTest {
             assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
             assertEquals(confirmed, model.state.value.catalog.value)
             assertEquals(listOf(start), service.times)
+            model.resetAll()
+            runCurrent()
+            assertEquals(List(2) { SettingsNotice.FeatureSwitchSaveFailed }, notices)
             service.releaseLast.complete(Unit)
             advanceUntilIdle()
             val expected = if (resync) listOf(0L, 9_000L, 18_000L) else listOf(0L)
             assertEquals(expected, service.times.map { it - start })
             model.hide()
         }
+    }
+
+    @Test
+    fun aRejectedToggleCannotDiscardTheRefreshFromACompletedReset() = runTest {
+        val item = LabFeatureSwitch("feature", true, "", "", FeatureSwitchRolloutStage.INTERNAL)
+        val confirmed = LabFeatureSwitchCatalog(listOf(item))
+        val reads = RateLimitedReads(testScheduler).apply { catalog = confirmed }
+        val service =
+            object : FeatureSwitchService by reads {
+                override suspend fun resetFeatureSwitches() = Unit
+
+                override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
+                    throw httpError(400)
+            }
+        val notices = mutableListOf<SettingsNotice>()
+        val model = showSwitches(service, notices::add)
+        runCurrent()
+        reads.catalog = null
+        model.refresh()
+        advanceTimeBy(1_000)
+        model.resetAll()
+        model.setForeground(false)
+        runCurrent()
+
+        val defaults = LabFeatureSwitchCatalog(listOf(item.copy(enabled = false)))
+        reads.catalog = defaults
+        model.setForeground(true)
+        model.toggle("feature", false)
+        advanceTimeBy(8_000)
+        assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
+        assertEquals(confirmed, model.state.value.catalog.value)
+        runCurrent()
+        assertEquals(defaults, model.state.value.catalog.value)
+        model.hide()
     }
 
     private fun TestScope.checkRetries(
@@ -150,7 +187,7 @@ internal class SettingsReadRetryTest {
         }
 
     private fun TestScope.showSwitches(
-        service: RateLimitedReads,
+        service: FeatureSwitchService,
         notice: (SettingsNotice) -> Unit = { error("Unexpected notice $it") },
     ) =
         FeatureSwitchSettings(

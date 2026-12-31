@@ -62,7 +62,11 @@ class FeatureSwitchSettings(
                     )
                 }
             },
-            read = { service.labFeatureSwitches() },
+            read = {
+                // Another write can finish before a resumed retry actually dispatches.
+                refreshAfterWrite = false
+                service.labFeatureSwitches()
+            },
             onSuccess = { catalog ->
                 confirmedAt = clock.markNow()
                 mutable.value = FeatureSwitchState(SettingsRead(catalog))
@@ -166,7 +170,7 @@ class FeatureSwitchSettings(
                 writeJob?.isActive == true
         )
             return
-        refreshAfterWrite = catalogRead.takePending()
+        if (catalogRead.takePending()) refreshAfterWrite = true
         catalogRead.pause()
         mutable.update {
             it.copy(
@@ -181,7 +185,6 @@ class FeatureSwitchSettings(
         }
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
-                var saved = false
                 try {
                     val result =
                         retryUnexecutedWrite(canWrite = authorized) {
@@ -198,7 +201,7 @@ class FeatureSwitchSettings(
                         }
                     currentCoroutineContext().ensureActive()
                     if (!authorized()) return@launch
-                    saved = true
+                    refreshAfterWrite = visible
                     if (result == null) {
                         mutable.update { it.copy(pending = null) }
                         return@launch
@@ -246,9 +249,7 @@ class FeatureSwitchSettings(
                 } finally {
                     if (writeJob === currentCoroutineContext()[Job]) {
                         writeJob = null
-                        val shouldRefresh = saved || refreshAfterWrite
-                        refreshAfterWrite = false
-                        if (shouldRefresh) catalogRead.join() else catalogRead.cancel()
+                        if (refreshAfterWrite) catalogRead.join() else catalogRead.cancel()
                     }
                 }
             }
