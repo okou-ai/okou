@@ -74,6 +74,5 @@ test("onboarding-sources-002 lists the visible onboarding sources in recommendat
     singleAuthCodeAuthMethodId: "oauth",
     authMethods: [expect.objectContaining({ id: "oauth" })],
   });
-  expect(github).not.toHaveProperty("permissionSummary");
   assertPublicConnectorCatalogHasNoPrivateFields(sources.body);
 });

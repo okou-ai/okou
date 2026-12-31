@@ -122,14 +122,8 @@ async function importCodex(raw: string) {
       secrets: { CODEX_AUTH_JSON: raw },
     },
   });
-  const list = async (refresh = false) => {
-    const result = await accept(
-      client.list({
-        headers,
-        ...(refresh ? { query: { refresh: "true" } } : {}),
-      }),
-      [200],
-    );
+  const list = async () => {
+    const result = await accept(client.list({ headers }), [200]);
     return result.body.modelProviders;
   };
   return { created: await accept(Promise.resolve(created), [201]), list };
@@ -442,8 +436,8 @@ test("me-model-providers-upsert-015 uses the stored rotated token after schedule
     }),
     [200],
   );
-  const first = await imported.list(true);
-  const second = await imported.list(true);
+  const first = await imported.list();
+  const second = await imported.list();
 
   const id = imported.created.body.provider.id;
   expect(imported.created.body.provider.needsReconnect).toBeFalsy();
@@ -543,8 +537,7 @@ function mockAntigravityGoogle(options: {
       {
         readonly id: string;
         readonly email: string;
-        readonly accessToken?: string;
-        readonly scope?: string;
+        readonly scope: string;
       }
     >
   >;
@@ -569,12 +562,12 @@ function mockAntigravityGoogle(options: {
           { status: 400 },
         );
       }
-      const accessToken = account.accessToken ?? `access-${account.id}`;
+      const accessToken = `access-${account.id}`;
       tokenByAccess.set(accessToken, account);
       return HttpResponse.json({
         access_token: accessToken,
         expires_in: 3600,
-        ...(account.scope === undefined ? {} : { scope: account.scope }),
+        scope: account.scope,
       });
     }),
     http.get(ANTIGRAVITY_USERINFO_URL, ({ request }) => {

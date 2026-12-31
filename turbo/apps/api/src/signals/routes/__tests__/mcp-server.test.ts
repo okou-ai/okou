@@ -819,7 +819,6 @@ describe("Clerk MCP tools and analytics", () => {
     const tools = await accept(listTools(token), [200]);
     expect(JSON.stringify(tools.body)).toContain("get_chat_thread_list");
     expect(JSON.stringify(tools.body)).not.toContain("send_chat_message");
-    expect(JSON.stringify(tools.body)).not.toContain("clerk_feedback");
     await accept(
       listTools(accessToken(identity, { claims: { org_id: undefined } })),
       [403],

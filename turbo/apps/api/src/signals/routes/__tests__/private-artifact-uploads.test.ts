@@ -89,7 +89,6 @@ function installStorage(options: { readonly multipartParts?: number } = {}) {
   const operations: StorageOperation[] = [];
   const signed: {
     url: string;
-    operation: string;
     bucket: string;
     key: string;
     expiresIn: number;
@@ -120,7 +119,6 @@ function installStorage(options: { readonly multipartParts?: number } = {}) {
       url.searchParams.set("n", String(signed.length));
       signed.push({
         url: url.toString(),
-        operation: constructor.name,
         bucket: input.Bucket,
         key: input.Key,
         expiresIn,
@@ -257,7 +255,7 @@ type Api = ReturnType<typeof as>;
 
 async function prepareReport(
   api: Api,
-  options: { readonly purpose?: "artifact" } = {},
+  options: { readonly purpose?: "artifact" },
 ) {
   const prepared = await accept(
     api.uploads.prepare({

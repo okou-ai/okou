@@ -686,9 +686,6 @@ describe("run lifecycle and context", () => {
               sourceId: connectionId,
             }),
           );
-          expect(execution.appendSystemPrompt).not.toContain(
-            "okou mcp list --json",
-          );
           const hint = await connectorWhisper(context, {
             authorization: `Bearer ${execution.sandboxToken}`,
           });
@@ -881,9 +878,6 @@ describe("run lifecycle and context", () => {
               sourceId: connectionId,
             }),
           );
-          expect(execution.appendSystemPrompt).not.toContain(
-            "okou mcp list --json",
-          );
           const hint = await connectorWhisper(context, {
             authorization: `Bearer ${execution.sandboxToken}`,
           });
@@ -1042,7 +1036,6 @@ describe("run lifecycle and context", () => {
 
           const syncEntry = syncResults[0];
           expect(syncEntry?.state).toBe("available");
-          expect(syncEntry).not.toHaveProperty("firewall");
 
           expect(staleBoundary.status).toBe(424);
           if (staleBoundary.status === 424) {

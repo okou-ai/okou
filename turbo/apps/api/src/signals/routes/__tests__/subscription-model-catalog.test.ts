@@ -7,7 +7,6 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { modelsV2Routes } from "../models";
 import { runModelsRoutes } from "../run-models";
@@ -23,7 +22,6 @@ const app = setupApp({
     ...modelsV2Routes,
     ...runModelsRoutes,
     ...meModelProvidersUpsertRoutes,
-    ...meModelProvidersListRoutes,
   ],
 });
 
@@ -48,13 +46,6 @@ test("lists the published subscription models and speeds through both model APIs
       },
     }),
     [200, 201],
-  );
-  await accept(
-    app(personalModelProvidersMainContract).list({
-      headers,
-      query: { refresh: "true" },
-    }),
-    [200],
   );
 
   const models = (await accept(app(modelsV2Contract).list({ headers }), [200]))

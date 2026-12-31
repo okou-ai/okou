@@ -1,10 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { UserMessageInputPart } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  feedContract,
-  type SuggestionCreate,
-} from "@okouai/api-contracts/contracts/feed";
+import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { suggestionContextPart } from "@okouai/api-contracts/contracts/suggestion-context";
 import { runInnerVoiceContract } from "@okouai/api-contracts/contracts/runners";
 import { describe, expect, it } from "vitest";
@@ -22,6 +19,7 @@ import {
   requireOrgId,
 } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { buildSuggestion, suggestionDraft } from "./helpers/suggestion";
 
 const context = testContext();
 const fixture = createChatEventsFixture(context);
@@ -39,66 +37,6 @@ function agentHeaders(token: string) {
   return { authorization: `Bearer ${token}` };
 }
 
-function suggestionDraft(text: string) {
-  return {
-    draftUserMessage: {
-      version: 1 as const,
-      parts: [{ type: "text" as const, text }],
-    },
-    draftAttachments: null,
-  };
-}
-
-function buildSuggestion(
-  overrides: {
-    readonly id?: string;
-    readonly priority?: number;
-    readonly title?: string;
-    readonly rationale?: string;
-    readonly threadId?: string | null;
-    readonly quote?: string;
-  } = {},
-): SuggestionCreate {
-  const threadId = overrides.threadId ?? null;
-  return {
-    id: overrides.id ?? randomUUID(),
-    type: "suggestion",
-    priority: overrides.priority ?? 0,
-    content: {
-      title: overrides.title ?? "Review launch readiness",
-      rationale: overrides.rationale ?? "Release tasks need review",
-      options: [
-        {
-          id: "review",
-          label: "Review checklist",
-          description: "Inspect the current launch checklist",
-          threadId,
-          draft: suggestionDraft("Review the current launch checklist"),
-        },
-      ],
-      customOption: {
-        id: "custom",
-        threadId: null,
-        draft: {
-          draftUserMessage: {
-            version: 1,
-            parts: [
-              {
-                type: "feedback",
-                quote:
-                  overrides.quote ??
-                  "Background facts for the launch readiness check.",
-                note: [],
-              },
-            ],
-          },
-          draftAttachments: null,
-        },
-      },
-    },
-  };
-}
-
 async function startOwnedAgentRun() {
   const owner = await publicChatActor(context);
   const { runId, threadId } = await owner.sendChatRun(owner.actor, {
@@ -109,7 +47,6 @@ async function startOwnedAgentRun() {
     owner,
     actor: owner.actor,
     threadId,
-    runId,
     runHeaders: agentHeaders(okouTokenFromExecution(execution)),
   };
 }

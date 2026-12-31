@@ -62,10 +62,7 @@ describe("Agent suggestions", () => {
     });
     return {
       actor,
-      threadId: launched.threadId,
-      runId: launched.runId,
       execution,
-      sandboxHeaders,
       runHeaders: agentHeaders(token),
     };
   }
