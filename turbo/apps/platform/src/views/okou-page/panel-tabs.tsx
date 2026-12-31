@@ -1,3 +1,4 @@
+import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { graphemeSegmenter$ } from "../../signals/locale-formatters.ts";
 import { revealViewTab$ } from "../../signals/view-router.ts";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
@@ -70,6 +71,37 @@ const icons = {
   automations: Zap,
 } as const;
 
+function TabMenuTrigger({
+  label,
+  count,
+}: {
+  readonly label: string;
+  readonly count: number;
+}) {
+  // The folded picker sits beside the chat's own ellipsis.
+  const inChatHeader = useGet(chatPanelToggle$) === "show";
+  return (
+    <PopoverTrigger
+      render={
+        <PanelAction
+          aria-label={label}
+          className={cn(
+            "shrink-0 aria-expanded:bg-state-selected",
+            inChatHeader && "ml-1 w-auto gap-1 border border-divider px-2",
+          )}
+        >
+          {inChatHeader && (
+            <span aria-hidden className="text-xs tabular-nums">
+              {count}
+            </span>
+          )}
+          <Ellipsis />
+        </PanelAction>
+      }
+    />
+  );
+}
+
 function TabMenu({ tabs }: { readonly tabs: readonly PanelTab[] }) {
   const { t } = useTranslation();
   const activeId = useGet(activePanelTabId$);
@@ -104,16 +136,7 @@ function TabMenu({ tabs }: { readonly tabs: readonly PanelTab[] }) {
         setSearch("");
       }}
     >
-      <PopoverTrigger
-        render={
-          <PanelAction
-            aria-label={label}
-            className="shrink-0 aria-expanded:bg-state-selected"
-          >
-            <Ellipsis />
-          </PanelAction>
-        }
-      />
+      <TabMenuTrigger label={label} count={tabs.length} />
       <PopoverContent align="end" className="w-72 p-1 text-sm">
         <PopoverTitle className="flex items-center gap-2 px-2 py-2">
           {label}

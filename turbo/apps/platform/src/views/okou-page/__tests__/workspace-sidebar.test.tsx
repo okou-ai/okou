@@ -2273,7 +2273,9 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
   click(await button("Artifact"));
   click(await button("Release.txt"));
   await within(panel()).findByText("Ship the build");
-  await findFastControl("tab", "Build Mac", panel());
+  await expect(
+    findFastControl("tab", "Release.txt", panel()),
+  ).resolves.toHaveAttribute("aria-selected", "true");
 
   const previous = { key: "{", metaKey: true, shiftKey: true };
   const next = { key: "}", metaKey: true, shiftKey: true };
@@ -2288,12 +2290,12 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
   expect(query().has("pnl_pinned")).toBeFalsy();
 
   click(await button("Toggle right panel"));
-  await button("Panel tabs");
+  await expect(button("Panel tabs")).resolves.toHaveTextContent("3");
   fireEvent.keyDown(document, previous);
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   expect(query().has("pnl_collapsed")).toBeFalsy();
   click(await button("Toggle right panel"));
-  await button("Panel tabs");
+  await expect(button("Panel tabs")).resolves.toHaveTextContent("3");
   fireEvent.keyDown(document, next);
   await within(panel()).findByText("Ship the build");
   expect(query().has("pnl_collapsed")).toBeFalsy();
