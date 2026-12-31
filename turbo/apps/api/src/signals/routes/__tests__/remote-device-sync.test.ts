@@ -192,7 +192,15 @@ describe("Personal remote device directory", () => {
     ]);
     await expect(hosts(owner)).resolves.toMatchObject({
       reset: true,
-      upserts: started.upserts,
+      upserts: [
+        {
+          ...started.upserts[0],
+          presence: {
+            channelName: `computer-use-host:${owner.userId}:${owner.orgId}:${hostId}:${connection.endpointId}`,
+            clientId: owner.userId,
+          },
+        },
+      ],
     });
     await expect(hosts(owner, started.throughSeq + 1)).resolves.toMatchObject({
       reset: true,

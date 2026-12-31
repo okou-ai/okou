@@ -20,6 +20,14 @@ export function matchesRealtimePrefetch(
   body: unknown,
   { userId, orgId }: { userId: string; orgId: string },
 ): boolean {
+  return hasRealtimeSubscription(body, userId, `user-org:${userId}:${orgId}`);
+}
+
+export function hasRealtimeSubscription(
+  body: unknown,
+  userId: string,
+  channel: string,
+): boolean {
   if (!isRecord(body) || typeof body.token !== "string") {
     return false;
   }
@@ -45,8 +53,7 @@ export function matchesRealtimePrefetch(
     return false;
   }
   const capabilities = jsonParseOr<unknown>(claims["x-ably-capability"], null);
-  const operations =
-    isRecord(capabilities) && capabilities[`user-org:${userId}:${orgId}`];
+  const operations = isRecord(capabilities) && capabilities[channel];
   return Array.isArray(operations) && operations.includes("subscribe");
 }
 

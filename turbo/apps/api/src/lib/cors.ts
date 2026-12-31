@@ -3,6 +3,7 @@
 import { cors } from "hono/cors";
 import type { MiddlewareHandler } from "hono";
 import {
+  AGENT_NODE_PRESENCE_HEADER,
   CLIENT_HEADER_NAMES,
   DEVICE_FIELDS_HEADER,
   isConnectorProxyForwardHeader,
@@ -91,6 +92,7 @@ const firstPartyOptions = Object.freeze({
     "Authorization",
     "Range",
     "X-Vercel-Protection-Bypass",
+    AGENT_NODE_PRESENCE_HEADER,
     CONNECTOR_RETURN_HEADER,
     DEVICE_FIELDS_HEADER,
     "X-Okou-Chat-Action",

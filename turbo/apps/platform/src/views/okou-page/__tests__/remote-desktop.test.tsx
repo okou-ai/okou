@@ -7,6 +7,7 @@ import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transpor
 
 import { serveNodeFs } from "../../../__tests__/node-tunnel-fixture.ts";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   findFastControl,
@@ -2407,7 +2408,16 @@ function agentComputers(
   mockDevice(id, false, true, other);
   context.mocks.browser.visibilityState("visible");
   let active = connections;
+  let displayName = "Build Mac";
   let sequence = 0;
+  const clientId = "test-user-123";
+  const targets = new Map(
+    connections.map((deviceId) => {
+      const channelName = `computer-use-host:${clientId}:org:${deviceId}:first`;
+      context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+      return [deviceId, { channelName, clientId }];
+    }),
+  );
   context.mocks.api(remoteDevicesContract.agentHosts, ({ query, respond }) => {
     const reset = query.since === undefined;
     return respond(200, {
@@ -2417,7 +2427,8 @@ function agentComputers(
       upserts: active.map((deviceId) => {
         return {
           id: deviceId,
-          displayName: deviceId === id ? "Build Mac" : "Desk",
+          displayName: deviceId === id ? displayName : "Desk",
+          presence: targets.get(deviceId),
         };
       }),
       deletes: reset
@@ -2453,6 +2464,16 @@ function agentComputers(
     other,
     requests,
     disconnect,
+    clientId,
+    channel: targets.get(id)!.channelName,
+    rename(name: string) {
+      displayName = name;
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    },
+    changeTarget(channelName: string, member: string) {
+      targets.set(id, { channelName, clientId: member });
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    },
     setActive(ids: string[]) {
       active = ids;
       sequence++;
@@ -2759,6 +2780,94 @@ async function openAgentSidebar() {
   });
   click(await findFastControl("button", "Agent"));
 }
+
+test("only the returning computer restarts its Agent list and removal releases Presence", async () => {
+  const { id, other, channel, clientId, requests, setActive } = agentComputers(
+    [liveAgent("atlas", "web")],
+    [liveAgent("desk", "docs")],
+  );
+  const ably = context.mocks.ably;
+  ably.setPresenceMembers(channel, ["another-client"]);
+  await openAgentSidebar();
+  const desk = await findFastControl("button", "desk");
+  await screen.findByText("Offline");
+  expect(requests).toStrictEqual([{ type: "list" }]);
+  ably.setPresenceMembers(channel, [clientId, clientId]);
+  const atlas = await findFastControl("button", "atlas");
+  ably.setPresenceMembers(channel, [clientId]);
+  setActive([id, other!]);
+  ably.setPresenceMembers(channel, []);
+  await screen.findByText("Offline");
+  expect(atlas).not.toBeInTheDocument();
+  expect(ably.presenceListeners(channel)).toBe(1);
+  expect(requests).toHaveLength(2);
+  // No member notification: a missed enter is reconciled on reattach.
+  ably.setPresenceMembers(channel, [clientId], false);
+  ably.triggerChannelGap(channel);
+  await findFastControl("button", "atlas");
+  expect(requests).toHaveLength(3);
+  setActive([other!]);
+  await waitFor(() => {
+    expect(ably.presenceListeners(channel)).toBe(0);
+  });
+  expect(queryFastControl("button", "atlas")).toBeNull();
+  expect(desk).toBeInTheDocument();
+});
+
+test("an endpoint replacement follows only the new standalone Presence channel", async () => {
+  const { id, channel, changeTarget, requests, clientId } = agentComputers([
+    liveAgent("atlas", "web"),
+  ]);
+  const node = `computer-use-node:${id}:replacement`;
+  const grants: (string | null)[] = [];
+  context.mocks.api(
+    platformRealtimeTokenContract.get,
+    ({ request, respond }) => {
+      grants.push(request.headers.get("x-okou-agent-node-presence"));
+      return respond(200, { token: "platform-grant" });
+    },
+  );
+  await openAgentSidebar();
+  await findFastControl("button", "atlas");
+  changeTarget(node, id);
+  await screen.findByText("Offline");
+  expect(context.mocks.ably.presenceListeners(channel)).toBe(0);
+  expect(grants).toStrictEqual([null, "1"]);
+  context.mocks.ably.setPresenceMembers(channel, [clientId]);
+  context.mocks.ably.setPresenceMembers(node, [id]);
+  await findFastControl("button", "atlas");
+  expect(requests).toHaveLength(2);
+  await context.mocks.ably.triggerReauth();
+  expect(grants).toStrictEqual([null, "1", "1"]);
+});
+
+test("renaming a computer keeps its live sessions and hiding the page releases them", async () => {
+  const { channel, requests, rename, status } = agentComputers([
+    liveAgent("atlas", "web"),
+    liveAgent("worker", "jobs"),
+  ]);
+  await openAgentSidebar();
+  const row = await findFastControl("button", "atlas");
+  rename("Travel Mac");
+  await waitFor(() => {
+    expect(row).toHaveAccessibleDescription("Working · Travel Mac · web");
+  });
+  await status("worker", "ended");
+  await waitFor(() => {
+    expect(queryFastControl("button", "worker")).toBeNull();
+  });
+  expect(requests).toStrictEqual([{ type: "list" }]);
+  const visibility = context.mocks.browser.visibilityState("visible");
+  visibility.changeTo("hidden");
+  await waitFor(() => {
+    expect(context.mocks.ably.presenceListeners(channel)).toBe(0);
+    expect(row).not.toBeInTheDocument();
+  });
+  visibility.changeTo("visible");
+  await findFastControl("button", "atlas");
+  expect(context.mocks.ably.presenceListeners(channel)).toBe(1);
+  expect(requests).toHaveLength(2);
+});
 
 test("the Agent sidebar follows the first list and later status on the same subscription", async () => {
   const list = context.mocks.deferred<ReturnType<typeof liveAgent>[]>();

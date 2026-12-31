@@ -409,9 +409,13 @@ export async function createPlatformRealtimeJwt(
   userId: string,
   orgId: string | undefined,
   signal: AbortSignal,
+  agentNodeChannels: readonly string[] = [],
 ): Promise<string> {
   signal.throwIfAborted();
   const capability = platformRealtimeCapability(userId, orgId);
+  for (const channel of agentNodeChannels) {
+    capability[channel] = ["subscribe"];
+  }
   if (orgId && env("ENV") === "production") {
     capability[serviceStatusChannel] = ["subscribe"];
   }

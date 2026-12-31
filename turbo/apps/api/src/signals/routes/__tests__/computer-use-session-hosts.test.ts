@@ -42,6 +42,7 @@ import { authContract } from "@okouai/api-contracts/contracts/auth";
 import {
   computerUseAccessChangedEvent,
   computerUseWorkspacesChangedEvent,
+  platformRealtimeTokenContract,
 } from "@okouai/api-contracts/contracts/realtime";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -70,6 +71,7 @@ import { server } from "../../../mocks/server";
 import { authMeRoutes } from "../auth-me";
 import { computerUseRoutes } from "../computer-use";
 import { nodeTunnelRoutes } from "../node-tunnel";
+import { realtimeTokenRoutes } from "../realtime-token";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { serveAblyPresence } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -1185,6 +1187,82 @@ describe("Native Computer Use session authentication", () => {
       v3.realtimeToken({ headers, body: { hostId, ...current } }),
       [409],
     );
+  });
+
+  it("scopes Agent presence grants to the current member's active standalone endpoints", async () => {
+    setupOkouRelayEnv();
+    const { owner, oauthHeaders } = standaloneOwner();
+    const body = {
+      ...runtimeBody({ appVersion: supportedNodeVersion }),
+      hasLocalAgentSession: true,
+    };
+    const enrolled = await accept(
+      sessionHosts().enroll({ headers: oauthHeaders, body }),
+      [200],
+    );
+    const headers = { authorization: "Bearer " + enrolled.body.hostCredential };
+    const started = await accept(
+      deviceHost().register({ headers, body }),
+      [200],
+    );
+    const { hostId, endpointId, v3Channel } = started.body;
+    const realtime = setupApp({ context, routes: realtimeTokenRoutes })(
+      platformRealtimeTokenContract,
+    );
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const grants = async (actor: ApiTestUser, agentNodes?: "1") => {
+      signInDesktop(actor);
+      const jwt = await accept(
+        realtime.get({
+          headers: sessionHeaders,
+          extraHeaders: agentNodes
+            ? { "x-okou-agent-node-presence": agentNodes }
+            : undefined,
+        }),
+        [200],
+      );
+      const payload = tokenPayload(jwt.body.token);
+      if (
+        !payload ||
+        typeof payload !== "object" ||
+        !("x-ably-capability" in payload)
+      ) {
+        throw new Error("Missing Ably capabilities");
+      }
+      return Object.entries(
+        JSON.parse(String(payload["x-ably-capability"])),
+      ).filter(([name]) => {
+        return name.startsWith("computer-use-node:");
+      });
+    };
+    await expect(grants(owner)).resolves.toStrictEqual([]);
+    await expect(grants(owner, "1")).resolves.toStrictEqual([
+      [v3Channel, ["subscribe"]],
+    ]);
+    const hosts = await accept(
+      devices.agentHosts({ headers: sessionHeaders, query: {} }),
+      [200],
+    );
+    expect(hosts.body.upserts).toMatchObject([
+      { id: hostId, presence: { channelName: v3Channel, clientId: hostId } },
+    ]);
+    const bdd = createBddApi(context);
+    await expect(
+      grants(bdd.user({ orgId: owner.orgId }), "1"),
+    ).resolves.toStrictEqual([]);
+    await expect(
+      grants(bdd.user({ userId: owner.userId }), "1"),
+    ).resolves.toStrictEqual([]);
+    await accept(
+      deviceHost().state({
+        headers,
+        body: { ...body, hostId, endpointId, hasLocalAgentSession: false },
+      }),
+      [200],
+    );
+    await expect(grants(owner, "1")).resolves.toStrictEqual([]);
   });
 
   it("binds both host route families to the enrolled Node", async () => {

@@ -1,6 +1,8 @@
 // Applies only to project and thread feeds. Remove once supported App and
 // iOS readers understand deviceId (#56083).
 export const DEVICE_FIELDS_HEADER = "X-Okou-Device-Fields";
+// Web requests endpoint-specific subscriptions only when an Agent runs on a standalone Node.
+export const AGENT_NODE_PRESENCE_HEADER = "x-okou-agent-node-presence";
 export const CLIENT_VERSION_HEADER = "X-Client-Version";
 export const CLIENT_TYPE_HEADER = "X-Client-Type";
 export const CLIENT_DISTRIBUTION_HEADER = "X-Client-Distribution";

@@ -115,9 +115,24 @@ function invokeAuthCallback(
   return deferred.promise;
 }
 
+const presenceMembers = new Map<string, readonly string[]>();
 class FakeChannel {
+  readonly presenceListeners = new Set<() => void>();
   presenceEntered = false;
   readonly presence = {
+    subscribe: async (listener: () => void) => {
+      this.presenceListeners.add(listener);
+      await this.attach();
+    },
+    unsubscribe: (listener: () => void) => {
+      this.presenceListeners.delete(listener);
+    },
+    get: async ({ clientId }: { clientId: string }) => {
+      await this.attach();
+      return (presenceMembers.get(this.name) ?? []).filter((member) => {
+        return member === clientId;
+      });
+    },
     enter: async (): Promise<void> => {
       this.throwIfPresenceUnavailable();
       await this.attach();
@@ -137,7 +152,7 @@ class FakeChannel {
 
   constructor(
     private readonly connectionState: () => MockConnectionState,
-    private readonly name: string,
+    readonly name: string,
   ) {}
 
   trigger(topic: string, data?: unknown): void {
@@ -163,6 +178,7 @@ class FakeChannel {
 
   clear(): void {
     this.presenceEntered = false;
+    this.presenceListeners.clear();
     this.subscriptions.clear();
     this.channelSubscriptions.clear();
     this.transition("detached");
@@ -318,7 +334,12 @@ class FakeChannel {
 }
 
 export class Realtime {
-  readonly auth = { clientId: "test-user-123" };
+  readonly auth = {
+    clientId: "test-user-123",
+    authorize: () => {
+      return triggerAblyReauth(this.authController.signal);
+    },
+  };
   readonly connection: {
     state: MockConnectionState;
     once: (event: string, callback: ConnectionEventListener) => void;
@@ -540,6 +561,31 @@ export class Realtime {
 export { Realtime as BaseRealtime };
 export const FetchRequest = Symbol("FetchRequest");
 export const RealtimePresence = Symbol("RealtimePresence");
+
+export function setAblyPresenceMembers(
+  channelName: string,
+  members: readonly string[],
+  notify = true,
+) {
+  presenceMembers.set(channelName, members);
+  if (notify) {
+    for (const client of realtimeInstances) {
+      const channel = client.getExistingChannel(channelName);
+      for (const listener of channel?.presenceListeners ?? []) {
+        listener();
+      }
+    }
+  }
+}
+
+export function ablyPresenceListeners(channelName: string) {
+  return [...realtimeInstances].reduce((count, client) => {
+    return (
+      count +
+      (client.getExistingChannel(channelName)?.presenceListeners.size ?? 0)
+    );
+  }, 0);
+}
 
 export function getAblyPresenceCount(channelName: string): number {
   return [...realtimeInstances].filter((realtime) => {
@@ -869,6 +915,7 @@ export function hasChannelSubscriptionOnChannel(channelName: string): boolean {
 export function resetAblySubscriptions(): void {
   triggerAblyConnectionClosed();
   capturedAuthCallback = null;
+  presenceMembers.clear();
   tokenBodies = [];
   nextSubscribeError = null;
   presenceError = null;

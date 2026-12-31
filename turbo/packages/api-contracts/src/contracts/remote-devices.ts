@@ -68,6 +68,14 @@ const device = object({
   accessAllowed: boolean(),
   accessExpiresAt: iso.datetime().nullable(),
 });
+const agentHost = device.pick({ id: true, displayName: true }).extend({
+  // Only snapshots include the live endpoint. Directory events are durable.
+  presence: object({ channelName: string(), clientId: string() })
+    .nullable()
+    .optional(),
+});
+export type AgentHost = Infer<typeof agentHost>;
+
 const connection = object({
   supportsTerminal: boolean().optional(),
   supportsAgent: boolean().optional(),
@@ -168,7 +176,7 @@ export const remoteDevicesContract = c.router({
         throughSeq: number().int().nonnegative(),
         reset: boolean(),
         more: boolean(),
-        upserts: array(device.pick({ id: true, displayName: true })),
+        upserts: array(agentHost),
         deletes: array(uuid()),
       }),
     },

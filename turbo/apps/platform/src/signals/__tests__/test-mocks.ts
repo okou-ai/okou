@@ -21,6 +21,8 @@ import {
   deferNextAblySubscribe,
   getAuthTokenHistory,
   getAblyPresenceCount,
+  setAblyPresenceMembers,
+  ablyPresenceListeners,
   hasChannelSubscription,
   hasChannelSubscriptionOnChannel,
   hasSubscription,
@@ -803,6 +805,8 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       hasSubscriptionOnChannel,
       getAuthTokenHistory,
       getPresenceCount: getAblyPresenceCount,
+      setPresenceMembers: setAblyPresenceMembers,
+      presenceListeners: ablyPresenceListeners,
     },
     deferred: <T>() => {
       return createDeferredPromise<T>(getSignal());

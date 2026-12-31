@@ -30,6 +30,7 @@ import {
   terminalDevice,
 } from "../../signals/remote-device-directory.ts";
 import { AgentIcon } from "./remote-agent.tsx";
+import type { AgentSessionRow } from "../../signals/agent-device.ts";
 import { AgentStatus } from "./agent-status.tsx";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -38,7 +39,6 @@ import {
   catalogHosts,
   catalogComputers$,
   openCatalogSession$,
-  type AgentSessionRow,
   verifyCatalog$,
 } from "../../signals/agent-catalog.ts";
 
@@ -119,7 +119,7 @@ function useComputerSessions(id: string) {
 function AgentSessionGroup({
   id,
   label,
-  offline,
+  offline: directoryOffline,
 }: {
   readonly id: string;
   readonly label: string;
@@ -131,6 +131,8 @@ function AgentSessionGroup({
   const open = useSet(openCatalogSession$);
   const panel = useSet(openThreadRemote$);
   const { reading, sessions } = useComputerSessions(id);
+  const offline =
+    reading === "offline" || (reading === undefined && directoryOffline);
   return (
     <DropdownMenuGroup>
       <DropdownMenuLabel className="truncate">{label}</DropdownMenuLabel>

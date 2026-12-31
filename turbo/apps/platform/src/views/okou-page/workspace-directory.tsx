@@ -688,7 +688,9 @@ function AgentRows() {
                 {t(($) => {
                   return syncing
                     ? $.localAgent.home.syncing
-                    : $.localAgent.home.failed;
+                    : reading === "offline"
+                      ? $.localAgent.home.offline
+                      : $.localAgent.home.failed;
                 })}
               </span>
             </p>

@@ -1,10 +1,14 @@
 import { command } from "ccstate";
 import { sql } from "drizzle-orm";
-import { array, number, object, record, uuid } from "zod";
+import { array, number, object, record, uuid, type infer as Infer } from "zod";
 import {
   remoteDeviceRowSchema,
   type RemoteDevicePage,
 } from "@okouai/api-contracts/contracts/remote-device-sync";
+import { irohEndpointIdSchema } from "@okouai/api-contracts/contracts/node-tunnel";
+import { computerUseHostKindSchema } from "@okouai/api-contracts/validators/computer-use";
+import { computerUseHostRealtime } from "../external/realtime";
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { rawSqlReadDb$, writeDb$ } from "../external/db";
@@ -101,9 +105,57 @@ const deviceChanges$ = command(
   },
 );
 
+const agentEndpoint = object({
+  id: uuid(),
+  hostKind: computerUseHostKindSchema,
+  endpointId: irohEndpointIdSchema.nullable(),
+});
+
+function agentPresence(
+  owner: RemoteDeviceOwner,
+  row: Infer<typeof agentEndpoint>,
+) {
+  if (!row.endpointId) {
+    return null;
+  }
+  return computerUseHostRealtime({
+    ...owner,
+    deviceId: row.id,
+    hostKind: row.hostKind,
+    endpointId: row.endpointId,
+  });
+}
+
+function agentFilter(owner: RemoteDeviceOwner) {
+  return sql`user_id=${owner.userId} and org_id=${owner.orgId}
+    and revoked_at is null and has_local_agent_session`;
+}
+
+// Standalone hosts have no member namespace. Grant only the exact current
+// endpoints and never accept channel names supplied by the browser.
+export const agentNodeChannels$ = command(
+  async ({ get }, owner: RemoteDeviceOwner, signal: AbortSignal) => {
+    const rows = parseRawRows(
+      agentEndpoint,
+      await get(rawSqlReadDb$).execute(sql`
+        select id, host_kind as "hostKind", ${registeredEndpointSql} as "endpointId"
+        from computer_use_hosts where ${agentFilter(owner)} and host_kind='standalone'`),
+    );
+    signal.throwIfAborted();
+    return rows.flatMap((row) => {
+      const target = agentPresence(owner, row);
+      return target ? [target.channelName] : [];
+    });
+  },
+);
+
 const agentBaseline = object({
   head: position,
-  rows: array(remoteDeviceRowSchema.pick({ id: true, displayName: true })),
+  rows: array(
+    agentEndpoint.extend({
+      displayName: remoteDeviceRowSchema.shape.displayName,
+    }),
+  ),
 });
 
 // Same per-member cursor as Devices. A cold start or compacted cursor uses
@@ -139,9 +191,9 @@ export const syncAgentHosts$ = command(
       agentBaseline,
       await get(rawSqlReadDb$).execute(sql`
       select ${head(owner)}::float8 as head,
-        coalesce(jsonb_agg(jsonb_build_object('id',id,'displayName',display_name) order by id),'[]'::jsonb) as rows
-      from computer_use_hosts where user_id=${owner.userId} and org_id=${owner.orgId}
-        and revoked_at is null and has_local_agent_session`),
+        coalesce(jsonb_agg(jsonb_build_object('id',id,'displayName',display_name,
+          'hostKind',host_kind,'endpointId',${registeredEndpointSql}) order by id),'[]'::jsonb) as rows
+      from computer_use_hosts where ${agentFilter(owner)}`),
     );
     signal.throwIfAborted();
     if (!baseline) {
@@ -151,7 +203,13 @@ export const syncAgentHosts$ = command(
       throughSeq: baseline.head,
       reset: true,
       more: false,
-      upserts: baseline.rows,
+      upserts: baseline.rows.map((row) => {
+        return {
+          id: row.id,
+          displayName: row.displayName,
+          presence: agentPresence(owner, row),
+        };
+      }),
       deletes: [],
     };
   },

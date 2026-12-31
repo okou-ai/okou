@@ -2,66 +2,27 @@ import { command, computed, state } from "ccstate";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
-  agentChannel,
-  type AgentCatalog,
-} from "@okouai/core/node-tunnel/agent";
+  createAgentDeviceSignals,
+  type AgentDeviceSignals,
+  type AgentComputer,
+  type AgentSessionRow,
+} from "./agent-device.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
-import { openBrowserStream$ } from "./open-browser-stream.ts";
-import { folderBasename } from "./projects/project-path.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { onDomEventFn, resetSignal, detach, Reason } from "./utils.ts";
 import { reverify$ } from "./reverification.ts";
 import { navigatePanel$, panelSearchParams$ } from "./route.ts";
 import { panelParams } from "./chat-page/panel-location.ts";
 
-type AgentSummary = {
-  name: string;
-  agent: AgentCatalog["agents"][number];
-  state: string;
-  folderLabel: string;
-};
-type Host = {
-  id: string;
-  name: string;
-  reading: readonly AgentSummary[] | "subscribing" | "disconnected" | "verify";
-};
-export type AgentSessionRow = AgentSummary & {
-  deviceId: string;
-  computer: string;
-  key: string;
-};
 type Directory = {
   owner: string;
   signal: AbortSignal;
 };
 const directory$ = state<Directory | null>(null);
-const cursor$ = state<number | undefined>(undefined);
-const computers$ = state<ReadonlyMap<string, Computer>>(new Map());
+const computers$ = state<ReadonlyMap<string, AgentDeviceSignals>>(new Map());
 const refreshSignal$ = resetSignal();
-
-function createComputer(id: string, name: string) {
-  const host$ = state<Host>({ id, name, reading: "subscribing" });
-  return {
-    id,
-    host$: computed((get) => {
-      return get(host$);
-    }),
-    rename$: command(({ set }, name: string) => {
-      set(host$, (previous) => {
-        return previous.name === name ? previous : { ...previous, name };
-      });
-    }),
-    publish$: command(({ set }, reading: Host["reading"]) => {
-      set(host$, (previous) => {
-        return { ...previous, reading };
-      });
-    }),
-    reset$: resetSignal(),
-  };
-}
-type Computer = ReturnType<typeof createComputer>;
 
 const priority = Object.freeze(["blocked", "error", "working", "done", "idle"]);
 const lockedOrder$ = state<readonly string[]>([]);
@@ -128,16 +89,8 @@ export const pendingAgentHosts$ = computed((get) => {
   });
 });
 
-export function catalogRows(h: Host) {
-  const sessions = typeof h.reading === "string" ? [] : h.reading;
-  return sessions.map((s) => {
-    return {
-      ...s,
-      deviceId: h.id,
-      computer: h.name,
-      key: h.id + "/" + s.name,
-    };
-  });
+export function catalogRows(host: AgentComputer) {
+  return typeof host.reading === "string" ? [] : host.reading;
 }
 
 export const localAgents$ = computed((get) => {
@@ -243,166 +196,61 @@ export function catalogHosts(device: RemoteDirectoryDevice) {
     : [];
 }
 
-// One list subscription per active computer, sharing the regular Control
-// connection with the panel. Only the panel ever requests an attachment.
-const readComputer$ = command(
-  async ({ set }, computer: Computer, signal: AbortSignal) => {
-    set(computer.publish$, "subscribing");
-    let failure: "disconnected" | "verify" = "disconnected";
-    using _subscription = {
-      [Symbol.dispose]() {
-        if (!signal.aborted) {
-          set(computer.publish$, failure);
-        }
-      },
-    };
-    const response = await set(
-      openBrowserStream$,
-      computer.id,
-      "agentList",
-      signal,
-    );
-    if (response.status !== 200) {
-      if (
-        response.status === 403 &&
-        response.body.error.code === "REVERIFICATION_REQUIRED"
-      ) {
-        failure = "verify";
-      }
-      return;
-    }
-    const { stream, close } = response.body;
-    using _stream = { [Symbol.dispose]: close };
-    signal.throwIfAborted();
-    signal.addEventListener("abort", close, { once: true });
-    const channel = agentChannel(stream);
-    await channel.send({ type: "list" });
-    signal.throwIfAborted();
-    let rows: AgentSummary[] = [];
-    while (!signal.aborted) {
-      const frame = await channel.receive();
-      signal.throwIfAborted();
-      if (frame.type === "agents") {
-        rows = frame.sessions.flatMap(({ name, agent, state, cwd }) => {
-          if (state === "ended") {
-            return [];
-          }
-          return [
-            {
-              name,
-              agent,
-              state,
-              folderLabel: folderBasename(cwd),
-            },
-          ];
-        });
-      } else if (frame.type === "agentStatus") {
-        rows = rows.map((row) => {
-          return row.name === frame.name ? { ...row, state: frame.state } : row;
-        });
-      } else {
-        throw new Error("Unexpected Agent list response");
-      }
-      set(computer.publish$, rows);
-    }
-  },
-);
-
-const startComputer$ = command(({ get, set }, computer: Computer) => {
-  const directory = get(directory$);
-  if (directory) {
-    const signal = set(computer.reset$, directory.signal);
-    detach(
-      set(readComputer$, computer, signal),
-      Reason.Daemon,
-      "Agent sessions",
-    );
-  }
-});
-
+// Endpoint rotation need not advance the durable device cursor. Read the
+// indexed subset with Agents on directory notifications, then diff locally.
 const syncAgentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
   const directory = get(directory$);
   if (!directory) {
     return;
   }
   const client = get(apiClient$)(remoteDevicesContract);
-  let since = get(cursor$);
-  const changes = new Map<string, string | null>();
-  let reset = false;
-  for (;;) {
-    const response = await accept(
-      client.agentHosts({
-        query: { since },
-        fetchOptions: { signal },
-      }),
-      [200, 401, 403],
-      signal,
-      { showErrorToast: false },
-    );
-    signal.throwIfAborted();
-    if (response.status !== 200) {
-      set(clearComputers$);
-      return;
-    }
-    const page = response.body;
-    if (page.reset) {
-      changes.clear();
-      reset = true;
-    }
-    for (const id of page.deletes) {
-      changes.set(id, null);
-    }
-    for (const row of page.upserts) {
-      changes.set(row.id, row.displayName);
-    }
-    since = page.throughSeq;
-    if (!page.more) {
-      break;
-    }
-  }
+  const response = await accept(
+    client.agentHosts({ query: {}, fetchOptions: { signal } }),
+    [200, 401, 403],
+    signal,
+    { showErrorToast: false },
+  );
+  signal.throwIfAborted();
   if (get(authenticatedSessionKey$) !== directory.owner) {
     return;
   }
-  const next = new Map(get(computers$));
-  if (reset) {
-    for (const id of next.keys()) {
-      if (!changes.has(id)) {
-        changes.set(id, null);
-      }
-    }
+  if (response.status !== 200) {
+    set(clearComputers$);
+    return;
   }
-  for (const [id, name] of changes) {
-    const previous = next.get(id);
-    if (previous && name !== null) {
-      set(previous.rename$, name);
-      // A fresh host update can restore a lost stream. Leave live and
-      // in-flight subscriptions, including verification, alone.
-      if (get(previous.host$).reading === "disconnected") {
-        set(startComputer$, previous);
-      }
-      continue;
-    }
-    if (previous) {
-      set(previous.reset$);
+  const snapshot = new Map(
+    response.body.upserts.map((row) => {
+      return [row.id, row];
+    }),
+  );
+  const current = get(computers$);
+  const next = new Map(current);
+  for (const [id, device] of next) {
+    const row = snapshot.get(id);
+    if (row && device.matches(row.presence)) {
+      set(device.reconcile$, row.displayName, directory.signal);
+      snapshot.delete(id);
+    } else {
+      set(device.cleanup$);
       next.delete(id);
     }
-    if (name !== null) {
-      const computer = createComputer(id, name);
-      next.set(id, computer);
-      set(startComputer$, computer);
-    }
   }
-  set(computers$, next);
-  set(cursor$, since);
+  for (const row of snapshot.values()) {
+    const device = createAgentDeviceSignals(row);
+    next.set(row.id, device);
+    set(device.setup$, directory.signal);
+  }
+  if (snapshot.size > 0 || current.size !== next.size) {
+    set(computers$, next);
+  }
 });
 
 const clearComputers$ = command(({ get, set }) => {
   set(refreshSignal$);
   for (const computer of get(computers$).values()) {
-    set(computer.reset$);
+    set(computer.cleanup$);
   }
   set(computers$, new Map());
-  set(cursor$, undefined);
 });
 
 const refreshLocalAgents$ = command(({ get, set }) => {
@@ -461,7 +309,7 @@ export const subscribeLocalAgents$ = command(({ set }, signal: AbortSignal) => {
     },
     signal,
   );
-  // Both topics advance the same device cursor. Reconcile only once.
+  // Both topics invalidate the same snapshot. Reconcile only once.
   set(
     setAblyInvalidationLoop$,
     {
@@ -481,8 +329,8 @@ export const verifyCatalog$ = command(
     }
     signal.throwIfAborted();
     const computer = get(computers$).get(host);
-    if (computer && get(computer.host$).reading === "verify") {
-      set(startComputer$, computer);
+    if (computer) {
+      set(computer.verified$);
     }
   },
 );
