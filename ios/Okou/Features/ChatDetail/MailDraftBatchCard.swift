@@ -4,7 +4,7 @@ import ChatData
 import SwiftUI
 
 struct MailDraftBatchEntry: View {
-  let action: ChatMailDraftBatchAction
+  let batchID: String
   let approvals: ApprovalCardRegistry
   let loadsState: Bool
   @State private var link: MailDraftBatchLinkStore?
@@ -18,18 +18,9 @@ struct MailDraftBatchEntry: View {
       MailDraftBatchPendingCard(status: String(localized: "Loading emails…"))
         .task {
           guard !Task.isCancelled else { return }
-          link = approvals.mailDraftBatchLink(action)
+          link = approvals.mailDraftBatchLink(batchID)
         }
     }
-  }
-}
-
-/// The review link itself, for a client that does not open the batch natively.
-struct MailDraftBatchWebLink: View {
-  let action: ChatMailDraftBatchAction
-
-  var body: some View {
-    Link(String(localized: "Batch email"), destination: action.url)
   }
 }
 
@@ -97,7 +88,7 @@ private struct MailDraftBatchLinkValue: View {
       }
     }
     .task(id: loaded != nil) {
-      if let loaded { store = approvals.mailDraftBatch(link.action, batch: loaded) }
+      if let loaded { store = approvals.mailDraftBatch(link.batchID, batch: loaded) }
     }
   }
 }
@@ -297,10 +288,10 @@ private struct MailDraftBatchCard: View {
       }
     } footer: {
       MailDraftFooter(
-        notices: items.compactMap(\.attempt.sendNotice), batchID: store.action.batchID
+        notices: items.compactMap(\.attempt.sendNotice), batchID: store.batchID
       ) {
         if let prompt = items.compactMap({ $0.attempt.gmailReview }).first(where: {
-          $0.batchID == store.action.batchID
+          $0.batchID == store.batchID
         }),
           let card = store.cards.first(where: { $0.id == prompt.draftID })
         {
@@ -539,7 +530,7 @@ private struct MailDraftBatchRow: View {
       if let draft = item.draft {
         if draft.gmailReview == .approval {
           Button(String(localized: "Review access", table: "MailBatch")) {
-            Task { await card.requestRead(draft, batchID: store.action.batchID) }
+            Task { await card.requestRead(draft, batchID: store.batchID) }
           }
           .disabled(commandsDisabled || item.attempt.isWorking)
         }

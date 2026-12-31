@@ -440,8 +440,8 @@ describe("standalone Computer Use host directory", () => {
           params: { deviceId: boundHost.hostId },
           body: {
             service: "mac",
-            action: "approve",
-            threadId: sent.body.threadId,
+            action: "allow",
+            expiresIn: "1h",
           },
         }),
         [204],

@@ -254,7 +254,7 @@ impl Session {
         } else if let Some(home) = std::env::var_os("HOME") {
             cmd.current_dir(home);
         }
-        let (session, _task) = Self::spawn(
+        Self::spawn(
             cmd,
             controller,
             changes.clone(),
@@ -270,8 +270,7 @@ impl Session {
                     changes.send_replace(());
                 }
             },
-        )?;
-        Ok(session)
+        )
     }
 
     fn spawn(
@@ -280,7 +279,7 @@ impl Session {
         changes: watch::Sender<()>,
         activity: Option<super::context::Activity>,
         on_exit: impl FnOnce() + Send + 'static,
-    ) -> io::Result<(Self, tokio::task::JoinHandle<()>)> {
+    ) -> io::Result<Self> {
         let cols = vt100::Parser::DEFAULT_COLS;
         let rows = vt100::Parser::DEFAULT_ROWS;
         let (master, mut group) = spawn_pty(cmd, cols, rows)?;
@@ -305,7 +304,7 @@ impl Session {
             input,
             stop: stop.clone(),
         };
-        let task = tokio::spawn(async move {
+        tokio::spawn(async move {
             let _activity = activity;
             let exited = {
                 let reader = read_pty(master.clone(), state.clone());
@@ -333,7 +332,7 @@ impl Session {
                 let _ = group.terminate_with(ProcessSignal::Hup, KILL_GRACE).await;
             }
         });
-        Ok((session, task))
+        Ok(session)
     }
 
     fn snapshot(&self, id: Uuid, viewer: Uuid) -> (View, Vec<u8>, u16, u16, bool) {

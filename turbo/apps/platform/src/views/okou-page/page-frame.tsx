@@ -1,5 +1,4 @@
-import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
-import { PanelTabs } from "./panel-tabs.tsx";
+import { PanelTabRow, PanelWindowControls } from "./panel-tab-row.tsx";
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -387,16 +386,14 @@ function PanelContent({
     return panel.content;
   }
   return (
-    <div className="group/panel-frame relative flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="group/panel-frame relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {showTabs && <PanelTabRow />}
+      {/* Under a tab row, a tool's header holds 32px controls, 4px around
+          them and its divider. */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col group-has-[[data-panel-tab-row]]/panel-frame:[--panel-header-height:2.5625rem]">
         {panel.content}
       </div>
-      {showTabs && <PanelTabs />}
-      {showTabs && !panel.fullscreen && (
-        <div className="absolute top-0 right-2 z-30 flex h-(--panel-header-height) items-center gap-0.5 border-b border-transparent mac-control:[app-region:no-drag]">
-          <WorkspacePanelToggle pressed />
-        </div>
-      )}
+      {showTabs && <PanelWindowControls />}
     </div>
   );
 }

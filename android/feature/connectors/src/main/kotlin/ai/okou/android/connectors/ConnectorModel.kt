@@ -1879,12 +1879,6 @@ class ConnectorModel(
 
     fun dismissAction() = authorization.dismissAction()
 
-    internal fun clearInlineAuthorization() {
-        // The next owner can request the same accounts before the cancelled read unwinds.
-        authorization.pendingTarget()?.let { receiptAccountReads.remove(it.target) }
-        authorization.clear()
-    }
-
     private fun invalidateConnectionReads(keepScheduledRetry: Boolean = false) {
         cancelDetailReads(keepScheduledRetry)
         invalidateDirectoryConnectionReads(keepScheduledRetry)
@@ -2042,15 +2036,6 @@ class ConnectorModel(
         }
         if (mutableState.value.target == target) permissions.syncAccountAccess()
         else if (accounts.isEmpty()) permissions.forgetGrants(target)
-    }
-
-    // A card may lose access after its panel was dismissed. Drop its snapshots without
-    // refreshing the directory or interrupting the current panel owner's verification.
-    internal fun forgetInactiveService(target: ConnectorTarget) {
-        if (mutableState.value.target == target) return
-        recentServices.remove(target)
-        invalidateReceiptAccountRead(target)
-        evictServiceAccounts(target)
     }
 
     fun invalidateExternalChange(target: ConnectorTarget, connectionId: String?) {

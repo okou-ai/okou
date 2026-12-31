@@ -227,6 +227,15 @@ function createVoiceDraftMutations(
     }
     const upload = await set(data.startUpload$, id, signal);
     signal.throwIfAborted();
+    // The encoder is allocated before permission and device setup can fail.
+    using pendingUpload = {
+      started: false,
+      [Symbol.dispose]() {
+        if (!this.started && !signal.aborted) {
+          set(data.discardUpload$, id, signal);
+        }
+      },
+    };
     const result = await set(
       capture.start$,
       {
@@ -248,9 +257,7 @@ function createVoiceDraftMutations(
       signal,
     );
     signal.throwIfAborted();
-    if (result?.status === "permission-denied") {
-      set(data.discardUpload$, id, signal);
-    }
+    pendingUpload.started = result?.status !== "permission-denied";
     return result;
   });
   const finish$ = command(async ({ set }, signal: AbortSignal) => {

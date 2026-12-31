@@ -2435,14 +2435,13 @@ describe("Active chat Run Gmail drafts", () => {
       const runHeaders = { authorization: `Bearer ${run.token}` };
 
       unauthenticatedClerk();
-      const foreignThreadLink = await accept(
+      await accept(
         mail.linkDraft({
           headers: runHeaders,
           body: { threadId: otherThread.id, gmailDraftId: "r-draft-36" },
         }),
         [404],
       );
-      expect(foreignThreadLink.status).toBe(404);
       expect(draftReads).toStrictEqual([]);
 
       const linkedByRun = await accept(

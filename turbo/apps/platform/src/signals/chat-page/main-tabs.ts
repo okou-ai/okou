@@ -53,8 +53,9 @@ function samePage(a: MainPage, b: MainPage) {
   }
 }
 
-interface Selection {
-  readonly active: MainTab;
+interface TabList {
+  // Which slot a normal visit replaces. Two Home slots can share one URL.
+  readonly slotId: string;
   readonly tabs: readonly MainTab[];
 }
 
@@ -64,14 +65,19 @@ type Change =
       readonly page: MainPage;
       readonly beside?: boolean;
     }
-  | { readonly type: "select"; readonly tab: MainTab }
+  | { readonly type: "select"; readonly id: string }
   | { readonly type: "close"; readonly id: string; readonly neighbor: MainTab }
   | { readonly type: "move"; readonly from: string; readonly to: string };
+
+interface TabUpdate extends TabList {
+  readonly write?: Promise<Pick<TabList, "tabs">>;
+}
 
 interface Session {
   readonly key: string;
   readonly page: MainPage;
-  readonly pending: Promise<Selection>;
+  readonly list: Promise<TabList>;
+  readonly pending: Promise<TabList>;
   readonly lastClosed: MainPage | null;
 }
 
@@ -86,27 +92,46 @@ const currentSession$ = computed((get) => {
   return session?.key === get(authenticatedSessionKey$) ? session : null;
 });
 
-export interface MainTabSelection extends Selection {
-  readonly pending: Promise<Selection>;
+export interface MainTabSelection {
+  readonly active: MainTab;
+  readonly tabs: readonly MainTab[];
   readonly lastClosed: MainPage | null;
 }
 
 export const mainTabs$ = computed(
   async (get): Promise<MainTabSelection | null> => {
     const session = get(currentSession$);
-    if (!session) {
+    const page = get(mainPage$);
+    if (!session || !page) {
       return null;
     }
+    const { slotId, tabs } = await session.list;
+    // Browser history can change the URL before its visit is recorded.
+    // Only use the slot to distinguish equal URLs or to replace it in place.
+    const slot = tabs.find((tab) => {
+      return tab.id === slotId;
+    });
+    const match =
+      slot && samePage(slot.page, page)
+        ? slot
+        : tabs.find((tab) => {
+            return samePage(tab.page, page);
+          });
+    const active = match ?? { id: slotId, page };
     return {
-      ...(await session.pending),
-      pending: session.pending,
+      active,
+      tabs: match
+        ? tabs
+        : tabs.map((tab) => {
+            return tab.id === slotId ? active : tab;
+          }),
       lastClosed: session.lastClosed,
     };
   },
 );
 
 export const desktopMenuTabs$ = computed((get) => {
-  return get(desktopWorkspaceMode$) && get(mainPage$) ? get(mainTabs$) : null;
+  return get(canUseMainTabs$) ? get(mainTabs$) : null;
 });
 
 function moveTab(tabs: MainTab[], from: string, to: string) {
@@ -125,17 +150,11 @@ function moveTab(tabs: MainTab[], from: string, to: string) {
   });
 }
 
-// The page router owns the destination. Only the slot and its order are local.
-// Bind the workspace before awaiting any earlier write, just like panel tabs.
-async function changeTabs(
+async function readTabs(
   identity: Promise<{ userId: string; orgId: string } | null>,
-  pending: Promise<Selection> | undefined,
-  change: Change,
-): Promise<Selection> {
-  const [identityResult, result] = await Promise.allSettled([
-    identity,
-    pending,
-  ]);
+  list: Promise<TabList> | undefined,
+) {
+  const [identityResult, result] = await Promise.allSettled([identity, list]);
   if (identityResult.status === "rejected") {
     throw identityResult.reason;
   }
@@ -147,9 +166,33 @@ async function changeTabs(
     throw new DOMException("Workspace changed", "AbortError");
   }
   const tabs = previous ? [...previous.tabs] : await store.read(owner);
-  const current = previous?.active;
+  return { owner, tabs, slotId: previous?.slotId };
+}
+
+// Only a selection or explicit open can render before prior writes finish.
+// Replacement, close and reorder need the committed slots.
+function canProject(change: Change) {
+  return change.type === "select" || (change.type === "visit" && change.beside);
+}
+
+// The page router owns the destination. Only the slot and its order are local.
+// Bind the workspace before awaiting any earlier write, just like panel tabs.
+async function changeTabs(
+  identity: Promise<{ userId: string; orgId: string } | null>,
+  session: Session | null,
+  change: Change,
+): Promise<TabUpdate> {
+  const project = canProject(change);
+  const { owner, tabs, slotId } = await readTabs(
+    identity,
+    project ? session?.list : session?.pending,
+  );
+  // Serialize explicit opens against the saved list, including after a
+  // failed write. The projection may include slots that were never saved.
+  const pending =
+    project && session ? readTabs(identity, session.pending) : undefined;
   if (change.type === "select") {
-    return { tabs, active: change.tab };
+    return { tabs, slotId: change.id, write: pending };
   }
   if (change.type === "close") {
     await store.write(owner, change.id, null);
@@ -157,7 +200,7 @@ async function changeTabs(
       tabs: tabs.filter((tab) => {
         return tab.id !== change.id;
       }),
-      active: current && current.id !== change.id ? current : change.neighbor,
+      slotId: slotId && slotId !== change.id ? slotId : change.neighbor.id,
     };
   }
   if (change.type === "move") {
@@ -165,7 +208,7 @@ async function changeTabs(
     if (ids) {
       await store.reorder(owner, ids);
     }
-    return { tabs, active: current ?? tabs[0] };
+    return { tabs, slotId: slotId ?? tabs[0].id };
   }
 
   // A normal visit replaces the current slot. Open resources are unique,
@@ -175,17 +218,29 @@ async function changeTabs(
     return samePage(tab.page, page);
   });
   if (existing && (!beside || page.type !== "home")) {
-    return { tabs, active: existing };
+    return { tabs, slotId: existing.id, write: pending };
   }
   const index = beside
     ? -1
     : tabs.findIndex((tab) => {
-        return tab.id === current?.id;
+        return tab.id === slotId;
       });
   const active = { id: tabs[index]?.id ?? crypto.randomUUID(), page };
   tabs[index === -1 ? tabs.length : index] = active;
-  await store.write(owner, active.id, active);
-  return { tabs, active };
+  async function save() {
+    const prior = await pending;
+    await store.write(owner, active.id, active);
+    prior?.tabs.push(active);
+    return { tabs: prior?.tabs ?? tabs };
+  }
+  return { tabs, slotId: active.id, write: save() };
+}
+
+// Show the new tab with its page. Later mutations still wait for a committed
+// list so a failed write takes the existing re-read path.
+async function commitTabs(update: Promise<TabUpdate>): Promise<TabList> {
+  const { tabs, slotId, write } = await update;
+  return { tabs: write ? (await write).tabs : tabs, slotId };
 }
 
 const change$ = command(
@@ -195,15 +250,17 @@ const change$ = command(
       return;
     }
     const session = get(currentSession$);
-    const pending = changeTabs(
-      get(currentWorkspaceIdentity$),
-      session?.pending,
-      change,
-    );
+    const list = changeTabs(get(currentWorkspaceIdentity$), session, change);
     const last = session?.lastClosed;
     // A single undo stays in this session only, never in the durable tab list.
     const lastClosed = closed ?? (last && !samePage(last, page) ? last : null);
-    set(session$, { key, page, pending, lastClosed });
+    set(session$, {
+      key,
+      page,
+      list,
+      pending: commitTabs(list),
+      lastClosed,
+    });
   },
 );
 
@@ -253,15 +310,16 @@ export const activateMainTab$ = command(({ get, set }, tab: MainTab) => {
   if (!get(canUseMainTabs$)) {
     return;
   }
-  set(change$, { type: "select", tab }, tab.page);
+  set(change$, { type: "select", id: tab.id }, tab.page);
   set(navigate$, tab.page);
 });
 
 export const switchMainTab$ = command(
   async ({ get, set }, direction: "prev" | "next", signal: AbortSignal) => {
-    const selection = await get(mainTabs$);
+    const request = get(desktopMenuTabs$);
+    const selection = await request;
     signal.throwIfAborted();
-    if (!selection || selection.pending !== get(currentSession$)?.pending) {
+    if (!selection || request !== get(desktopMenuTabs$)) {
       return;
     }
     const { tabs, active } = selection;
@@ -277,15 +335,18 @@ export const switchMainTab$ = command(
 );
 
 export const closeMainTab$ = command(
-  ({ get, set }, selection: MainTabSelection, id: string) => {
-    const session = get(currentSession$);
-    if (!session || !get(desktopWorkspaceMode$)) {
+  async ({ get, set }, tabId: string | undefined, signal: AbortSignal) => {
+    // A URL visit can be recorded between paint and click. Resolve the
+    // clicked slot against the current list, never a render's write promise.
+    set(recordMainLocation$);
+    const request = get(desktopMenuTabs$);
+    const selection = await request;
+    signal.throwIfAborted();
+    if (!selection || request !== get(desktopMenuTabs$)) {
       return;
     }
-    if (selection.pending !== session.pending) {
-      return;
-    }
-    const { tabs } = selection;
+    const { active, tabs } = selection;
+    const id = tabId ?? active.id;
     const index = tabs.findIndex((item) => {
       return item.id === id;
     });
@@ -302,11 +363,11 @@ export const closeMainTab$ = command(
       }
       return;
     }
-    const closing = selection.active.id === id;
+    const closing = active.id === id;
     set(
       change$,
       { type: "close", id, neighbor },
-      closing ? neighbor.page : session.page,
+      closing ? neighbor.page : active.page,
       tab.page,
     );
     if (closing) {

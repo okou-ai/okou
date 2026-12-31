@@ -83,7 +83,8 @@ export const setupActionPage$ = command(
       await set(hideAppSkeleton$, signal);
       return;
     }
-    const request = view.status === "pending" ? view.request : undefined;
+    const request =
+      view.status === "pending" && !view.workspace ? view.request : undefined;
     let content: ReactNode = createElement(ApprovalCard, { signals });
     if (request?.actionType === "connector.authorize") {
       await set(
@@ -128,7 +129,8 @@ export const setupActionPage$ = command(
           ) ?? content;
       }
     }
-    if (request?.actionType === "email.review") {
+    const mailReview = request?.actionType === "email.review";
+    if (mailReview) {
       const args = request.arguments;
       if ("batchId" in args) {
         const batch = createMailDraftBatchSignals(
@@ -158,7 +160,7 @@ export const setupActionPage$ = command(
     const context = reviewContext(view, request);
     set(
       updatePage$,
-      request?.actionType === "email.review"
+      mailReview
         ? content
         : createElement(
             "main",

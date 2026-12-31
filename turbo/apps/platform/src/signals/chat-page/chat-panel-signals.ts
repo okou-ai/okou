@@ -93,8 +93,6 @@ export interface ChatPanelSignals {
   readonly threadExists$: Computed<boolean>;
   readonly optimisticCreateUnsettled$: Computed<boolean>;
   readonly threadTitle$: Computed<string | null>;
-  readonly threadTitleEmoji$: Computed<string | null>;
-  readonly threadTitleText$: Computed<string>;
   readonly assistantErrorRecovery$: Computed<
     Promise<AssistantErrorRecovery | null>
   >;

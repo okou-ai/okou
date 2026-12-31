@@ -24,7 +24,10 @@ import {
   findLink,
   findButton,
   queryButton,
+  assistantEvent,
+  completedEvent,
   createChatRunFixtures,
+  publishRunUpdate,
   RUN_PATH,
   RUN_THREAD_ID,
   promptEvent,
@@ -101,6 +104,40 @@ function header(title: string) {
     return el!;
   });
 }
+
+test("More actions still shows its tooltip when the reply finishes during hover", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query.startsWith("(min-width:");
+  });
+  const runId = crypto.randomUUID();
+  const activeRunIds = [runId];
+  const chatEvents = [
+    promptEvent({ id: crypto.randomUUID(), runId, seqId: 1, text: "Status?" }),
+    assistantEvent({
+      id: crypto.randomUUID(),
+      runId,
+      seqId: 2,
+      text: "Ready.",
+    }),
+  ];
+  createChatRunFixtures(context).installRunChat({ chatEvents, activeRunIds });
+  await enter();
+  await findButton("Stop");
+  const more = await findButton("More actions");
+  await userEvent.setup({ delay: null }).hover(more);
+
+  chatEvents.push(completedEvent({ id: crypto.randomUUID(), runId, seqId: 3 }));
+  activeRunIds.splice(0);
+  publishRunUpdate();
+
+  await findButton("Send");
+  await waitFor(() => {
+    const tooltip = document.querySelector('[data-slot="tooltip-content"]');
+    expect(tooltip).toBeVisible();
+    expect(tooltip).toHaveTextContent("More actions");
+  });
+  expect(more).toHaveAttribute("aria-expanded", "false");
+});
 
 test.each(["More actions", "Artifacts and chats"])(
   "The Mac title bar accepts outside presses while %s is open",

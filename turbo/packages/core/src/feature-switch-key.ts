@@ -14,7 +14,6 @@ export enum FeatureSwitchKey {
   RealtimeDrafts = "realtimeDrafts",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ArtifactUploadFormat = "_artifactUploadFormat",
-  ConnectorLocalSync = "connectorLocalSync",
   DriveUploadReview = "driveUploadReview",
   ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
   ArtifactMentionRanking = "artifactMentionRanking",

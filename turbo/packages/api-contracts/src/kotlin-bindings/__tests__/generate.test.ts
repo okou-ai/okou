@@ -612,7 +612,6 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/artifacts/{artifactId}/visibility");
     expect(coreApi).not.toContain("/api/artifact-references");
     expect(coreApi).not.toContain("/api/host/sites");
-    expect(coreApi).not.toContain("/api/banking/");
     expect(coreApi).not.toContain("/api/browser/");
     expect(coreApi).not.toContain("/api/chat-threads/{threadId}/browser");
     expect(coreApi).not.toContain("/api/connector-catalog");
@@ -620,7 +619,6 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/connector-account-access");
     expect(coreApi).not.toContain("/api/connector-permissions");
     expect(coreApi).not.toContain("/api/custom-connectors");
-    expect(coreApi).not.toContain("/api/mcp-connectors/tools/");
     expect(coreApi).not.toContain("/api/mail/");
     expect(coreApi).not.toContain("/api/android-push-registrations");
     expect(coreApi).not.toContain("/api/android-notifications/reconcile");
@@ -637,20 +635,10 @@ describe("selected Kotlin wire generation", () => {
     expect(coreModels).not.toContain("data object CanonicalTrue");
     expect(coreModels).not.toContain("data class ArtifactSyncPage(");
     expect(coreModels).not.toContain("sealed interface ArtifactDownload");
-    expect(coreModels).not.toContain("data class BankingWorkspaceStatus(");
-    expect(coreModels).not.toContain(
-      "data class CreateBankingConnectSessionRequest(",
-    );
-    expect(coreModels).not.toContain("data class BankingConnectSession(");
-    expect(coreModels).not.toContain("data class SaveBankingGrantRequest(");
-    expect(coreModels).not.toContain("data object RevokeBankingGrantRequest");
     expect(coreModels).not.toContain("data class BrowserUserActionResponse(");
     expect(coreModels).not.toContain("data class BrowserSessionResponse(");
-    expect(coreModels).not.toContain("data class BrowserAuthorizationRequest(");
-    expect(coreModels).not.toContain("data class BrowserAuthorizationResult(");
     expect(coreModels).not.toContain("data class BrowserSessionQuery(");
     expect(coreModels).not.toContain("data class ConnectorDiscovery(");
-    expect(coreModels).not.toContain("McpTool");
     expect(coreModels).not.toContain(
       "sealed interface CustomConnectorOauthStart",
     );

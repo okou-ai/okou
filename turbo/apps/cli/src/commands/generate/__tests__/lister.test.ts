@@ -288,7 +288,6 @@ describe("okou generate lister", () => {
     expect(output()).toContain(
       "okou connector search openai --limit 1 --callback-prompt",
     );
-    expect(output()).not.toContain("/openai/reconnect/");
   });
 
   it("shows not-ready candidates and action links with --all", async () => {
@@ -376,7 +375,6 @@ describe("okou generate lister", () => {
     const text = output();
     expect(text).toContain("No ready text generation connectors found.");
     expect(text).not.toContain("bentoml");
-    expect(text).not.toContain("/connectors/bentoml");
   });
 
   it("prints connector guidance from the public catalog when --provider supports the generation type", async () => {

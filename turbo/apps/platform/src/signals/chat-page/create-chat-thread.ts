@@ -187,7 +187,6 @@ import {
   subscribeChatThreadRealtime$,
 } from "./chat-thread-remote-signals.ts";
 import { createChatThreadSharingSignals } from "./chat-thread-sharing.ts";
-import { getChatThreadTitleParts } from "./chat-thread-title.ts";
 import { compareCreatedAt } from "./compare-created-at.ts";
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
 import { createChatMediaGalleries } from "./chat-media-gallery.ts";
@@ -323,20 +322,9 @@ function createThreadMetadata(threadMeta$: Computed<ThreadMeta | null>) {
   const threadTitle$ = computed((get): string | null => {
     return get(threadMeta$)?.title ?? null;
   });
-  const threadTitleParts$ = computed((get) => {
-    return getChatThreadTitleParts(get(threadTitle$));
-  });
-  const threadTitleEmoji$ = computed((get) => {
-    return get(threadTitleParts$).emoji;
-  });
-  const threadTitleText$ = computed((get) => {
-    return get(threadTitleParts$).text;
-  });
   return {
     threadExists$,
     threadTitle$,
-    threadTitleEmoji$,
-    threadTitleText$,
   };
 }
 
@@ -1977,6 +1965,11 @@ function createEnsureThreadDraftCommand() {
         ) {
           continue;
         }
+        for (const attachment of get(owner.draft.attachments$)) {
+          if (attachment.cancel$) {
+            set(attachment.cancel$);
+          }
+        }
         next.delete(id);
       }
     }
@@ -2518,7 +2511,7 @@ function createThreadSubmitMessageSignal({
       signal.throwIfAborted();
       const result = await set(
         prepareUserMessageFromDraft$,
-        draft,
+        submission.snapshot,
         submission.prompt,
         signal,
       );
@@ -2542,9 +2535,12 @@ function createThreadSubmitMessageSignal({
       if (!userMessage) {
         throw new Error("Failed to serialize user message");
       }
-      const suggestionDirection = get(draft.suggestionDirection$);
-      set(cancelDraftSync$);
-      set(draft.clear$);
+      const suggestionDirection = submission.snapshot.direction;
+      const clear = set(draft.matchesSnapshot$, submission.snapshot);
+      if (clear) {
+        set(cancelDraftSync$);
+        set(draft.clear$);
+      }
       const runOptions = runOptionsFromModelProviderSelection(
         modelSelection.selection,
       );
@@ -2572,7 +2568,10 @@ function createThreadSubmitMessageSignal({
         },
         signal,
       );
-      await Promise.all([sent, set(flushDraftClear$, sent, signal)]);
+      await Promise.all([
+        sent,
+        clear ? set(flushDraftClear$, sent, signal) : undefined,
+      ]);
       signal.throwIfAborted();
       if (action === "send") {
         L.debug("sendMessage$ POST accepted", { threadId });

@@ -4,6 +4,7 @@ import {
   stubChatActions,
 } from "../../../test/fixtures/chat-actions";
 import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -793,7 +794,7 @@ describe("okou mcp command", () => {
     const tool = "create_file";
     const requestId = "88888888-8888-4888-8888-888888888888";
     const file = join(inputDirectory, "input.bin");
-    const data = Buffer.alloc(300_000, 120);
+    const data = Buffer.alloc(300_001, 120);
     await writeFile(file, data);
     const reference = {
       byteLength: data.length,
@@ -955,6 +956,92 @@ describe("okou mcp command", () => {
     }
   });
 
+  it("sends a sized Drive revision with multibyte metadata exactly once on 401", async () => {
+    const file = join(inputDirectory, "revision.bin");
+    const data = Buffer.alloc(8 * 1024 * 1024, "0123456789abcdef");
+    await writeFile(file, data);
+    const tool = "upload_file_revision";
+    const input = {
+      fileId: "doc",
+      contentMimeType: "application/octet-stream",
+      etag: '版本"🎞',
+    };
+    stubAccountTool(HttpResponse.error, [tool], drive, driveUrl, "drive");
+    stubMcpServer({
+      endpoint: driveUrl,
+      era: "modern",
+      pages: [[{ name: tool, inputSchema: { type: "object" } }]],
+    });
+    const calls: { length: string | null; body: string }[] = [];
+    server.use(
+      http.post(driveUrl, async ({ request }) => {
+        if (request.headers.get("Mcp-Method") !== "tools/call") return;
+        calls.push({
+          length: request.headers.get("content-length"),
+          body: await request.text(),
+        });
+        return new HttpResponse(null, { status: 401 });
+      }),
+    );
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      drive,
+      tool,
+      "--upload-file",
+      file,
+      "--input",
+      JSON.stringify(input),
+      "--json",
+    ]);
+    expect(calls).toHaveLength(1);
+    const [call] = calls;
+    if (!call) throw new Error("Missing Drive upload");
+    expect(call.length).toBe(String(Buffer.byteLength(call.body)));
+    expect(JSON.parse(call.body)).toMatchObject({
+      params: {
+        name: tool,
+        arguments: { ...input, base64Content: data.toString("base64") },
+      },
+    });
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("never completes a Drive upload if the source changes during discovery", async () => {
+    const file = join(inputDirectory, "changed.bin");
+    await writeFile(file, "original");
+    const tool = "create_file";
+    stubAccountTool(HttpResponse.error, [tool], drive, driveUrl, "drive");
+    const seen = stubMcpServer({
+      endpoint: driveUrl,
+      era: "modern",
+      pages: [[{ name: tool, inputSchema: { type: "object" } }]],
+      observe: (_request, method) => {
+        if (method === "tools/list") writeFileSync(file, "modified");
+      },
+    });
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      drive,
+      tool,
+      "--upload-file",
+      file,
+      "--input",
+      '{"contentMimeType":"application/octet-stream"}',
+      "--json",
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(seen).toContainEqual(
+      expect.objectContaining({ method: "tools/list" }),
+    );
+    expect(seen).not.toContainEqual(
+      expect.objectContaining({ method: "tools/call" }),
+    );
+  });
+
   it.each(["structured", "text"])(
     "saves a %s Drive response to an exclusive output file",
     async (kind) => {
@@ -1009,7 +1096,7 @@ describe("okou mcp command", () => {
   );
 
   it.each([
-    [4 * 1024 * 1024 + 1, {}, "4 MiB"],
+    [8 * 1024 * 1024 + 1, {}, "8 MiB"],
     [12, { textContent: "included" }, "inline file content"],
     [0, {}, "non-empty"],
   ] as const)(

@@ -72,6 +72,7 @@
   },
   "appShell": {
     "closeMainTab": "Fermer l’onglet",
+    "closeOtherTabs": "Fermer les autres onglets",
     "homeTab": "Accueil",
     "mainTabs": "Onglets principaux",
     "panelStart": {
@@ -166,7 +167,7 @@
         "newProject": "Nouveau projet",
         "open": "Afficher la barre latérale",
         "openInNewTab": "Ouvrir dans un nouvel onglet",
-        "searchAgents": "Rechercher des agents",
+        "searchAgents": "Rechercher des sessions",
         "searchChats": "Rechercher des discussions",
         "searchConnectors": "Rechercher des connecteurs",
         "skills": "Compétences",
@@ -1414,6 +1415,7 @@
       "changed": "Options modifiées. Vérifiez-les.",
       "checkStatus": "Vérifier le statut",
       "completed": "Terminée",
+      "connectAndAllow": "Connecter et autoriser",
       "deferred": "Aucun fichier demandé. Vous pouvez rouvrir ce lien.",
       "denied": "Refusée",
       "deny": "Refuser",
@@ -4932,11 +4934,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Installez cet agent pour reprendre la session.",
     "alreadyInstalled": "Déjà installé ?",
     "blocked": "Action requise",
+    "change": "Changer",
     "check": "Vérifier à nouveau",
     "choose": "Choisissez un agent pour {{computer}}.",
     "confirm": "Terminer {{name}} sur cet ordinateur ? Les tâches en cours seront interrompues.",
+    "connectHint": "Connectez un ordinateur pour y exécuter un agent de programmation.",
     "create": "Nouvelle session",
     "cwd": "Dossier de travail",
     "done": "Prêt",
@@ -4945,6 +4950,7 @@
     "error": "Erreur",
     "format": "Commencez par une minuscule. Utilisez a-z, des chiffres, - ou _. Les noms comme t1 sont réservés.",
     "history": "Sessions terminées",
+    "historyHint": "Choisissez un ordinateur pour voir ses sessions précédentes.",
     "home": {
       "all": "Tout voir",
       "explore": "Explorer les fonctions",
@@ -4964,17 +4970,26 @@
     "idle": "Inactif",
     "install": "Installez Codex, Claude Code ou Antigravity sur cet ordinateur.",
     "installAgent": "Installer {{agent}}",
+    "installAnother": "Installer un autre agent",
     "installButton": "Installer",
     "installed": "Installé",
     "installFailed": "Échec de l’installation",
     "installing": "Installation…",
+    "launchFailed": "Impossible d’ouvrir la session. Vérifiez l’ordinateur, le nom de la session et le dossier.",
     "name": "Nom de la session",
+    "noHistory": "Aucune session précédente sur cet ordinateur.",
+    "notResumable": "Aucune session enregistrée à restaurer.",
+    "pickComputer": "Choisissez l’ordinateur où exécuter votre agent.",
     "resume": "Reprendre {{name}}",
+    "resumeAction": "Reprendre",
+    "sessionHistory": "Historique des sessions",
     "setup": "Configurer un agent de programmation",
     "start": "Démarrer la session",
     "title": "Agent",
     "unavailable": "Impossible d’ouvrir la session. Consultez le menu Agent avant de réessayer.",
-    "working": "En cours"
+    "working": "En cours",
+    "workOnFiles": "Travailler sur des fichiers locaux",
+    "workOnFilesHint": "Utilisez Codex ou Claude Code pour vérifier et modifier les fichiers de votre ordinateur."
   },
   "markdown": {
     "tableExport": {

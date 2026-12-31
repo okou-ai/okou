@@ -1,10 +1,12 @@
+import { AgentEmpty, AgentLauncher } from "./agent-launcher.tsx";
 import {
   openCatalogSession$,
   sidebarAgents$,
   pendingAgentHosts$,
   retryCatalog$,
 } from "../../signals/agent-catalog.ts";
-import { AgentIcon, Status } from "./remote-agent.tsx";
+import { AgentIcon } from "./remote-agent.tsx";
+import { AgentStatus } from "./agent-status.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -242,7 +244,7 @@ function useDeviceGrant(
   };
 }
 
-function useOpenDevice() {
+export function useOpenDevice() {
   const tabs = useLastResolved(directoryDeviceTabs$);
   const open = useSet(openDirectoryResource$);
   return (resource: DirectoryResource) => {
@@ -593,18 +595,8 @@ function AgentRows() {
   const signal = useViewSignal();
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
-  const term = useGet(directorySearch$);
-  if (!rows.length && !pending.length && !term) {
-    return (
-      <p
-        role="status"
-        className="px-3 py-6 text-center text-sm text-muted-foreground"
-      >
-        {t(($) => {
-          return $.localAgent.empty;
-        })}
-      </p>
-    );
+  if (!rows.length && !pending.length) {
+    return <AgentEmpty />;
   }
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
@@ -621,7 +613,7 @@ function AgentRows() {
               description={details}
               subtitle={
                 <span className="flex items-center gap-1.5">
-                  <Status session={row} />
+                  <AgentStatus session={row} />
                   <span className="truncate">{details}</span>
                 </span>
               }
@@ -678,7 +670,12 @@ export function WorkspaceDirectory({
 }) {
   const session = useGet(authenticatedSessionKey$);
   if (section === "agents") {
-    return <AgentRows key={session} />;
+    return (
+      <div key={session} className="flex min-h-0 flex-1 flex-col">
+        <AgentLauncher />
+        <AgentRows />
+      </div>
+    );
   }
   if (section === "connectors") {
     return <ConnectorRows />;

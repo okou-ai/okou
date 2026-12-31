@@ -18,6 +18,7 @@ import {
   createChatCapabilityHelpers,
   readyChat,
   RUN_PATH,
+  RUN_THREAD_ID,
 } from "./chat-capability-test-helpers.ts";
 import {
   batchGmailDraft,
@@ -26,6 +27,7 @@ import {
   batchMailPath,
   batchMailUrl,
   batchRow,
+  createStoredBatch,
   expectSelectionBlocked,
   findBatchSendButton,
   findBatchStatus,
@@ -34,6 +36,7 @@ import {
   MAIL_BATCH_OWNER_ID,
   MAIL_BATCH_STAFF_ORG_ID,
   MAIL_BATCH_TIMESTAMP,
+  mailButton,
   mailResponse,
   mockMailReviews,
 } from "./mail-batch-test-helpers.ts";
@@ -103,43 +106,56 @@ async function reviewBatch(
       return respond(200, mailResponse(id, updated));
     },
   );
-  const path = batchMailPath(context, ids, "Review proposals");
-  if (route === "sidebar") {
-    installCapabilityChat({
-      events: completedConversation(`https://app.okou.ai${path}`),
-    });
-  }
+  // Chat home hosts the same mail panel without reloading the transcript.
+  const title = "Review proposals";
+  const path =
+    route === "sidebar"
+      ? `/?${new URLSearchParams({
+          pnl_type: "mail-batch",
+          pnl_threadId: RUN_THREAD_ID,
+          pnl_batchId: createStoredBatch(context, ids, title),
+        }).toString()}`
+      : batchMailPath(context, ids, title);
+  const { auth, featureSwitches } = batchMailPageFixture();
   const page = {
-    path: route === "sidebar" ? RUN_PATH : path,
+    path,
     host: "app.okou.ai",
-    ...batchMailPageFixture(),
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: enabled },
+    auth,
+    featureSwitches: {
+      ...featureSwitches,
+      [FeatureSwitchKey.GoogleOAuthRemediation]: enabled,
+    },
   };
   // A reload disposes the document while keeping the tab and mock mailbox.
   let documentOwner = createTestRuntime(context);
   installPlatformLifecycle(documentOwner.signal);
   await setupPage({ ...page, context });
-  const panel =
-    route === "sidebar"
-      ? await openBatch()
-      : await screen.findByTestId("mail-draft-batch-panel");
+  const panel = await findPanel();
   await findBatchSendButton(panel, "Send 3 emails");
+
+  async function findPanel() {
+    const panel = await screen.findByTestId("mail-draft-batch-panel");
+    if (route === "sidebar") {
+      expect(mailButton("Close emails", panel)).toBeInTheDocument();
+    }
+    return panel;
+  }
 
   async function reload(
     overrides: Partial<Parameters<typeof setupPage>[0]> = {},
   ) {
-    const path = location.pathname + location.search;
+    const currentPath = location.pathname + location.search;
     cleanup();
     documentOwner.dispose();
     documentOwner = createTestRuntime(context);
     installPlatformLifecycle(documentOwner.signal);
     await setupPage({
       ...page,
-      path,
+      path: currentPath,
       ...overrides,
       context: createTestRuntime(context),
     });
-    return await screen.findByTestId("mail-draft-batch-panel");
+    return await findPanel();
   }
   return { panel, reload, mailbox, requests, answers, sent, ids };
 }
@@ -210,39 +226,42 @@ test("a blocked session store still allows review and honors a denied draft", as
   }
 });
 
-test("standalone preserves exclusions before confirmation and resumes only the remaining reviewed draft", async () => {
-  const { panel, reload, requests, answers, mailbox, sent } =
-    await reviewBatch("standalone");
-  selectMail(panel, 2);
-  await findBatchSendButton(panel, "Send 2 emails");
-  const restored = await reload();
-  await findBatchSendButton(restored, "Send 2 emails");
-  expect(selection(restored, 2)).not.toBeChecked();
-  expect(requests).toStrictEqual([]);
-  await confirmSelection(restored, [1, 3]);
-  await answerReview(1, "Allow once");
-  await screen.findByText("Review Proposal 3");
+test.each(routes)(
+  "%s preserves exclusions before confirmation and resumes only the remaining reviewed draft",
+  async (route) => {
+    const { panel, reload, requests, answers, mailbox, sent } =
+      await reviewBatch(route);
+    selectMail(panel, 2);
+    await findBatchSendButton(panel, "Send 2 emails");
+    const restored = await reload();
+    await findBatchSendButton(restored, "Send 2 emails");
+    expect(selection(restored, 2)).not.toBeChecked();
+    expect(requests).toStrictEqual([]);
+    await confirmSelection(restored, [1, 3]);
+    await answerReview(1, "Allow once");
+    await screen.findByText("Review Proposal 3");
 
-  const interrupted = await reload();
-  await findBatchSendButton(interrupted, "Send 1 email");
-  await findBatchStatus(interrupted, first, "Sent");
-  expect(selection(interrupted, 2)).not.toBeChecked();
-  expect(selection(interrupted, 3)).toBeChecked();
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(requests).toStrictEqual([first, third]);
-  expect(answers).toStrictEqual([[first, "ALLOW_ONCE"]]);
+    const interrupted = await reload();
+    await findBatchSendButton(interrupted, "Send 1 email");
+    await findBatchStatus(interrupted, first, "Sent");
+    expect(selection(interrupted, 2)).not.toBeChecked();
+    expect(selection(interrupted, 3)).toBeChecked();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(requests).toStrictEqual([first, third]);
+    expect(answers).toStrictEqual([[first, "ALLOW_ONCE"]]);
 
-  await confirmOne(interrupted, 3);
-  await answerReview(3, "Allow once");
-  await findBatchStatus(interrupted, third, "Sent");
-  expect(requests).toStrictEqual([first, third, third]);
-  expect(answers).toStrictEqual([
-    [first, "ALLOW_ONCE"],
-    [third, "ALLOW_ONCE"],
-  ]);
-  expect(sent).toStrictEqual([first, third]);
-  expect(mailbox.sends).toStrictEqual([]);
-});
+    await confirmOne(interrupted, 3);
+    await answerReview(3, "Allow once");
+    await findBatchStatus(interrupted, third, "Sent");
+    expect(requests).toStrictEqual([first, third, third]);
+    expect(answers).toStrictEqual([
+      [first, "ALLOW_ONCE"],
+      [third, "ALLOW_ONCE"],
+    ]);
+    expect(sent).toStrictEqual([first, third]);
+    expect(mailbox.sends).toStrictEqual([]);
+  },
+);
 
 test.each(routes)(
   "%s remembers an explicit empty selection before confirmation",

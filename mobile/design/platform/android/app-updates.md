@@ -8,14 +8,17 @@ override ordinary offers, including a download already in progress.
 ## Entry and presentation
 
 - Keep the account avatar and Settings entry in their usual
-  [Inbox bottom bar](../../features/inbox.md#bottom-bar) position. The unread
-  dot on the account avatar and an accessible state description indicate an
-  available update. Do not move controls when the status changes.
+  [Inbox bottom bar](../../features/inbox.md#bottom-bar) position. For 24 hours
+  after the device installs an update, hide the avatar dot and its
+  `New version` accessibility state. Only another installed update restarts
+  this interval. First installs, checks and downloads do not start it.
+  When it ends, show both indicators if an update is still available, even
+  if the inbox stayed open. Do not move controls when the status changes.
 - Under **On this device**, show `App updates` with the `refresh-cw` icon and
   `Current version: <version>` as supporting text. Reserve space for status,
   stacked on narrow screens and at large font scales. Allow two lines for a
-  status next to the version. Indicate a new version with a dot. Opening the row
-  never leaves Okou.
+  status next to the version. Indicate a new version with a dot even while the
+  avatar dot is hidden. Opening the row never leaves Okou.
 - Both Android channels use the
   [shared adaptive panel](../../shared/components.md#menus-panels-and-confirmation-dialogs)
   with an `App updates` heading, installed version, result and pinned actions.
@@ -104,6 +107,8 @@ act immediately.
 
 - Check the dot, version, status and keyboard focus in both themes, short
   windows and large text.
+- Check both channels during the first day after an update, at 24 hours and
+  on return from the background. Verify that Settings still shows the offer.
 - Dismiss the panel during download. Check progress, completion and recovery in
   Settings and across windows.
 - Confirm Play consent, cancellation, restart, withdrawn offers and store

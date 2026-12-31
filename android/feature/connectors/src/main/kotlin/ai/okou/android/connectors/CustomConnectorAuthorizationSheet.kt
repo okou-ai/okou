@@ -28,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -45,9 +44,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Base64
 
 private val basicAuthSecretTemplateRegex =
@@ -78,39 +74,6 @@ private class BasicAuthDraftState(
         password.edit { replace(0, length, "") }
         lastEncoded = null
     }
-}
-
-@Composable
-fun CustomConnectorAuthorizationHost(
-    authorization: CustomConnectorAuthorization,
-    close: () -> Unit,
-    presented: Boolean = true,
-    accessLost: State<Boolean>? = null,
-) {
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { authorization.pause() }
-    if (!presented) return
-    val state by authorization.state.collectAsStateWithLifecycle()
-    val current = state ?: return
-    if (accessLost?.value == true) {
-        ConnectorSheetHost(
-            verificationOnlySheetSpec(
-                cancel = close,
-                canDismiss = current.canDismissConversationPanel,
-                busy = current.busy,
-                verify =
-                    if (current.reconciling || current.awaitingBrowserReceipt)
-                        authorization::checkAuthorization
-                    else null,
-            ),
-        )
-        return
-    }
-    CustomConnectorAuthorizationSheet(
-        authorization = authorization,
-        state = current,
-        cancel = close,
-    )
 }
 
 @Composable

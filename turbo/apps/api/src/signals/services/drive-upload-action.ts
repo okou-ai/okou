@@ -4,7 +4,6 @@ import type {
   ChatAction,
   ChatActionDecision,
   ChatActionDialog,
-  ChatActionView,
 } from "@okouai/api-contracts/contracts/chat-actions";
 import {
   driveProgressSchema,
@@ -17,6 +16,7 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
 import { backgroundJobs as jobs } from "@okouai/db/schema/background-job";
 import { chatActionChangedEvent } from "@okouai/api-contracts/validators/realtime";
+import type { ActionReview } from "./chat-actions";
 import { backgroundJobDatabaseNow } from "./background-job.service";
 import { hasChatLaunchTail, publishDriveUpload } from "../external/chat-launch";
 import { publishMemberSignal$ } from "../external/realtime";
@@ -365,7 +365,7 @@ const resumeBatch$ = command(
 export const submitDriveUpload$ = command(
   async (
     { get, set },
-    current: { row: ActionRow; view: ChatActionView },
+    current: { row: ActionRow; view: ActionReview },
     response: Response,
     signal: AbortSignal,
   ) => {

@@ -8,6 +8,7 @@ import {
 import { approvalCopy, type ApprovalCopy } from "./chat-action-copy";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
+import { workspaceReview$, admittedWorkspaceAction$ } from "./workspace-review";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
@@ -17,6 +18,7 @@ import { decryptPersistentSecretValue } from "./crypto.utils";
 import { teamsFileActionTarget$ } from "./teams-custom-connector.service";
 import { previewConnectorAuthorization$ } from "./connector-oauth-confirmation.service";
 import { v5 as uuidv5 } from "uuid";
+import { canonicalJsonString } from "../../lib/canonical-json";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { linkWalletSpends } from "@okouai/db/schema/link-wallet";
 import { command } from "ccstate";
@@ -43,6 +45,7 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { connectors } from "@okouai/db/runtime/connector";
 import { mailDrafts, mailDraftBatches } from "@okouai/db/schema/mail-draft";
 import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
+import type { AuthContext } from "../../types/auth";
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -728,13 +731,14 @@ export const actionDialog$ = command(
       case "subscription.reset": {
         return set(subscriptionResetDialog$, owner, request, signal);
       }
-      case "gmail.attachment":
-      case "gmail.trigger":
-      case "wallet.connect": {
-        return threadDialog(request, threadId, grouped);
+      case "google.workspace": {
+        return set(workspaceReview$, owner, threadId, request, signal);
       }
       case "wallet.approval": {
         return set(walletApprovalDialog$, owner, request, threadId, signal);
+      }
+      default: {
+        return threadDialog(request, threadId, grouped);
       }
     }
   },
@@ -786,6 +790,9 @@ function continuationPlan(
   spend?: Spend,
 ) {
   const { request } = input;
+  if (request.actionType === "google.workspace") {
+    return { resume: false, mode: "explicit" };
+  }
   const resume =
     source.chatThreadId &&
     request.actionType !== "subscription.reset" &&
@@ -823,6 +830,12 @@ const issuanceKey$ = command(
     const { request, resumePrompt } = input;
     if (request.actionType === "mcp.elicitation") {
       return uuidv5("mcp.elicitation", request.arguments.elicitationId);
+    }
+    if (
+      request.actionType === "google.workspace" &&
+      source.sourceInputEventId
+    ) {
+      return uuidv5(canonicalJsonString(request), source.sourceInputEventId);
     }
     if (request.actionType !== "email.review") {
       return;
@@ -917,18 +930,22 @@ export const issueChatAction$ = command(
     const scope = source.chatThreadId
       ? sql`EXISTS (${sourceQuery({ ...source, ...owner })})`
       : sql`TRUE`;
-    const ttl =
-      request.actionType === "browser.authorize" ||
-      request.actionType === "mcp.elicitation"
-        ? 1
-        : 24;
+    const ttl = [
+      "browser.authorize",
+      "google.workspace",
+      "mcp.elicitation",
+    ].includes(request.actionType)
+      ? 1
+      : 24;
     const identity = await set(issuanceKey$, owner, input, source, signal);
     signal.throwIfAborted();
     const conflict =
-      request.actionType === "email.review"
+      request.actionType === "email.review" ||
+      request.actionType === "google.workspace"
         ? sql`DO UPDATE SET id=excluded.id
     WHERE chat_action_requests.org_id=excluded.org_id AND chat_action_requests.user_id=excluded.user_id
-    AND chat_action_requests.arguments=excluded.arguments AND chat_action_requests.action_type='email.review'
+    AND chat_action_requests.arguments=excluded.arguments AND chat_action_requests.action_type=excluded.action_type
+    AND (excluded.action_type='email.review' OR (chat_action_requests.source_input_event_id=excluded.source_input_event_id AND chat_action_requests.outcome IS NULL))
     AND chat_action_requests.schema_version=1 AND chat_action_requests.expires_at>statement_timestamp()`
         : sql`DO NOTHING`;
     const created = new Date(now()).toISOString();
@@ -949,7 +966,20 @@ export const issueChatAction$ = command(
   },
 );
 
-function restricted(input: CreateChatAction, internal: boolean) {
+function restricted(
+  input: CreateChatAction,
+  internal: boolean,
+  auth: AuthContext & ActionOwner,
+) {
+  if (input.request.actionType === "drive.upload") {
+    return auth.tokenType !== "agent";
+  }
+  if (input.request.actionType === "remote.access") {
+    return (
+      auth.tokenType !== "agent" ||
+      !auth.capabilities.includes("computer-use:write")
+    );
+  }
   if (input.request.actionType === "connector.authorize") {
     return true;
   }
@@ -973,24 +1003,11 @@ export const createChatAction$ = command(
     internal?: boolean,
     spend?: { id: string; expiresAt: string; autoContinue: boolean },
   ) => {
-    if (
-      input.request.actionType === "drive.upload" &&
-      get(organizationAuthContext$).tokenType !== "agent"
-    ) {
-      return;
-    }
-    if (restricted(input, internal === true)) {
-      return;
-    }
     const auth = get(organizationAuthContext$);
-    const owner = { orgId: auth.orgId, userId: auth.userId };
-    if (
-      input.request.actionType === "remote.access" &&
-      (auth.tokenType !== "agent" ||
-        !auth.capabilities.includes("computer-use:write"))
-    ) {
+    if (restricted(input, internal === true, auth)) {
       return;
     }
+    const owner = { orgId: auth.orgId, userId: auth.userId };
     const runId =
       auth.tokenType === "agent" || auth.tokenType === "sandbox"
         ? auth.runId
@@ -1001,6 +1018,24 @@ export const createChatAction$ = command(
     signal.throwIfAborted();
     if (runId && !source) {
       return;
+    }
+    if (input.request.actionType === "google.workspace") {
+      if (
+        auth.tokenType !== "agent" ||
+        source?.contextType !== "web" ||
+        input.resumePrompt
+      ) {
+        return;
+      }
+      const admitted = await set(
+        admittedWorkspaceAction$,
+        input.request,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!admitted) {
+        return;
+      }
     }
     // A batch can finish writing originals before the callback is queued.
     // Reject an unsupported continuation before offering that delivery.
@@ -1081,25 +1116,6 @@ function applyCurrentPolicy(
   return true;
 }
 
-// The action itself owns this member confirmation. Its ID stays distinct
-// from any subsequent Google challenge. Older native clients can open the
-// original review URL without parsing a provider form or sending approval.
-function visibleRequest(
-  request: ChatAction,
-  actionId: string,
-): ChatActionView["request"] {
-  if (request.actionType !== "drive.upload") {
-    return request;
-  }
-  return {
-    actionType: "mcp.elicitation",
-    arguments: {
-      elicitationId: actionId,
-      payload: { v: 1, confirmation: "member" },
-    },
-  };
-}
-
 function parseIssuedAction(row: ActionRow) {
   const request = chatActionSchema.safeParse({
     actionType: row.actionType,
@@ -1167,6 +1183,11 @@ const receiptForDisplay$ = command(
   },
 );
 
+export type ActionReview = Omit<ChatActionView, "request" | "dialog"> & {
+  request: ChatAction;
+  dialog: ChatActionDialog;
+};
+
 export const loadChatAction$ = command(
   async (
     { get, set },
@@ -1174,7 +1195,7 @@ export const loadChatAction$ = command(
     id: string,
     signal: AbortSignal,
     grouped?: boolean,
-  ): Promise<{ row: ActionRow; view: ChatActionView } | undefined> => {
+  ): Promise<{ row: ActionRow; view: ActionReview } | undefined> => {
     const [loaded] = await get(db$)
       .select({ action: actions, locale: orgMembersMetadata.locale })
       .from(actions)
@@ -1273,7 +1294,7 @@ export const loadChatAction$ = command(
       row,
       view: {
         actionId: id,
-        request: visibleRequest(request, id),
+        request,
         schemaVersion: 1,
         threadId: row.chatThreadId,
         expiresAt: row.expiresAt.toISOString(),

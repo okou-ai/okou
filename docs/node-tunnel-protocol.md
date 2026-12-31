@@ -1457,19 +1457,20 @@ Disconnecting drops the running installer process group. The CLI handles
 authentication inside the session after the user starts it.
 
 A live session can include an immutable UUID in `instanceId`. For an exact
-selection, send it with `attach`. The host checks it against the active writer
-or under the native input lock before opening a writer. A stale reference
-cannot select a replacement session with the same name.
+selection, send it with `attach`. The host resolves the live instance and checks
+its UUID before opening or reusing an attachment. A stale reference cannot
+select a replacement session with the same name.
 
 Send `start` (agent, name, cwd), `attach` (name, optional instanceId), or `resume` (name) to open a
 viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
 name, cols and rows, followed by the visible grid and live terminal output.
-Viewers of one session share a single native attachment. Use the current
-viewer id for `input` and `resize`. The host discards stale ids and queues
+Viewers on one Node share an attachment to the same instance. Other Nodes
+and local CLI clients can attach and type at the same time. Use the current
+viewer id for `input` and `resize`. Each Node discards stale ids and queues
 accepted inputs in arrival order. Keystrokes from different viewers can
 interleave. Resizes apply to all viewers. Output and sizes use the terminal
-encoding. Disconnecting the last viewer releases the native input lease and
-leaves the underlying agent running. Only `stop` (name) requests termination.
+encoding. Disconnecting the last viewer on a Node closes that attachment
+and leaves the agent running. Only `stop` (name) requests termination.
 On `unavailable`, `detached`, or a lost reply, inspect the catalog before
 issuing any further mutation. Never replay keystrokes on reconnect.
 

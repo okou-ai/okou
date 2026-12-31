@@ -35,16 +35,15 @@ final class MailDraftMessageReview {
     var opened: [MailDraftBatchStore] = []
     for block in blocks {
       switch block {
-      case .chatAction(let id, let url):
+      case .chatAction(let id, _):
         let view = try await approvals.chatAction(id: id).read()
         guard case .batch(let batchID) = view.mailReview else {
           XCTFail("Expected a verified batch review")
           continue
         }
-        let action = ChatMailDraftBatchAction(batchID: batchID, url: url)
-        let link = approvals.mailDraftBatchLink(action)
+        let link = approvals.mailDraftBatchLink(batchID)
         let stored = try await approvals.stateStore.get(link.batch).value
-        let batch = try approvals.mailDraftBatch(action, batch: XCTUnwrap(stored))
+        let batch = try approvals.mailDraftBatch(batchID, batch: XCTUnwrap(stored))
         await batch.refresh()
         opened.append(batch)
       default: break
@@ -102,13 +101,8 @@ extension XCTestCase {
     didFail: @escaping @MainActor (Error) -> Void = { _ in }
   ) throws -> MailReviewScope {
     let registry = mailRegistry(fixture, reviewedGmail: reviewedGmail, didFail: didFail)
-    let action = ChatMailDraftBatchAction(
-      batchID: MailDraftBatchHTTPFixture.batchID,
-      url: try XCTUnwrap(
-        ChatActionLink(MailDraftBatchHTTPFixture.link(), webURL: fixture.http.baseURL)
-      ).url)
     let batch = try registry.mailDraftBatch(
-      action, batch: MailDraftBatchHTTPFixture.batch(ids: ids))
+      MailDraftBatchHTTPFixture.batchID, batch: MailDraftBatchHTTPFixture.batch(ids: ids))
     return MailReviewScope(registry: registry, batch: batch)
   }
 }

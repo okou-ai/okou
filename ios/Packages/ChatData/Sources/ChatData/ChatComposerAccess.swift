@@ -70,24 +70,19 @@ public struct ChatConnectorAccounts: Decodable, Sendable {
 public struct ChatComposerAccess: Sendable {
   let client: APIClient
   let sync: ChatSync?
-  private let localSyncEnabled: @MainActor @Sendable () async throws -> Bool
-  public init(
-    client: APIClient, sync: ChatSync? = nil,
-    localSyncEnabled: @escaping @MainActor @Sendable () async throws -> Bool = { false }
-  ) {
+  public init(client: APIClient, sync: ChatSync? = nil) {
     self.client = client
     self.sync = sync
-    self.localSyncEnabled = localSyncEnabled
   }
 
   @discardableResult
   public func refreshDirectory() async throws -> Bool {
-    guard let sync, try await localSyncEnabled() else { return false }
+    guard let sync else { return false }
     return try await sync.refreshConnectorDirectory()
   }
 
   func localConnectors() async throws -> MemberConnectorDirectory? {
-    guard let sync, try await localSyncEnabled() else { return nil }
+    guard let sync else { return nil }
     return try await sync.localConnectors(for: client.member)
   }
 
@@ -106,16 +101,9 @@ public struct ChatComposerAccess: Sendable {
     let entries: [Entry]
     if let directory {
       let slugs = Set(directory.accounts.upserts.map(\.connectorSlug)).sorted()
-      do {
-        entries = try await client.request(
-          "/api/connector-account-access",
-          query: [
-            URLQueryItem(name: "directorySlugs", value: slugs.joined(separator: ","))
-          ])
-      } catch let error as APIClientError where error.statusCode == 400 {
-        // Pre-directory servers accept only an empty query.
-        entries = try await client.request("/api/connector-account-access")
-      }
+      entries = try await client.request(
+        "/api/connector-account-access",
+        query: [URLQueryItem(name: "directorySlugs", value: slugs.joined(separator: ","))])
     } else {
       entries = try await client.request("/api/connector-account-access")
     }

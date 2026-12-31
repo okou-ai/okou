@@ -1,3 +1,6 @@
+import { resetSignal } from "./utils.ts";
+import { onExpiry } from "./wait-until-expiry.ts";
+import { now } from "../lib/time.ts";
 import { syncComputers$, syncedComputers$ } from "./owned-computers.ts";
 import { command, computed, state } from "ccstate";
 import type {
@@ -54,22 +57,106 @@ export const hasPersonalComputer$ = computed(async (get) => {
   return body.hasComputer;
 });
 
-export const remoteDeviceDirectory$ = computed(async (get) => {
+interface DirectorySnapshot {
+  readonly session: string | null;
+  readonly revision: number;
+  readonly devices: RemoteDirectoryDevice[];
+}
+
+const inventory$ = computed(async (get): Promise<DirectorySnapshot> => {
   const session = get(authenticatedSessionKey$);
-  get(directoryRevision$);
+  const revision = get(directoryRevision$);
   if (!session) {
-    return [];
+    return { session, revision, devices: [] };
   }
   const directory = await get(syncedComputers$);
   if (directory) {
-    return directory;
+    return { session, revision, devices: directory };
   }
   // API 3.142.0 can gate sync (404). Pre-live pages also need current grants.
   const { body } = await accept(
     get(apiClient$)(remoteDevicesContract).list(),
     [200],
   );
-  return body.devices.map(readDirectoryItem);
+  return { session, revision, devices: body.devices.map(readDirectoryItem) };
+});
+
+function accessDeadlines(devices: readonly RemoteDirectoryDevice[]) {
+  const deadlines: number[] = [];
+  for (const device of devices) {
+    if (device.accessExpiresAt) {
+      deadlines.push(Date.parse(device.accessExpiresAt));
+    }
+    for (const service of device.services ?? []) {
+      if (service.expiresAt) {
+        deadlines.push(Date.parse(service.expiresAt));
+      }
+    }
+  }
+  return deadlines.sort((a, b) => {
+    return a - b;
+  });
+}
+
+// A directory read arms the authenticated session's clock. Neither installing
+// the clock nor reaching a deadline should start a list request.
+const clock$ = state<{
+  schedule: (snapshot: DirectorySnapshot) => void;
+} | null>(null);
+const replaceDeadline$ = resetSignal();
+const expiredAt$ = state(0);
+export const accessExpiry$ = computed((get) => {
+  return get(expiredAt$);
+});
+
+export const setupAccessExpiry$ = command(
+  ({ get, set }, owner: AbortSignal) => {
+    owner.throwIfAborted();
+    set(clock$, {
+      schedule({ session, revision, devices }) {
+        if (
+          owner.aborted ||
+          session !== get(authenticatedSessionKey$) ||
+          revision !== get(directoryRevision$)
+        ) {
+          return;
+        }
+        const signal = set(replaceDeadline$, owner);
+        const deadlines = accessDeadlines(devices);
+        function scheduleNext() {
+          const time = now();
+          const next = deadlines.find((at) => {
+            return at > time;
+          });
+          if (next !== undefined) {
+            onExpiry(
+              next,
+              () => {
+                set(expiredAt$, next);
+                scheduleNext();
+              },
+              signal,
+            );
+          }
+        }
+        scheduleNext();
+      },
+    });
+    owner.addEventListener(
+      "abort",
+      () => {
+        set(clock$, null);
+      },
+      { once: true },
+    );
+  },
+);
+
+export const remoteDeviceDirectory$ = computed(async (get) => {
+  const clock = get(clock$);
+  const snapshot = await get(inventory$);
+  clock?.schedule(snapshot);
+  return snapshot.devices;
 });
 
 export function terminalDevice(

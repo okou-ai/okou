@@ -25,6 +25,8 @@ export const approvalGuidance = {
     "The tool supplies the question and choices after the call. The task context can be supplied up front.",
   "email.review":
     "The review shows current drafts, recipients and attachments. Only the user sends. A batch can be partially sent.",
+  "google.workspace":
+    "Explain the requested Workspace task and its impact. Okou displays the exact account, operation and inputs for a single use.",
   "gmail.trigger":
     "The rule runs on future matches. Unfiltered new-message rules match every incoming message. The review URL occupies its own line in the originating reply.",
   "drive.upload":

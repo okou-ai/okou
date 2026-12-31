@@ -90,15 +90,3 @@ extension ModelHTTPFixtures {
     return matchingResponse(request)
   }
 }
-
-extension PermissionHTTPFixture {
-  convenience init(
-    message: String? = nil, initial: State = State(),
-    file: StaticString = #filePath, line: UInt = #line,
-    beforeRequest: @escaping @Sendable (URLRequest) async -> Void = { _ in }
-  ) {
-    self.init(
-      message: message, initial: initial,
-      onUnhandledRequest: { XCTFail($0, file: file, line: line) }, beforeRequest: beforeRequest)
-  }
-}

@@ -31,7 +31,7 @@ import {
 import {
   talkDraft$,
   type DraftSignals,
-  type ChatAttachment,
+  type DraftSnapshot,
   type PendingThreadIdentity,
 } from "../okou-page/chat-draft.ts";
 import { chatPageModelSelection$ } from "../okou-page/chat-page.ts";
@@ -72,6 +72,7 @@ interface SendNewThreadMessageRequest {
   /** The Project the new thread starts in. */
   projectId?: string;
   draft?: DraftSignals;
+  snapshot?: DraftSnapshot;
   /** Send from an isolated draft without clearing the Agent's saved composer. */
   preserveWorkspaceDraft?: boolean;
   prompt: string;
@@ -370,23 +371,17 @@ const reserveNewThreadSubmissionIdentity$ = command(
 
 const clearSubmittedNewThreadDraft$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly request: SendNewThreadMessageRequest;
       readonly draft: DraftSignals;
       readonly realtime: boolean;
-      readonly submittedInput: string;
-      readonly submittedDocument: EditorDocumentSnapshot | null;
-      readonly submittedAttachments: readonly ChatAttachment[];
+      readonly snapshot: DraftSnapshot;
     },
     signal: AbortSignal,
   ) => {
     const { draft, request } = args;
-    const unchanged =
-      get(draft.input$) === args.submittedInput &&
-      set(draft.readEditorDocument$) === args.submittedDocument &&
-      get(draft.attachments$) === args.submittedAttachments;
-    if (!unchanged) {
+    if (!set(draft.matchesSnapshot$, args.snapshot)) {
       return;
     }
     set(draft.clear$);
@@ -460,10 +455,8 @@ const sendNewThreadMessage$ = command(
   } | null> => {
     const { prompt } = request;
     const draft = request.draft ?? get(talkDraft$);
-    const direction = get(draft.suggestionDirection$);
-    const submittedInput = get(draft.input$);
-    const submittedDocument = set(draft.readEditorDocument$);
-    const submittedAttachments = get(draft.attachments$);
+    const snapshot = request.snapshot ?? set(draft.readSnapshot$);
+    const { direction } = snapshot;
     const resolved = await set(
       resolveNewThreadModelSelection$,
       request.modelSelection,
@@ -475,7 +468,7 @@ const sendNewThreadMessage$ = command(
     const resolvedModelSelection = resolved.modelSelection;
     const prepared = await set(
       prepareUserMessageFromDraft$,
-      draft,
+      snapshot,
       prompt,
       signal,
     );
@@ -548,9 +541,7 @@ const sendNewThreadMessage$ = command(
         request,
         draft,
         realtime: features[FeatureSwitchKey.RealtimeDrafts],
-        submittedInput,
-        submittedDocument,
-        submittedAttachments,
+        snapshot,
       },
       signal,
     );

@@ -1,5 +1,5 @@
-//! One kantutani writer per local session. Each authorized stream gets its
-//! own subscription and input id, even when joining an existing writer.
+//! Authorized streams share an attachment within this Node. Other clients
+//! can attach to the same Core terminal and type independently.
 pub(crate) mod presence;
 use super::{Event, Session, View, output, read_json, write_json};
 use crate::node::{
@@ -23,7 +23,6 @@ use std::{
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite},
     sync::{Mutex, OnceCell, broadcast, watch},
-    task::JoinHandle,
     time::timeout,
 };
 use tokio_util::{
@@ -478,16 +477,10 @@ impl Monitor {
 // snapshot id before it can enqueue bytes or resize the shared attachment.
 const SHARED_WRITER: Uuid = Uuid::nil();
 
-struct Writer {
-    instance: Uuid,
-    session: Weak<Session>,
-    task: JoinHandle<()>,
-}
-
 #[derive(Default)]
 pub(super) struct Agents {
     install: Mutex<()>,
-    writers: Mutex<BTreeMap<String, Writer>>,
+    attachments: std::sync::Mutex<BTreeMap<Uuid, Weak<Session>>>,
     monitor: std::sync::Mutex<Weak<Monitor>>,
 }
 
@@ -510,64 +503,30 @@ impl Agents {
         name: &str,
         expected: Option<Uuid>,
     ) -> io::Result<Arc<Session>> {
-        let mut writers = self.writers.lock().await;
-        writers.retain(|_, w| !w.task.is_finished());
-        if let Some(writer) = writers.get_mut(name) {
-            if let Some(session) = writer.session.upgrade()
-                && !session.stop.is_cancelled()
-            {
-                if expected.is_some_and(|id| id != writer.instance) {
-                    return Err(io::ErrorKind::NotFound.into());
-                }
-                return Ok(session);
-            }
-            // A concurrent last detach may still be releasing input.lock.
-            (&mut writer.task).await?;
-        }
-        // Both entry points resolve the same immutable instance while holding
-        // kantutani's input lease. Never resolve the name again at spawn.
-        use std::os::unix::fs::OpenOptionsExt;
-        let lease = std::fs::File::options()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .open(tools.store(name)?.join("input.lock"))?;
-        lease.try_lock().map_err(io::Error::other)?;
+        // Resolve the live instance before consulting the cache. A reused
+        // name must never route input to an old attachment or its replacement.
         let (instance, address) = tools.target(name).await?;
         if expected.is_some_and(|id| id != instance) {
             return Err(io::ErrorKind::NotFound.into());
         }
+        let mut attachments = self.attachments.lock().unwrap_or_else(|e| e.into_inner());
+        attachments.retain(|_, session| session.strong_count() != 0);
+        if let Some(session) = attachments.get(&instance).and_then(Weak::upgrade)
+            && !session.stop.is_cancelled()
+        {
+            return Ok(session);
+        }
         let mut cmd = tools.helper("herdr-core");
         cmd.args(["attach", &address, "--history", "0"]);
-        let (session, task) =
-            Session::spawn(cmd, SHARED_WRITER, watch::channel(()).0, None, move || {
-                drop(lease)
-            })?;
-        let session = Arc::new(session);
-        writers.insert(
-            name.to_owned(),
-            Writer {
-                instance,
-                session: Arc::downgrade(&session),
-                task,
-            },
-        );
+        let session = Arc::new(Session::spawn(
+            cmd,
+            SHARED_WRITER,
+            watch::channel(()).0,
+            None,
+            || {},
+        )?);
+        attachments.insert(instance, Arc::downgrade(&session));
         Ok(session)
-    }
-
-    async fn stop(&self, tools: &Tools, name: &str) -> io::Result<()> {
-        let mut writers = self.writers.lock().await;
-        if let Some(writer) = writers.get_mut(name) {
-            if let Some(session) = writer.session.upgrade() {
-                session.stop.cancel();
-            }
-            (&mut writer.task).await?;
-            writers.remove(name);
-        }
-        let mut cmd = tools.command("stop");
-        cmd.arg("--").arg(name);
-        run(cmd).await?;
-        Ok(())
     }
 }
 
@@ -633,7 +592,9 @@ async fn change_session(
             return Ok(Some((name, session)));
         }
         Request::Stop { name } => {
-            agents.stop(tools, &name).await?;
+            let mut cmd = tools.command("stop");
+            cmd.arg("--").arg(name);
+            run(cmd).await?;
             return Ok(None);
         }
         _ => return Err(io::ErrorKind::InvalidInput.into()),
@@ -1209,7 +1170,7 @@ exec cat "$KANTUTANI_HC.events"
 
     #[cfg(bundled_agent_tools)]
     #[tokio::test]
-    async fn two_viewers_share_output_input_and_status_without_requesting_refresh() {
+    async fn web_and_cli_viewers_share_input_output_and_status_across_independent_hosts() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
         let dir = PathBuf::from(env!("OKOU_AGENT_TOOLS"));
@@ -1256,6 +1217,12 @@ done
         };
         let (mut a, server_a) = tokio::io::duplex(65536);
         let (mut b, server_b) = tokio::io::duplex(65536);
+        let (mut peer, peer_stream) = tokio::io::duplex(65536);
+        let peer_host = Agents::default();
+        let peer_tools = Tools {
+            dir: dir.clone(),
+            shell: shell.clone(),
+        };
         let (left, detached) = tokio::sync::oneshot::channel();
         let verify = async {
             write_json(&mut a, &json!({"type":"list"})).await.unwrap();
@@ -1280,8 +1247,20 @@ done
                 Err(error) if error.kind()==io::ErrorKind::NotFound)
             );
             drop(exact);
+            // An independent host has no access to this Node's attachment cache.
+            write_json(
+                &mut peer,
+                &json!({"type":"attach","name":"pair","instanceId":instance}),
+            )
+            .await
+            .unwrap();
+            let external = receive(&mut peer, "snapshot").await;
+            displayed(&mut peer, "shared-ready").await;
+            send(&mut peer, &external, "peer\r").await;
+            displayed(&mut a, "seen-peer").await;
             send(&mut a, &first, "early\r").await;
             displayed(&mut a, "seen-early").await;
+            displayed(&mut peer, "seen-early").await;
             write_json(&mut b, &json!({"type":"list"})).await.unwrap();
             receive(&mut b, "agents").await;
             write_json(&mut b, &json!({"type":"attach","name":"pair"}))
@@ -1306,9 +1285,12 @@ done
                 .await
                 .unwrap();
             receive(&mut b, "stopped").await;
+            receive(&mut peer, "detached").await;
         };
         let exercise = async {
             tokio::select! {
+                result = serve_tools(peer_stream, peer_tools, &directories, &peer_host, Client::Cli) =>
+                    panic!("independent stream exited: {result:?}"),
                 result = serve_client(server_b) => panic!("second stream exited: {result:?}"),
                 _ = async {
                     tokio::join!(async {
