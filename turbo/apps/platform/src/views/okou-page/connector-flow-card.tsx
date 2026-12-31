@@ -5,7 +5,7 @@ import {
   ConnectorIcon,
   connectorCatalogIcon,
 } from "./components/settings/connector-icons.tsx";
-import { Loader2, Minus, Plug, UserRound } from "lucide-react";
+import { Loader2, Minus, UserRound } from "lucide-react";
 import { buttonVariants, cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
@@ -95,14 +95,7 @@ function ConnectionIcons({
           />
         )}
       </svg>
-      <div className={cn(tile, "relative [&:has(img[hidden])>svg]:block")}>
-        {icon}
-        <Plug
-          size={30}
-          className={cn("absolute text-muted-foreground", icon && "hidden")}
-          aria-hidden
-        />
-      </div>
+      <div className={tile}>{icon}</div>
     </div>
   );
 }
@@ -138,14 +131,13 @@ export function ConnectorFlowCard({
         <ConnectionIcons
           status={status}
           icon={
-            iconContent ??
-            (icon && (
+            iconContent ?? (
               <ConnectorIcon
                 icon={icon}
                 size={CONNECTOR_ICON_SIZE}
                 loading="eager"
               />
-            ))
+            )
           }
         />
         <div className="w-full space-y-2">

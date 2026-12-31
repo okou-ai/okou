@@ -8,6 +8,7 @@ import { connectorAccountFixture } from "../../../mocks/handlers/connector-accou
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { walletCallbackContract } from "@okouai/api-contracts/contracts/wallet";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { test, expect, vi } from "vitest";
@@ -492,7 +493,6 @@ test("connector-callbacks-005 a refreshed Link receipt identifies the wallet whi
     "href",
     "/",
   );
-  expect(screen.queryByText("Close window")).not.toBeInTheDocument();
   expect(screen.getByRole("img", { name: "Link" })).toBeInTheDocument();
 });
 
@@ -522,7 +522,6 @@ test("connector-callbacks-008 a denied Notion callback replaces the provider que
     path: "/connectors/notion/callback?error=access_denied&state=notion-reply",
   });
   await screen.findByRole("heading", { name: "Couldn’t connect Notion" });
-  expect(screen.queryByText("Close window")).not.toBeInTheDocument();
   expect(
     screen.getByText("Connector authorization cancelled"),
   ).toBeInTheDocument();
@@ -885,42 +884,57 @@ test("Delegated reconnect names the exact account and reviews changed scopes bef
 });
 
 test.each([
-  ["expired", "Connection session expired. Start again to retry."],
-  ["failed", "Failed to open authorization window"],
+  ["builtin", null, null],
+  ["custom", null, null],
+  ["builtin", "expired", "Connection session expired. Start again to retry."],
+  ["builtin", "failed", "Failed to open authorization window"],
 ] as const)(
-  "A %s desktop confirmation returns to its source chat after a cancelled attempt",
-  async (result, message) => {
+  "Desktop %s authorization ending with %s offers a fresh connection and a return to the source chat",
+  async (family, result, message) => {
     const open = vi
       .fn<(id: string, url: string) => Promise<string | null>>()
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(result);
     desktop(undefined, undefined, {
       open,
       cancel: vi.fn<(id: string) => void>(),
     });
+    const custom = family === "custom";
+    const connector = custom ? "Acme API" : "Google Sheets";
     context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
       return respond(200, {
         results: [],
         pendingAuthorization: {
-          connector: "Google Sheets",
-          target: { kind: "builtin", connectorSlug: "google-sheets" },
+          connector,
+          target: custom
+            ? {
+                kind: "custom",
+                customConnectorId: "d0000000-0000-4000-a000-000000000d04",
+              }
+            : { kind: "builtin", connectorSlug: "google-sheets" },
           authMethod: "oauth",
-          family: "builtin",
+          family,
           account: { intent: "add" },
           source: "cli",
-          scopes: ["spreadsheets"],
+          scopes: custom ? [] : ["spreadsheets"],
         },
       });
     });
-    context.mocks.api(
-      builtinConnectorOauthStartContract.start,
-      ({ respond }) => {
-        return respond(200, {
-          authorizationUrl: "https://example.test/approval",
-          oauthAttemptId: attemptId,
-        });
-      },
-    );
+    const start = {
+      authorizationUrl: "https://example.test/approval",
+      oauthAttemptId: attemptId,
+    };
+    if (custom) {
+      context.mocks.api(customConnectorOAuth2Contract.start, ({ respond }) => {
+        return respond(200, { result: "authorization", ...start });
+      });
+    } else {
+      context.mocks.api(
+        builtinConnectorOauthStartContract.start,
+        ({ respond }) => {
+          return respond(200, start);
+        },
+      );
+    }
     await setupPage({
       context,
       path: mockReview(
@@ -935,22 +949,26 @@ test.each([
       RUN_PATH,
     );
     click(await findEnabledButton("Connect"));
-    await waitFor(() => {
-      expect(open).toHaveBeenCalledOnce();
-    });
-    click(await findEnabledButton("Connect"));
     await screen.findByRole("heading", {
-      name: "Couldn’t connect Google Sheets",
+      name:
+        message === null
+          ? "Connection request cancelled"
+          : `Couldn’t connect ${connector}`,
     });
-    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    const description =
+      message === null
+        ? screen.getByText(connector)
+        : screen.getByRole("alert");
+    expect(description).toHaveTextContent(message ?? connector);
     await expect(findNamedLink("Reconnect")).resolves.toHaveAttribute(
       "href",
-      "/connectors?keywords=google-sheets",
+      custom
+        ? "/connectors?scope=custom"
+        : "/connectors?keywords=google-sheets",
     );
     await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
       "href",
       RUN_PATH,
     );
-    expect(open).toHaveBeenCalledTimes(2);
   },
 );

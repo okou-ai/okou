@@ -115,6 +115,9 @@ export function ConnectorAuthorizationPage({
   const slug = target.kind === "builtin" ? target.connectorSlug : null;
   const title = t(
     ($) => {
+      if (popup === "cancelled") {
+        return $.connectors.directed.requestCancelled;
+      }
       if (connected) {
         return $.connectors.callback.connected;
       }
@@ -130,15 +133,29 @@ export function ConnectorAuthorizationPage({
     },
     { connector },
   );
-  if (connected || popup === "opened" || connectionError) {
+  if (popup === "cancelled" || connectionError) {
     return (
       <ConnectorFlowCard
         connectorSlug={slug}
-        status={connected ? "success" : failed ? "error" : "loading"}
+        status={connectionError ? "error" : "cancelled"}
+        title={title}
+        description={connectionError?.message ?? connector}
+      >
+        <ConnectorFlowActions
+          threadId={threadId}
+          primary={<ConnectorRetryLink slug={slug} />}
+        />
+      </ConnectorFlowCard>
+    );
+  }
+  if (connected || popup === "opened") {
+    return (
+      <ConnectorFlowCard
+        connectorSlug={slug}
+        status={connected ? "success" : "loading"}
         title={title}
         description={
-          connectionError?.message ??
-          (connected ? (
+          connected ? (
             <ConnectedAccount {...details} />
           ) : (
             t(
@@ -147,13 +164,10 @@ export function ConnectorAuthorizationPage({
               },
               { connector },
             )
-          ))
+          )
         }
       >
-        <ConnectorFlowActions
-          threadId={threadId}
-          primary={connectionError && <ConnectorRetryLink slug={slug} />}
-        />
+        <ConnectorFlowActions threadId={threadId} />
       </ConnectorFlowCard>
     );
   }

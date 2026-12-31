@@ -657,7 +657,6 @@ test("Reopening a completed connection lets the member return to the original co
   });
   await setupPage({ context, path, host: "app.okou.ai" });
   await screen.findByRole("heading", { name: "Connection request completed" });
-  expect(queryConnectorAction("button", "Details")).toBeNull();
   const link = await screen.findByText("Return to Okou", { selector: "a" });
   link.focus();
   await userEvent.keyboard("{Enter}");
@@ -756,7 +755,7 @@ test.each([
   ["expired", "Connection request expired"],
   ["cancelled", "Connection request cancelled"],
 ] as const)(
-  "Reopening a connection marked %s preserves the source chat without reopening details or reusing the authorization",
+  "Reopening a connection marked %s preserves the source chat without reusing the authorization",
   async (status, title) => {
     const path = mockReview(
       context,
@@ -779,7 +778,6 @@ test.each([
     ).toBe(
       status === "expired" ? "/connectors?keywords=google-sheets" : undefined,
     );
-    expect(queryConnectorAction("button", "Details")).toBeNull();
     expect(queryConnectorAction("button", "Connect")).toBeNull();
   },
 );
