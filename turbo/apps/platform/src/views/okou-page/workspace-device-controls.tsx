@@ -32,7 +32,8 @@ import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts"
 import { RemoteDeviceSwitcher } from "./remote-device-switcher.tsx";
 import { DesktopMenu, RemotePanelActions } from "./remote-desktop.tsx";
 import { SidebarDesktopControls } from "./remote-session-bar.tsx";
-import { AgentIcon, AgentActions, Status, providers } from "./remote-agent.tsx";
+import { agentNames } from "../../signals/agent-catalog.ts";
+import { AgentIcon, AgentActions, Status } from "./remote-agent.tsx";
 import { ProjectMenu } from "../projects/project-git.tsx";
 
 interface Props {
@@ -108,7 +109,7 @@ function AgentMenu({ tool }: Pick<Props, "tool">) {
           return (
             <DropdownMenuItem
               key={s.name}
-              title={providers[s.agent] + " · " + s.cwd}
+              title={agentNames[s.agent] + " · " + s.cwd}
               onClick={() => {
                 return select("agent", s.name);
               }}

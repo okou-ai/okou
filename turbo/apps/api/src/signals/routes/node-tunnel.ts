@@ -148,8 +148,6 @@ const resolveNodeAccess$ = command(
               connectionId,
               terminal:
                 options.kind === "grant" && options.operation !== "desktop",
-              localAgent:
-                options.kind === "grant" && options.operation === "agent",
             },
             signal,
           )

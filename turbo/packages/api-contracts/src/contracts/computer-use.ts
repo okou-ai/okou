@@ -85,6 +85,7 @@ const computerUseRuntimeBodySchema = object({
   appVersion: hostVersionSchema,
   osVersion: hostOsVersionSchema,
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
+  hasLocalAgentSession: boolean().optional(),
   permissions: computerUsePermissionsSchema,
   /** Signed native iroh transport and local bridge metadata for Tunnel v3. */
   irohTransport: irohHostTransportSchema.nullable().optional(),

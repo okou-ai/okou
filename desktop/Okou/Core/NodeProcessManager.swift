@@ -196,7 +196,7 @@ public actor NodeProcessManager {
   private static let stopTimeout: Duration = .seconds(5)
 
   public let isAvailable: Bool
-  private let hasAgentTools: Bool
+  public private(set) var hasLocalAgentSession = false
   private let launcher: NodeLauncher?
   private let restartPolicy: NodeRestartPolicy
   private var readyWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
@@ -332,7 +332,6 @@ public actor NodeProcessManager {
   public func supportedCapabilities() -> [String] {
     guard isAvailable, isReady else { return [] }
     var capabilities = Self.capabilities
-    if hasAgentTools { capabilities.append(contentsOf: ["node.agent.v1", "node.agent.catalog.v1"]) }
     if nativeScreenEnabled { capabilities.append("node.screen.v2") }
     if nativeScreenEnabled && chromeReady { capabilities.append("node.chrome.v2") }
     if irohTransport != nil {
@@ -350,11 +349,6 @@ public actor NodeProcessManager {
     launcher: NodeLauncher? = nil,
     restartPolicy: NodeRestartPolicy = NodeRestartPolicy()
   ) {
-    self.hasAgentTools = helpersDirectory.map { directory in
-      ["kantutani", "herdr-core"].allSatisfy { name in
-        FileManager.default.isExecutableFile(atPath: directory.appendingPathComponent(name).path)
-      }
-    } ?? false
     self.restartPolicy = restartPolicy
     if let launcher {
       self.isAvailable = true
@@ -475,6 +469,7 @@ public actor NodeProcessManager {
     restartTask?.cancel()
     restartTask = nil
     isReady = false
+    hasLocalAgentSession = false
     stopChrome()
     irohTransport = nil
     irohRelays = []
@@ -596,6 +591,13 @@ public actor NodeProcessManager {
   private func handleOutput(_ line: Data, generation: Int) {
     guard generation == processGeneration, wanted, exitWaiters.isEmpty, process != nil else { return }
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
+    if value["type"].string == "agentPresence", let present = value["hasLocalAgentSession"].bool {
+      if hasLocalAgentSession != present {
+        hasLocalAgentSession = present
+        notifyReadinessObserver()
+      }
+      return
+    }
     if value["type"].string == "chromeProfiles" {
       if awaitingChromeStop, value["extension"] == .null {
         awaitingChromeStop = false
@@ -659,6 +661,7 @@ public actor NodeProcessManager {
     ]))
     let wasReady = isReady
     isReady = false
+    hasLocalAgentSession = false
     stopChrome()
     irohTransport = nil
     irohRelayToken = nil

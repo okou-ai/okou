@@ -145,8 +145,16 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut pending = std::collections::HashMap::new();
     let mut chrome = super::chrome::Host::default();
     let mut chrome_status = ctx.chrome.changed();
+    let mut sessions = ctx.agent_sessions.subscribe();
+    let _observer = super::catalog::observe(ctx.clone(), |_| {});
     loop {
         let line = tokio::select! {
+            Ok(()) = sessions.changed() => {
+                let message = serde_json::json!({"type":"agentPresence","hasLocalAgentSession": *sessions.borrow_and_update()});
+                stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                stdout.flush().await.map_err(|e| e.to_string())?;
+                continue;
+            }
             Ok(()) = chrome_status.changed() => {
                 let message = serde_json::json!({"type":"chromeProfiles","extension":chrome.active_id(),"profiles":ctx.chrome.profiles()});
                 stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;

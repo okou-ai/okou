@@ -380,3 +380,45 @@ pub(super) fn publish_tree(
     };
     publish_entry(Some(directory), source, file, target, publish_mode)
 }
+
+/// Update `mtime` in place on an existing non-hardlinked regular file once its
+/// bytes have been verified unchanged, preserving destination mode, owner, and ACLs.
+#[cfg(not(target_os = "android"))]
+pub(super) fn update_tree_mtime(
+    directory: BorrowedFd<'_>,
+    leaf: &Path,
+    expected: &FileVersion,
+    modified: std::time::SystemTime,
+) -> Result<()> {
+    use rustix::fs::{OFlags, openat};
+    // Open, verify, and update under PUBLICATION; drop the guard before closing the fd.
+    let file = {
+        let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+        let file = match openat(
+            directory,
+            leaf,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(fd) => fs::File::from(fd),
+            Err(rustix::io::Errno::NOENT | rustix::io::Errno::LOOP) => {
+                return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+            }
+            Err(err) => return Err(err.into()),
+        };
+        let current = fstat(&file).map_err(io::Error::from)?;
+        if FileType::from_raw_mode(current.st_mode) != FileType::RegularFile
+            || &FileVersion::from(&current) != expected
+            || current.st_nlink != 1
+        {
+            return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+        }
+        if (current.st_mode & 0o222) == 0 {
+            return Err(Error::PermissionDenied);
+        }
+        file.set_modified(modified)?;
+        file
+    };
+    drop(file);
+    Ok(())
+}

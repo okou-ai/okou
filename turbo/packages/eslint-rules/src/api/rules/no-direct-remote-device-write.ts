@@ -20,13 +20,22 @@ const runtime = new Set([
 const write =
   /\b(?:insert\s+into|update|delete\s+from|merge\s+into|truncate(?:\s+table)?)\s+(?:only\s+)?(?:public\s*\.\s*)?computer_use_hosts\b/giu;
 
-function unchecked(source: string) {
+function unchecked(source: string, migration = false) {
   const sql = executableSql(source, true);
   for (const match of sql.matchAll(write)) {
     if (!/^update\b/iu.test(match[0])) return true;
-    // Only the existing access policy statements write this table in raw SQL.
+    const tail = sql.slice(match.index + match[0].length);
+    // A SQL backfill must publish the actual updated host in this statement.
+    // Application writes still belong to the mutation commands.
+    if (
+      migration &&
+      /^\s*set\s+[^;]*?\breturning\s+public\.remote_device_mutation\s*\(\s*computer_use_hosts\s*,\s*false\s*\)\s*;/iu.test(
+        tail,
+      )
+    )
+      continue;
     const assignments = /^\s*set\s+([^;]+?)\s+(?:where|from)\b/iu.exec(
-      sql.slice(match.index + match[0].length),
+      tail,
     )?.[1];
     if (
       !assignments ||
@@ -63,7 +72,12 @@ export const noDirectRemoteDeviceWrite = createRule({
     if (context.filename.endsWith(".sql")) {
       return {
         Program(node) {
-          if (unchecked(sourceCode.text))
+          if (
+            unchecked(
+              sourceCode.text,
+              context.filename.includes("/db/src/migrations/"),
+            )
+          )
             context.report({ node, messageId: "directWrite" });
         },
       };

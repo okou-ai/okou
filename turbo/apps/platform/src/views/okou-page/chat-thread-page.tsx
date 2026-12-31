@@ -1,3 +1,4 @@
+import { LocalAgentReference } from "./local-agent-reference.tsx";
 import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
@@ -6257,6 +6258,9 @@ function UserMessageInlinePart({
     }
     case "artifact": {
       return <UserMessageArtifactReference part={part} />;
+    }
+    case "local_agent": {
+      return <LocalAgentReference part={part} />;
     }
     case "remote_device": {
       return <DeviceReference part={part} threadId={threadId} />;

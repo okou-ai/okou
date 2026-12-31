@@ -1,5 +1,5 @@
 //! A catalog subscriber cannot start, attach to or write to a terminal.
-//! Only the first authorized viewer starts the shared Core event listener.
+//! Presence and authorized viewers share one local Core event listener.
 use super::{Change, Entry, Monitor, Tools, pairing::Browser};
 use crate::node::{agent_tools, context::NodeContext, v3_presence::Client};
 use futures_util::{SinkExt, StreamExt};
@@ -31,6 +31,83 @@ struct Packet {
     payload: Option<String>,
 }
 
+// Subscribe before sampling so the first session is discoverable even when
+// no browser is connected. Never forward the list or individual activity.
+pub(crate) fn observe(
+    node: Arc<NodeContext>,
+    publish: impl Fn(bool) + Send + Sync + 'static,
+) -> tokio_util::task::AbortOnDropHandle<()> {
+    tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        let Some(dir) = agent_tools::tools() else {
+            return;
+        };
+        let tools = Tools {
+            dir,
+            shell: node.shell_env().await,
+        };
+        let notify = |value| {
+            node.agent_sessions.send_if_modified(|current| {
+                let changed = *current != value;
+                *current = value;
+                changed
+            });
+            publish(value);
+        };
+        if let Err(error) = observe_tools(&node.terminals.agents, &tools, notify).await {
+            tracing::warn!(%error, "Agent session discovery stopped");
+            notify(false);
+        }
+    }))
+}
+
+pub(super) async fn observe_tools(
+    agents: &super::Agents,
+    tools: &Tools,
+    publish: impl Fn(bool),
+) -> io::Result<()> {
+    let monitor = agents.subscribe(tools)?;
+    let mut changes = monitor
+        .changes
+        .upgrade()
+        .ok_or(io::ErrorKind::BrokenPipe)?
+        .subscribe();
+    let any_live = |rows: &[Entry]| rows.iter().any(|row| row.state != "ended");
+    let mut present = None;
+    let mut sample = tools.sessions().await.map(|rows| any_live(&rows));
+    loop {
+        match sample {
+            Ok(next) if present != Some(next) => {
+                present = Some(next);
+                publish(next);
+            }
+            Ok(_) => {}
+            // A failed local list is not evidence that every session ended.
+            // Keep the listener and sample again on the next structural event.
+            Err(error) => tracing::warn!(%error, "Cannot read local Agent sessions"),
+        }
+        sample = loop {
+            match changes.recv().await {
+                Ok(change) => match change.as_ref() {
+                    Change::Status { .. } => continue,
+                    Change::Reload(shared) => {
+                        break shared
+                            .get_or_try_init(|| tools.sessions())
+                            .await
+                            .map(|rows| any_live(rows));
+                    }
+                },
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    changes = changes.resubscribe();
+                    break tools.sessions().await.map(|rows| any_live(&rows));
+                }
+                Err(broadcast::error::RecvError::Closed) => {
+                    return Err(io::ErrorKind::BrokenPipe.into());
+                }
+            }
+        };
+    }
+}
+
 pub(crate) fn start(
     node: Arc<NodeContext>,
     client: Arc<Client>,
@@ -38,17 +115,25 @@ pub(crate) fn start(
     tokio_util::task::AbortOnDropHandle::new(tokio::spawn(run(node, client)))
 }
 async fn run(node: Arc<NodeContext>, client: Arc<Client>) {
-    if agent_tools::tools().is_none() {
-        return;
-    }
+    let mut sessions = node.agent_sessions.subscribe();
     let mut presence = client.presence();
     while presence.wait_for(|active| *active).await.is_ok() {
+        if !*sessions.borrow_and_update() {
+            if sessions.changed().await.is_err() {
+                return;
+            }
+            continue;
+        }
         tokio::select! {
             ()=node.shutdown.cancelled()=>return,
+            changed=sessions.changed()=>if changed.is_err(){return},
             changed=presence.changed()=>if changed.is_err(){return},
             ()=connected(&node,&client)=>{
                 // Wait for a fresh presence grant before reopening after a refusal.
-                if presence.changed().await.is_err(){return}
+                tokio::select! {
+                    _=sessions.changed()=>{},
+                    _=presence.changed()=>{},
+                }
             },
         }
     }
