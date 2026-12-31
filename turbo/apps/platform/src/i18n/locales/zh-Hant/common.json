@@ -1645,7 +1645,7 @@
       },
       "capabilities": "Okou 能做什麼",
       "create": {
-        "challengeTemplates": "競賽範本",
+        "campaign": "行銷活動",
         "description": "把想法變成可以分享的作品",
         "documentFormats": "文件 · PDF · 試算表",
         "title": "創作"

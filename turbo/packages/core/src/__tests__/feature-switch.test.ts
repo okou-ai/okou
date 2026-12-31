@@ -91,6 +91,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.GooglePostmasterConnector, "released"],
     [FeatureSwitchKey.ImagePreviewMode, "released"],
     [FeatureSwitchKey.QwenImage35, "released"],
+    [FeatureSwitchKey.ChallengeTemplates, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
@@ -113,10 +114,8 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    FeatureSwitchKey.UsageSubscriptionTokens,
-    FeatureSwitchKey.ChallengeTemplates,
-  ])("keeps %s opt-in for all workspaces", (key) => {
+  it("keeps subscription usage tokens opt-in for all workspaces", () => {
+    const key = FeatureSwitchKey.UsageSubscriptionTokens;
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
       expect(getAllFeatureStates({ orgId })[key]).toBe(false);

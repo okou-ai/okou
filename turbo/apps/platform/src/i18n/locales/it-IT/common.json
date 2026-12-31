@@ -1658,7 +1658,7 @@
       },
       "capabilities": "Cosa può fare Okou?",
       "create": {
-        "challengeTemplates": "Modelli per concorsi",
+        "campaign": "Campagna",
         "description": "Dai forma alle tue idee e condividile.",
         "documentFormats": "Documento · PDF · Foglio di calcolo",
         "title": "Crea"

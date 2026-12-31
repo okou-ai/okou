@@ -1645,7 +1645,7 @@
       },
       "capabilities": "Apa yang bisa dilakukan Okou?",
       "create": {
-        "challengeTemplates": "Templat kompetisi",
+        "campaign": "Kampanye",
         "description": "Wujudkan ide Anda dalam karya yang siap dibagikan.",
         "documentFormats": "Dokumen · PDF · Spreadsheet",
         "title": "Buat"

@@ -1647,7 +1647,7 @@
       },
       "capabilities": "Okou क्या कर सकता है?",
       "create": {
-        "challengeTemplates": "प्रतियोगिता टेम्पलेट",
+        "campaign": "अभियान",
         "description": "अपने आइडिया को ऐसा रूप दें जिसे आप शेयर कर सकें।",
         "documentFormats": "दस्तावेज़ · PDF · स्प्रेडशीट",
         "title": "बनाएँ"
