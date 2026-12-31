@@ -1355,7 +1355,7 @@ describe("POST /api/image-io/generate", () => {
       await createAuthDeviceSupportApi(context).updateFeatureSwitches(admin, {
         qwenImage35: true,
       });
-      const storage = installStorageTracker();
+      const { putPaths } = installArtifactStorageHttp(context);
       const prompt =
         count === 1
           ? "Make the teapot blue, preserve the background"
@@ -1447,10 +1447,16 @@ describe("POST /api/image-io/generate", () => {
         outputFormat: format,
         billingCategory: edge === 1024 ? "output_image.1k" : "output_image.2k",
       });
-      const writes = [...storage.putKeys];
+      // The reference JSON and the image are separate objects.
+      const writes = [...putPaths];
+      expect(
+        writes.filter((path) => {
+          return path.endsWith(`/${result.id}/${result.filename}`);
+        }),
+      ).toHaveLength(1);
       await postFalWebhook(webhook, callback);
       expect(fal.requests).toHaveLength(1);
-      expect(storage.putKeys).toStrictEqual(writes);
+      expect(putPaths).toStrictEqual(writes);
       await expect(readBalance(admin)).resolves.toBe(1000 - credits);
     },
   );
