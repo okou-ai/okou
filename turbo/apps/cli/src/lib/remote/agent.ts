@@ -34,13 +34,17 @@ export type AgentAction = Infer<typeof agentAction>;
 
 export const MAX_AGENT_RESPONSE_BYTES = 8 * 1024 * 1024;
 
-// argv runs outside the login shell, without its helper PATH. On macOS
-// use the running Node's bundle, including apps installed outside /Applications.
-// Names and messages only travel in JSON-RPC on stdin.
+// Resolve the bundled helper before reading the profile. Use the same login
+// shell as the Agent panel for Core selection (HC_SESSION, HC_SOCKET, XDG).
+// Save the RPC pipes on 3 and 4 so startup scripts cannot consume a request
+// or mix greetings into the reply. Only the bridge restores stdin/stdout.
 const connect = `set -eu
 case "$(/usr/bin/uname -s)" in
-  Linux) dir="$HOME/.local/share/okou/agent-tools" ;;
+  Linux)
+    dir="$HOME/.local/share/okou/agent-tools"
+    shell="\${SHELL:-/bin/sh}" ;;
   Darwin)
+    shell="\${SHELL:-/bin/zsh}"
     node=$(/bin/ps -ww -p "$PPID" -o comm=)
     case "$node" in
       /*.app/Contents/MacOS/*|/*.app/Contents/Helpers/*) dir="\${node%/*/*}/Helpers" ;;
@@ -48,7 +52,8 @@ case "$(/usr/bin/uname -s)" in
     esac ;;
   *) exit 1 ;;
 esac
-exec "$dir/herdr-core" connect`;
+export OKOU_AGENT_CORE="$dir/herdr-core"
+exec "$shell" -l -i -c 'exec "$OKOU_AGENT_CORE" connect <&3 >&4 3<&- 4>&-' 3<&0 4>&1 </dev/null >&2`;
 
 const response = object({
   jsonrpc: literal("2.0"),

@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { createConnection, createServer, type Socket } from "node:net";
 import {
@@ -385,6 +386,48 @@ describe("okou remote exec over the node tunnel", () => {
       ]);
     };
   }
+
+  it.runIf(process.platform === "linux")(
+    "uses the login profile's Core and keeps startup I/O off the RPC stream",
+    async () => {
+      const dir = await cli.directory();
+      const tools = `${dir}/.local/share/okou/agent-tools`;
+      mkdirSync(tools, { recursive: true });
+      writeFileSync(
+        `${dir}/login`,
+        `#!/bin/sh
+test "$1 $2 $3" = "-l -i -c" || exit 1
+echo Welcome
+if read -r line; then exit 2; fi
+export XDG_STATE_HOME="$HOME/profile"
+exec /bin/sh -c "$4"
+`,
+        { mode: 0o700 },
+      );
+      writeFileSync(
+        `${tools}/herdr-core`,
+        `#!/bin/sh
+test "$1" = connect && test "$XDG_STATE_HOME" = "$HOME/profile" || exit 3
+exec /bin/cat
+`,
+        { mode: 0o700 },
+      );
+      const run = await localAgent(() => {
+        return { terminals: [] };
+      });
+      expect((await run("list")).code).toBe(0);
+      const { argv } = calls[0]!.body as { argv: [string, ...string[]] };
+      const input =
+        '{"jsonrpc":"2.0","id":1,"method":"terminal.list","params":{}}\n';
+      const result = spawnSync(argv[0], argv.slice(1), {
+        env: { HOME: dir, SHELL: `${dir}/login` },
+        input,
+        encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toBe(input);
+    },
+  );
 
   it("lists only live local coding agents and reads a named screen", async () => {
     const old = {
