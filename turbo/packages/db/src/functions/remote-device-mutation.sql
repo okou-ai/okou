@@ -8,9 +8,11 @@ RETURNS jsonb LANGUAGE sql STABLE STRICT PARALLEL SAFE AS $directory$
     'supportedCapabilities', ARRAY(
       SELECT DISTINCT capability COLLATE "C"
       FROM jsonb_array_elements_text(h.supported_capabilities) AS c(capability)
+      WHERE capability NOT IN ('node.agent.v1', 'node.agent.catalog.v1')
       ORDER BY 1
     )
-  )
+  ) || CASE WHEN h.has_local_agent_session THEN '{"hasLocalAgentSession":true}'::jsonb
+            ELSE '{}'::jsonb END
 $directory$;
 --> statement-breakpoint
 -- Called in RETURNING after the write owns the host. A fresh read inside

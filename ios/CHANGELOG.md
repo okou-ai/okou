@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.151.0](https://github.com/okou-ai/okou/compare/ios-v0.150.0...ios-v0.151.0) (2026-12-31)
+
+
+### Features
+
+* rank local artifact mentions by chat, project and recent edits ([#61708](https://github.com/okou-ai/okou/issues/61708)) ([3ad9622](https://github.com/okou-ai/okou/commit/3ad96220b33e4d2f3808f65b5607941ecc7f6606))
+
+
+### Refactoring
+
+* join personal device checkpoints with live access across clients ([#61655](https://github.com/okou-ai/okou/issues/61655)) ([d7aca89](https://github.com/okou-ai/okou/commit/d7aca89889e1e930afed6d9643517201852e736a))
+
 ## [0.150.0](https://github.com/okou-ai/okou/compare/ios-v0.149.0...ios-v0.150.0) (2026-12-31)
 
 

@@ -1,3 +1,4 @@
+import { transactionSqlParser } from "../sql-analysis/transaction-statements.ts";
 import { RuleTester } from "@typescript-eslint/rule-tester";
 import { afterAll, describe, it } from "vitest";
 import { noDirectRemoteDeviceWrite } from "../rules/no-direct-remote-device-write.ts";
@@ -42,6 +43,39 @@ new RuleTester().run(
         filename,
         code: "db.delete(computerUseHosts).returning({seq:remoteDeviceMutation()})",
         errors: [{ messageId: "directWrite" }],
+      },
+    ],
+  },
+);
+
+const migration = "packages/db/src/migrations/2000_device_change.sql";
+const update =
+  "UPDATE computer_use_hosts SET display_name = 'Desk' WHERE id = target";
+const publication =
+  "RETURNING public.remote_device_mutation(computer_use_hosts, false);";
+const errors = [{ messageId: "directWrite" as const }];
+new RuleTester({ languageOptions: { parser: transactionSqlParser } }).run(
+  "no-direct-remote-device-write SQL",
+  noDirectRemoteDeviceWrite,
+  {
+    valid: [{ filename: migration, code: update + " " + publication }],
+    invalid: [
+      {
+        filename: migration,
+        code: update + "; " + update + " " + publication,
+        errors,
+      },
+      {
+        filename: migration,
+        code:
+          update +
+          " RETURNING public.remote_device_mutation(computer_use_hosts, true);",
+        errors,
+      },
+      {
+        filename: "packages/db/src/functions/other.sql",
+        code: update + " " + publication,
+        errors,
       },
     ],
   },

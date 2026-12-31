@@ -40,11 +40,8 @@ applies deletions. Disabling the schedule stops future cleanup.
   queue branches) and PR merge refs protect the entire commit. Desktop packages
   and their debug symbols expire together. Published update feeds and installers
   live separately and stay available.
-- A one-time cleanup covers the retired Web App layout with individual files
-  under `okou-app/<sha>/assets/`. All files must be from July 2026 before
-  [the archive cutover](https://github.com/okou-ai/okou/pull/23991). The same
-  commit protections apply. Mixed layouts and unknown files keep the whole
-  directory. Later sweeps can finish interrupted work on this fixed set.
+  Only archive layouts are eligible. Unknown files and mixed layouts keep the
+  entire build directory.
 - Standalone hashed source maps directly under `okou-app/assets/` expire when
   their R2 last-modified time is more than seven days old. Reusing the same
   hash leaves that timestamp unchanged. A browser may lose the mapping for an
