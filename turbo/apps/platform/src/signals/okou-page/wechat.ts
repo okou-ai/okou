@@ -34,9 +34,7 @@ export const wechatStatus$ = computed(async (get) => {
     return null;
   }
   await get(authenticatedIdentity$);
-  const client = get(apiClient$)(integrationsWechatContract, {
-    apiBase: "api",
-  });
+  const client = get(apiClient$)(integrationsWechatContract);
   return (await accept(client.status({ headers: {} }), [200])).body;
 });
 export const refreshWechat$ = command(
@@ -55,9 +53,7 @@ const poll$ = command(
     verifyCode: string | undefined,
     signal: AbortSignal,
   ) => {
-    const client = get(apiClient$)(integrationsWechatContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsWechatContract);
     let pendingCode = verifyCode;
     await waitLoopUntil(
       async () => {
@@ -99,9 +95,7 @@ const startWechatConnect$ = command(
     const flowSignal = set(resetFlow$, signal);
     set(code$, "");
     set(flow$, { open: true, attempt: null, status: "waiting" });
-    const client = get(apiClient$)(integrationsWechatContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsWechatContract);
     const result = await accept(
       client.connect({ headers: {}, fetchOptions: { signal: flowSignal } }),
       [200],
@@ -139,9 +133,7 @@ export const closeWechat$ = command(
     const attempt = get(flow$).attempt;
     set(resetWechatFlow$);
     if (attempt) {
-      const client = get(apiClient$)(integrationsWechatContract, {
-        apiBase: "api",
-      });
+      const client = get(apiClient$)(integrationsWechatContract);
       await accept(
         client.cancel({
           headers: {},
@@ -157,9 +149,7 @@ export const closeWechat$ = command(
 export const disconnectWechat$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(resetWechatFlow$);
-    const client = get(apiClient$)(integrationsWechatContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsWechatContract);
     await accept(
       client.disconnect({ headers: {}, fetchOptions: { signal } }),
       [204],

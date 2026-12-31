@@ -22,7 +22,7 @@ import type {
   InitClientReturn,
 } from "@okouai/api-contracts/client/types";
 import { getCapturedPreviewBypassForTarget } from "../lib/preview-bypass-cookie.ts";
-import { resolveApiBaseForTarget } from "./api-base.ts";
+import { resolveApiBase } from "./api-base.ts";
 import { throwIfAbort } from "./utils.ts";
 import {
   createAuthedContractClient,
@@ -42,8 +42,7 @@ export type ApiClientFactory = <T extends ClientRouter>(
   options?: ApiClientOptions,
 ) => InitClientReturn<T, InitClientArgs>;
 
-export interface ApiClientOptions {
-  readonly apiBase?: "api";
+interface ApiClientOptions {
   /** A prefetched response can belong to the member active at navigation time. */
   readonly acceptBootstrap?: (body: unknown) => boolean;
   /** Pin an exchange to its freshly activated session, or make it unauthenticated. */
@@ -168,7 +167,7 @@ export const apiClient$ = computed((get) => {
   const readToken = get(sessionTokenReader$);
   const trackExpiry = createExpiryReports();
   return <T extends ClientRouter>(contract: T, options?: ApiClientOptions) => {
-    const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
+    const apiBaseUrl = resolveApiBase();
     return createAuthedContractClient(contract, {
       trackExpiry,
       recoverableRequests,

@@ -62,7 +62,6 @@ const saveImageModel$ = command(
     signal.throwIfAborted();
     assertCurrent();
     const client = get(apiClient$)(userModelPreferenceContract, {
-      apiBase: "api",
       getTokenGuard: () => {
         assertCurrent();
         return assertCurrent;

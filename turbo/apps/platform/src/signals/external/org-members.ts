@@ -22,7 +22,7 @@ const orgMembersResponse$ = computed(async (get) => {
 
 export const orgMembers$ = computed(async (get) => {
   const response = await get(orgMembersResponse$);
-  return response.members ?? [];
+  return response.members;
 });
 
 export const orgPendingInvitations$ = computed(async (get) => {

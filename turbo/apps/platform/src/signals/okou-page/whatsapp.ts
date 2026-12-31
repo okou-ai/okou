@@ -27,19 +27,15 @@ export const setWhatsappConnectDialogOpen$ = command(
 export const whatsappLinkStatus$ = computed(
   async (get): Promise<WhatsappLinkStatusResponse> => {
     get(internalReload$);
-    const client = get(apiClient$)(integrationsWhatsappContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsWhatsappContract);
     const result = await accept(client.getLinkStatus({ headers: {} }), [200]);
     return result.body;
   },
 );
 
-export const createWhatsappLinkCode$ = command(
+const createWhatsappLinkCode$ = command(
   async ({ get }, signal: AbortSignal): Promise<WhatsappLinkCodeResponse> => {
-    const client = get(apiClient$)(integrationsWhatsappContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsWhatsappContract);
     const result = await accept(
       client.createLinkCode({
         headers: {},
@@ -132,9 +128,7 @@ export const watchWhatsappConnection$ = command(
 
 export const disconnectWhatsapp$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    const client = get(apiClient$)(integrationsWhatsappContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(integrationsWhatsappContract);
     await accept(
       client.unlink({
         headers: {},

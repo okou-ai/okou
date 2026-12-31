@@ -200,7 +200,7 @@ const completeIntegrationOAuthCallback$ = command(
         : integration === "teams"
           ? teamsOauthCallbackContract
           : githubAppSetupCallbackContract;
-    const client = get(apiClient$)(contract, { apiBase: "api" });
+    const client = get(apiClient$)(contract);
     const response = await accept<
       Awaited<ReturnType<typeof client.callback>>,
       200

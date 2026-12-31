@@ -71,7 +71,6 @@ function targetListQuery(
   target: ConnectorAccountTarget,
   search: string,
   cursor?: string,
-  includeBuiltinScopeMismatch = false,
 ) {
   const page = {
     limit: CONNECTOR_ACCOUNT_PAGE_SIZE,
@@ -83,9 +82,7 @@ function targetListQuery(
         ...page,
         kind: target.kind,
         connectorSlug: target.connectorSlug,
-        ...(includeBuiltinScopeMismatch
-          ? { includeScopeMismatch: "true" as const }
-          : {}),
+        includeScopeMismatch: "true" as const,
       }
     : {
         ...page,
@@ -99,18 +96,15 @@ interface ConnectorAccountPageRequest {
   readonly target: ConnectorAccountTarget;
   readonly search: string;
   readonly cursor?: string;
-  readonly includeBuiltinScopeMismatch: boolean;
 }
 
 async function fetchConnectorAccountPage(
   args: ConnectorAccountPageRequest,
   signal?: AbortSignal,
 ): Promise<ConnectorAccountList> {
-  const enriched =
-    args.includeBuiltinScopeMismatch && args.target.kind === "builtin";
   const result = await accept(
     args.createClient(connectorAccountsContract).connections({
-      query: targetListQuery(args.target, args.search, args.cursor, enriched),
+      query: targetListQuery(args.target, args.search, args.cursor),
       fetchOptions: { signal },
     }),
     [200, 404],
@@ -253,7 +247,6 @@ function checkedBuiltinAccounts(
 
 function firstAccountPage(
   query$: State<ConnectorAccountQuery | null>,
-  includeBuiltinScopeMismatch: boolean,
   refreshVersion$?: Computed<number>,
 ) {
   return computed(async (get): Promise<ConnectorAccountList> => {
@@ -268,7 +261,6 @@ function firstAccountPage(
       createClient: get(apiClient$),
       target: query.target,
       search: query.search,
-      includeBuiltinScopeMismatch,
     });
   });
 }
@@ -276,17 +268,12 @@ function firstAccountPage(
 function accountPages(
   query$: State<ConnectorAccountQuery | null>,
   search$: State<string>,
-  includeBuiltinScopeMismatch: boolean,
   refreshVersion$?: Computed<number>,
 ) {
   const lastPage$ = state<ConnectorAccountList | null>(null);
   const localLimit$ = state(CONNECTOR_ACCOUNT_PAGE_SIZE);
   const checkedAccounts$ = checkedBuiltinAccounts(query$, refreshVersion$);
-  const firstPage$ = firstAccountPage(
-    query$,
-    includeBuiltinScopeMismatch,
-    refreshVersion$,
-  );
+  const firstPage$ = firstAccountPage(query$, refreshVersion$);
   const accounts$ = computed(async (get): Promise<ConnectorAccountList> => {
     const local = await get(checkedAccounts$);
     if (local) {
@@ -342,7 +329,6 @@ function accountPages(
           target: query.target,
           search: query.search,
           cursor,
-          includeBuiltinScopeMismatch,
         },
         signal,
       );
@@ -368,21 +354,15 @@ function accountPages(
 }
 
 export function createConnectorAccountListSignals(
-  options: {
-    readonly includeBuiltinScopeMismatch?: true;
-    readonly refreshVersion$?: Computed<number>;
-  } = {},
+  refreshVersion$?: Computed<number>,
 ) {
-  const includeBuiltinScopeMismatch =
-    options.includeBuiltinScopeMismatch === true;
   const query$ = state<ConnectorAccountQuery | null>(null);
   const search$ = state("");
   const resetTarget$ = resetSignal();
   const { accounts$, reload$, loadMore$, clearPages$ } = accountPages(
     query$,
     search$,
-    includeBuiltinScopeMismatch,
-    options.refreshVersion$,
+    refreshVersion$,
   );
   const subscribe$ = createConnectorAccountQuerySubscription(query$, reload$);
   const setTarget$ = command(

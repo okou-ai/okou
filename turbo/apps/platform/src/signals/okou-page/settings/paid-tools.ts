@@ -126,7 +126,6 @@ function createImageModelSignals(
   assertCurrent: () => void,
 ) {
   const client = createClient(userModelPreferenceContract, {
-    apiBase: "api",
     getTokenGuard: () => {
       assertCurrent();
       return assertCurrent;

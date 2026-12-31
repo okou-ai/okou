@@ -207,14 +207,14 @@ export const listChromeProfiles$ = command(
   },
 );
 
-function createControlAcquisition(dedicated: boolean) {
-  return command(async ({ get }, deviceId: string, signal: AbortSignal) => {
+export const acquireControl$ = command(
+  async ({ get }, deviceId: string, signal: AbortSignal) => {
     const started = monotonicNow();
     signal.throwIfAborted();
     const api = get(apiClient$)(nodeTunnelContract);
     const pureBrowserDialer = get(pureBrowserIrohDialer$);
 
-    const pool = dedicated ? createControlPool(now) : get(controlPool$);
+    const pool = get(controlPool$);
     const lease = await pool.acquire(
       deviceId,
       signal,
@@ -231,8 +231,9 @@ function createControlAcquisition(dedicated: boolean) {
     );
     signal.throwIfAborted();
     return lease;
-  });
-}
+  },
+);
+
 function createControlAttempt(dedicated: boolean) {
   return command(async ({ get }, deviceId: string, signal: AbortSignal) => {
     const started = monotonicNow();
@@ -259,7 +260,6 @@ function createControlAttempt(dedicated: boolean) {
     return result;
   });
 }
-export const acquireControl$ = createControlAcquisition(false);
 export const tryAcquireControl$ = createControlAttempt(false);
 export const tryAcquireDedicatedControl$ = createControlAttempt(true);
 

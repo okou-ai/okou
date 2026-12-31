@@ -44,9 +44,7 @@ export const setupFeishuOAuthCallbackPage$ = command(
       await set(setupConnectorOAuthReturnPage$, signal);
       return;
     }
-    const client = get(apiClient$)(feishuOauthContract, {
-      apiBase: "api",
-    });
+    const client = get(apiClient$)(feishuOauthContract);
     const result = await accept(
       client.callback({
         query: {
