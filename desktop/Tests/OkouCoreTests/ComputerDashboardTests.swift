@@ -97,7 +97,7 @@ final class ComputerDashboardTests: XCTestCase {
     try XCTUnwrap(
       RemoteComputer(
         .init(
-          id: name, displayName: name, accessAllowed: false, accessExpiresAt: nil,
+          id: id, displayName: name, accessAllowed: false, accessExpiresAt: nil,
           connections: [
             .init(
               supportsTerminal: terminal, supportsAgent: agent, supportsRemoteDesktop: desktop, id: id,
@@ -134,11 +134,11 @@ final class ComputerDashboardTests: XCTestCase {
     let devices = [shared, studio, offline, unknown]
     let presence: [String: ComputerPresence] = [
       deviceId: .init(id: deviceId, osVersion: "", status: .online, lastSeenAt: ""),
-      offline.connection.id: .init(
-        id: offline.connection.id, osVersion: "", status: .offline, lastSeenAt: ""),
-      unknown.connection.id: .init(id: deviceId, osVersion: "", status: .offline, lastSeenAt: ""),
-      shared.connection.id: .init(
-        id: shared.connection.id, osVersion: "", status: .online, lastSeenAt: ""),
+      offline.id: .init(
+        id: offline.id, osVersion: "", status: .offline, lastSeenAt: ""),
+      unknown.id: .init(id: deviceId, osVersion: "", status: .offline, lastSeenAt: ""),
+      shared.id: .init(
+        id: shared.id, osVersion: "", status: .online, lastSeenAt: ""),
     ]
     let all = ComputerDirectory(devices, presence: presence, query: "")
     XCTAssertEqual(all.selected(nil), studio)

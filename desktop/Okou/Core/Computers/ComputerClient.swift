@@ -28,24 +28,24 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
 
   public init?(_ device: RemoteDeviceDirectory.DevicesElement, localHost: String?) {
     guard let connection = device.connections.first(where: {
-      $0.isComputer && UUID(uuidString: $0.id) != nil
+      $0.isComputer && $0.id == device.id && UUID(uuidString: device.id) != nil
     })
     else { return nil }
     self.device = device
     self.connection = connection
-    isLocal = device.connections.contains { $0.id == localHost }
+    isLocal = device.id == localHost
     lastAccessedAt = device.lastAccessedAt.flatMap(RemoteDeviceAccessState.parseISO8601)
   }
 
   public func reachable(_ presence: ComputerPresence?) -> Bool {
-    shared || (presence?.id == connection.id && presence?.status == .online)
+    shared || (presence?.id == id && presence?.status == .online)
   }
 
   public func terminalURL(platform: URL) -> URL? {
     guard supportsTerminal else { return nil }
     return platform.appendingPathComponent("computers").appending(queryItems: [
       URLQueryItem(name: "scope", value: "remote-control"),
-      URLQueryItem(name: "terminal", value: connection.id),
+      URLQueryItem(name: "terminal", value: id),
       URLQueryItem(name: "sidebar", value: "1"),
     ])
   }
@@ -122,7 +122,7 @@ public struct ComputerClient: Sendable {
   public func presence(_ computer: RemoteComputer) async throws -> ComputerPresence {
     // A shared computer's live presence is checked by connect, never via its owner's endpoint.
     guard !computer.shared else { throw ComputerFailure.denied }
-    let id = computer.connection.id
+    let id = computer.id
     let result = try await request(ApiRoutes.computerUseHost(hostId: id), as: ComputerPresence.self)
     guard result.id == id else { throw ComputerFailure.denied }
     return result
@@ -152,7 +152,7 @@ public struct ComputerClient: Sendable {
       service = "svc:resources"
       refresh = false
     }
-    let id = computer.connection.id
+    let id = computer.id
     let route = ApiRoutes.nodeV3Connect
     let offer = try await request(
       ApiRoute(method: route.method, path: route.path + "?service=control"),

@@ -3,9 +3,11 @@ import XCTest
 
 @testable import OkouCore
 
+private let registeredDeviceId = "00000000-0000-0000-0000-000000000001"
+
 private func registeredHostResponse() -> JSONValue {
   .object([
-    "hostId": .string("00000000-0000-0000-0000-000000000001"),
+    "hostId": .string(registeredDeviceId),
     "endpointId": .string(String(repeating: "a", count: 64)),
     "v3Channel": .string("host-channel"),
   ])
@@ -932,9 +934,9 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         connection.reply(registeredHostResponse())
       } else if path == "/api/remote-devices/directory" {
         let device = RemoteDeviceDirectory.DevicesElement(
-          id: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
+          id: registeredDeviceId, displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
           connections: [
-            .init(id: "00000000-0000-0000-0000-000000000001", kind: .desktop,
+            .init(id: registeredDeviceId, kind: .desktop,
                   displayName: "Mac", lastSeenAt: nil)
           ],
           services: [
@@ -942,7 +944,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
             .init(service: .fs, action: saved.value ? .deny : .ask, expiresAt: nil),
           ])
         connection.replyData(try! JSONEncoder().encode(RemoteDeviceDirectory(devices: [device])), status: 200)
-      } else if path == "/api/remote-devices/mac/service-access" {
+      } else if path == "/api/remote-devices/\(registeredDeviceId)/service-access" {
         XCTAssertEqual(connection.request.httpMethod, "PUT")
         XCTAssertEqual(connection.body, .object(["service": .string("control"), "action": .string("deny")]))
         saved.finish()
@@ -977,9 +979,9 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         connection.reply(registeredHostResponse())
       } else if path == "/api/remote-devices/directory" {
         let device = RemoteDeviceDirectory.DevicesElement(
-          id: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
+          id: registeredDeviceId, displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
           connections: [
-            .init(id: "00000000-0000-0000-0000-000000000001", kind: .desktop,
+            .init(id: registeredDeviceId, kind: .desktop,
                   displayName: "Mac", lastSeenAt: nil)
           ],
           services: [.init(service: .exec, action: writes.value == 0 ? .ask : .allow, expiresAt: nil)])
@@ -987,7 +989,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       } else if path == "/api/org/reverification" {
         XCTAssertEqual(connection.request.httpMethod, "GET")
         connection.reply(.object(["enabled": .bool(true), "required": .bool(true)]))
-      } else if path == "/api/remote-devices/mac/service-access" {
+      } else if path == "/api/remote-devices/\(registeredDeviceId)/service-access" {
         XCTAssertEqual(writes.next(), 1)
         XCTAssertEqual(connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer fresh")
         XCTAssertEqual(connection.body, .object([
@@ -1075,8 +1077,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let session = hostTestSession()
     defer { session.invalidateAndCancel() }
 
-    let deviceId = "00000000-0000-0000-0000-0000000000aa"
-    let deviceId = "00000000-0000-0000-0000-000000000001"
     let timedExpiry = Date().addingTimeInterval(3600).ISO8601Format()
     let saved = CompletionFlag()
     URLProtocolFixture.boundary.set { connection in
@@ -1090,7 +1090,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         connection.reply(.object([
           "devices": .array([
             .object([
-              "id": .string(deviceId),
+              "id": .string(registeredDeviceId),
               "displayName": .string("lisa"),
               "accessAllowed": .bool(allowed),
               "accessExpiresAt": expiresAt,
@@ -1100,7 +1100,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
               ])]),
               "connections": .array([
                 .object([
-                  "id": .string(deviceId),
+                  "id": .string(registeredDeviceId),
                   "kind": .string("desktop"),
                   "displayName": .string("lisa"),
                   "lastSeenAt": .null,
@@ -1111,7 +1111,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         ]))
       } else if path == "/api/org/reverification" {
         connection.reply(.object(["enabled": .bool(true), "required": .bool(false)]))
-      } else if path == "/api/remote-devices/\(deviceId)/service-access" {
+      } else if path == "/api/remote-devices/\(registeredDeviceId)/service-access" {
         XCTAssertEqual(connection.request.httpMethod, "PUT")
         XCTAssertEqual(connection.body, .object([
           "service": .string("control"), "action": .string("allow"), "expiresIn": .string("always"),

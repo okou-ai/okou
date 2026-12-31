@@ -100,7 +100,7 @@ private struct ChatViewer: View {
   var body: some View {
     let inventory = directory.inventory
     // A directory fallback selection must never redirect a request to a different Mac.
-    let computer = inventory.computers.first { $0.connection.id == deviceId }
+    let computer = inventory.computers.first { $0.id == deviceId }
     let reachable = computer?.reachable(inventory.presence[deviceId]) == true
     let supported = computer.map(mode.supported(by:))
     let available = reachable && supported == true

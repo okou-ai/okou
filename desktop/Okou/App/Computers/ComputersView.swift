@@ -64,7 +64,6 @@ final class ComputersModel: ObservableObject {
     guard let viewer else { return }
     let supported = selected.map(viewer.mode.supported(by:))
     if selected?.id != viewer.computer.id
-      || selected?.connection.id != viewer.computer.connection.id
       || supported != true
     {
       disconnect()
@@ -75,14 +74,14 @@ final class ComputersModel: ObservableObject {
     _ computer: RemoteComputer, client: ComputerClient, mode: ViewerSession.Mode,
     sessionId: String? = nil
   ) {
-    guard computer.reachable(inventory.presence[computer.connection.id]),
+    guard computer.reachable(inventory.presence[computer.id]),
       mode.supported(by: computer)
     else { return }
-    if viewer?.mode == mode, viewer?.computer.connection.id == computer.connection.id { return }
+    if viewer?.mode == mode, viewer?.computer.id == computer.id { return }
     disconnect()
     window?.makeFirstResponder(nil)
     let session = ViewerSession(
-      computer: computer, client: client, mode: mode, recent: recent[computer.connection.id] ?? [],
+      computer: computer, client: client, mode: mode, recent: recent[computer.id] ?? [],
       quality: inventory.desktopQuality(for: computer), sessionId: sessionId)
     viewer = session
     window?.acceptsMouseMovedEvents = true
@@ -99,7 +98,7 @@ final class ComputersModel: ObservableObject {
     guard let viewer else { return }
     viewer.stop()
     switch viewer.mode {
-    case .terminal: recent[viewer.computer.connection.id] = viewer.recent
+    case .terminal: recent[viewer.computer.id] = viewer.recent
     case .agent: break
     case .desktop: inventory.rememberDesktopQuality(viewer.quality, for: viewer.computer)
     }
@@ -138,7 +137,7 @@ struct ComputersView: View {
             directory: directory, computer: selected, client: client,
             status: all.status(of: selected), refresh: refresh
           )
-          .id(selected.connection.id)
+          .id(selected.id)
         } else if inventory.loading {
           ProgressView("Finding computers…")
         } else if inventory.failed {
@@ -339,7 +338,7 @@ private struct ComputerDetail: View {
   @State private var hostname: String?
 
   private var inventory: ComputerInventory { directory.inventory }
-  private var presence: ComputerPresence? { inventory.presence[computer.connection.id] }
+  private var presence: ComputerPresence? { inventory.presence[computer.id] }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -352,7 +351,7 @@ private struct ComputerDetail: View {
           Spacer()
         }.overlay(alignment: .bottom) { Divider() }.padding(.horizontal, 24)
       }
-      if let viewer = directory.viewer, viewer.computer.connection.id == computer.connection.id {
+      if let viewer = directory.viewer, viewer.computer.id == computer.id {
         ViewerView(session: viewer, directory: directory) {
           desktopNavigation
         }.id(ObjectIdentifier(viewer))

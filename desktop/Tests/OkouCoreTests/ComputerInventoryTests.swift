@@ -204,7 +204,7 @@ final class ComputerInventoryTests: XCTestCase {
     list.display(query: "", filter: .all, rows: [row.id, shared.id])
     list.start(client(), localHost: local.id)
     try await waitFor { !list.loading }
-    XCTAssertTrue(list.computers.contains { $0.connection.id == local.id })
+    XCTAssertTrue(list.computers.contains { $0.id == local.id })
     XCTAssertEqual(list.selection, selected.id)
     XCTAssertEqual(checks.sorted(), [selected.id, row.id].sorted())
 

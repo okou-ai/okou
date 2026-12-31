@@ -179,7 +179,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
       ])
   }
 
-  func testDirectoryLookupMatchesDesktopHostConnection() {
+  func testDirectoryLookupMatchesTheComputerByDeviceId() {
     let directory = RemoteDeviceDirectory(devices: [
       .init(
         id: "phone", displayName: "Pixel", accessAllowed: false, accessExpiresAt: nil,
@@ -191,22 +191,23 @@ final class RemoteDeviceAccessTests: XCTestCase {
         id: "dev-unknown", displayName: "box", accessAllowed: true, accessExpiresAt: nil,
         connections: [
           .init(
-            id: "host-1", kind: .init(rawValue: "unknown"), displayName: "box", lastSeenAt: nil)
+            id: "dev-unknown", kind: .init(rawValue: "unknown"), displayName: "box", lastSeenAt: nil)
         ]),
       .init(
         id: "dev-mac", displayName: "lisa", accessAllowed: true,
         accessExpiresAt: "2026-12-10T15:00:00.000Z",
         connections: [
           .init(
-            id: "host-1", kind: .desktop, displayName: "lisa", lastSeenAt: nil)
+            id: "dev-mac", kind: .desktop, displayName: "lisa", lastSeenAt: nil)
         ], services: [.init(service: .exec, action: .allow, expiresAt: "2026-12-10T15:00:00.000Z")]),
     ])
 
-    let found = RemoteDeviceAccessState.from(directory: directory, deviceId: "host-1")
+    let found = RemoteDeviceAccessState.from(directory: directory, deviceId: "dev-mac")
     XCTAssertEqual(found?.deviceId, "dev-mac")
     XCTAssertEqual(found?.displayName, "lisa")
     XCTAssertEqual(found?.services.first?.action, .allow)
     XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, deviceId: "phone"))
+    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, deviceId: "dev-unknown"))
     XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, deviceId: "host-missing"))
   }
 }
