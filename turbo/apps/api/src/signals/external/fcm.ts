@@ -30,7 +30,7 @@ const fcmErrorResponseSchema = object({
   }).optional(),
 });
 
-export type FcmSendResult =
+type FcmSendResult =
   | { readonly kind: "accepted" }
   | {
       readonly kind: "invalid_token";

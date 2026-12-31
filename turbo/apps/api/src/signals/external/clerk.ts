@@ -278,12 +278,12 @@ export async function verifyClerkOAuthAccessToken(
  * exported signature is not.
  */
 
-export interface ClerkPaginated<T> {
+interface ClerkPaginated<T> {
   readonly data: readonly T[];
   readonly totalCount: number;
 }
 
-export interface ClerkEmailAddress {
+interface ClerkEmailAddress {
   readonly verification?: { readonly status: string } | null;
   readonly id: string;
   readonly emailAddress: string;
@@ -303,7 +303,7 @@ export interface ClerkUser {
   readonly privateMetadata: Record<string, unknown>;
 }
 
-export interface ClerkOrganization {
+interface ClerkOrganization {
   readonly id: string;
   readonly name: string;
   readonly slug: string | null;
@@ -313,7 +313,7 @@ export interface ClerkOrganization {
   readonly createdBy?: string;
 }
 
-export interface ClerkOrganizationMembershipPublicUserData {
+interface ClerkOrganizationMembershipPublicUserData {
   readonly userId: string;
 }
 
@@ -332,7 +332,7 @@ export interface ClerkOrganizationInvitation {
   readonly createdAt: number;
 }
 
-export type ClerkOrganizationInvitationStatus =
+type ClerkOrganizationInvitationStatus =
   "pending" | "accepted" | "revoked" | "expired";
 
 export interface ClerkUsersApi {
@@ -349,12 +349,11 @@ export interface ClerkUsersApi {
     signal?: AbortSignal,
   ): Promise<ClerkUser>;
   getUserList(
-    params?: {
+    params: {
       userId?: string[];
       emailAddress?: string[];
       externalId?: string[];
       limit?: number;
-      offset?: number;
     },
     context?: ClerkReadContext,
     signal?: AbortSignal,
@@ -368,13 +367,6 @@ export interface ClerkUsersApi {
     context?: ClerkReadContext,
     signal?: AbortSignal,
   ): Promise<ClerkPaginated<ClerkOrganizationMembership>>;
-  updateUserMetadata(
-    userId: string,
-    params: {
-      publicMetadata?: Record<string, unknown>;
-      privateMetadata?: Record<string, unknown>;
-    },
-  ): Promise<ClerkUser>;
 }
 
 export interface ClerkOrganizationsApi {
@@ -422,7 +414,6 @@ export interface ClerkOrganizationsApi {
   revokeOrganizationInvitation(params: {
     organizationId: string;
     invitationId: string;
-    requestingUserId?: string;
   }): Promise<ClerkOrganizationInvitation>;
   updateOrganizationMembership(params: {
     organizationId: string;
@@ -439,12 +430,12 @@ export interface ClerkOrganizationsApi {
   ): Promise<ClerkOrganization & { readonly maxAllowedMemberships: number }>;
   updateOrganizationLogo(
     organizationId: string,
-    params: { file: Blob | File; uploaderUserId?: string },
+    params: { file: Blob | File },
   ): Promise<ClerkOrganization>;
   deleteOrganization(organizationId: string): Promise<ClerkOrganization>;
 }
 
-export interface ClerkSessionsApi {
+interface ClerkSessionsApi {
   getSession(
     sessionId: string,
     context?: ClerkReadContext,
@@ -471,7 +462,7 @@ export interface ClerkClient {
   };
 }
 
-export interface ClerkRateLimit {
+interface ClerkRateLimit {
   readonly retryAfterSeconds: number;
 }
 
@@ -490,7 +481,7 @@ const CLERK_READ_MAX_TOTAL_DELAY_MS = 15_000;
 const CLERK_READ_MAX_JITTER_MS = 250;
 const CLERK_READ_PROVIDER_UNAVAILABLE_DELAY_MS = 1000;
 
-export interface ClerkReadUnavailable {
+interface ClerkReadUnavailable {
   readonly providerStatus: number | null;
   readonly failureClass:
     | "transient_read_exhausted"
@@ -881,8 +872,7 @@ export function isClerkUniqueIdentifierConflict(error: unknown): boolean {
   );
 }
 
-export type ClerkOrganizationInvitationConflict =
-  "already_member" | "already_invited";
+type ClerkOrganizationInvitationConflict = "already_member" | "already_invited";
 
 /**
  * Clerk rejects an invitation when the address is already a member or still
@@ -1021,7 +1011,7 @@ export async function retryClerkRead<T>(
 }
 
 /** Session identity as the API models it, independent of Clerk's auth object. */
-export interface ClerkSessionIdentity {
+interface ClerkSessionIdentity {
   readonly recentlyVerified: boolean;
   readonly userId: string;
   readonly sessionId: string | null;
@@ -1029,7 +1019,7 @@ export interface ClerkSessionIdentity {
   readonly orgRole: string | null;
 }
 
-export interface ClerkSessionAuthentication {
+interface ClerkSessionAuthentication {
   readonly identity: ClerkSessionIdentity | null;
   readonly tokenExpired?: boolean;
 }
@@ -1084,7 +1074,6 @@ const clerkClient = singleton((): ClerkClient => {
       getOrganizationMembershipList: bindClerkRead(
         sdk.users.getOrganizationMembershipList.bind(sdk.users),
       ),
-      updateUserMetadata: sdk.users.updateUserMetadata.bind(sdk.users),
     },
     organizations: {
       createOrganization: sdk.organizations.createOrganization.bind(

@@ -19,14 +19,14 @@ export type StripeRef = string | { readonly id: string } | null;
 
 export type StripeMetadataParam = Record<string, string | number | null>;
 
-export interface StripeProduct {
+interface StripeProduct {
   readonly id: string;
   readonly name: string;
   readonly metadata: Record<string, string>;
   readonly tax_code?: StripeRef;
 }
 
-export interface StripeDeletedProduct {
+interface StripeDeletedProduct {
   readonly id: string;
   readonly deleted: true;
 }
@@ -81,7 +81,7 @@ export interface StripeSubscription {
   readonly items: { readonly data: readonly StripeSubscriptionItem[] };
 }
 
-export interface StripeSubscriptionPreviousAttributes {
+interface StripeSubscriptionPreviousAttributes {
   readonly trial_end?: number | null;
   readonly cancel_at?: number | null;
   readonly cancel_at_period_end?: boolean;
@@ -149,7 +149,7 @@ export interface StripeSubscriptionScheduleUpdateParams {
   readonly phases?: StripeSchedulePhaseParam[];
 }
 
-export interface StripeRequestOptions {
+interface StripeRequestOptions {
   readonly idempotencyKey?: string;
 }
 
@@ -161,9 +161,8 @@ export interface StripeSubscriptionUpdateItemParam {
   readonly deleted?: boolean;
 }
 
-export interface StripeSubscriptionUpdateParams {
+interface StripeSubscriptionUpdateParams {
   readonly discounts?: StripeSchedulePhaseDiscountParam[];
-  readonly billing_cycle_anchor?: "unchanged";
   readonly cancel_at?: number | null;
   readonly cancel_at_period_end?: boolean;
   readonly metadata?: StripeMetadataParam;
@@ -177,7 +176,7 @@ export interface StripeSubscriptionUpdateParams {
   readonly expand?: string[];
 }
 
-export interface StripeSubscriptionCreateParams {
+interface StripeSubscriptionCreateParams {
   readonly discounts?: { readonly promotion_code: string }[];
   readonly customer: string;
   readonly items: {
@@ -188,11 +187,10 @@ export interface StripeSubscriptionCreateParams {
   readonly default_source?: string;
   readonly metadata: StripeMetadataParam;
   readonly payment_behavior: "default_incomplete";
-  readonly trial_period_days?: number;
   readonly expand?: string[];
 }
 
-export interface StripeCustomer {
+interface StripeCustomer {
   readonly id: string;
   /**
    * Mirrors Stripe's own `deleted?: void` marker so that
@@ -209,15 +207,15 @@ export interface StripeCustomer {
   readonly default_source?: StripeRef;
 }
 
-export interface StripeDeletedCustomer {
+interface StripeDeletedCustomer {
   readonly id: string;
   readonly deleted: true;
 }
 
 /** Stripe returns a deleted stub instead of the customer once it is removed. */
-export type StripeCustomerRef = StripeCustomer | StripeDeletedCustomer;
+type StripeCustomerRef = StripeCustomer | StripeDeletedCustomer;
 
-export interface StripePaymentMethod {
+interface StripePaymentMethod {
   readonly id: string;
   readonly type: string;
   readonly customer?: StripeRef;
@@ -254,7 +252,7 @@ export interface StripeCreditNote {
   }[];
 }
 
-export interface StripeCreditNoteLineParam {
+interface StripeCreditNoteLineParam {
   readonly type: "invoice_line_item";
   readonly invoice_line_item: string;
   readonly amount: number;
@@ -415,32 +413,18 @@ export interface StripeCheckoutSession {
   readonly expires_at?: number;
 }
 
-export interface StripeBillingPortalSession {
+interface StripeBillingPortalSession {
   readonly id: string;
   readonly url: string;
 }
 
-export interface StripeBillingPortalSessionCreateParams {
+interface StripeBillingPortalSessionCreateParams {
   readonly customer: string;
   readonly return_url: string;
   readonly configuration?: string;
-  readonly flow_data?: {
-    readonly type: "subscription_update_confirm";
-    readonly after_completion?: {
-      readonly type: "redirect";
-      readonly redirect: { readonly return_url: string };
-    };
-    readonly subscription_update_confirm: {
-      readonly subscription: string;
-      readonly items: {
-        readonly id: string;
-        readonly quantity?: number;
-      }[];
-    };
-  };
 }
 
-export interface StripeList<T> {
+interface StripeList<T> {
   readonly data: readonly T[];
   readonly has_more: boolean;
 }
@@ -457,14 +441,14 @@ export type StripeSubscriptionListStatus =
   | "trialing"
   | "unpaid";
 
-export interface StripeSubscriptionListParams {
+interface StripeSubscriptionListParams {
   readonly customer?: string;
   readonly status?: StripeSubscriptionListStatus;
   readonly price?: string;
   readonly expand?: string[];
 }
 
-export interface StripeSubscriptionsApi {
+interface StripeSubscriptionsApi {
   create(
     params: StripeSubscriptionCreateParams,
     options?: StripeRequestOptions,
@@ -491,7 +475,7 @@ export interface StripeSubscriptionsApi {
   ): Promise<StripeSubscription>;
 }
 
-export interface StripeSubscriptionSchedulesApi {
+interface StripeSubscriptionSchedulesApi {
   retrieve(id: string): Promise<StripeSubscriptionSchedule>;
   create(
     params: {
@@ -510,7 +494,7 @@ export interface StripeSubscriptionSchedulesApi {
   ): Promise<StripeSubscriptionSchedule>;
 }
 
-export interface StripeCustomersApi {
+interface StripeCustomersApi {
   search(params: {
     query: string;
     limit?: number;
@@ -518,32 +502,29 @@ export interface StripeCustomersApi {
   retrieve(id: string): Promise<StripeCustomerRef>;
   create(
     params: {
-      metadata?: StripeMetadataParam;
-      email?: string;
+      metadata: StripeMetadataParam;
     },
     options?: StripeRequestOptions,
   ): Promise<StripeCustomer>;
   update(
     id: string,
     params: {
-      metadata?: StripeMetadataParam;
-      invoice_settings?: { default_payment_method?: string };
+      invoice_settings: { default_payment_method: string };
     },
   ): Promise<StripeCustomer>;
 }
 
-export interface StripeProductsApi {
+interface StripeProductsApi {
   retrieve(id: string): Promise<StripeProduct | StripeDeletedProduct>;
 }
 
-export interface StripePricesApi {
+interface StripePricesApi {
   retrieve(id: string, params?: { expand?: string[] }): Promise<StripePrice>;
 }
 
-export interface StripeInvoicesApi {
+interface StripeInvoicesApi {
   list(params: {
-    subscription?: string;
-    customer?: string;
+    subscription: string;
     status?: "draft" | "open" | "paid" | "uncollectible" | "void";
     limit?: number;
     starting_after?: string;
@@ -631,7 +612,7 @@ export interface StripeInvoiceCreatePreviewParams {
   };
 }
 
-export interface StripeInvoiceItemsApi {
+interface StripeInvoiceItemsApi {
   create(
     params: {
       invoice?: string;
@@ -665,23 +646,16 @@ export interface StripeCheckoutSessionCreateParams {
   readonly customer?: string;
   readonly currency?: string;
   readonly line_items?: {
-    readonly price?: string;
-    readonly price_data?: {
-      readonly currency: string;
-      readonly product: string;
-      readonly unit_amount: number;
-    };
+    readonly price: string;
     readonly quantity?: number;
   }[];
   readonly allow_promotion_codes?: boolean;
   readonly discounts?: { readonly coupon: string }[];
   readonly success_url?: string;
   readonly cancel_url?: string;
-  readonly expires_at?: number;
   readonly metadata?: StripeMetadataParam;
   readonly subscription_data?: {
     readonly metadata?: StripeMetadataParam;
-    readonly trial_period_days?: number;
   };
   readonly invoice_creation?: {
     readonly enabled: boolean;
@@ -694,20 +668,7 @@ export interface StripeCheckoutSessionCreateParams {
   readonly setup_intent_data?: { readonly metadata?: StripeMetadataParam };
 }
 
-export interface StripeCheckoutSessionsApi {
-  list(params: {
-    readonly customer: string;
-    readonly created: { readonly gte: number };
-    readonly limit: number;
-    readonly starting_after?: string;
-  }): Promise<{
-    readonly data: readonly StripeCheckoutSession[];
-    readonly has_more: boolean;
-  }>;
-  update(
-    id: string,
-    params: { readonly metadata: StripeMetadataParam },
-  ): Promise<StripeCheckoutSession>;
+interface StripeCheckoutSessionsApi {
   create(
     params: StripeCheckoutSessionCreateParams,
     options?: StripeRequestOptions,
@@ -719,7 +680,7 @@ export interface StripeCheckoutSessionsApi {
   expire(id: string): Promise<StripeCheckoutSession>;
 }
 
-export interface StripeRefundsApi {
+interface StripeRefundsApi {
   list(params: {
     readonly payment_intent: string;
     readonly limit: number;
@@ -736,7 +697,7 @@ export interface StripeRefundsApi {
   ): Promise<StripeRefund>;
 }
 
-export interface StripeCreditNotesApi {
+interface StripeCreditNotesApi {
   list(params: {
     invoice: string;
     limit?: number;
@@ -749,7 +710,7 @@ export interface StripeCreditNotesApi {
   ): Promise<StripeCreditNote>;
 }
 
-export interface StripePaymentMethodsApi {
+interface StripePaymentMethodsApi {
   retrieve(id: string): Promise<StripePaymentMethod>;
   list(params: {
     customer: string;
@@ -759,7 +720,7 @@ export interface StripePaymentMethodsApi {
   }): Promise<StripeList<StripePaymentMethod>>;
 }
 
-export interface StripeBillingPortalApi {
+interface StripeBillingPortalApi {
   readonly sessions: {
     create(
       params: StripeBillingPortalSessionCreateParams,
@@ -1011,13 +972,13 @@ export type StripeWebhookEvent =
       readonly created: number;
     };
 
-export interface UndeliveredStripePaidInvoice {
+interface UndeliveredStripePaidInvoice {
   readonly eventId: string;
   readonly created: number;
   readonly invoice: StripeInvoice;
 }
 
-export interface UndeliveredStripePaidCheckoutSession {
+interface UndeliveredStripePaidCheckoutSession {
   readonly eventId: string;
   readonly eventType:
     "checkout.session.completed" | "checkout.session.async_payment_succeeded";
@@ -1314,7 +1275,7 @@ export async function ensurePaymentMethodPortalConfiguration(
   return updated.id;
 }
 
-export interface StripeErrorInfo {
+interface StripeErrorInfo {
   readonly type: string;
   readonly code: string | null;
   readonly message: string;
