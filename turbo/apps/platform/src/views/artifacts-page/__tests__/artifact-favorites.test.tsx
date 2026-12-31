@@ -185,22 +185,25 @@ test.each(["Grid view", "List view"])(
 );
 
 test("Library shows both pages while star statuses are pending and retries a failed status on revisit", async () => {
-  const firstPage = artifact({ id: OWN_ID, title: "Launch brief.txt" });
-  const nextPage = artifact({ id: SHARED_ID, title: "Launch plan.txt" });
+  const firstPage = artifact({
+    id: OWN_ID,
+    title: "Launch assets.zip",
+    category: "other",
+  });
+  const nextPage = artifact({
+    id: SHARED_ID,
+    title: "Launch plan.txt",
+    category: "document",
+  });
   const releaseFirst = context.mocks.deferred<void>();
   const releaseNext = context.mocks.deferred<void>();
   let failNextStatus = true;
-  serveArtifactDirectory(
-    context,
-    acrossPages(
-      { ...firstPage, category: "document" },
-      { ...nextPage, category: "document" },
-    ),
-  );
+  serveArtifactDirectory(context, acrossPages(firstPage, nextPage));
   context.mocks.api(
     artifactFavoritesContract.status,
     async ({ query, respond }) => {
-      if (query.artifactIds.split(",").includes(OWN_ID)) {
+      const ids = query.artifactIds.split(",");
+      if (ids.includes(OWN_ID)) {
         await releaseFirst.promise;
       }
       if (query.artifactIds === SHARED_ID && failNextStatus) {
@@ -214,7 +217,11 @@ test("Library shows both pages while star statuses are pending and retries a fai
         });
       }
       return respond(200, {
-        favorites: { [query.artifactIds]: query.artifactIds === SHARED_ID },
+        favorites: Object.fromEntries(
+          ids.map((id) => {
+            return [id, id === SHARED_ID];
+          }),
+        ),
       });
     },
   );
@@ -238,10 +245,7 @@ test("Library shows both pages while star statuses are pending and retries a fai
     return respond(200, { artifactId: SHARED_ID, favorited: true });
   });
 
-  await setupPage({
-    context,
-    path: "/artifacts?category=document",
-  });
+  await setupPage({ context, path: "/artifacts" });
   await expect(findArtifactAction(firstPage.title)).resolves.toBeEnabled();
   const viewport = getCatalogViewport();
   expect(queryButtonByName("Add to favorites", viewport)).toBeUndefined();
@@ -271,8 +275,6 @@ test("Library shows both pages while star statuses are pending and retries a fai
     ).toBeUndefined();
   });
   click(categoryTab("Documents & PDF"));
-  await findArtifactAction(firstPage.title);
-  click(getButtonByName("Load more", viewport));
   await expect(findArtifactAction(nextPage.title)).resolves.toBeEnabled();
   await waitFor(() => {
     expect(getButtonByName("Remove from favorites", viewport)).toBeEnabled();
