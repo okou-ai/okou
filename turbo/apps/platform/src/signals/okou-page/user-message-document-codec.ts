@@ -1,3 +1,4 @@
+import { localAgentMentionSchema } from "@okouai/api-contracts/validators/local-agent-mention";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { withoutPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
@@ -6,7 +7,6 @@ import {
   userMessageInputDocumentSchema,
   artifactMentionSchema,
   projectMentionSchema,
-  localAgentMentionSchema,
   remoteDeviceMentionSchema,
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
@@ -85,7 +85,7 @@ function inlineReferenceKey(part: UserMessagePart): string | null {
     return `project:${part.projectId}`;
   }
   if (part.type === "local_agent") {
-    return `local_agent:${part.connectionId}:${part.instanceId}`;
+    return `local_agent:${part.deviceId}:${part.sessionName}`;
   }
   if (part.type === "remote_device") {
     return `remote_device:${part.deviceId}`;
@@ -272,8 +272,8 @@ function inlineReferencePart(node: ProseMirrorNode): UserMessagePart | null {
   if (node.type.name === LOCAL_AGENT_MENTION_NODE_NAME) {
     const parsed = localAgentMentionSchema.safeParse({
       type: "local_agent",
-      connectionId: node.attrs.connectionId,
-      instanceId: node.attrs.instanceId,
+      deviceId: node.attrs.deviceId,
+      sessionName: node.attrs.sessionName,
     });
     return parsed.success ? parsed.data : null;
   }
@@ -939,7 +939,7 @@ function feedbackNoteToPrompt(note: readonly FeedbackNotePart[]): string {
         return serializeChatThreadMention(part.threadId, part.titleSnapshot);
       }
       if (part.type === "local_agent") {
-        return "@Agent";
+        return `@${part.sessionName}`;
       }
       if (part.type === "remote_device") {
         return `@${part.nameSnapshot}`;
@@ -1006,7 +1006,7 @@ function restoredInlineReference(
   if (part.type === "local_agent") {
     return {
       type: LOCAL_AGENT_MENTION_NODE_NAME,
-      attrs: { connectionId: part.connectionId, instanceId: part.instanceId },
+      attrs: { deviceId: part.deviceId, sessionName: part.sessionName },
     };
   }
   if (part.type === "remote_device") {
@@ -1185,7 +1185,7 @@ export function messageDocumentToPrompt(value: unknown): string | null {
     } else if (part.type === "artifact") {
       inlineText += part.titleSnapshot;
     } else if (part.type === "local_agent") {
-      inlineText += "@Agent";
+      inlineText += `@${part.sessionName}`;
     } else if (part.type === "remote_device") {
       inlineText += `@${part.nameSnapshot}`;
     } else if (part.type === "project") {
@@ -1222,7 +1222,7 @@ function nonTextInlinePartDisplay(
     return part.titleSnapshot;
   }
   if (part.type === "local_agent") {
-    return "@Agent";
+    return `@${part.sessionName}`;
   }
   if (part.type === "project" || part.type === "remote_device") {
     return part.nameSnapshot;

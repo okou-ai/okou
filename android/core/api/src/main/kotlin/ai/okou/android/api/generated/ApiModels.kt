@@ -2031,9 +2031,11 @@ enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9T
 
 @Serializable
 data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String? = null,
+    val `sessionName`: String? = null,
     val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9Type,
+    val `connectionId`: String? = null,
+    val `instanceId`: String? = null,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem
 
 object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
@@ -2445,9 +2447,11 @@ enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant17Type {
 
 @Serializable
 data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant17(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String? = null,
+    val `sessionName`: String? = null,
     val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant17Type,
+    val `connectionId`: String? = null,
+    val `instanceId`: String? = null,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItem
 
 object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
@@ -2616,11 +2620,9 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "remote_device")
                     }),
-                (value.containsKey("connectionId") &&
-                    value.containsKey("instanceId") &&
-                    (value["type"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("local_agent")
-                    } == true) &&
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("local_agent")
+                } == true) &&
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "local_agent")
                     }),
@@ -3788,9 +3790,11 @@ enum class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9Type
 
 @Serializable
 data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String? = null,
+    val `sessionName`: String? = null,
     val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9Type,
+    val `connectionId`: String? = null,
+    val `instanceId`: String? = null,
 ) : SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem
 
 object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
@@ -4184,9 +4188,11 @@ enum class SaveThreadDraftDraftUserMessagePartsItemVariant17Type {
 
 @Serializable
 data class SaveThreadDraftDraftUserMessagePartsItemVariant17(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String? = null,
+    val `sessionName`: String? = null,
     val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant17Type,
+    val `connectionId`: String? = null,
+    val `instanceId`: String? = null,
 ) : SaveThreadDraftDraftUserMessagePartsItem
 
 object SaveThreadDraftDraftUserMessagePartsItemSerializer :
@@ -4355,11 +4361,9 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "remote_device")
                     }),
-                (value.containsKey("connectionId") &&
-                    value.containsKey("instanceId") &&
-                    (value["type"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("local_agent")
-                    } == true) &&
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("local_agent")
+                } == true) &&
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "local_agent")
                     }),
@@ -5878,9 +5882,11 @@ enum class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9Type 
 
 @Serializable
 data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String? = null,
+    val `sessionName`: String? = null,
     val `type`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9Type,
+    val `connectionId`: String? = null,
+    val `instanceId`: String? = null,
 ) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
 
 object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
@@ -6292,9 +6298,11 @@ enum class SendRequestVariant1UserMessagePartsItemVariant18Type {
 
 @Serializable
 data class SendRequestVariant1UserMessagePartsItemVariant18(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String? = null,
+    val `sessionName`: String? = null,
     val `type`: SendRequestVariant1UserMessagePartsItemVariant18Type,
+    val `connectionId`: String? = null,
+    val `instanceId`: String? = null,
 ) : SendRequestVariant1UserMessagePartsItem
 
 object SendRequestVariant1UserMessagePartsItemSerializer :
@@ -6469,11 +6477,9 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "remote_device")
                     }),
-                (value.containsKey("connectionId") &&
-                    value.containsKey("instanceId") &&
-                    (value["type"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("local_agent")
-                    } == true) &&
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("local_agent")
+                } == true) &&
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "local_agent")
                     }),

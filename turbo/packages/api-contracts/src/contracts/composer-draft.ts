@@ -1,12 +1,10 @@
 import { array, object, type infer as zInfer } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
-import {
-  persistedAttachmentSchema,
-  userMessageInputDocumentSchema,
-} from "./chat-threads";
+import { persistedAttachmentSchema } from "./chat-threads";
 import {
   draftWriteFields,
+  draftWriteDocumentSchema,
   draftReceiptSchema,
 } from "../validators/chat-threads";
 import { requireUserMessageForDraftAttachments } from "./draft-user-message";
@@ -19,7 +17,7 @@ const c = initContract();
 
 export const composerDraftRequestSchema = object({
   ...draftWriteFields,
-  draftUserMessage: userMessageInputDocumentSchema.nullable(),
+  draftUserMessage: draftWriteDocumentSchema.nullable(),
   draftAttachments: array(persistedAttachmentSchema).nullable().optional(),
 }).superRefine(requireUserMessageForDraftAttachments);
 

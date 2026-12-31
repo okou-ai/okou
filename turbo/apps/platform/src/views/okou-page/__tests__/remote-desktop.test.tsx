@@ -2279,7 +2279,7 @@ test("Home keeps search focused during live status updates and omits ended sessi
   expect(screen.getByRole("searchbox")).toHaveValue("one");
 });
 
-test("the composer can mention an exact live Agent while other @ results are pending", async () => {
+test("a named Agent keeps its device menu in the editor and message after the session ends", async () => {
   const pending = context.mocks.deferred<void>();
   context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
     await pending.promise;
@@ -2313,27 +2313,37 @@ test("the composer can mention an exact live Agent while other @ results are pen
     ).toBeNull();
   });
   await screen.findByRole("option", { name: /private-build.*Build Mac/ });
-  await userEvent.setup({ delay: null }).keyboard("{Enter}");
+  const user = userEvent.setup({ delay: null });
+  await user.keyboard("{Enter}");
   await waitFor(() => {
     expect(editor).toHaveTextContent(/Check @private-build.*Build Mac/);
   });
-  // Losing the catalog hides its label without changing the target.
+  const chip = await findFastControl(
+    "button",
+    /@private-build.*Build Mac/,
+    editor,
+  );
+  await user.click(chip);
+  await screen.findByText("Remove reference");
+  await user.keyboard("{Escape}");
   setActive([]);
-  await waitFor(() => {
-    expect(editor).toHaveTextContent("Check @Agent");
-  });
   pending.resolve();
   click(await findEnabledButton("Send"));
   const body = await sent.promise;
   expect(body.userMessage?.parts).toContainEqual({
     type: "local_agent",
-    connectionId: id,
-    instanceId: session.instanceId,
+    deviceId: id,
+    sessionName: session.name,
   });
-  expect(body.prompt).toContain("Check @Agent");
-  expect(JSON.stringify(body)).not.toMatch(
-    /private-build|private-folder|Build Mac/,
-  );
+  expect(body.prompt).toContain("Check @private-build");
+  expect(JSON.stringify(body)).not.toMatch(/private-folder|Build Mac/);
+  await waitFor(() => {
+    expect(location.pathname).toMatch(/^\/chats\//);
+  });
+  click(await findFastControl("button", /@private-build.*Build Mac/));
+  const menu = within(await screen.findByRole("dialog"));
+  await expect(menu.findByText("Agent access")).resolves.toBeInTheDocument();
+  expect(menu.queryByText("Remove reference")).toBeNull();
 });
 
 test("home merges computers, updates status and opens only the selected Agent instance", async () => {

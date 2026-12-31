@@ -1,3 +1,7 @@
+import {
+  localAgentMentionSchema,
+  localAgentTarget,
+} from "./local-agent-mention";
 import { isChatRunReference } from "../contracts/chat-run-reference";
 import {
   externalMessageSourceKinds,
@@ -24,6 +28,7 @@ import {
   enum as zEnum,
   unknown as zUnknown,
   type infer as zInfer,
+  type ZodType,
 } from "zod";
 import { requireUserMessageForDraftAttachments } from "../contracts/draft-user-message";
 
@@ -369,17 +374,6 @@ export const remoteDeviceMentionSchema = object({
   nameSnapshot: remoteDeviceNameSchema,
 }).strict();
 
-// The encrypted catalog owns the label, folder, status and viewer permit.
-// An explicit mention identifies only the computer and immutable session.
-const localAgentTarget = object({
-  connectionId: uuid(),
-  instanceId: uuid(),
-}).strict();
-
-export const localAgentMentionSchema = localAgentTarget.extend({
-  type: literal("local_agent"),
-});
-
 export const projectMentionSchema = object({
   type: literal("project"),
   projectId: uuid(),
@@ -416,10 +410,13 @@ const inlineReferences = [
   workspaceSkillMentionSchema,
 ] as const;
 
-export const feedbackNotePartSchema = discriminatedUnion("type", [
+const noteParts = [
   userMessageTextPartSchema,
   ...inlineReferences,
   remoteDeviceMentionSchema,
+] as const;
+export const feedbackNotePartSchema = discriminatedUnion("type", [
+  ...noteParts,
   localAgentMentionSchema,
 ]);
 
@@ -486,39 +483,41 @@ const sharedContentParts = [
   }).strict(),
 ] as const;
 
-const feedbackPartSchema = object({
-  type: literal("feedback"),
-  quote: string().min(1),
-  note: array(feedbackNotePartSchema),
-  eventId: string().min(1).optional(),
-  range: feedbackRangeSchema.optional(),
-  source: discriminatedUnion("type", [
-    object({
-      type: literal("mail"),
-      id: string().min(1),
-      status: zEnum(["draft", "sent"]),
-      sentId: string().min(1).optional(),
-    }).strict(),
-    object({
-      type: literal("artifact"),
-      fileId: string().min(1),
-      filenameSnapshot: string().min(1),
-      artifactId: string().min(1).optional(),
-    }).strict(),
-  ]).optional(),
-})
-  .strict()
-  .refine(
-    (feedback) => {
-      return (
-        (feedback.eventId === undefined) === (feedback.range === undefined)
-      );
-    },
-    {
-      message: "Feedback eventId and range must be provided together",
-    },
-  );
-
+function feedbackPart<Note extends ZodType>(note: Note) {
+  return object({
+    type: literal("feedback"),
+    quote: string().min(1),
+    note,
+    eventId: string().min(1).optional(),
+    range: feedbackRangeSchema.optional(),
+    source: discriminatedUnion("type", [
+      object({
+        type: literal("mail"),
+        id: string().min(1),
+        status: zEnum(["draft", "sent"]),
+        sentId: string().min(1).optional(),
+      }).strict(),
+      object({
+        type: literal("artifact"),
+        fileId: string().min(1),
+        filenameSnapshot: string().min(1),
+        artifactId: string().min(1).optional(),
+      }).strict(),
+    ]).optional(),
+  })
+    .strict()
+    .refine(
+      (feedback) => {
+        return (
+          (feedback.eventId === undefined) === (feedback.range === undefined)
+        );
+      },
+      {
+        message: "Feedback eventId and range must be provided together",
+      },
+    );
+}
+const feedbackPartSchema = feedbackPart(array(feedbackNotePartSchema));
 const baseUserMessagePartSchemas = [
   userMessageTextPartSchema,
   ...sharedContentParts,
@@ -577,20 +576,23 @@ const contextCountError = {
   message: "A user message may contain at most one non-content part",
 };
 
+function validModelCount(parts: readonly { type: string }[]) {
+  return (
+    parts.filter((part) => {
+      return part.type === "model";
+    }).length <= 1
+  );
+}
+
+const modelCountError = {
+  message: "A user message may contain at most one model part",
+};
+
 export const userMessageDocumentSchema = object({
   version: literal(1),
   parts: array(userMessagePartSchema)
     .refine(validContextCount, contextCountError)
-    .refine(
-      (parts) => {
-        return (
-          parts.filter((part) => {
-            return part.type === "model";
-          }).length <= 1
-        );
-      },
-      { message: "A user message may contain at most one model part" },
-    ),
+    .refine(validModelCount, modelCountError),
 }).strict();
 
 export const userMessageInputDocumentSchema = object({
@@ -600,20 +602,74 @@ export const userMessageInputDocumentSchema = object({
     .refine(validContextCount, contextCountError),
 }).strict();
 
+// Installed clients can submit a reference without a named target. Drop only
+// that part at the HTTP boundary. Never infer a name or store the opaque IDs.
+const agentWrite = localAgentMentionSchema
+  .partial({ deviceId: true, sessionName: true })
+  .extend({
+    connectionId: uuid().optional(),
+    instanceId: uuid().optional(),
+  })
+  .transform(({ type, deviceId, sessionName }) => {
+    return deviceId && sessionName ? { type, deviceId, sessionName } : null;
+  });
+
+function presentParts<T>(parts: (T | null)[]) {
+  return parts.filter((part): part is T => {
+    return part !== null;
+  });
+}
+
+const writeParts = [
+  userMessageTextPartSchema,
+  ...sharedContentParts,
+  feedbackPart(
+    array(discriminatedUnion("type", [...noteParts, agentWrite])).transform(
+      presentParts,
+    ),
+  ),
+  userMessageVoicePartSchema,
+] as const;
+const writeReferences = [
+  ...contextParts,
+  remoteDeviceMentionSchema,
+  agentWrite,
+] as const;
+export const messageSendDocumentSchema = userMessageDocumentSchema.extend({
+  parts: array(
+    discriminatedUnion("type", [
+      ...writeParts,
+      userMessageModelPartSchema,
+      ...writeReferences,
+    ]),
+  )
+    .transform(presentParts)
+    .refine(validContextCount, contextCountError)
+    .refine(validModelCount, modelCountError),
+});
+export const draftWriteDocumentSchema = userMessageInputDocumentSchema.extend({
+  parts: array(discriminatedUnion("type", [...writeParts, ...writeReferences]))
+    .min(1)
+    .transform(presentParts)
+    .refine(validContextCount, contextCountError),
+});
+
 // Draft readers share a closed set of part types across Web and native.
 // Keep the readable label and attach the target ID to that exact text span.
 // Sends and stored documents retain the dedicated reference parts.
 const draftText = userMessageTextPartSchema
   .extend({
-    localAgent: localAgentTarget.optional(),
+    agentTarget: localAgentTarget.optional(),
     remoteDeviceId: uuid().optional(),
     chromeProfiles: selectedChromeProfiles,
   })
   .refine(
     (part) => {
-      if (part.localAgent) {
+      if (part.agentTarget) {
         return (
-          !part.remoteDeviceId && !part.chromeProfiles && part.text === "@Agent"
+          !part.remoteDeviceId &&
+          !part.chromeProfiles &&
+          part.text === `@${part.agentTarget.sessionName}`
         );
       }
       return (
@@ -629,7 +685,7 @@ const draftNote = discriminatedUnion("type", [draftText, ...inlineReferences]);
 const draftPart = discriminatedUnion("type", [
   draftText,
   ...sharedContentParts,
-  feedbackPartSchema.safeExtend({ note: array(draftNote) }),
+  feedbackPart(array(draftNote)),
   userMessageVoicePartSchema,
   ...contextParts,
 ]);
@@ -640,8 +696,8 @@ const draftDocument = userMessageInputDocumentSchema.extend({
 function restoreDraftReference(
   part: zInfer<typeof draftNote>,
 ): zInfer<typeof feedbackNotePartSchema> {
-  if (part.type === "text" && part.localAgent) {
-    return { type: "local_agent", ...part.localAgent };
+  if (part.type === "text" && part.agentTarget) {
+    return { type: "local_agent", ...part.agentTarget };
   }
   if (part.type !== "text" || !part.remoteDeviceId) {
     return part;
@@ -677,11 +733,8 @@ function draftReference(
   if (part.type === "local_agent") {
     return {
       type: "text",
-      text: "@Agent",
-      localAgent: {
-        connectionId: part.connectionId,
-        instanceId: part.instanceId,
-      },
+      text: `@${part.sessionName}`,
+      agentTarget: { deviceId: part.deviceId, sessionName: part.sessionName },
     };
   }
   if (part.type !== "remote_device") return part;

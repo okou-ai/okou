@@ -770,12 +770,12 @@ describe("shared-thread-artifacts", () => {
     },
   );
 
-  it("publishes local Agent mentions without computer or instance IDs", async () => {
+  it("publishes local Agent mentions without device IDs or session names", async () => {
     const { member, sendVisibleMessage } = await setupProMember();
     const mention = {
       type: "local_agent",
-      connectionId: randomUUID(),
-      instanceId: randomUUID(),
+      deviceId: randomUUID(),
+      sessionName: "private-build",
     } as const;
     const msg = await sendVisibleMessage(member, "Review", undefined, [
       mention,
@@ -785,8 +785,8 @@ describe("shared-thread-artifacts", () => {
     expect(messages[0]?.content).toBe(
       "@Agent\n\nThe user quoted this part of your reply:\n\n> Review\n\n@Agent",
     );
-    expect(JSON.stringify(messages)).not.toContain(mention.connectionId);
-    expect(JSON.stringify(messages)).not.toContain(mention.instanceId);
+    expect(JSON.stringify(messages)).not.toContain(mention.deviceId);
+    expect(JSON.stringify(messages)).not.toContain(mention.sessionName);
   });
 
   it(
