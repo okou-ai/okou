@@ -620,6 +620,7 @@ fun ChatListScreen(
         barLeading = barLeading,
         barTrailing = barTrailing,
     ) { _, bottomSpace, inlineControls ->
+        ai.okou.android.ChatEntryProbe.viewport++
         val resumed = rememberDestinationResumed()
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
@@ -2148,6 +2149,7 @@ private fun ChatRow(
     reducedMotion: Boolean,
     open: () -> Unit,
 ) {
+    val rowStart = android.os.Debug.threadCpuTimeNanos()
     var menuOpen by remember(threadId) { mutableStateOf(false) }
     val localFocus = remember { FocusRequester() }
     val rowFocus = undoFocus ?: localFocus
@@ -2301,6 +2303,8 @@ private fun ChatRow(
             },
         )
     }
+    ai.okou.android.ChatEntryProbe.rows++
+    ai.okou.android.ChatEntryProbe.rowCpu += android.os.Debug.threadCpuTimeNanos() - rowStart
 }
 
 internal fun ChatRowAction.isDirectChatAction(): Boolean =

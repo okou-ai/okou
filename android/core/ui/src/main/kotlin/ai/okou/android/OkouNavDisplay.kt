@@ -101,6 +101,17 @@ private const val SlideOverEdgeShadowMaxAlpha = 0.14f
 /** The frames a new page gets to compose and draw, still off screen, before its slide starts. */
 internal const val PageSettleFrames = 2
 
+object ChatEntryProbe {
+    var page: androidx.compose.ui.layout.LayoutCoordinates? = null
+    var reply: androidx.compose.ui.layout.LayoutCoordinates? = null
+    var rows = 0
+    var rowCpu = 0L
+    var viewport = 0
+    var seek = 0L
+    var first = 0L
+    var second = 0L
+}
+
 /**
  * Plays the transition to [target]. Composing a page can stall the main thread during its first
  * frames, so this places the page at its start, lets it compose and draw off screen for
@@ -110,7 +121,13 @@ private suspend fun <S> SeekableTransitionState<S>.slideTo(target: S) {
     val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
     if (scale == 0f) return snapTo(target)
     seekTo(0f, target)
-    repeat(PageSettleFrames) { withFrameNanos {} }
+    ChatEntryProbe.seek = System.nanoTime()
+    repeat(PageSettleFrames) { index ->
+        withFrameNanos {
+            if (index == 0) ChatEntryProbe.first = System.nanoTime()
+            else ChatEntryProbe.second = System.nanoTime()
+        }
+    }
     animateTo(target)
 }
 
