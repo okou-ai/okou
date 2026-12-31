@@ -79,8 +79,10 @@ export function useClosePanelTab() {
 export function PanelTabStatus({
   state,
   dot = false,
+  id,
 }: {
   readonly state: PanelTabState | undefined;
+  readonly id?: string;
   readonly dot?: boolean;
 }) {
   if (!state) {
@@ -93,7 +95,7 @@ export function PanelTabStatus({
         state === "blocked" ? "bg-amber-500" : "bg-sky-500",
       )}
     >
-      <span className="sr-only">
+      <span id={id} className="sr-only">
         <AgentStatus session={{ state }} />
       </span>
     </span>

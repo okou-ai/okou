@@ -2465,11 +2465,11 @@ test("A computer's tab follows its agent while another item is open", async () =
   const tab = await findFastControl("tab", "Build Mac", panel);
   expect(tab).toHaveAttribute("aria-selected", "false");
   await waitFor(() => {
-    expect(tab).toHaveTextContent("Needs input");
+    expect(tab).toHaveAccessibleDescription("Needs input");
   });
   await status(session.name, "working");
   await waitFor(() => {
-    expect(tab).toHaveTextContent("Working");
+    expect(tab).toHaveAccessibleDescription("Working");
   });
 });
 

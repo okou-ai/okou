@@ -199,6 +199,9 @@ function NewPanelTab() {
   );
 }
 
+// Computers share one tab, so at most one tab has an agent status.
+const AGENT_STATUS_ID = "panel-tab-agent-status";
+
 function Tab({
   tab,
   selected,
@@ -242,6 +245,7 @@ function Tab({
             value={tab.id}
             data-tab-id={tab.id}
             aria-label={tab.title}
+            aria-describedby={state && AGENT_STATUS_ID}
             className={cn(
               "w-full min-w-0 justify-start px-2 text-[13px] focus-visible:ring-inset",
               selected && "pr-8",
@@ -255,7 +259,7 @@ function Tab({
           >
             <span className="relative shrink-0">
               <Icon aria-hidden />
-              <PanelTabStatus state={state} dot />
+              <PanelTabStatus state={state} dot id={AGENT_STATUS_ID} />
             </span>
             {/* The close button appears over the end of an inactive name. */}
             <span
