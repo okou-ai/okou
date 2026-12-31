@@ -73,8 +73,7 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const orgId = auth.orgId;
   const userId = auth.userId;
-  const runId =
-    "runId" in auth && typeof auth.runId === "string" ? auth.runId : undefined;
+  const runId = "runId" in auth ? auth.runId : undefined;
 
   const bodyResult = await get(
     bodyResultOf(integrationsTelegramUploadCompleteContract.complete),

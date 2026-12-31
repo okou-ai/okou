@@ -35,7 +35,6 @@ function patchDraft(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    signal.throwIfAborted();
     const realtime = await get(realtimeDrafts$);
     signal.throwIfAborted();
     if (realtime && route === chatThreadDraftContract.saveComposer) {

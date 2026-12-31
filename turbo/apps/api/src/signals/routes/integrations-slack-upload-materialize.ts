@@ -9,8 +9,7 @@ import { deliverCanonicalSlackAsset$ } from "../services/canonical-slack-asset-d
 
 const serverDeliver$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const runId =
-    "runId" in auth && typeof auth.runId === "string" ? auth.runId : undefined;
+  const runId = "runId" in auth ? auth.runId : undefined;
   if (!runId) {
     return {
       status: 400 as const,

@@ -101,7 +101,7 @@ const resolveInstallation$ = command(
   async (
     { get },
     args: {
-      readonly platform?: FeishuPlatform;
+      readonly platform: FeishuPlatform;
       readonly orgId: string;
       readonly userId: string;
       readonly runId?: string;
@@ -122,7 +122,7 @@ const resolveInstallation$ = command(
       .where(
         and(
           eq(feishuOrgInstallations.orgId, args.orgId),
-          eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
+          eq(feishuOrgInstallations.platform, args.platform),
           isNotNull(feishuOrgInstallations.setupCompletedAt),
           eq(feishuOrgInstallations.installationType, "custom"),
           args.installationId
@@ -469,8 +469,7 @@ const uploadFeishuFile$ = command(
 
 const completeUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const runId =
-    "runId" in auth && typeof auth.runId === "string" ? auth.runId : undefined;
+  const runId = "runId" in auth ? auth.runId : undefined;
   const bodyResult = await get(
     bodyResultOf(integrationsFeishuUploadCompleteContract.complete),
   );

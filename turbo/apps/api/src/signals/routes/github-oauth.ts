@@ -90,13 +90,6 @@ function githubApiOrigin(request: Request): string {
   return getOAuthApiOrigin(request);
 }
 
-function githubAppSetupCallbackUri(request: Request): string {
-  return new URL(
-    "/api/github/app/setup/callback",
-    githubApiOrigin(request),
-  ).toString();
-}
-
 function replayGithubAppSetupCallbackAt(
   request: Request,
   callbackRedirectUri: string,
@@ -111,18 +104,6 @@ function replayGithubAppSetupCallbackAt(
   }
   callbackUrl.search = requestUrl.search;
   return callbackUrl.toString();
-}
-
-function replayPersistedGithubAppSetupCallback(args: {
-  readonly request: Request;
-}): string | null {
-  if (new URL(args.request.url).origin !== githubApiOrigin(args.request)) {
-    return null;
-  }
-  return replayGithubAppSetupCallbackAt(
-    args.request,
-    githubAppSetupCallbackUri(args.request),
-  );
 }
 
 async function resolveGithubOauthMethod(
@@ -223,7 +204,6 @@ type GithubCallbackAccessResolution =
 type GithubSetupUserConnectionResolution =
   | {
       readonly ok: true;
-      readonly connected: boolean;
       readonly getStartedTaskEventId: string | null;
     }
   | {
@@ -336,41 +316,6 @@ function signedGithubCallbackReplayResponse(args: {
   );
   return replayUrl ? noStoreRedirect(replayUrl) : null;
 }
-
-const githubAppUpdateCallbackResponse$ = command(
-  async (
-    { set },
-    args: {
-      readonly request: Request;
-      readonly installationId: string | undefined;
-    },
-    signal: AbortSignal,
-  ): Promise<Response> => {
-    if (!args.installationId) {
-      return redirectResponse(appUrl("/workflows"));
-    }
-
-    const installation = await set(
-      findGithubInstallationByInstallationId$,
-      {
-        installationId: args.installationId,
-        orgId: null,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!installation) {
-      return redirectResponse(appUrl("/workflows"));
-    }
-
-    const replayUrl = replayPersistedGithubAppSetupCallback({
-      request: args.request,
-    });
-    return replayUrl
-      ? noStoreRedirect(replayUrl)
-      : redirectResponse(appUrl("/workflows"));
-  },
-);
 
 const resolveGithubCallbackAccess$ = command(
   async (
@@ -601,7 +546,6 @@ const connectGithubUserAfterSetup$ = command(
     signal.throwIfAborted();
     return {
       ok: true,
-      connected: true,
       getStartedTaskEventId: connected.getStartedTaskEventId,
     };
   },
@@ -1118,15 +1062,7 @@ const completeCallbackGithubOauth$ = command(
       query.setup_action === "update" &&
       (!query.state || !stateResolution.ok)
     ) {
-      set(writeDb$);
-      return await set(
-        githubAppUpdateCallbackResponse$,
-        {
-          request,
-          installationId: query.installation_id,
-        },
-        signal,
-      );
+      return redirectResponse(appUrl("/workflows"));
     }
 
     signal.throwIfAborted();
@@ -1142,9 +1078,7 @@ const completeCallbackGithubOauth$ = command(
       return claimed.response;
     }
     if (query.error) {
-      return worksErrorRedirect(
-        query.error_description || query.error || "GitHub authorization failed",
-      );
+      return worksErrorRedirect(query.error_description || query.error);
     }
     return await set(
       completeGithubAppInstallationCallback$,
