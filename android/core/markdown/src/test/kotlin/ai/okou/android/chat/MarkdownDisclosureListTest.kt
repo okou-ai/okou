@@ -58,6 +58,19 @@ class MarkdownDisclosureListTest {
     }
 
     @Test
+    fun aListAfterALinkDefinitionKeepsItsCodeAndTheNextSection() {
+        val source =
+            "<details><summary>Build</summary>\n[Download][apk]\n\n" +
+                "[apk]: https://example.com/build</details>\n" +
+                "2. ~~~html\n   <details>\n   ~~~\nAfter\n" +
+                "<details><summary>Next</summary>Ready</details>"
+        val document = parseHistoryMarkdownDocument(source)
+        assertEquals("<details>\n", conversationMarkdownCode(source, "3/0/0")?.text)
+        assertEquals("After", (document.markdownBlockAt("4")?.firstChild as Text).literal)
+        assertEquals("Next", (document.markdownBlockAt("5") as MarkdownSummary).label.literal)
+    }
+
+    @Test
     fun aNumberedContinuationOfInlineCodeDoesNotCloseTheSection() {
         val source =
             "<details><summary>Check</summary>`First</details>\n2. Last`\n" +

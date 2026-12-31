@@ -186,13 +186,22 @@ class MarkdownDisclosureTest {
     }
 
     @Test
-    fun aLinkDefinitionAfterAnInlineCloserResolvesReferencesOnBothSides() {
-        val source =
-            "<details><summary>Build</summary>\n[Inside][apk]</details>\n" +
-                "[apk]: https://example.com/build\n\n[Outside][apk]"
-        val document = parseWorkspaceSearchMarkdownDocument(source)
-        for (block in listOf(document.firstChild.next, document.lastChild)) {
-            assertEquals("https://example.com/build", (block.firstChild as Link).destination)
+    fun linkDefinitionsBesideTheCloserResolveInsideAndOutsideTheSection() {
+        val url = "https://example.com/build"
+        val start = "<details><summary>Build</summary>\n[Inside][apk]"
+        for (middle in
+            listOf(
+                "</details>\n[apk]: $url",
+                "\n\n[apk]: $url\n</details>",
+                "\n\n[apk]: $url</details>",
+                "\n\n[apk]:\n  $url</DETAILS>  ",
+            )) {
+            val source = "$start$middle\n\n[Outside][apk]"
+            val document = parseWorkspaceSearchMarkdownDocument(source)
+            for (block in listOf(document.firstChild.next, document.lastChild)) {
+                assertEquals(source, url, (block.firstChild as Link).destination)
+            }
+            assertTrue(source, document.firstChild is MarkdownSummary)
         }
     }
 

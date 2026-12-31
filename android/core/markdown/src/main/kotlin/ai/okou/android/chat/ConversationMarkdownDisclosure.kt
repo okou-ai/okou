@@ -10,6 +10,7 @@ import org.commonmark.node.Document
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
+import org.commonmark.node.LinkReferenceDefinition
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SourceSpan
@@ -52,11 +53,14 @@ private val wrapperStart =
         disclosureTag.options + RegexOption.MULTILINE,
     )
 
-private fun CharSequence.trailingCloser(): Int? {
-    val start = lastIndexOf('<')
+private fun CharSequence.trailingCloser(before: Int = length): Int? {
+    var end = before
+    while (end > 0 && this[end - 1].isWhitespace()) end--
+    if (end == 0 || this[end - 1] != '>') return null
+    val start = lastIndexOfAny(charArrayOf('<', '\r', '\n'), end - 1)
     // Stopping at an escaped marker exposes the rest of a literal block as Markdown.
     if (start < 0 || isEscaped(start)) return null
-    return start.takeIf { closingTag.matches(subSequence(it, length).trimEnd()) }
+    return start.takeIf { closingTag.matches(subSequence(it, end)) }
 }
 
 // Blocks looking ahead must leave possible markers for CommonMark to parse. If a marker
@@ -102,10 +106,22 @@ internal class DisclosureBoundaries(private val source: String) {
         parser.parse(SourceLines.of(suffix), block)
     }
 
+    // A bare reference destination can absorb the tag and take the next quoted
+    // line as its title. Locate the address in the source to respect escapes.
+    fun definitionCloser(block: LinkReferenceDefinition): Int? {
+        if (replay || !block.destination.endsWith("</details>", ignoreCase = true)) return null
+        val lines = block.sourceSpans
+        val labelEnd = block.label.count { it == '\n' }
+        val line = lines[labelEnd]
+        val text = source.substring(line.inputIndex, line.inputIndex + line.length)
+        val address = if (text.trimEnd().endsWith("]:")) lines[labelEnd + 1] else line
+        return source.trailingCloser(address.inputIndex + address.length)
+    }
+
     fun nextWrapper(offset: Int): Int? = wrapperStart.find(source, offset)?.range?.first
 
-    fun splitBefore(end: SourceSpan) {
-        splits.add(end.inputIndex)
+    fun splitBefore(offset: Int) {
+        splits.add(offset)
     }
 
     fun isSplit(start: Int, line: CharSequence) =
@@ -210,26 +226,27 @@ internal class DisclosureBlockFactory(
             block.sourceSpans =
                 block.sourceSpans.dropLast(1) + line.subSpan(0, end.inputIndex - line.inputIndex)
             tag.unlink()
-        } else boundaries.splitBefore(end)
+        } else boundaries.splitBefore(end.inputIndex)
         return true
     }
 
     // CommonMark normally disallows a list starting above 1 inside a paragraph.
     // Discover it before pairing so its fences can own any example tags.
     private fun orderedList(state: ParserState, matched: MatchedBlockParser): BlockStart? {
-        val lines = matched.paragraphLines.lines
-        val last = lines.lastOrNull() ?: return BlockStart.none()
-        val start = last.content.trailingCloser() ?: return BlockStart.none()
+        val before = checkNotNull(state.line.sourceSpan).inputIndex
+        val end = source.trailingCloser(before) ?: return BlockStart.none()
         val root = matched.withParser(DocumentBlockParser())
         val list = ListBlockParser.Factory().tryStart(state, root) ?: return BlockStart.none()
-        val end = checkNotNull(last.sourceSpan).inputIndex + start
-        if (checkBeforeList) {
+        // A reference definition consumes all paragraph lines. In that case
+        // there is no inline context that could turn the marker into code.
+        val lines = matched.paragraphLines.lines
+        if (lines.isNotEmpty() && checkBeforeList) {
             checkBeforeList = false
             // With no later wrapper, the normal replay already handles the list.
             val to = boundaries.nextWrapper(end) ?: return BlockStart.none()
             findListClosers(checkNotNull(lines.first().sourceSpan).inputIndex, to)
         }
-        if (end !in listClosers) return BlockStart.none()
+        if (lines.isNotEmpty() && end !in listClosers) return BlockStart.none()
         boundaries.consider(end)
         return list
     }
@@ -374,7 +391,12 @@ private class DisclosureResolver(private val factory: DisclosureBlockFactory) : 
             header = line
             bodySize = 0
         }
-        if (line.closes && close()) replaceMarkers(line)
+        if (line.closes) close(line)
+    }
+
+    override fun visit(node: LinkReferenceDefinition) {
+        if (node.parent !is Document) return
+        factory.boundaries.definitionCloser(node)?.let { close(node, it) }
     }
 
     override fun visit(node: HtmlBlock) {
@@ -390,7 +412,7 @@ private class DisclosureResolver(private val factory: DisclosureBlockFactory) : 
         val tag = disclosureTag.matchAt(node.literal, 0)?.value ?: return
         when {
             tag.equals("<details", ignoreCase = true) -> open(null)
-            tag.equals("</details", ignoreCase = true) && close() -> replaceMarkers(node)
+            tag.equals("</details", ignoreCase = true) -> close(node)
         }
         opener = null
     }
@@ -401,17 +423,16 @@ private class DisclosureResolver(private val factory: DisclosureBlockFactory) : 
         header = null
     }
 
-    private fun close(): Boolean {
-        if (depth == 0) return false
+    private fun close(end: Node, split: Int? = null) {
+        if (depth == 0) return
         depth--
-        return depth == 0
-    }
+        if (depth != 0) return
 
-    private fun replaceMarkers(end: Node) {
         val start = opener ?: return
         val title = header ?: return
         val label = title.label?.takeIf { it.literal.isNotBlank() } ?: return
         if (end is HtmlInline && !factory.finishBlock(end)) return
+        if (split != null) factory.boundaries.splitBefore(split)
         val summary =
             MarkdownSummary(label, MarkdownDisclosure(checkNotNull(start.opening), bodySize))
         start.insertBefore(summary)

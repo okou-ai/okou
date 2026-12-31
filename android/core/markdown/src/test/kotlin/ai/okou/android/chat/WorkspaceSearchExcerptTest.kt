@@ -13,6 +13,18 @@ class WorkspaceSearchExcerptTest {
     }
 
     @Test
+    fun aQuotedLineAfterTheCloserCannotBecomeALinkTitle() {
+        val start = "<details><summary>Build</summary>\n[Download][apk]\n\n"
+        val address = "[apk]: https://example.com/app.apk"
+        val source = "$start$address</details>\r\n\"After\""
+        assertExcerpt(source, "After", "\"After\"", 1)
+        val escaped = "$start$address\\</details>\nStill inside\n</details>\nAfter"
+        val summary = parseHistoryMarkdownDocument(escaped).firstChild as MarkdownSummary
+        assertEquals(3, summary.disclosure.bodySize)
+        assertExcerpt(escaped, "After", "After", 0)
+    }
+
+    @Test
     fun inlineHtmlAtTheEndOfADisclosureKeepsTheNextSearchTargetsSeparate() {
         val start = "<details><summary>Example</summary>"
         val after = "<kbd>\n**After**\n</kbd>\n<details><summary>Next</summary>Done</details>"
