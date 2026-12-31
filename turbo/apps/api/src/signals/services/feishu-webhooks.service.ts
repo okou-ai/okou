@@ -508,7 +508,7 @@ const handleFeishuArtifactCard$ = command(
   },
 );
 
-export const handleFeishuEventsForConfig$ = command(
+const handleFeishuEventsForConfig$ = command(
   async (
     { get, set },
     config: FeishuInstallationConfig,

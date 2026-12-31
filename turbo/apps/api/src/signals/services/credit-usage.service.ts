@@ -38,7 +38,7 @@ export const publishVisibleChatUsage$ = command(
   },
 );
 
-export const completeProcessedOrgUsage$ = command(
+const completeProcessedOrgUsage$ = command(
   async (
     { set },
     args: {

@@ -20,7 +20,7 @@ export interface ProcessOrgUsageEventsResult {
   readonly pendingEvents: number;
 }
 
-export interface UsageEventRecord {
+interface UsageEventRecord {
   readonly id: string;
   readonly runId: string | null;
   readonly threadId: string | null;

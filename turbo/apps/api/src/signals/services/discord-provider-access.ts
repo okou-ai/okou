@@ -22,7 +22,7 @@ import {
 
 export type DiscordAccessMode = "view" | "read" | "write";
 
-export interface DiscordGuildAccess {
+interface DiscordGuildAccess {
   guild: DiscordGuild;
   roles: readonly DiscordRole[];
   user: DiscordMember;

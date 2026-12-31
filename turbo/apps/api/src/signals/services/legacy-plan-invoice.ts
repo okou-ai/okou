@@ -35,7 +35,7 @@ export interface LegacyPlanInvoice {
   readonly details: SubscriptionInvoiceDetails;
 }
 
-export type LegacyPlanInvoiceWallet = Pick<
+type LegacyPlanInvoiceWallet = Pick<
   typeof orgMetadata.$inferSelect,
   | "tier"
   | "stripeSubscriptionId"

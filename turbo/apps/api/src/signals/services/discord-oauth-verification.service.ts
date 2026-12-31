@@ -18,7 +18,7 @@ import {
 
 const L = logger("DiscordOauthVerification");
 
-export type DiscordOauthVerificationError =
+type DiscordOauthVerificationError =
   | "provider_error"
   | "invalid_authorization"
   | "guild_unverified"

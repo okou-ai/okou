@@ -49,7 +49,7 @@ const gmailProfileResponseSchema = object({
   historyId: string().optional(),
 });
 
-export interface GmailAccess {
+interface GmailAccess {
   readonly connectorId: string;
   readonly emailAddress: string | null;
   readonly accessToken: string;

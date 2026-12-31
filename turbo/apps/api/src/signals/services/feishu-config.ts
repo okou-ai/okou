@@ -73,7 +73,7 @@ function feishuInstallationConfigReadPlan(installationId: string) {
   };
 }
 
-export function feishuInstallationConfigFromSecrets(
+function feishuInstallationConfigFromSecrets(
   installation: FeishuInstallationConfigRow,
   secrets: readonly [string, string, string],
 ): FeishuInstallationConfig {

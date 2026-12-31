@@ -32,7 +32,7 @@ export interface DirectRunInput {
 }
 
 /** Inputs with known first-run classification ready to build an ExecutionContext. */
-export interface DirectRunCompletionInput extends DirectRunInput {
+interface DirectRunCompletionInput extends DirectRunInput {
   readonly run: ExecutionPublicationRun;
 }
 

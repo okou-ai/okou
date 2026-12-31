@@ -371,7 +371,7 @@ function paidInvoiceBelongsToCurrentEnvironment(
   });
 }
 
-export const reconcileUndeliveredStripePaidCheckoutSessions$ = command(
+const reconcileUndeliveredStripePaidCheckoutSessions$ = command(
   async ({ set }, signal: AbortSignal): Promise<void> => {
     const events = await listUndeliveredStripePaidCheckoutSessions(signal);
     const orgIds = new Set<string>();
@@ -415,7 +415,7 @@ export const reconcileUndeliveredStripePaidCheckoutSessions$ = command(
   },
 );
 
-export const reconcileUndeliveredStripePaidInvoices$ = command(
+const reconcileUndeliveredStripePaidInvoices$ = command(
   async ({ set }, signal: AbortSignal): Promise<void> => {
     const events = await listUndeliveredStripePaidInvoices(signal);
     for (const event of events) {

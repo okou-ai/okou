@@ -39,7 +39,7 @@ const slackStatusIngressPayloadSchema = object({
   }),
 });
 
-export interface CanonicalSlackThreadStatusTarget {
+interface CanonicalSlackThreadStatusTarget {
   readonly workspaceId?: string;
   readonly chatThreadId: string;
   readonly channelId: string;

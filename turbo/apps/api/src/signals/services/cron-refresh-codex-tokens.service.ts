@@ -28,7 +28,7 @@ const L = logger("cron-refresh-codex-tokens");
 
 const CODEX_TOKEN_REFRESH_HORIZON_MS = 24 * 60 * 60 * 1000;
 
-export interface RefreshCodexTokensResult {
+interface RefreshCodexTokensResult {
   readonly checked: number;
   readonly groups: number;
   readonly refreshed: number;

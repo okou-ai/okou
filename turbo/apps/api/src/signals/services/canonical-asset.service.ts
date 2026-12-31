@@ -72,7 +72,7 @@ export type CanonicalAssetProvenance =
       readonly provider: "agent";
     };
 
-export type CanonicalInputAssetStatus = "pending" | "ready" | "failed";
+type CanonicalInputAssetStatus = "pending" | "ready" | "failed";
 
 export interface CanonicalInputAsset {
   readonly assetId: string;
@@ -667,7 +667,7 @@ export const prepareCanonicalSlackInputFile$ = command(
   },
 );
 
-export interface PreparedPublishedImFile {
+interface PreparedPublishedImFile {
   readonly assetId: string;
   readonly url: string;
   readonly uploadUrl: string;
@@ -743,7 +743,7 @@ export const preparePublishedImFile$ = command(
   },
 );
 
-export type FinalizedPublishedImFileResult =
+type FinalizedPublishedImFileResult =
   | {
       readonly ok: true;
       readonly file: PrivateArtifactRecord & { readonly sizeBytes: number };

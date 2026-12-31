@@ -35,7 +35,7 @@ interface DiscordBindingIdentity {
   readonly guildId?: string;
 }
 
-export type DiscordBindingAccess =
+type DiscordBindingAccess =
   | {
       kind: "allowed";
       binding: DiscordVerifiedBinding;

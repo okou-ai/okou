@@ -131,7 +131,7 @@ export interface DiscordChatThreadRouteBinding extends DiscordChatThreadRouteKey
   readonly destinationChannelId: string | null;
 }
 
-export function discordChatThreadRouteWhere(key: DiscordChatThreadRouteKey) {
+function discordChatThreadRouteWhere(key: DiscordChatThreadRouteKey) {
   return and(
     eq(discordChatThreadRoutes.connectionId, key.connectionId),
     key.sessionKey === INTEGRATION_DM_SESSION_KEY
