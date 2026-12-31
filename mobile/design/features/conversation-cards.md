@@ -191,16 +191,15 @@ input. Keep `Action unavailable` until a check confirms access or a
 recorded result arrives. Follow [access recovery](workspace.md#access-recovery)
 if the session ends.
 
-Recheck pending approvals on return, access changes and resync. A final
-decision stays read-only even if [payment status](conversation-approvals.md#link-wallet)
-can still change.
+Recheck pending approvals on return, access changes and resync. Refresh
+[results](conversation-approvals.md#decisions-and-receipts) that can still
+change after a decision. A pending operation alone never reopens approval.
 
-After an uncertain decision, check the original request before allowing
-another choice. For a temporary read failure, show
-`Unable to load this request.` with `Check status`. If still pending, show
+After an uncertain decision, check the original request. For a temporary
+read failure, show `Unable to load this request.` with `Check status`. If
+the request still offers a decision, require fresh review. Show
 `Options changed. Review before approving.` for changed options or
-`Decision unconfirmed. Check the request status.` otherwise. Require fresh
-review. A status check never repeats a decision.
+`Decision unconfirmed. Check the request status.` otherwise.
 
 Recheck unanswered Options and ordinary chat questions on activation and
 resync. If a temporary failure persists after automatic retries, keep edits.
@@ -211,12 +210,9 @@ offer `Check status` before accepting an answer.
 
 ### Follow-ups
 
-For [verified approvals](conversation-approvals.md#decisions-and-receipts),
-show the server’s receipt. Keep the decision visible even when the chat has
-no continuation. Never send a replacement message from the card.
-
-For inputs the app delivers, check the original request in its chat before
-retrying. A different request with identical wording has its own outcome.
+For approvals, follow [Continuing the task](conversation-approvals.md#continuing-the-task).
+Before retrying an input the app delivers, check the original request in
+its chat. A different request with identical wording has its own outcome.
 
 - After [Cloud Browser input](conversation-interactive-cards.md#cloud-browser-input-requests)
   was applied or cancelled, offer `Continue` only for a missing follow-up.

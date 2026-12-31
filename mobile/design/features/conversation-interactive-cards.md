@@ -38,8 +38,8 @@ Show the request title, state, website origin and reason. Verify the page and
 warn if it changed. `Fill & return` fills live controls without submitting the
 site form or echoing secrets in chat. Distinguish waiting, `Applying`, applied,
 cancelled, changed page, uncertain, expired and unavailable states. Offer
-`Check status` while applying or uncertain and `Continue` for a missing
-follow-up.
+`Check status` while applying or uncertain. See [follow-ups](conversation-cards.md#follow-ups)
+for a missing message.
 
 Support text, username, email, protected passwords and one-time codes, numbers,
 dates, single and multiple selections, radio buttons, checkboxes, range and
@@ -62,10 +62,9 @@ check after site rejection.
 ## MCP form elicitation requests
 
 For a tool form reached through a [chat approval](conversation-approvals.md#review-from-a-chat-link),
-`Review` opens the verified form on the web. The server records the response
-and queues the result. [One-time Google Workspace operations](conversation-approvals.md#one-time-workspace-operations)
-have their own confirmation and receipt. Ordinary chat questions use the
-inline or sheet controls below.
+`Review` opens the verified form on the web. The request determines
+[when the task continues](conversation-approvals.md#continuing-the-task).
+Ordinary chat questions use the inline or sheet controls below.
 
 Show the supplied title, source and message. Load the signed-in member's form on
 entry unless the chat already records the answer. Expired or mismatched requests
