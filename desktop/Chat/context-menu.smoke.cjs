@@ -108,8 +108,19 @@ async function checkNavigation(win) {
     `,
       true,
     );
-    const clicked = once(wc.ipc, "chat:open");
     const input = { x: 35, y: 20, button: "left", clickCount: 1 };
+    // Verification reveals the document asynchronously. Check the painted
+    // hit target before sending the first native mouse event.
+    waitingFor(`navigation link paint (marked=${marked})`);
+    assert.ok(
+      await wc.executeJavaScript(`
+        new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+          resolve(document.hasFocus() &&
+            link.contains(document.elementFromPoint(${input.x}, ${input.y})))
+        )))
+      `),
+    );
+    const clicked = once(wc.ipc, "chat:open");
     wc.sendInputEvent({ ...input, type: "mouseDown" });
     wc.sendInputEvent({ ...input, type: "mouseUp" });
     waitingFor(`navigation chat:open (marked=${marked})`);
@@ -629,7 +640,13 @@ async function run() {
   assert.ok(
     await wc.executeJavaScript('window.okouDesktop.verify("user", "org")'),
   );
-  win.focus();
+  if (!win.isFocused()) {
+    waitingFor("verified chat window focus");
+    const focused = once(win, "focus");
+    win.focus();
+    await focused;
+  }
+  wc.focus();
   await checkWindowVisibility(wc);
   await checkNavigation(win);
   await checkApplicationMenu(win);
