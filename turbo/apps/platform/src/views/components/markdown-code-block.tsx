@@ -1,5 +1,5 @@
-import { useSet } from "ccstate-react";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useSet, useGet } from "ccstate-react";
 import { saveAttachmentBlob$ } from "../../signals/attachment-lifetime.ts";
 import { desktopMenu } from "../okou-page/desktop-menu.ts";
 import type { ComponentPropsWithoutRef } from "react";
@@ -39,7 +39,7 @@ export function MarkdownCodeBlock({
   children,
   ...props
 }: ComponentPropsWithoutRef<"pre">) {
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const save = useSet(saveAttachmentBlob$);
   return (
     <pre

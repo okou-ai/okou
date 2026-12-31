@@ -15,7 +15,6 @@ import {
   embedImageLoadSignals,
 } from "../../../../signals/image-load.ts";
 import { testContext } from "../../../../signals/__tests__/test-helpers.ts";
-import { PageLifetime } from "../../../router.tsx";
 import { Markdown, MarkdownEventBody } from "../../rich-markdown.tsx";
 
 // ---------------------------------------------------------------------------
@@ -113,9 +112,7 @@ function prepareTree(source: string): Root {
 function renderTree(tree: Root): void {
   render(
     <StoreProvider value={context.store}>
-      <PageLifetime>
-        <MarkdownEventBody tree={tree} mediaPreview />
-      </PageLifetime>
+      <MarkdownEventBody tree={tree} mediaPreview />
     </StoreProvider>,
   );
   cleanup();
@@ -277,9 +274,7 @@ describe("standalone Markdown (parse-in-render surfaces)", () => {
       () => {
         render(
           <StoreProvider value={context.store}>
-            <PageLifetime>
-              <Markdown source={REPORT_MESSAGE} mediaPreview />
-            </PageLifetime>
+            <Markdown source={REPORT_MESSAGE} mediaPreview />
           </StoreProvider>,
         );
         cleanup();

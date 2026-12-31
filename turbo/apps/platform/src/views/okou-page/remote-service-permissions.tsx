@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
@@ -23,7 +24,6 @@ import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   controlPolicy,
   deviceAccessAllowed,
@@ -98,7 +98,7 @@ export function ServiceChoices({
   inline,
 }: DeviceProps & { readonly inline?: boolean }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const save = useSet(updateRemoteDeviceAccess$);
   const time = useDeviceAccessTime();

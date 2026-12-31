@@ -1,8 +1,8 @@
-import { useLastResolved, useSet } from "ccstate-react";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useLastResolved, useSet, useGet } from "ccstate-react";
 import { Quote } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { quoteMedia$ } from "../../signals/chat-page/chat-thread-feedback.ts";
@@ -33,7 +33,7 @@ export function MediaQuoteButton({
   const { t } = useTranslation();
   const enabled = useChatMediaQuoteEnabled();
   const quote = useSet(quoteMedia$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   if (!enabled || !isSafeMediaUrl(url)) {
     return null;
   }

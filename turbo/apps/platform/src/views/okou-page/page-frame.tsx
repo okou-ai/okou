@@ -10,10 +10,7 @@ import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts
 import { useGet, useSet } from "ccstate-react";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelRouter } from "../../signals/route.ts";
-import {
-  useViewSignal,
-  ViewLifetime,
-} from "@okouai/ui/components/ui/view-lifetime";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { cn, Sheet, SheetContent, SheetTitle } from "@okouai/ui";
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import {
@@ -86,7 +83,7 @@ function panelLayout(
 }
 
 function useResizeHandle(handle: typeof chatListResizeHandle) {
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const input = useSet(handle.input$);
   return {
     ref: useSet(handle.ref$),
@@ -460,10 +457,7 @@ function SplitPane({
         >
           {open && panelSignal && <span ref={ready} hidden />}
           {panelSignal && (
-            <PanelContent showTabs={showTabs}>
-              {/* The tabs belong to the workspace. Only the tool changes lifetime. */}
-              <ViewLifetime value={panelSignal}>{panel.content}</ViewLifetime>
-            </PanelContent>
+            <PanelContent showTabs={showTabs}>{panel.content}</PanelContent>
           )}
         </div>
         {open && <RightResizeSeam width={width} resizing={resizing} />}

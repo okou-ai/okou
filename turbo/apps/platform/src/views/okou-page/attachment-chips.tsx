@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 import { ArtifactWindowAction } from "./artifact-window-action.tsx";
 import { useDesktopFileMenu } from "./desktop-menu.ts";
@@ -49,7 +50,6 @@ import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview
 import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
@@ -114,7 +114,7 @@ function ArtifactDialogGenericFileBody({
   preview: AttachmentLightboxState;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const [downloadLoadable, downloadAttachment] =
     useLoadableSet(downloadAttachment$);
   const downloading = downloadLoadable.state === "loading";
@@ -535,7 +535,7 @@ export function FileAttachmentChip({
   const { t } = useTranslation();
   const download = useSet(downloadAttachment$);
   const open = useSet(openAttachmentLightbox$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const isDocument = kind !== "audio" && kind !== "file";
   const canPreview =
     kind !== "file" || (previewSupported ?? isOfficeFilePreview(filename));

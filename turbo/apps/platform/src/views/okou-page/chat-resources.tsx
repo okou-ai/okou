@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useCatalogAttachmentLink } from "./attachment-link.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ReactNode } from "react";
@@ -25,7 +26,6 @@ import {
 } from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/panel-coordinator.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import type { ChatResourceArtifact } from "../../signals/chat-page/chat-resources.ts";
@@ -298,7 +298,7 @@ function ChatResourceArtifacts({
 }) {
   const { t } = useTranslation();
   const [paging, loadMore] = useLoadableSet(thread.resources.catalog.loadMore$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const toggleSection = useSet(thread.resources.toggleSection$);
   if (artifactCount === 0) {
     return null;

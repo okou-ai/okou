@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { Button, DropdownMenuItem, cn } from "@okouai/ui";
 import { useGet, useLoadable } from "ccstate-react";
 import { rootSignal$ } from "../../signals/root-signal.ts";
@@ -10,7 +11,6 @@ import {
   changeArtifactFavorite$,
   toggleFavoriteFromMenu$,
 } from "../../signals/artifact-favorites.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 export function ArtifactFavoriteButton({
@@ -23,7 +23,7 @@ export function ArtifactFavoriteButton({
   const { t } = useTranslation();
   const enabled = useLoadable(artifactFavoritesEnabled$);
   const [operation, change] = useLoadableSet(changeArtifactFavorite$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const rootSignal = useGet(rootSignal$);
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;
@@ -80,7 +80,7 @@ export function ArtifactFavoriteMenuItem({
   const { t } = useTranslation();
   const enabled = useLoadable(artifactFavoritesEnabled$);
   const [operation, change] = useLoadableSet(toggle$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const rootSignal = useGet(rootSignal$);
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;

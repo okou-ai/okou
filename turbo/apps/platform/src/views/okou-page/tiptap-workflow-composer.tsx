@@ -1,6 +1,6 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { EditorLocalAgentReferences } from "./local-agent-reference.tsx";
 import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   useGet,
   useLastLoadable,
@@ -511,7 +511,7 @@ function useCreateSlashActions(
 ): readonly SlashAction[] {
   const { t } = useTranslation();
   const startCreation = useSet(startCreationFromSlash$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   // The slash query ends at the caret, which can be inside a longer token.
   const { empty, $head } = composer.editor.editor.state.selection;
   const nextText = $head.nodeAfter?.text;

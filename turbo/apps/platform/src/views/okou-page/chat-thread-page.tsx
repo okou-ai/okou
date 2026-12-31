@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   readDeviceReceipt,
   type DeviceReceipt,
@@ -79,7 +80,6 @@ import {
   weekdayLongFormat$,
   zonedDateTimeFormat$,
 } from "../../signals/locale-formatters.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { RefreshButton } from "../components/refresh-button.tsx";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
@@ -580,7 +580,7 @@ function ChatThreadActions({
 }) {
   const unified = useGet(desktopWorkspaceMode$);
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const startSharing = useSet(thread.sharing.start$);
   return (
     <SettledChatThreadActions thread={thread}>
@@ -922,7 +922,7 @@ function HeaderWorkflowAutomationCard({
   threadPanel: ThreadPanelSignals;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const editor = useGet(threadPanel.editingAutomation$);
   const closeEditor = useSet(threadPanel.closeEditingAutomation$);
   const setEditingAutomation = useSet(threadPanel.setEditingAutomation$);
@@ -1107,7 +1107,7 @@ function HeaderAutomationEditForm({
   onCancel,
 }: HeaderAutomationEditorProps & { readonly onCancel: () => void }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const [loadable, updateAutomation] = useLoadableSet(headerAutomations.save$);
   const saving = loadable.state === "loading";
   return (
@@ -2238,7 +2238,7 @@ function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
   const loadEarlierGroupsAfterScroll = useSet(
     thread.loadEarlierGroupsAfterScroll$,
   );
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const standalonePwa = isStandalonePwa();
 
   const handleScroll = () => {
@@ -2456,7 +2456,7 @@ function SharedThreadCopyLinkButton({
   const { t } = useTranslation();
   const copied = useGet(session.copied$);
   const copy = useSet(session.copy$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   return (
     <Button
       onClick={() => {
@@ -2497,7 +2497,7 @@ function ChatShareFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const sharedThreadId = useGet(thread.sharing.createdSharedThreadId$);
   const audience = useGet(thread.sharing.audience$);
   const changeAudience = useSet(thread.sharing.changeAudience$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const [createLoadable, createSharedThread] = useLoadableSet(
     thread.sharing.create$,
   );
@@ -2581,7 +2581,7 @@ function ScrollToBottomButton({ thread }: { thread: ChatPanelSignals }) {
   const { t } = useTranslation();
   const awayFromBottom = useGet(thread.awayFromBottom$);
   const scrollToBottom = useSet(thread.scrollToBottom$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   // The thinking row sits at the end of the transcript, so a reader scrolled
   // away from it cannot see that the thread is still working. The button
   // carries that state instead, for exactly as long as the row would show.
@@ -3430,7 +3430,7 @@ function CreditRecoveryActions({
   const [creditCheckoutLoadable, creditCheckout] =
     useLoadableSet(startCreditCheckout$);
   const openBillingPlans = useSet(openSettingsBillingPlansDialog$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const creditPurchaseOrigin = useGet(creditPurchaseOrigin$);
   const creditCheckoutPreparing =
     creditCheckoutLoadable.state === "loading" ||
@@ -3698,7 +3698,7 @@ function AssistantRecoveryDestinationAction({
   readonly recovery: AssistantErrorRecovery;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const openSettings = useSet(openSettingsDialogAt$);
   if (recovery.kind === "provider-settings") {
     return (
@@ -4292,7 +4292,7 @@ function assistantErrorRecoveryContent(
 function ModelSettingsButton() {
   const { t } = useTranslation();
   const openSettings = useSet(openSettingsDialogAt$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
 
   return (
     <Button
@@ -5635,7 +5635,7 @@ function FoldableUserMessage({
   const { t } = useTranslation();
   const expanded = useGet(folding.expanded$).has(eventId);
   const toggle = useSet(folding.toggle$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   // The last line is reserved for the control only when the text overflows.
   // This container spans the space below the preview, so a short message
   // gives it zero height even as the pane changes width or fonts load.
@@ -5835,7 +5835,7 @@ function UserMessageTextActions({
   runId: string | null | undefined;
 }) {
   const copyEvent = useSet(thread.copyEvent$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const sharingPhase = useGet(thread.sharing.phase$);
   if (sharingPhase !== "idle") {
     return null;
@@ -6030,7 +6030,7 @@ function useUserMessageMenu(
   renderDocument: EnrichedChatEvent["userMessageRenderDocument"],
   receipt?: DeviceApprovalSummary,
 ) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const paste = useSet(thread.composer.draft.pasteMessage$);
   const copyEvent = useSet(thread.copyEvent$);
   return (click: ReactMouseEvent) => {
@@ -6136,7 +6136,7 @@ function UserMessageRow({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const inputEvent = asInputChatEvent(event);
   const renderDocument = event.userMessageRenderDocument;
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const openPreview = useOpenAttachmentPreview();
   const openMessage = useSet(openMessageAttachment$);
   const menu = useUserMessageMenu(thread, renderDocument, receipt);
@@ -6421,7 +6421,7 @@ function PagedAssistantGroup(props: PagedAssistantGroupProps) {
 }
 
 function useReplyMenu() {
-  const menuSignal = useViewSignal();
+  const menuSignal = useGet(pageSignal$);
   return (event: ReactMouseEvent) => {
     if (
       !window.okouDesktop?.contextMenu ||
@@ -6802,7 +6802,7 @@ function RelatedArtifactIcon({ kind }: { readonly kind: ArtifactKind }) {
 }
 
 function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const { t } = useTranslation();
   const openArtifact = useSet(openMessageAttachment$);
   const previewSupported =
@@ -7100,7 +7100,7 @@ function PagedGroupActions({
   relatedArtifacts?: RunWorkSectionControl["remainingArtifactCards"];
   embedded?: boolean;
 }) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const copyEvent = useSet(thread.copyEvent$);
   const startForward = useSet(thread.feedback.startForward$);
   const shareMessage = useSet(thread.sharing.shareMessage$);

@@ -1,8 +1,8 @@
+import { panelRouter } from "../../signals/route.ts";
 import {
   WorkspacePanelClose,
   WorkspacePanelFullscreen,
 } from "./workspace-panel-toggle.tsx";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { Command } from "ccstate";
 
@@ -44,7 +44,8 @@ function BrowserSessionActions({
 }: BrowserSessionSidebarProps) {
   const { t } = useTranslation();
   const closeBrowser = useSet(endSidebarSession$);
-  const viewSignal = useViewSignal();
+  const fallbackPageSignal = useGet(pageSignal$);
+  const viewSignal = panelRouter.useSignal() ?? fallbackPageSignal;
   const pageSignal = useGet(pageSignal$);
   // The explicit Close action releases the server session after unmount.
   const rootSignal = useGet(rootSignal$);

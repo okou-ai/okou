@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { MailProvider } from "@okouai/api-contracts/contracts/mail";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { ChevronRight, Mail } from "lucide-react";
@@ -8,7 +9,6 @@ import type {
   MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
 import { openThreadMailBatch$ } from "../../signals/chat-page/panel-coordinator.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { threadMailLocation$ } from "../../signals/chat-page/thread-mail-location.ts";
 
 import {
@@ -212,7 +212,7 @@ function MailDraftBatchCardContent({
   readonly preview: MailDraftBatchCardPreview | undefined;
 }) {
   const open = useSet(openThreadMailBatch$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const location = useGet(threadMailLocation$);
   const selected =
     location?.view === "batch" &&

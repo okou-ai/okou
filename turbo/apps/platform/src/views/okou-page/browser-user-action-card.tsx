@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { BROWSER_USER_ACTION_MAX_VALUE_LENGTH } from "@okouai/api-contracts/validators/browser-user-actions";
 import type { BrowserUserActionResponse } from "@okouai/api-contracts/contracts/browser-user-actions";
@@ -42,7 +43,6 @@ import {
   type BrowserUserActionRequestState,
   type BrowserUserActionSignals,
 } from "../../signals/chat-page/browser-user-action-block.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import {
   ChatActionCard,
@@ -1154,7 +1154,7 @@ interface PendingFormProps {
 
 function PendingForm({ signals, request, showTitle = true }: PendingFormProps) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const draft = useGet(signals.draft$);
   // Keep the settled check while a notification re-reads the request.
   const entry = useLastLoadable(signals.entry$);

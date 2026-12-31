@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { Toolbar } from "@base-ui/react/toolbar";
 import type {
   MouseEvent as ReactMouseEvent,
@@ -5,7 +6,6 @@ import type {
 } from "react";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   Coffee,
   Flag,
@@ -89,7 +89,7 @@ export function ChatTitle({
   const openRenameChatThreadDialog = useSet(
     openRenameChatThreadDialogForThreadId$,
   );
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
 
   function openRenameDialog(event: ReactMouseEvent<HTMLSpanElement>) {
     event.preventDefault();
@@ -127,7 +127,7 @@ function useChatThreadEmojiMenuActions(threadId: string) {
   const openChatThreadEmojiMenu = useSet(openChatThreadEmojiMenu$);
   const closeMenu = useSet(closeChatThreadEmojiMenu$);
   const [change, changeEmoji] = useLoadableSet(changeThreadEmoji$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const open = menu?.threadId === threadId;
   function selectEmoji(emoji: string | null) {
     if (open && change.state !== "loading") {
@@ -435,7 +435,7 @@ function ChatThreadEmojiPicker({
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const query = useGet(chatThreadEmojiQuery$);
   const setQuery = useSet(setChatThreadEmojiQuery$);
   const groups = useLastResolved(chatThreadEmojiGroups$) ?? null;

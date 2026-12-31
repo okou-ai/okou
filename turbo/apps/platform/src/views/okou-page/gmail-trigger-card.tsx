@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, Skeleton } from "@okouai/ui";
@@ -9,7 +10,6 @@ import type {
   GmailTriggerSignals,
   GmailTriggerSummary,
 } from "../../signals/chat-page/gmail-trigger.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { mailboxChoice } from "../workflows-page/gmail-trigger.tsx";
 import {
@@ -101,7 +101,7 @@ function GmailTriggerContent({
   readonly signals: GmailTriggerSignals;
 }) {
   const { t } = useTranslation();
-  const page = useViewSignal();
+  const page = useGet(pageSignal$);
   const load = useLoadable(signals.review$);
   const review = load.state === "hasData" ? load.data : null;
   const installed = useGet(signals.created$);

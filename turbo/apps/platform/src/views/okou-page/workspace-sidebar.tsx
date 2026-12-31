@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { AgentShortcuts } from "./agent-launcher.tsx";
 import {
   Button,
@@ -51,7 +52,6 @@ import {
   searchDirectory$,
   directoryFilters,
 } from "../../signals/okou-page/workspace-directory.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   macWorkspaceTitlebar$,
   sidebarDrawerOpen$,
@@ -62,6 +62,7 @@ import {
   navigateSidebar$,
   sidebarDirection$,
   sidebarSection$,
+  sidebarRouter,
 } from "../../signals/route.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { WorkspaceCreateMenu } from "./workspace-create-menu.tsx";
@@ -296,7 +297,8 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
   const open = useSet(openThreeColumnSearchDialog$);
   const search = useGet(directorySearch$);
   const update = useSet(searchDirectory$);
-  const page = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const page = sidebarRouter.useSignal() ?? pageSignal;
   const labels = {
     chats: t(($) => {
       return $.appShell.sidebar.workspace.searchChats;

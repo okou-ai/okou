@@ -1,5 +1,6 @@
+import { sidebarRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -10,7 +11,6 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   Button,
   cn,
@@ -30,9 +30,12 @@ import {
   terminalDevice,
 } from "../../signals/remote-device-directory.ts";
 import { AgentIcon } from "./remote-agent.tsx";
-import type { AgentSessionRow } from "../../signals/agent-device.ts";
+import type { AgentSessionSignals } from "../../signals/agent-device.ts";
 import { AgentStatus } from "./agent-status.tsx";
-import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
+import {
+  openPanelRemote$,
+  openThreadRemote$,
+} from "../../signals/chat-page/panel-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   catalogRows,
@@ -126,8 +129,9 @@ function AgentSessionGroup({
   readonly offline: boolean;
 }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
-  const [, verify] = useLoadableSet(verifyCatalog$);
+  const pageSignal = useGet(pageSignal$);
+  const signal = sidebarRouter.useSignal() ?? pageSignal;
+  const verify = useSet(verifyCatalog$);
   const open = useSet(openCatalogSession$);
   const panel = useSet(openThreadRemote$);
   const { reading, sessions } = useComputerSessions(id);
@@ -201,19 +205,18 @@ function AgentSessionGroup({
 
 export function AgentRowMenu({
   session,
-  threadId,
 }: {
-  readonly session: AgentSessionRow;
-  readonly threadId?: string;
+  readonly session: AgentSessionSignals;
 }) {
   const { t } = useTranslation();
+  const row = useGet(session.row$);
   const indicator =
-    session.state === "working" ? (
+    row.state === "working" ? (
       <RunningIndicator />
-    ) : session.state === "blocked" || session.state === "error" ? (
+    ) : row.state === "blocked" || row.state === "error" ? (
       <CircleAlert
         className={
-          session.state === "error"
+          row.state === "error"
             ? "text-destructive"
             : "text-amber-700 dark:text-amber-400"
         }
@@ -236,7 +239,7 @@ export function AgentRowMenu({
               ($) => {
                 return $.appShell.sidebar.workspace.more;
               },
-              { name: session.name + " · " + session.computer },
+              { name: row.name + " · " + row.computer },
             )}
           />
         }
@@ -266,17 +269,17 @@ export function AgentRowMenu({
                 dir="auto"
                 className="min-w-0 flex-1 wrap-anywhere text-sm text-foreground"
               >
-                {session.computer}
+                {row.computer}
               </span>
-              <AgentStatus session={session} />
+              <AgentStatus session={row} />
             </span>
-            {session.folderLabel && (
+            {row.folderLabel && (
               <span dir="auto" className="block wrap-anywhere">
-                {session.folderLabel}
+                {row.folderLabel}
               </span>
             )}
           </DropdownMenuLabel>
-          <AgentDeviceActions deviceId={session.deviceId} threadId={threadId} />
+          <AgentDeviceActions session={session} />
         </DropdownMenuGroup>
       </AgentMenuContent>
     </DropdownMenu>
@@ -286,21 +289,19 @@ export function AgentRowMenu({
 // Resolve capabilities only inside the open menu. Listing sessions needs
 // only the lightweight Agent host index, even with many computers.
 function AgentDeviceActions({
-  deviceId,
-  threadId,
+  session,
 }: {
-  readonly deviceId: string;
-  readonly threadId?: string;
+  readonly session: AgentSessionSignals;
 }) {
   const directory = useLoadable(remoteDeviceDirectory$);
   const time = useDeviceAccessTime();
-  const open = useSet(openThreadRemote$);
+  const open = useSet(openPanelRemote$);
   if (directory.state !== "hasData") {
     return null;
   }
   const { device, connection, agent } = terminalDevice(
     directory.data,
-    deviceId,
+    session.deviceId,
   );
   if (!device || device.sharedWithMe || !connection || !agent) {
     return null;
@@ -312,7 +313,7 @@ function AgentDeviceActions({
           <DropdownMenuItem
             key={type}
             onClick={() => {
-              open(threadId, { type, deviceId });
+              open({ type, deviceId: session.deviceId });
             }}
           >
             <Icon aria-hidden />

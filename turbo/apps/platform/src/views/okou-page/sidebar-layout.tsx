@@ -1,6 +1,5 @@
 import { AgentLauncher } from "./agent-launcher.tsx";
 import { sidebarRouter } from "../../signals/route.ts";
-import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { directoryFullscreen$ } from "../../signals/okou-page/workspace-directory-panel.ts";
@@ -390,11 +389,7 @@ export function Workspace({
     <PageLayout
       sidebar={
         unified ? (
-          sidebarSignal && (
-            <ViewLifetime value={sidebarSignal}>
-              <WorkspaceSidebar />
-            </ViewLifetime>
-          )
+          sidebarSignal && <WorkspaceSidebar />
         ) : hasList ? (
           <ChatListColumn />
         ) : undefined
@@ -590,7 +585,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const unified = useGet(workspaceModeEnabled$);
   const route = useGet(activeRoute$);
   const shellRef = useSet(threadPanelLayoutRootRef$);
-  const sidebarSignal = sidebarRouter.useSignal();
   const pwaNavigation = useGet(mobileChatViewport$);
 
   return (
@@ -611,13 +605,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       }
       data-color-theme={paletteColorTheme}
     >
-      {sidebarSignal ? (
-        <ViewLifetime value={sidebarSignal}>
-          <AgentLauncher />
-        </ViewLifetime>
-      ) : (
-        <AgentLauncher />
-      )}
+      <AgentLauncher />
       <ProjectDialogs />
       <ConnectorAccountDialogs />
       <ConnectorAccessManagementDialog />

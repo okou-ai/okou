@@ -1,6 +1,7 @@
 import { command, computed, state, type State } from "ccstate";
 import type { AgentHost } from "@okouai/api-contracts/contracts/remote-devices";
 import type { AgentCatalog } from "@okouai/core/node-tunnel/agent";
+import { panelCollapsed$, panelParams } from "./chat-page/panel-location.ts";
 import {
   setDeviceStreamLoop$,
   type AgentListFrame,
@@ -8,6 +9,7 @@ import {
 } from "./device-stream.ts";
 import { folderBasename } from "./projects/project-path.ts";
 import { setAblyPresenceLoop$ } from "./realtime.ts";
+import { navigatePanel$, panelSearchParams$ } from "./route.ts";
 import { resetSignal } from "./utils.ts";
 
 type AgentSummary = {
@@ -32,35 +34,97 @@ export type AgentComputer = {
     | "verify";
 };
 
+function sameSummary(a: AgentSummary, b: AgentSummary) {
+  return (
+    a.name === b.name &&
+    a.agent === b.agent &&
+    a.state === b.state &&
+    a.folderLabel === b.folderLabel
+  );
+}
+
+function sameSessionMap(
+  a: ReadonlyMap<string, Session>,
+  b: ReadonlyMap<string, Session>,
+) {
+  if (a.size !== b.size) {
+    return false;
+  }
+  const bKeys = b.keys();
+  for (const [key, value] of a) {
+    const next = bKeys.next();
+    if (next.done || next.value !== key || b.get(key) !== value) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function createSessionSignals(
   deviceId: string,
   name$: State<string>,
   initial: AgentSummary,
 ) {
   const data$ = state(initial);
+  const key = deviceId + "/" + initial.name;
   return {
+    key,
+    deviceId,
+    name: initial.name,
     row$: computed((get): AgentSessionRow => {
       const summary = get(data$);
       return {
         ...summary,
         deviceId,
         computer: get(name$),
-        key: deviceId + "/" + summary.name,
+        key,
       };
+    }),
+    selected$: computed((get) => {
+      if (get(panelCollapsed$)) {
+        return false;
+      }
+      const params = get(panelSearchParams$);
+      return (
+        params.get("pnl_type") === "node" &&
+        params.get("pnl_tool") === "agent" &&
+        params.get("pnl_deviceId") === deviceId &&
+        params.get("pnl_agentSession") === initial.name
+      );
+    }),
+    open$: command(({ get, set }) => {
+      const current = get(panelSearchParams$);
+      set(
+        navigatePanel$,
+        panelParams({
+          type: "node",
+          deviceId,
+          threadId: current.get("pnl_threadId") ?? undefined,
+          tool: "agent",
+          agentSession: initial.name,
+        }),
+      );
     }),
     update$: command(({ set }, value: AgentSummary | string) => {
       set(data$, (previous) => {
-        return typeof value === "string"
-          ? { ...previous, state: value }
-          : value;
+        if (typeof value === "string") {
+          return previous.state === value
+            ? previous
+            : { ...previous, state: value };
+        }
+        return sameSummary(previous, value) ? previous : value;
       });
     }),
   };
 }
 type Session = ReturnType<typeof createSessionSignals>;
+export type AgentSessionSignals = Omit<Session, "update$">;
 
 function createAgentSessions(deviceId: string, name$: State<string>) {
   const sessions$ = state<ReadonlyMap<string, Session>>(new Map());
+  const sessionList$ = computed((get): readonly AgentSessionSignals[] => {
+    return [...get(sessions$).values()];
+  });
   const list$ = computed((get) => {
     return [...get(sessions$).values()].map((session) => {
       return get(session.row$);
@@ -91,12 +155,16 @@ function createAgentSessions(deviceId: string, name$: State<string>) {
       }
       next.set(name, session ?? createSessionSignals(deviceId, name$, summary));
     }
-    set(sessions$, next);
+    if (!sameSessionMap(current, next)) {
+      set(sessions$, next);
+    }
   });
-  const clear$ = command(({ set }) => {
-    set(sessions$, new Map());
+  const clear$ = command(({ get, set }) => {
+    if (get(sessions$).size > 0) {
+      set(sessions$, new Map());
+    }
   });
-  return { list$, receive$, clear$ };
+  return { items$: sessionList$, list$, receive$, clear$ };
 }
 
 // Presence lives as long as the device is in the directory. The stream
@@ -126,6 +194,13 @@ export function createAgentDeviceSignals({
       name,
       reading: phase === "live" ? get(sessions.list$) : phase,
     };
+  });
+  const sessions$ = computed((get): readonly AgentSessionSignals[] => {
+    if (get(availability$) !== "online") {
+      return [];
+    }
+    const stream = get(stream$);
+    return stream && get(stream.phase$) === "live" ? get(sessions.items$) : [];
   });
 
   const onPresence$ = command(
@@ -163,8 +238,9 @@ export function createAgentDeviceSignals({
         signal,
       );
     } else {
-      // Older API snapshots omit presence. Retain their direct list read
-      // until the next directory snapshot supplies a target.
+      // Rollout fallback (surface: new web/app -> old API): older API snapshots
+      // omit presence (`undefined`). Remove after API versions omitting presence
+      // are no longer serving or retained for production rollback.
       set(onPresence$, presence === undefined, signal);
     }
   });
@@ -204,6 +280,6 @@ export function createAgentDeviceSignals({
       presence.clientId === target.clientId
     );
   }
-  return { matches, host$, setup$, reconcile$, verified$, cleanup$ };
+  return { matches, host$, sessions$, setup$, reconcile$, verified$, cleanup$ };
 }
 export type AgentDeviceSignals = ReturnType<typeof createAgentDeviceSignals>;

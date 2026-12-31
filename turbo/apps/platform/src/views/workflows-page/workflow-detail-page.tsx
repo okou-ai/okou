@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGmailMailbox, GmailEnableCard } from "./gmail-trigger.tsx";
 import {
   newGmailTrigger,
@@ -187,7 +188,6 @@ import {
 } from "../../signals/workflows-page/workflow-detail-actions.ts";
 import type { WorkflowDetailTab } from "../../signals/workflows-page/workflow-detail-route.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { writeToClipboard } from "../../signals/okou-page/clipboard.ts";
@@ -588,7 +588,7 @@ export function WorkflowAutomationEventPage() {
   const target = useGet(automationEventTarget$);
   const revealLoading = useSet(revealAutomationEventLoadingRef$);
   const retry = useSet(reloadWorkflows$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const [switching, switchWorkspace] = useLoadableSet(
     switchAutomationEventWorkspace$,
   );
@@ -1045,7 +1045,7 @@ function WorkflowChatButton({
 }: {
   readonly detail: WorkflowDetailResponse;
 }) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const [openLoadable, openWorkflowChat] = useLoadableSet(openWorkflowChat$);
   const opening = openLoadable.state === "loading";
 
@@ -1406,7 +1406,7 @@ function WorkflowMetadataForm({
 }) {
   const copy = workflowMetadataCopy();
   const panel = useGet(workflowPanelId$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const patch = useGet(workflowMetadataPatch$);
   const patchForm = useSet(patchWorkflowMetadataForm$);
   const resetForm = useSet(resetWorkflowMetadataForm$);
@@ -1569,7 +1569,7 @@ function WorkflowDeleteDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const [deleteLoadable, deleteWorkflowAndReturnToList] = useLoadableSet(
     deleteWorkflowAndReturnToList$,
   );
@@ -1635,7 +1635,7 @@ function WorkflowFilePicker({
   const showFilePicker = useSet(showWorkflowFilePicker$);
   const files: readonly WorkflowFileMetadata[] = detail.files ?? [];
   const fileContents: readonly WorkflowFileEntry[] = detail.fileContents ?? [];
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const {
     uploadFiles: uploadWorkflowFiles,
     deleteFile: deleteWorkflowFile,
@@ -1885,7 +1885,7 @@ function WorkflowSelectedFileEditor({
   const editorRevision = useGet(workflowFileEditorRevision$);
   const setDraftState = useSet(setWorkflowFileDraft$);
   const discardDraft = useSet(discardWorkflowFileDraft$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const { saveDraft: saveWorkflowFileDraft, busy, saving } = fileActions;
   const canEdit = useWorkflowCanEdit(detail);
   const draftMatches =
@@ -2967,7 +2967,7 @@ function AutomationPickerOptions({
 }
 
 function useCreateAutomation(workflowId: string) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const [loadable, create] = useLoadableSet(createWorkflowAutomation$);
   return {
     creating: loadable.state === "loading",
@@ -2982,7 +2982,7 @@ function useCreateAutomation(workflowId: string) {
 }
 
 function useUpdateAutomation(automationId: string) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const [loadable, save] = useLoadableSet(saveWorkflowAutomation$);
   const failed = loadable.state === "hasError";
   return {
@@ -5505,7 +5505,7 @@ function CreateWebhookAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const createdAutomation = useGet(createdWorkflowWebhookAutomation$);
   const [createLoadable, createWebhookAutomation] = useLoadableSet(
     createWorkflowWebhookAutomation$,
@@ -5666,7 +5666,7 @@ function RevealWebhookSecretDialog({
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const copy = workflowWebhookCopy();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const [revealLoadable, revealSecret] = useLoadableSet(
     revealWorkflowWebhookSecret$,
   );
@@ -6129,7 +6129,7 @@ function AutomationControls({
   readonly automation: WorkflowAutomationSummary;
   readonly displayTimezone: string;
 }) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const setEditingAutomation = useSet(setEditingWorkflowAutomation$);
   const revealWebhookSecretAutomationId = useGet(
     revealWebhookSecretAutomationId$,
@@ -6220,7 +6220,7 @@ function AutomationMoreActionsMenu({
   readonly disabled: boolean;
   readonly onRevealWebhookSecret?: () => void;
 }) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const [deleteLoadable, deleteAutomation] = useLoadableSet(
     deleteWorkflowAutomation$,
   );
@@ -6485,7 +6485,7 @@ function WorkflowCopyDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const workflows = useLastResolved(allVisibleWorkflows$);
   const existing = workflows?.find((workflow) => {
     return workflow.name === detail.name && workflow.visibility === "private";

@@ -1,4 +1,4 @@
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatTitle, ChatThreadEmojiMenuButton } from "./chat-title.tsx";
@@ -90,7 +90,7 @@ function MultipleTabs({ selection }: { selection: MainTabSelection }) {
   const threads = useGet(chatThreadMetaMap$);
   const creating = useGet(optimisticChatThreadCreateIds$);
   const openRename = useSet(openRenameChatThreadDialogForThreadId$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const activate = useSet(activateMainTab$);
   const close = useSet(closeMainTab$);
   const move = useSet(moveMainTab$);
@@ -230,7 +230,7 @@ function SingleChatTitle({ threadId }: { readonly threadId: string }) {
 }
 
 function MainTabList() {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const { t } = useTranslation();
   const result = useLastLoadable(mainTabs$);
   const close = useSet(closeMainTab$);

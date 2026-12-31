@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   ChannelConnectButton,
   WorksChannelCardContent,
@@ -23,7 +24,6 @@ import {
   openWhatsappConnection$,
   disconnectWhatsapp$,
 } from "../../signals/okou-page/whatsapp.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ConnectedIndicator } from "./components/connected-indicator.tsx";
 import { ProviderCardMenu } from "./components/provider-card-menu.tsx";
@@ -139,7 +139,7 @@ export function WhatsappCard() {
     statusLoadable.state === "hasData" ? statusLoadable.data : null;
   const [codeLoadable, createCode] = useLoadableSet(openWhatsappConnection$);
   const [disconnectLoadable, disconnect] = useLoadableSet(disconnectWhatsapp$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const open = useGet(whatsappConnectDialogOpen$);
   const setOpen = useSet(setWhatsappConnectDialogOpen$);
   const code = codeLoadable.state === "hasData" ? codeLoadable.data : null;

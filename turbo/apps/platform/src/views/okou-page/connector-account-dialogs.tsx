@@ -1,7 +1,7 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   googleCalendarRecoveryTarget$,
   cancelGoogleCalendarRecovery$,
@@ -33,7 +33,7 @@ import {
   type ConnectorConnectHandlers,
 } from "./components/settings/launch-connector-connect.ts";
 
-export function useBuiltinConnectorConnectHandlers() {
+export function useBuiltinConnectorConnectHandlers(ownerSignal?: AbortSignal) {
   const openAccountConnect = useSet(openBuiltinAccountConnectDialog$);
   const recovery = useGet(googleCalendarRecoveryTarget$);
   const [browserAuth, connect] = useLoadableSet(
@@ -42,7 +42,8 @@ export function useBuiltinConnectorConnectHandlers() {
   const [noAuth, connectNoAuth] = useLoadableSet(
     connectBuiltinConnectorNoAuthAndContinue$,
   );
-  const signal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const signal = ownerSignal ?? pageSignal;
 
   const accountConnectHandlers = (
     connector: PlatformConnectorCatalogStatusItem,

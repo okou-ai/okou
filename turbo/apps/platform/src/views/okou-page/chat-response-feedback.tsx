@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -18,7 +19,6 @@ import {
 } from "@okouai/ui";
 import type { ChatResponseFeedbackReason } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import type { ChatResponseFeedbackSignals } from "../../signals/chat-page/chat-response-feedback.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 type FeedbackProps = {
@@ -108,7 +108,7 @@ function FeedbackReasons({ signals, pending }: FeedbackProps) {
 
 function FeedbackForm({ signals, pending }: FeedbackProps) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const draft = useGet(signals.draft$);
   const mutation = useLoadable(signals.mutation$);
   const changeComment = useSet(signals.changeComment$);
@@ -297,7 +297,7 @@ export function ChatResponseFeedbackActions({
   readonly runId: string;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const isNewRun = useGet(signals.newResponseRunIds$).has(runId);
   const localFeedback = useGet(signals.localFeedback$);
   const restoredFeedback = useLastResolved(

@@ -7,7 +7,6 @@ import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transpor
 
 import { serveNodeFs } from "../../../__tests__/node-tunnel-fixture.ts";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   findFastControl,
@@ -2819,26 +2818,16 @@ test("an endpoint replacement follows only the new standalone Presence channel",
     liveAgent("atlas", "web"),
   ]);
   const node = `computer-use-node:${id}:replacement`;
-  const grants: (string | null)[] = [];
-  context.mocks.api(
-    platformRealtimeTokenContract.get,
-    ({ request, respond }) => {
-      grants.push(request.headers.get("x-okou-agent-node-presence"));
-      return respond(200, { token: "platform-grant" });
-    },
-  );
   await openAgentSidebar();
   await findFastControl("button", "atlas");
   changeTarget(node, id);
   await screen.findByText("Offline");
   expect(context.mocks.ably.presenceListeners(channel)).toBe(0);
-  expect(grants).toStrictEqual([null, "1"]);
+  expect(context.mocks.ably.presenceListeners(node)).toBe(1);
   context.mocks.ably.setPresenceMembers(channel, [clientId]);
   context.mocks.ably.setPresenceMembers(node, [id]);
   await findFastControl("button", "atlas");
   expect(requests).toHaveLength(2);
-  await context.mocks.ably.triggerReauth();
-  expect(grants).toStrictEqual([null, "1", "1"]);
 });
 
 test("renaming a computer keeps its live sessions and hiding the page releases them", async () => {

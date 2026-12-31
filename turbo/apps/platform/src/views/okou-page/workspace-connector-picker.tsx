@@ -1,3 +1,5 @@
+import { sidebarRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   SIDEBAR_ADD_CLASS,
   SIDEBAR_ICON_SLOT_CLASS,
@@ -33,7 +35,6 @@ import {
   showMorePickerResults$,
 } from "../../signals/okou-page/workspace-connector-picker.ts";
 import { createSidebarConnector$ } from "../../signals/okou-page/workspace-directory.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { launchConnectorConnect } from "./components/settings/launch-connector-connect.ts";
 import { useBuiltinConnectorConnectHandlers } from "./connector-account-dialogs.tsx";
@@ -53,10 +54,11 @@ function PickerResults() {
   const category = useGet(pickerCategory$);
   const limit = useGet(pickerLimit$);
   const more = useSet(showMorePickerResults$);
-  const page = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const page = sidebarRouter.useSignal() ?? pageSignal;
   const manage = useSet(manageWorkspaceConnector$);
   const { accountConnectHandlers, connecting } =
-    useBuiltinConnectorConnectHandlers();
+    useBuiltinConnectorConnectHandlers(page);
   if (catalog.state === "hasError" || accounts.state === "hasError") {
     return (
       <p role="status">
@@ -163,7 +165,8 @@ function PickerBody() {
   const search = useSet(searchConnectorPicker$);
   const select = useSet(selectPickerCategory$);
   const create = useSet(createSidebarConnector$);
-  const page = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const page = sidebarRouter.useSignal() ?? pageSignal;
   const { categories, categoryCounts, active } = useDirectoryCategories(
     useLastLoadable(pickerCatalog$),
     category,

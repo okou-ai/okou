@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
 import { RailViewport, TabsContent } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
@@ -22,7 +23,6 @@ import {
   type WebsiteExampleCategory,
   hasWebsiteExampleCopy,
 } from "../../signals/okou-page/composer-website-examples.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   bindWebsitePreviews$,
@@ -265,7 +265,7 @@ function WebsiteExampleCard({
 }) {
   const preview = useSet(signals.template.previewRecommendation$);
   const choose = useSet(signals.taskChips.websiteExamples.choose$);
-  const lifetime = useViewSignal();
+  const lifetime = useGet(pageSignal$);
   if (match.kind === "holiday") {
     const { site, referencePrompt } = match;
     const coverUrl = r2ImageTransformUrl(

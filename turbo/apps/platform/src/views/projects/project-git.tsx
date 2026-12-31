@@ -1,6 +1,7 @@
+import { panelRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useNodePanel } from "../okou-page/use-node-panel.ts";
 import { SIDEBAR_LINE_CLASS } from "../okou-page/sidebar-surface.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ChatPanelEmptyState } from "../okou-page/chat-panel-empty-state.tsx";
@@ -260,7 +261,8 @@ function FileList({ status }: { status: GitStatus }) {
   const choice =
     selection && hasChange(status, selection) ? selection : undefined;
   const split = useGet(gitSplit$);
-  const signal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const signal = panelRouter.useSignal() ?? pageSignal;
   const resize = useSet(resizeGitSplit$);
   const keyResize = useSet(keyGitSplit$);
   const groups: [ChangeKind, string][] = [
@@ -499,7 +501,8 @@ function Review({ project }: { project: Project }) {
 
 function ReadFailure({ reason }: { reason: GitStatusError }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const signal = panelRouter.useSignal() ?? pageSignal;
   const [retrying, retry] = useLoadableSet(retryGitPanel$);
   const errors = {
     offline: {

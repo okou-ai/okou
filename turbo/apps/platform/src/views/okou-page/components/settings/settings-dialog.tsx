@@ -14,7 +14,6 @@ import {
   selectionAnchorVariants,
   selectionScopeClassName,
 } from "@okouai/ui";
-import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { useLastResolved, useGet, useSet } from "ccstate-react";
 import {
   Bug,
@@ -900,17 +899,18 @@ function SettingsDialog({
             hidden={!!channel}
           />
           {channel && (
-            <ViewLifetime key={channel.platform} value={channel.signal}>
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-                <div
-                  hidden={!!channel.bot}
-                  className={channel.bot ? "hidden" : "contents"}
-                >
-                  <FeishuSettingsPage />
-                </div>
-                {channel.bot && <FeishuSetupPage />}
+            <div
+              key={channel.platform}
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+            >
+              <div
+                hidden={!!channel.bot}
+                className={channel.bot ? "hidden" : "contents"}
+              >
+                <FeishuSettingsPage />
               </div>
-            </ViewLifetime>
+              {channel.bot && <FeishuSetupPage />}
+            </div>
           )}
         </div>
       </DialogContent>

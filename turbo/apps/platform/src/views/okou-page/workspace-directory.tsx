@@ -1,10 +1,11 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { AgentEmpty } from "./agent-launcher.tsx";
 import {
-  openCatalogSession$,
-  sidebarAgents$,
+  sidebarAgentSessions$,
   pendingAgentHosts$,
   verifyCatalog$,
 } from "../../signals/agent-catalog.ts";
+import type { AgentSessionSignals } from "../../signals/agent-device.ts";
 import { AgentIcon } from "./remote-agent.tsx";
 import { useAgentStatusLabel } from "./agent-status.tsx";
 import { AgentRowMenu } from "./agent-session-menu.tsx";
@@ -57,7 +58,7 @@ import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { now } from "../../lib/time.ts";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
-import { panelSearchParams$ } from "../../signals/route.ts";
+import { panelSearchParams$, sidebarRouter } from "../../signals/route.ts";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
 import {
   displayCalendarDayFormat$,
@@ -79,7 +80,6 @@ import {
   sidebarCustomConnectors$,
 } from "../../signals/okou-page/workspace-directory.ts";
 import type { SidebarSection } from "../../signals/okou-page/workspace-sidebar-mode.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { calendarDay } from "../artifacts-page/calendar-day.ts";
 import {
@@ -256,7 +256,8 @@ function useDeviceGrant(
 }
 
 export function useOpenDevice() {
-  const signal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const signal = sidebarRouter.useSignal() ?? pageSignal;
   const open = useSet(openDirectoryResource$);
   return (resource: DirectoryResource) => {
     detach(open(resource, signal), Reason.DomCallback);
@@ -502,7 +503,8 @@ function ArtifactRows() {
   const { t } = useTranslation();
   const list = useLoadable(sidebarCatalog.list$);
   const [paging, more] = useLoadableSet(sidebarCatalog.loadMore$);
-  const page = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const page = sidebarRouter.useSignal() ?? pageSignal;
   const filter = useGet(directoryFilter$);
   const selected = useGet(panelSearchParams$).get("pnl_artifactId");
   const collapsed = useGet(panelCollapsed$);
@@ -588,54 +590,41 @@ function ArtifactRows() {
   );
 }
 
+function AgentRow({ session }: { readonly session: AgentSessionSignals }) {
+  const row = useGet(session.row$);
+  const selected = useGet(session.selected$);
+  const open = useSet(session.open$);
+  const statusLabel = useAgentStatusLabel();
+  const details = [statusLabel(row.state), row.computer, row.folderLabel]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <DirectoryRow
+      icon={<AgentIcon agent={row.agent} />}
+      title={row.name}
+      description={details}
+      actions={<AgentRowMenu session={session} />}
+      selected={selected}
+      onClick={open}
+    />
+  );
+}
+
 function AgentRows() {
   const { t } = useTranslation();
-  const rows = useGet(sidebarAgents$);
+  const sessions = useGet(sidebarAgentSessions$);
   const pending = useGet(pendingAgentHosts$);
-  const open = useSet(openCatalogSession$);
   const verify = useSet(verifyCatalog$);
-  const statusLabel = useAgentStatusLabel();
-  const signal = useViewSignal();
-  const params = useGet(panelSearchParams$);
-  const collapsed = useGet(panelCollapsed$);
-  if (!rows.length && !pending.length) {
+  const pageSignal = useGet(pageSignal$);
+  const signal = sidebarRouter.useSignal() ?? pageSignal;
+  if (!sessions.length && !pending.length) {
     return <AgentEmpty />;
   }
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
       <DirectoryScroll>
-        {rows.map((row) => {
-          const details = [
-            statusLabel(row.state),
-            row.computer,
-            row.folderLabel,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <DirectoryRow
-              key={row.key}
-              icon={<AgentIcon agent={row.agent} />}
-              title={row.name}
-              description={details}
-              actions={
-                <AgentRowMenu
-                  session={row}
-                  threadId={params.get("pnl_threadId") ?? undefined}
-                />
-              }
-              selected={
-                !collapsed &&
-                params.get("pnl_type") === "node" &&
-                params.get("pnl_tool") === "agent" &&
-                params.get("pnl_deviceId") === row.deviceId &&
-                params.get("pnl_agentSession") === row.name
-              }
-              onClick={() => {
-                open(row);
-              }}
-            />
-          );
+        {sessions.map((session) => {
+          return <AgentRow key={session.key} session={session} />;
         })}
         {pending.map(({ id, name, reading }) => {
           if (reading === "verify") {
@@ -708,11 +697,7 @@ export function WorkspaceDirectory({
 }) {
   const session = useGet(authenticatedSessionKey$);
   if (section === "agents") {
-    return (
-      <div key={session} className="flex min-h-0 flex-1 flex-col">
-        <AgentRows />
-      </div>
-    );
+    return <AgentRows />;
   }
   if (section === "connectors") {
     return <ConnectorRows />;

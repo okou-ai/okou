@@ -23,7 +23,6 @@ import {
   buttonVariants,
   ListGroupHeading,
 } from "@okouai/ui";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/validators/integrations-telegram";
 import type { TelegramBot } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -505,7 +504,7 @@ function DiscordCard() {
   );
   const [authorization, authorize] = useLoadableSet(startDiscordAuthorization$);
   const pageSignal = useGet(pageSignal$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const data = status.state === "hasData" ? status.data : null;
   const canAuthorize = data !== null && canAuthorizeDiscord(data);
 

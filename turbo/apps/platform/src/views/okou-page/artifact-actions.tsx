@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { AttachmentDownloadProgress } from "./attachment-download-progress.tsx";
 import type { Command } from "ccstate";
 import {
@@ -61,7 +62,6 @@ import {
   setArtifactPanelMenu$,
 } from "../../signals/artifact-preview-actions.ts";
 import { artifactOpenInGoogleDrive$ } from "../../signals/external/feature-switch.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { lightboxUrl$ } from "../../signals/okou-page/attachment-chips.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import {
@@ -377,7 +377,7 @@ function useGoogleDriveMenuAction(
   surface: "dialog" | "page" | "hover_card",
 ) {
   const [syncOperation, syncArtifact] = useLoadableSet(syncArtifactAndRefresh$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const lightbox = useGet(lightboxUrl$);
   const actionSignal =
     surface === "dialog" ? lightbox?.ownerSignal : viewSignal;
@@ -928,7 +928,7 @@ export function ArtifactDownloadMenu({
     });
   const [downloadLoadable, downloadAttachment] =
     useLoadableSet(downloadAttachment$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const lightbox = useGet(lightboxUrl$);
   const markdownExportSignal =
     surface === "dialog" ? (lightbox?.ownerSignal ?? viewSignal) : viewSignal;

@@ -1,10 +1,9 @@
 import { command } from "ccstate";
-import { AGENT_NODE_PRESENCE_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 
 import { requiredAuthContext$, setAuthContext$ } from "../auth/auth-context";
 import { agentNodeChannels$ } from "../services/remote-device-sync";
-import { request$, setResHeader$ } from "../context/hono";
+import { setResHeader$ } from "../context/hono";
 import {
   createOAuthChatRealtimeToken$,
   createPlatformRealtimeJwt,
@@ -22,7 +21,7 @@ const unauthenticated = Object.freeze({
   }),
 });
 
-const getInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+const getInner$ = command(async ({ set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = await set(requiredAuthContext$, {}, signal);
   signal.throwIfAborted();
@@ -32,16 +31,13 @@ const getInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   set(setAuthContext$, auth);
 
-  const agentNodes =
-    get(request$).raw.headers.get(AGENT_NODE_PRESENCE_HEADER) === "1";
-  const channels =
-    agentNodes && auth.orgId
-      ? await set(
-          agentNodeChannels$,
-          { userId: auth.userId, orgId: auth.orgId },
-          signal,
-        )
-      : [];
+  const channels = auth.orgId
+    ? await set(
+        agentNodeChannels$,
+        { userId: auth.userId, orgId: auth.orgId },
+        signal,
+      )
+    : [];
   signal.throwIfAborted();
   const token = await createPlatformRealtimeJwt(
     auth.userId,

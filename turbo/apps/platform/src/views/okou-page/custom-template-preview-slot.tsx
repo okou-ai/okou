@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -17,7 +18,6 @@ import {
   pendingCustomTemplateDeletion$,
 } from "../../signals/okou-page/custom-template-library.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CustomTemplatePreviewDialog } from "./custom-template-preview-dialog.tsx";
 
@@ -68,7 +68,7 @@ function CustomTemplateDeleteConfirm({
   readonly returnFocus: (interactionType: string) => HTMLElement | null;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const cancel = useSet(cancelDeleteCustomTemplate$);
   const [deleteLoadable, deleteTemplate] = useLoadableSet(
     signals.template.deleteCustomTemplate$,

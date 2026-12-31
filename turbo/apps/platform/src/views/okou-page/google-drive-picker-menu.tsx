@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   BrandGoogleDrive,
   DropdownMenuGroup,
@@ -11,7 +12,6 @@ import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { Plus, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import type { ComposerAddMenuItem } from "./composer-add-menu.tsx";
@@ -27,7 +27,7 @@ export function useGoogleDrivePickerMenuItem(signals: ComposerSignals) {
   };
   const chooseFiles = useSet(signals.googleDrivePicker.choose$);
   const selection = useLoadable(signals.googleDrivePicker.selection$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const rootSignal = useGet(rootSignal$);
   // Only files accepted by the picker outlive this composer.
   const choose = (id: string | null) => {

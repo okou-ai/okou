@@ -46,7 +46,6 @@ import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat-thread-archive.ts";
 import { setChatThreadMutedWithFeedback$ } from "../../signals/chat-page/chat-thread-mute.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 
 import { rootSignal$ } from "../../signals/root-signal.ts";
 
@@ -231,7 +230,7 @@ export function MobileChatThreadMoreMenu({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const rootSignal = useGet(rootSignal$);
   const pinned = useGet(thread.pin.pinned$);
   const [pinLoadable, setPinned] = useLoadableSet(thread.pin.setPinned$);

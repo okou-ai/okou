@@ -1,6 +1,7 @@
+import { sidebarRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { WorkspaceCreateMenu } from "./workspace-create-menu.tsx";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
@@ -375,7 +376,8 @@ export function ThreeColumnChatListToggle({
   const onToggle = useSet(toggleSidebarOff$);
   const unified = useGet(desktopWorkspaceMode$);
   const Icon = unified ? PanelLeft : PanelLeftClose;
-  const page = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const page = sidebarRouter.useSignal() ?? pageSignal;
 
   return (
     <Button

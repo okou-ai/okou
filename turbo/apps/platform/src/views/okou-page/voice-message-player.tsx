@@ -1,7 +1,7 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { cn } from "@okouai/ui/lib/utils";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Pause, Play, RotateCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -107,7 +107,7 @@ export function VoiceMessagePlayer({
   const elapsed = useGet(player.elapsed$);
   const duration = useLoadable(player.total$);
   const total = duration.state === "hasData" ? duration.data : null;
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const mount = useSet(player.mount$);
   const [operation, control] = useLoadableSet(player.control$);
   const updateTime = useSet(player.updateTime$);

@@ -1,6 +1,6 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { previewAndShareDesktopFile$ } from "../../signals/artifact-preview-sessions.ts";
-import { useSet } from "ccstate-react";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { useSet, useGet } from "ccstate-react";
 import type { MouseEvent } from "react";
 import { inSelection, type DesktopMenuChoice } from "../../lib/desktop-menu.ts";
 import { downloadAttachment$ } from "../../signals/attachment-download.ts";
@@ -67,7 +67,7 @@ interface FileTarget {
 }
 
 export function useDesktopFileMenu() {
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const download = useSet(downloadAttachment$);
   const share = useSet(previewAndShareDesktopFile$);
   const quote = useSet(quoteMedia$);

@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 // The chat actions the slash menu offers when the slash-actions switch is on.
 // Each one consumes the slash token, closes the menu, and then hands over to
 // the control that already owns the action elsewhere in the product.
@@ -53,7 +54,6 @@ import {
   findUserModel,
   userModels$,
 } from "../../signals/external/user-models.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   formatChatEffort,
@@ -157,7 +157,7 @@ function useModelSubmenus(
   selection: ModelProviderSelection | null,
 ): { readonly model: SlashSubmenu; readonly effort: SlashSubmenu } {
   const models = useLastResolved(userModels$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const [result, select] = useLoadableSet(selectFromSlashModelMenu$);
   const selecting = result.state === "loading";
   const { efforts, effort: currentEffort } = useChatEffort(selection);
@@ -361,7 +361,7 @@ function useComposerActions(composer: ComposerSignals): SlashAction[] {
 /** The actions on the chat itself; a new chat has none of them yet. */
 function useThreadActions(composer: ComposerSignals): SlashAction[] {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const execute = useSet(runThreadActionFromSlash$);
   const rootSignal = useGet(rootSignal$);
   const run = (action: SlashThreadAction) => {

@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import type {
   ChatOptionsAction,
   ChatOptionsOption,
@@ -20,7 +21,6 @@ import type {
   OptionsActionSignals,
   OptionsCardReceiptState,
 } from "../../signals/chat-page/options-action-block.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { OptionsPreviewMarkdown } from "../components/options-preview-markdown.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
@@ -239,7 +239,7 @@ export function OptionsActionCard({
   readonly signals: OptionsActionSignals;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const selectedOption = useGet(signals.selectedOption$);
   const confirmedLabel = useGet(signals.confirmedLabel$);
   const answeredInTranscript = useGet(signals.answeredInTranscript$);

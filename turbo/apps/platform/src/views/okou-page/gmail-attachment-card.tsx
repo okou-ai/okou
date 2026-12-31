@@ -1,10 +1,10 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import { Paperclip } from "lucide-react";
 import type { GmailAttachmentSignals } from "../../signals/chat-page/gmail-attachment.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatActionCardIcon } from "./components/chat-action-card.tsx";
 import {
@@ -19,7 +19,7 @@ import {
 
 function useAttachmentApproval(signals: GmailAttachmentSignals) {
   const status = useGet(signals.status$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const cancel = useSet(signals.cancel$);
   const [operation, approve] = useLoadableSet(signals.approve$);
   const access = useLoadable(signals.access$);

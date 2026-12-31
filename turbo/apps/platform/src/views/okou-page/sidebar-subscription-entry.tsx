@@ -1,3 +1,5 @@
+import { sidebarRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +17,6 @@ import {
   previewSidebarSubscriptionUsage$,
   openSidebarSubscriptionUsageDialog$,
 } from "../../signals/okou-page/sidebar-subscription-entry.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { AccountMenuSubscriptionsPanel } from "./sidebar-subscriptions.tsx";
 
@@ -29,7 +30,8 @@ export function SidebarSubscriptionUsage({
   const open = useGet(sidebarSubscriptionOpen$);
   const previewUsage = useSet(previewSidebarSubscriptionUsage$);
   const openUsageDialog = useSet(openSidebarSubscriptionUsageDialog$);
-  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
   if (!usage || usage.rows.length === 0) {
     return onOpenSettings ? (
       <Button

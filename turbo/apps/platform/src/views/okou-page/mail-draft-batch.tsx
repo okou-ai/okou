@@ -1,3 +1,5 @@
+import { panelRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   MailConfirmationHeading,
   MailRecipientLines,
@@ -60,7 +62,6 @@ import type {
   MailConfirmation,
   MailResult,
 } from "../../signals/chat-page/thread-mail.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
@@ -76,6 +77,11 @@ import {
 } from "./mail-draft-panel.tsx";
 
 /** Focus ring that stays visible on a checked (primary-filled) box. */
+function usePanelSignal() {
+  const page = useGet(pageSignal$);
+  return panelRouter.useSignal() ?? page;
+}
+
 const BATCH_CHECKBOX_CLASS_NAME =
   "focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
@@ -205,7 +211,7 @@ function MailDraftBatchSelection({
   const expanded = useGet(signals.expanded$);
   const pending = useGet(signals.pending$);
   const selectAll = useSet(signals.selectAll$);
-  const signal = useViewSignal();
+  const signal = usePanelSignal();
   const expand = useSet(signals.expand$);
   const hasDrafts = members.some((member) => {
     return member.status === "draft";
@@ -645,7 +651,7 @@ function MailDraftBatchEmailHeader({
   const { t } = useTranslation();
   const policy = useGet(signals.selectionPolicy$);
   const initial = useLastLoadable(signals.initialSelection$);
-  const signal = useViewSignal();
+  const signal = usePanelSignal();
   const pending = useGet(signals.pending$);
   const select = useSet(signals.select$);
   const { ready, sent, discarded, expanded, loading } = state;
@@ -764,7 +770,7 @@ function MailDraftBatchEmailActions({
   const pending = useGet(signals.pending$);
   const prepare = useSet(signals.prepareRow$);
   const refresh = useSet(row.signals.reloadDraft$);
-  const signal = useViewSignal();
+  const signal = usePanelSignal();
   const { draft, unknown, discarded, sent, discardable, ready } = state;
   const detail = panelDetail(state, useLoadable(row.signals.draft$));
   const providerUrl =
@@ -910,7 +916,7 @@ function MailDraftBatchEmailDetails({
 function MailDraftBatchEmail({ row, signals, batchTitle }: BatchEmailProps) {
   const { t } = useTranslation();
   const expand = useSet(signals.expand$);
-  const signal = useViewSignal();
+  const signal = usePanelSignal();
   const state = useBatchEmailState(row, signals);
   return (
     <Collapsible.Root
@@ -1052,7 +1058,7 @@ function MailDraftBatchResult({
 }
 
 function BatchApproval({ signals }: BatchProps) {
-  const signal = useViewSignal();
+  const signal = usePanelSignal();
   const remediation = useGoogleRemediation();
   const denyApproval = useSet(signals.denyApproval$);
   function deny(requestId: string) {
@@ -1081,7 +1087,7 @@ function MailDraftBatchFooter({
   const pending = useGet(signals.pending$);
   const result = useGet(signals.result$);
   const prepare = useSet(signals.prepare$);
-  const signal = useViewSignal();
+  const signal = usePanelSignal();
   const count = selected.state === "hasData" ? selected.data.length : null;
   const google =
     useGoogleRemediation() &&
@@ -1262,7 +1268,7 @@ function MailDraftBatchConfirmation({
   const { t } = useTranslation();
   const pending = useGet(signals.pending$);
   const cancel = useSet(signals.cancel$);
-  const viewSignal = useViewSignal();
+  const viewSignal = usePanelSignal();
   const rootSignal = useGet(rootSignal$);
   const busy = confirming;
   const sending = pending?.action === "send";

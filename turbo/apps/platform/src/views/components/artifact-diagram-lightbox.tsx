@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { Button, Dialog, DialogContent, DialogTitle } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -7,7 +8,6 @@ import type {
   ArtifactDiagramPreview,
   ArtifactDiagramPreviewSignals,
 } from "../../signals/artifact-diagram-preview.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ArtifactImageNavigationRegion } from "../okou-page/artifact-image-navigation-region.tsx";
 import { ArtifactImageZoomControls } from "../okou-page/artifact-actions.tsx";
@@ -115,7 +115,7 @@ function ArtifactDiagramHeader({
   const close = useSet(signals.close$);
   const toggleExpanded = useSet(signals.toggleExpanded$);
   const [downloadState, download] = useLoadableSet(signals.download$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const closeLabel = t(($) => {
     return $.artifacts.actions.close;
   });

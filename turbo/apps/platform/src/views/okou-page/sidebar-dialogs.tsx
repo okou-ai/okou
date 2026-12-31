@@ -1,3 +1,5 @@
+import { sidebarRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { DEFAULT_AGENT_AVATAR_URL } from "@okouai/core/agent-avatar";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
@@ -44,7 +46,6 @@ import {
   type WorkspaceSearchChatThread,
 } from "../../signals/okou-page/workspace-chat-search.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   threadNumberShortcutsEnabled$,
   threadNumberShortcutIndex$,
@@ -485,7 +486,8 @@ export function ThreeColumnSearchDialog({
   const { t } = useTranslation("common");
   const query = useGet(chatListQuery$);
   const setQuery = useSet(setChatListQuery$);
-  const signal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const signal = sidebarRouter.useSignal() ?? pageSignal;
   const threadMatches = useGet(threeColumnSearchChatThreads$);
   const shortcutIndex = useSet(threadNumberShortcutIndex$);
   const threadMap = useGet(workspaceSearchChatThreadMap$);

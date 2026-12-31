@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { FileChartColumn, GalleryHorizontalEnd } from "lucide-react";
 import {
   Select,
@@ -17,7 +18,6 @@ import {
   presentationSlideCountRequiresPaidPlan,
 } from "../../signals/okou-page/composer-create.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
@@ -176,7 +176,7 @@ function PresentationSlideCountSelect({
   const { t } = useTranslation();
   const slideCount = useGet(signals.create.presentationSlideCount$);
   const selectSlideCount = useSet(signals.create.selectPresentationSlideCount$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
 
   const freePlan = useLoadable(isFreeBillingPlan$);
   const isFreePlan = freePlan.state === "hasData" && freePlan.data;

@@ -1212,15 +1212,10 @@ describe("Native Computer Use session authentication", () => {
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
-    const grants = async (actor: ApiTestUser, agentNodes?: "1") => {
+    const grants = async (actor: ApiTestUser) => {
       signInDesktop(actor);
       const jwt = await accept(
-        realtime.get({
-          headers: sessionHeaders,
-          extraHeaders: agentNodes
-            ? { "x-okou-agent-node-presence": agentNodes }
-            : undefined,
-        }),
+        realtime.get({ headers: sessionHeaders }),
         [200],
       );
       const payload = tokenPayload(jwt.body.token);
@@ -1237,9 +1232,8 @@ describe("Native Computer Use session authentication", () => {
         return name.startsWith("computer-use-node:");
       });
     };
-    await expect(grants(owner)).resolves.toStrictEqual([]);
-    await expect(grants(owner, "1")).resolves.toStrictEqual([
-      [v3Channel, ["subscribe"]],
+    await expect(grants(owner)).resolves.toStrictEqual([
+      [`computer-use-node:${hostId}:*`, ["subscribe"]],
     ]);
     const hosts = await accept(
       devices.agentHosts({ headers: sessionHeaders, query: {} }),
@@ -1250,10 +1244,10 @@ describe("Native Computer Use session authentication", () => {
     ]);
     const bdd = createBddApi(context);
     await expect(
-      grants(bdd.user({ orgId: owner.orgId }), "1"),
+      grants(bdd.user({ orgId: owner.orgId })),
     ).resolves.toStrictEqual([]);
     await expect(
-      grants(bdd.user({ userId: owner.userId }), "1"),
+      grants(bdd.user({ userId: owner.userId })),
     ).resolves.toStrictEqual([]);
     await accept(
       deviceHost().state({
@@ -1262,7 +1256,17 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    await expect(grants(owner, "1")).resolves.toStrictEqual([]);
+    signInDesktop(owner);
+    const updatedHosts = await accept(
+      devices.agentHosts({ headers: sessionHeaders, query: {} }),
+      [200],
+    );
+    expect(updatedHosts.body.upserts).toStrictEqual([]);
+    await accept(
+      devices.delete({ headers: sessionHeaders, params: { deviceId: hostId } }),
+      [204],
+    );
+    await expect(grants(owner)).resolves.toStrictEqual([]);
   });
 
   it("binds both host route families to the enrolled Node", async () => {

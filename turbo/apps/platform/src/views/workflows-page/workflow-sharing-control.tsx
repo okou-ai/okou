@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   AccessSelect,
   type AccessOption,
@@ -22,7 +23,6 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { Loader2, LockKeyhole, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { currentOrgInfo$ } from "../../signals/auth.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -123,7 +123,7 @@ export function WorkflowSharingControl({
   readonly detail: WorkflowDetailResponse;
 }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const access = useLastResolved(currentWorkflowAccess$);
   const loadable = useLoadable(currentWorkflowAccess$);
   const org = useLastResolved(currentOrgInfo$);
@@ -231,7 +231,7 @@ function WorkflowPrivateConfirmation({
   readonly detail: WorkflowDetailResponse;
 }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const confirmOpen = useGet(workflowDemoteConfirmOpen$);
   const setConfirmOpen = useSet(setWorkflowDemoteConfirmOpen$);
   const [operation, confirm] = useLoadableSet(confirmWorkflowPrivateAccess$);

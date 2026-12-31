@@ -341,6 +341,13 @@ export const openThreadRemote$ = command(
   },
 );
 
+export const openPanelRemote$ = command(
+  ({ get, set }, target: RemoteTarget) => {
+    const threadId = get(panelSearchParams$).get("pnl_threadId") ?? undefined;
+    set(openThreadRemote$, threadId, target);
+  },
+);
+
 export const openProjectGit$ = command(({ get, set }, projectId: string) => {
   const project = get(projects$).find((item) => {
     return item.id === projectId;

@@ -334,12 +334,7 @@ class FakeChannel {
 }
 
 export class Realtime {
-  readonly auth = {
-    clientId: "test-user-123",
-    authorize: () => {
-      return triggerAblyReauth(this.authController.signal);
-    },
-  };
+  readonly auth = { clientId: "test-user-123" };
   readonly connection: {
     state: MockConnectionState;
     once: (event: string, callback: ConnectionEventListener) => void;

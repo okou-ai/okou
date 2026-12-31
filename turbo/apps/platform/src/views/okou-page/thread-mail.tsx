@@ -36,7 +36,6 @@ import {
   type ThreadMailDestination,
 } from "../../signals/chat-page/thread-mail-location.ts";
 import { panelSearchParams$, panelHref$ } from "../../signals/route.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
@@ -58,7 +57,7 @@ export function ThreadMailLink({
   readonly disabled?: boolean;
 }) {
   const href = useGet(panelHref$);
-  const view = useViewSignal();
+  const view = useGet(pageSignal$);
   const page = useGet(pageSignal$);
   const navigate = useSet(navigateThreadMail$);
   const params = threadMailParams(
@@ -238,7 +237,7 @@ function ThreadMailSelection({ thread }: { readonly thread: MailOwner }) {
   const selected = useGet(thread.mail.selected$);
   const pending = useGet(thread.mail.pending$);
   const selectAll = useSet(thread.mail.selectAll$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const rows = filtered.state === "hasData" ? filtered.data : [];
   const allSelected = rows.every((mail) => {
     return selected.has(mail.mailDraftId);
@@ -385,7 +384,7 @@ function ThreadMailFooter({ thread }: { readonly thread: MailOwner }) {
   const pending = useGet(thread.mail.pending$);
   const result = useGet(thread.mail.result$);
   const prepare = useSet(thread.mail.prepare$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const draftCount = drafts.state === "hasData" ? drafts.data.length : 0;
   const resultText = result ? (
     <MailResultText result={result} />
@@ -567,7 +566,7 @@ function ThreadMailConfirmation({ thread }: { readonly thread: MailOwner }) {
   const [confirmation, confirm] = useLoadableSet(thread.mail.confirm$);
   const sendingRequest = useGet(thread.mail.running$);
   const busy = sendingRequest || confirmation.state === "loading";
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const rootSignal = useGet(rootSignal$);
   const sending = pending?.action === "send";
   const count = pending?.mails.length ?? 0;

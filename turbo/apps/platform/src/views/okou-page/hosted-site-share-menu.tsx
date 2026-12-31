@@ -1,7 +1,4 @@
-import {
-  ViewLifetime,
-  useViewSignal,
-} from "@okouai/ui/components/ui/view-lifetime";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { infer as zInfer } from "zod";
 import type { hostedDomainSettingsSchema } from "@okouai/api-contracts/contracts/hosted-site-domains";
 import {
@@ -79,7 +76,7 @@ function HostedSiteBannerSetting({
   const banner = useLoadable(session.banner$);
   const current = useLastResolved(session.banner$);
   const [operation, change] = useLoadableSet(session.changeBanner$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const paywallLocked = useLastResolved(artifactPaywallLocked$) === true;
   if (
     owner.state !== "hasData" ||
@@ -149,7 +146,7 @@ function HostedSitePermissions({
   const [operation, change] = useLoadableSet(session.changeVisibility$);
   const pending = useGet(session.pendingVisibility$);
   const organization = useLastResolved(currentOrgInfo$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   if (loadable.state === "hasData" && !loadable.data) {
     return null;
   }
@@ -334,7 +331,7 @@ function WebsiteDomainChoices({
   const showDomains = useSet(session.domains.show$);
   const manageDomain = useSet(session.domains.manage$);
   const requestRemoval = useSet(session.domains.requestRemoval$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   return (
     <>
       {configuration.domains.length > 0 && (
@@ -522,7 +519,7 @@ function PlatformWebsiteUrlForm({
   readonly configuration: zInfer<typeof hostedDomainSettingsSchema> | null;
 }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const id = session.inputId;
   const details = useLastResolved(session.details$);
   const draft = useGet(session.draft$);
@@ -656,7 +653,7 @@ function WebsiteUrlEditor({
   readonly domainOperations: HostedSiteDomainOperations;
 }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const details = useLastResolved(session.details$);
   const domainSettings = useLoadable(session.domains.settings$);
   const previousDomainSettings = useLastResolved(session.domains.settings$);
@@ -804,7 +801,7 @@ function HostedSiteShareActions({
   readonly loadFailed: boolean;
 }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const returnFocus = useGet(session.returnFocus$);
   const copiedUrl = useGet(session.copiedUrl$);
   const edit = useSet(session.edit$);
@@ -1030,7 +1027,7 @@ function HostedSiteShareSessionMenu({
   readonly banner: ReactNode;
   readonly onOpenChange?: (open: boolean) => void;
 }) {
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const domainOpen = useGet(session.domains.open$);
   const editing = useGet(session.editing$);
   const [domainCreating, createDomain] = useLoadableSet(
@@ -1152,15 +1149,14 @@ export function HostedSiteShareMenu({
     <span className="inline-flex">
       {view?.url === url ? (
         // Settings have independent subscriptions; URL saves keep these nodes.
-        <ViewLifetime value={view.signal} key={view.session.inputId}>
-          <HostedSiteShareSessionMenu
-            session={view.session}
-            surface={surface}
-            banner={<HostedSiteBannerSetting session={view.session} />}
-            onOpenChange={onOpenChange}
-            {...props}
-          />
-        </ViewLifetime>
+        <HostedSiteShareSessionMenu
+          key={view.session.inputId}
+          session={view.session}
+          surface={surface}
+          banner={<HostedSiteBannerSetting session={view.session} />}
+          onOpenChange={onOpenChange}
+          {...props}
+        />
       ) : (
         <ShareIconButton {...props} />
       )}

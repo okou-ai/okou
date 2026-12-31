@@ -1,3 +1,5 @@
+import { sidebarRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useMainTabLink } from "./use-main-tab-link.ts";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { SidebarList, SidebarRow } from "./sidebar-list.tsx";
@@ -89,7 +91,6 @@ import {
 } from "@okouai/ui/components/ui/dialog";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { forkChatThread$ } from "../../signals/chat-page/chat-thread-fork.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -198,7 +199,8 @@ function ChatThreadReadMenuItem({
   const unread = useLastResolved(signals.unread$);
   const markUnread = useSet(signals.markUnread$);
   const markRead = useSet(markChatThreadRead$);
-  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
   // A muted chat never shows as unread, so the action would change nothing.
   if (muted) {
     return null;
@@ -320,7 +322,8 @@ function ChatThreadPinMenuItems({
   const { t } = useTranslation();
   const isPinned = useGet(signals.pinned$);
   const togglePinned = useSet(signals.togglePinned$);
-  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
   const label = isPinned
     ? t(($) => {
         return $.chat.sidebar.unpin;
@@ -354,7 +357,8 @@ function ChatThreadRenameMenuItem({
   const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const openRename = useSet(signals.openRename$);
-  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
   const label = t(($) => {
     return $.chat.actions.rename;
   });
@@ -493,7 +497,8 @@ function ChatThreadMenuItems({
   const requestDelete = useSet(signals.requestDelete$);
   const move = useSet(openProjectMembership$);
   const fork = useSet(forkChatThread$);
-  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
   const rootSignal = useGet(rootSignal$);
 
   return (
@@ -972,7 +977,8 @@ function ChatThreadRenameDialogBody() {
   const closeRenameChatThreadDialog = useSet(closeRenameChatThreadDialog$);
   const setRenameDialogInput = useSet(setRenameDialogInput$);
   const submitRename = useSet(submitThreadRename$);
-  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
 
   function closeRenameDialog() {
     closeRenameChatThreadDialog();
@@ -1100,7 +1106,8 @@ function DeleteChatThreadDialog() {
 function DeleteChatThreadDialogBody() {
   const setPendingDeleteThreadId = useSet(setPendingDeleteThreadId$);
   const confirmDeleteChatThread = useSet(confirmPendingDeleteChatThread$);
-  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
 
   function confirmDelete() {
     detach(confirmDeleteChatThread(viewSignal), Reason.DomCallback);
@@ -1129,7 +1136,8 @@ export function ChatThreadDialogs() {
 
 function useSelectChatThreadFilter() {
   const selectFilter = useSet(selectChatThreadFilter$);
-  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
 
   return (filter: ChatThreadFilter) => {
     detach(selectFilter(filter, viewSignal), Reason.DomCallback);
@@ -1294,7 +1302,8 @@ function useMarkAllReadMenuAction() {
   const [markReadLoadable, markWorkspaceThreadsRead] = useLoadableSet(
     markWorkspaceThreadsRead$,
   );
-  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const viewSignal = sidebarRouter.useSignal() ?? pageSignal;
 
   function onSelect() {
     detach(markWorkspaceThreadsRead(viewSignal), Reason.DomCallback);

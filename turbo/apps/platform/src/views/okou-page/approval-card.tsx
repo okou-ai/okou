@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { DriveUploadCard } from "./drive-upload-card.tsx";
 import { ApprovalGroups } from "./approval-groups.tsx";
 import { MailDraftCard } from "./mail-draft-card.tsx";
@@ -17,7 +18,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@okouai/ui";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   useGet,
   useSet,
@@ -305,7 +305,7 @@ function ApprovalDetails({ state }: { state: ReturnType<typeof useApproval> }) {
 
 function ReviewLink({ signals }: { signals: ChatActionSignals }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const watchReturn = useSet(signals.watchReturn$);
   return (
     <a
@@ -334,7 +334,7 @@ function ApprovalControls({
   const { t } = useTranslation();
   const { pending, dialog, approve, handoff, allow, changed, view } = state;
   const { show } = state;
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const watchReturn = useSet(signals.watchReturn$);
   const reload = useSet(signals.reload$);
   if (!view && state.error) {
@@ -494,7 +494,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
   const changed = useGet(signals.changed$);
   const operation = useLoadableState(signals.operation$);
   const submit = useSet(signals.submit$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const pending = operation === "loading";
   const view = load.state === "hasData" ? load.data : null;
   const dialog = view?.dialog;

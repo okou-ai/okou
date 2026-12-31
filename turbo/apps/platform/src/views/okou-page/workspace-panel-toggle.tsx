@@ -1,3 +1,5 @@
+import { panelRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { panelControls$ } from "../../signals/chat-page/panel-controls.ts";
 import { PanelTabs } from "./panel-tabs.tsx";
 import type { ComponentProps } from "react";
@@ -16,7 +18,6 @@ import {
   chatPanelToggle$,
   toggleWorkspacePanel$,
 } from "../../signals/chat-page/workspace-panel-shortcut.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CHAT_HEADER_OPEN_CLASS } from "./chat-header-icon-button.tsx";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
@@ -29,7 +30,8 @@ export function WorkspacePanelToggle({
   const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const toggle = useSet(toggleWorkspacePanel$);
-  const signal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const signal = panelRouter.useSignal() ?? pageSignal;
   const action = useGet(chatPanelToggle$);
   if (action !== (pressed ? "hide" : "show")) {
     return null;

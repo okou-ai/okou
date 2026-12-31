@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useSet } from "ccstate-react";
 import { cn, Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
@@ -6,7 +7,6 @@ import {
   type LocatorPreview,
 } from "../../signals/chat-page/chat-conversation-locator.ts";
 import { onDomEventFn } from "../../signals/utils.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { monthDayTimeFormat$ } from "../../signals/locale-formatters.ts";
 
 const TICK_PITCH_PX = 10;
@@ -101,7 +101,7 @@ function ConversationLocatorRail({ thread }: { thread: ChatPanelSignals }) {
   const trackPointer = useSet(thread.locator.trackPointer$);
   const leaveRail = useSet(thread.locator.leaveRail$);
   const jumpToPointer = useSet(thread.locator.jumpToPointer$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
 
   return (
     <div

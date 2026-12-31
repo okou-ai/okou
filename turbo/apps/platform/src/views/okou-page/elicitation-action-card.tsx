@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { WorkspaceApproval } from "../../signals/chat-page/workspace-approval.ts";
 import {
   GoogleApprovalActions,
@@ -57,7 +58,6 @@ import {
   type ElicitationCardReceiptState,
 } from "../../signals/chat-page/elicitation-action-block.ts";
 import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
@@ -420,7 +420,7 @@ function ElicitationFormLoading({
 }) {
   const { t } = useTranslation();
   const answered = useGet(signals.answeredInTranscript$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const load = useSet(signals.load$);
   if (answered || unavailable) {
     return (
@@ -1533,7 +1533,7 @@ function useElicitationResponse(
   signals: ElicitationFormSignals,
   receiptState: ElicitationReceiptViewState,
 ) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const answeredInTranscript = useGet(signals.answeredInTranscript$);
   const inFlightAction = useGet(signals.inFlightAction$);
   const [responseOp, respond] = useLoadableSet(signals.respond$);

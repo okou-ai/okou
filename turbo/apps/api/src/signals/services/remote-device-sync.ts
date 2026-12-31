@@ -131,20 +131,23 @@ function agentFilter(owner: RemoteDeviceOwner) {
     and revoked_at is null and has_local_agent_session`;
 }
 
-// Standalone hosts have no member namespace. Grant only the exact current
-// endpoints and never accept channel names supplied by the browser.
+const standaloneHost = object({ id: uuid() });
+
+// Standalone hosts have no member namespace. Grant read-only subscriptions
+// for the authenticated member's active, non-revoked standalone hosts.
 export const agentNodeChannels$ = command(
   async ({ get }, owner: RemoteDeviceOwner, signal: AbortSignal) => {
     const rows = parseRawRows(
-      agentEndpoint,
+      standaloneHost,
       await get(rawSqlReadDb$).execute(sql`
-        select id, host_kind as "hostKind", ${registeredEndpointSql} as "endpointId"
-        from computer_use_hosts where ${agentFilter(owner)} and host_kind='standalone'`),
+        select id
+        from computer_use_hosts
+        where user_id=${owner.userId} and org_id=${owner.orgId}
+          and revoked_at is null and host_kind='standalone'`),
     );
     signal.throwIfAborted();
-    return rows.flatMap((row) => {
-      const target = agentPresence(owner, row);
-      return target ? [target.channelName] : [];
+    return rows.map((row) => {
+      return `computer-use-node:${row.id}:*`;
     });
   },
 );

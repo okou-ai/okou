@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { GrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type {
@@ -30,7 +31,6 @@ import type {
   BankingSignals,
 } from "../../signals/chat-page/banking-action-block.ts";
 import { numericDateTimeFormat$ } from "../../signals/locale-formatters.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { Reason, detach } from "../../signals/utils.ts";
 
 type BankingConnection = NonNullable<BankingWorkspaceStatus["connection"]>;
@@ -99,7 +99,7 @@ function useBankingCardController(
   signals: BankingSignals,
   status: BankingWorkspaceStatus,
 ): BankingCardController {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const ui = useGet(signals.uiState$);
   const updateUi = useSet(signals.updateUiState$);
   const [action, runAction] = useLoadableSet(signals.runAction$);

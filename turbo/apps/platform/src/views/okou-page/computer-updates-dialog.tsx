@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { MAX_COMPUTER_UPDATES } from "@okouai/api-contracts/validators/computer-version";
 import {
   Button,
@@ -12,7 +13,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@okouai/ui";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { useGet, useSet, useLoadableState } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { ArrowUpCircle } from "lucide-react";
@@ -106,7 +106,7 @@ export function ComputerUpdatesDialog({
   readonly updates: readonly ComputerUpdate[];
 }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const selected = useGet(selectedUpdates$);
   const select = useSet(selectUpdates$);
   const [request, send] = useLoadableSet(updateComputers$);

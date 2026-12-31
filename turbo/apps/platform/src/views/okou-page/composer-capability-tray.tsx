@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
 import { CreateTemplatePage, isCreateTask } from "./create-template-page.tsx";
 import type { ReactNode } from "react";
@@ -40,7 +41,6 @@ import {
   type WorkflowShelfCover,
 } from "../../signals/okou-page/composer-workflow-recommendations.ts";
 import { TRIGGER_EXAMPLES } from "../../signals/okou-page/composer-trigger-examples.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
@@ -314,7 +314,7 @@ function useTrayKinds(signals: ComposerSignals, selected: TrayTask) {
     return $.chat.taskChips.tasks.workflow;
   });
   const openWorkflow = useSet(signals.taskChips.home.selectWorkflowKind$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const workflowKind = useGet(signals.taskChips.home.workflowKind$);
   if (isExploreTask(selected)) {
     return { label: undefined, title: copy[selected].title, tabs: null };
@@ -393,7 +393,7 @@ function HomeExploreSuggestions({
   );
   const builderHome = useBuilderHome(signals);
   const prepare = useSet(signals.taskChips.home.prepareExplore$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const suggestions =
     kind === "search"
       ? PEOPLE_SUGGESTIONS.map(({ id, Icon }) => {
@@ -504,7 +504,7 @@ function HomeWorkflowSuggestions({
     useWorkflowRecommendations();
   const kind = useGet(signals.taskChips.home.workflowKind$);
   const prepareWorkflow = useSet(signals.taskChips.home.prepareWorkflow$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const prepare = (draft: WorkflowRecommendationDraft) => {
     detach(prepareWorkflow(draft, viewSignal), Reason.DomCallback);
   };
@@ -616,7 +616,7 @@ export function CapabilityCloseButton({
 }) {
   const { t } = useTranslation();
   const close = useSet(signals.taskChips.home.close$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   return (
     <Button
       variant="quiet"

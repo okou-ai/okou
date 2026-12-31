@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../../signals/page-signal.ts";
 import type { ComposerSignals } from "../../../signals/okou-page/composer-signals.ts";
 import { LoadingSkeleton } from "../../components/loading-skeleton.tsx";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
@@ -26,7 +27,12 @@ import {
   ScrollBar,
   cn,
 } from "@okouai/ui";
-import { useLastLoadable, useLastResolved, useSet } from "ccstate-react";
+import {
+  useLastLoadable,
+  useLastResolved,
+  useSet,
+  useGet,
+} from "ccstate-react";
 import { Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -41,7 +47,6 @@ import {
   PERSONAL_SUBSCRIPTION_PROVIDERS,
   subscriptionLinkingEnabled$,
 } from "../../../signals/okou-page/subscription-linking.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils.ts";
 import { SCROLL_FADE_Y_WHEN_OVERFLOWING } from "../scroll-fade.ts";
 import {
@@ -382,7 +387,7 @@ function ComposerModelPlanActions({
     "composer_model_panel",
   );
   const choose = useSet(chooseModelSubscription$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   return (
     <div className="flex flex-col gap-0.5 pb-1 empty:hidden">
       {providers

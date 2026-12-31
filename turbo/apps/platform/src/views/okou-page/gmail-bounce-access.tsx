@@ -1,9 +1,9 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { useResolved } from "ccstate-react";
+import { useResolved, useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import type { MailDraftSignals } from "../../signals/chat-page/mail-draft.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 export function GmailBounceAccessCard({
@@ -18,7 +18,7 @@ export function GmailBounceAccessCard({
   const offer = useResolved(offer$);
   const [loading, connect] = useLoadableSet(connect$);
   const busy = loading.state === "loading";
-  const view = useViewSignal();
+  const view = useGet(pageSignal$);
   if (!offer) {
     return null;
   }

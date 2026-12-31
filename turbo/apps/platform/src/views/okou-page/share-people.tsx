@@ -1,4 +1,4 @@
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ShareRoleSelect } from "./share-role-select.tsx";
 import type {
   ShareRecipientInput,
@@ -131,7 +131,7 @@ function AccountSearch({
   const role = useGet(session.people.inviteRole$);
   const chooseRole = useSet(session.people.chooseInviteRole$);
   const [accounts, change] = useLoadableSet(session.people.change$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const choose = (value: string) => {
     detach(
       change({ value, suggestOnFocus: !!roles }, signal),

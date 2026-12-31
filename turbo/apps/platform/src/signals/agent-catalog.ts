@@ -6,6 +6,7 @@ import {
   type AgentDeviceSignals,
   type AgentComputer,
   type AgentSessionRow,
+  type AgentSessionSignals,
 } from "./agent-device.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
@@ -122,11 +123,30 @@ export const searchAgents$ = command(({ set }, value: string) => {
   set(sidebarQuery$, value);
 });
 
-export const sidebarAgents$ = computed((get) => {
-  const term = get(sidebarQuery$).trim().toLowerCase();
-  return get(localAgents$).filter((row) => {
-    return !term || matchesAgent(row, term);
-  });
+export const sidebarAgentSessions$ = computed(
+  (get): readonly AgentSessionSignals[] => {
+    if (get(directory$)?.owner !== get(authenticatedSessionKey$)) {
+      return [];
+    }
+    const term = get(sidebarQuery$).trim().toLowerCase();
+    const sessions = [...get(computers$).values()].flatMap((computer) => {
+      return get(computer.sessions$);
+    });
+    if (!term) {
+      return sessions;
+    }
+    return sessions.filter((session) => {
+      return matchesAgent(get(session.row$), term);
+    });
+  },
+);
+
+export const hasSidebarAgentContent$ = computed((get) => {
+  return (
+    get(sidebarAgentSessions$).length > 0 ||
+    get(pendingAgentHosts$).length > 0 ||
+    get(sidebarQuery$).trim().length > 0
+  );
 });
 
 export const homeCatalog$ = computed((get) => {
@@ -277,6 +297,8 @@ export const setupLocalAgent$ = command(({ get, set }, signal: AbortSignal) => {
     onDomEventFn(() => {
       if (document.hidden) {
         set(clearComputers$);
+      } else {
+        set(refreshLocalAgents$);
       }
     }),
     { signal },

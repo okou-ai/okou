@@ -1,5 +1,5 @@
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { useSet } from "ccstate-react";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useSet, useGet } from "ccstate-react";
 import { Folder } from "lucide-react";
 import { locateProject$ } from "../../signals/projects/project-navigation.ts";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
@@ -12,7 +12,7 @@ export function ProjectReference({
   part: { readonly projectId: string; readonly nameSnapshot: string };
   className?: string;
 }) {
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   const locate = useSet(locateProject$);
   return (
     // The same chip anatomy as a chat reference: a type icon and one line

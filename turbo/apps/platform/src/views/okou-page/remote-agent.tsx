@@ -1,8 +1,9 @@
+import { panelRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { agentLauncher } from "../../signals/agent-launcher.ts";
 import { useNodePanel } from "./use-node-panel.ts";
 import { agentNames as providers } from "../../signals/agent-catalog.ts";
 import { RemoteViewport } from "./remote-viewport.tsx";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { localAgent, type AgentCatalog } from "@okouai/core/node-tunnel/agent";
 import {
   Button,
@@ -282,7 +283,8 @@ interface AgentPanelProps {
 
 function WorkingFolder({ deviceId }: SetupProps) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const signal = panelRouter.useSignal() ?? pageSignal;
   const cwd = useGet(agentLauncher.draft$)?.cwd ?? "";
   const setCwd = useSet(agentLauncher.setCwd$);
   const browser = agentLauncher.folderBrowser;

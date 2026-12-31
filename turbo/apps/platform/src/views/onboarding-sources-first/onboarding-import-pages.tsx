@@ -1,4 +1,4 @@
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -19,7 +19,7 @@ import { sourcesFirstUi$ } from "../../signals/onboarding/onboarding-sources-fir
 
 function useLeaveSkills(resultsReady: boolean) {
   const advance = useSet(advanceFromSkills$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   return (skip: boolean) => {
     detach(advance(skip, resultsReady, signal), Reason.DomCallback);
   };

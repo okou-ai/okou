@@ -6,7 +6,6 @@ import {
   memberChannelName,
   sessionOutputChannelName,
 } from "@okouai/api-contracts/validators/realtime";
-import { AGENT_NODE_PRESENCE_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
 import type {
   ChannelOptions,
@@ -22,7 +21,6 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedIdentity$, authenticatedSessionGuard$ } from "./auth.ts";
 import {
   createAblyAuthCallback,
-  hasRealtimeSubscription,
   matchesRealtimePrefetch,
 } from "../lib/ably-auth.ts";
 import {
@@ -542,66 +540,16 @@ function createServiceStatusChannel(
 
 /** Dynamic channels share the authenticated connection and release their Ably
  * attachment when the final local subscriber leaves. */
-// Run output and Presence both acquire channels dynamically. A new reader
-// may arrive while the previous reader is still detaching.
-function createDynamicChannels(ably: AblyRealtime) {
-  interface Entry {
-    channel: RealtimeChannel;
-    users: number;
-    detaching?: Promise<void>;
-  }
-  const entries = new Map<string, Entry>();
-  return {
-    acquire(name: string) {
-      let entry = entries.get(name);
-      if (!entry) {
-        entry = { channel: ably.channels.get(name), users: 0 };
-        entries.set(name, entry);
-      }
-      entry.users++;
-      return entry;
-    },
-    async release(name: string) {
-      const entry = entries.get(name);
-      if (!entry) {
-        return;
-      }
-      entry.users--;
-      // Detaching during attach rejects subscribe() with Ably 90000. Wait for
-      // the next channel state so a returning reader can reuse the attachment.
-      if (entry.users === 0 && entry.channel.state === "attaching") {
-        await entry.channel.once();
-      }
-      if (entry.users > 0 || entries.get(name) !== entry) {
-        return;
-      }
-      // FAILED channels can be released directly. Ably rejects detach()
-      // on them with a second, misleading invalid-state error.
-      if (entry.channel.state !== "failed") {
-        entry.detaching ??= entry.channel.detach();
-        await entry.detaching;
-        entry.detaching = undefined;
-      }
-      if (entry.users === 0 && entries.get(name) === entry) {
-        ably.channels.release(name);
-        entries.delete(name);
-      }
-    },
-  };
-}
-
 function createSessionOutputSubscriptionChannel(
   ably: AblyRealtime,
   identity: { userId: string; orgId: string },
 ): RealtimeSubscriptionChannel {
-  const pool = createDynamicChannels(ably);
-  const subscriptions = new Map<
-    ChannelCallback,
-    {
-      channel: RealtimeChannel;
-      listener: (message: InboundMessage) => void;
-    }
-  >();
+  interface Entry {
+    channel: RealtimeChannel;
+    callbacks: Map<ChannelCallback, (message: InboundMessage) => void>;
+    detaching?: Promise<void>;
+  }
+  const entries = new Map<string, Entry>();
   return {
     async subscribe(topic, callback, signal) {
       if (!topic) {
@@ -612,24 +560,56 @@ function createSessionOutputSubscriptionChannel(
         identity.orgId,
         topic,
       );
-      const entry = pool.acquire(name);
+      let entry = entries.get(name);
+      if (!entry) {
+        const channel = ably.channels.get(name);
+        entry = { channel, callbacks: new Map() };
+        entries.set(name, entry);
+      }
       const listener = (message: InboundMessage) => {
         callback({ name: message.name ?? null, data: message.data });
       };
-      subscriptions.set(callback, { channel: entry.channel, listener });
+      entry.callbacks.set(callback, listener);
       await entry.detaching;
       signal.throwIfAborted();
       await entry.channel.subscribe(topic, listener);
       await whenChannelAttached(entry.channel, signal);
     },
     async unsubscribe(topic, callback) {
-      const subscription = subscriptions.get(callback);
-      if (!subscription || !topic) {
+      if (!topic) {
         return;
       }
-      subscriptions.delete(callback);
-      subscription.channel.unsubscribe(topic, subscription.listener);
-      await pool.release(subscription.channel.name);
+      const name = sessionOutputChannelName(
+        identity.userId,
+        identity.orgId,
+        topic,
+      );
+      const entry = entries.get(name);
+      const listener = entry?.callbacks.get(callback);
+      if (!entry || !listener) {
+        return;
+      }
+      entry.callbacks.delete(callback);
+      entry.channel.unsubscribe(topic, listener);
+      // Detaching during attach rejects subscribe() with Ably 90000. Wait for
+      // the next channel state so a returning reader can reuse the attachment.
+      if (entry.callbacks.size === 0 && entry.channel.state === "attaching") {
+        await entry.channel.once();
+      }
+      if (entry.callbacks.size > 0 || entries.get(name) !== entry) {
+        return;
+      }
+      // FAILED channels can be released directly. Ably rejects detach()
+      // on them with a second, misleading invalid-state error.
+      if (entry.channel.state !== "failed") {
+        entry.detaching ??= entry.channel.detach();
+        await entry.detaching;
+        entry.detaching = undefined;
+      }
+      if (entry.callbacks.size === 0 && entries.get(name) === entry) {
+        ably.channels.release(name);
+        entries.delete(name);
+      }
     },
   };
 }
@@ -639,20 +619,14 @@ interface PresenceTarget {
   readonly clientId: string;
 }
 
-function createPresenceSubscriptions({
-  ably,
-  authorizePresence,
-}: ConnectedRealtimeClient) {
-  const pool = createDynamicChannels(ably);
+function createPresenceSubscriptions({ ably }: ConnectedRealtimeClient) {
   return async (
     { channelName, clientId }: PresenceTarget,
     publish: (online: boolean) => void,
     signal: AbortSignal,
   ) => {
-    await authorizePresence(channelName);
     signal.throwIfAborted();
-    const entry = pool.acquire(channelName);
-    const { channel } = entry;
+    const channel = ably.channels.get(channelName);
     // Read the synchronized local set, including all connections for this
     // client. A leave from a replaced connection need not mean offline.
     let revision = 0;
@@ -667,20 +641,31 @@ function createPresenceSubscriptions({
       }
     };
     const refresh: () => void = onDomEventFn<void>(read);
-    signal.addEventListener(
-      "abort",
-      onDomEventFn(async () => {
-        channel.presence.unsubscribe(refresh);
-        await pool.release(channelName);
-      }),
-      { once: true },
-    );
-    await entry.detaching;
-    signal.throwIfAborted();
+    let subscribed = false;
+    let ready = false;
+    const unsubscribe = () => {
+      signal.removeEventListener("abort", unsubscribe);
+      if (!subscribed) {
+        return;
+      }
+      subscribed = false;
+      channel.presence.unsubscribe(refresh);
+    };
+    signal.addEventListener("abort", unsubscribe, { once: true });
+    using _cleanup = {
+      [Symbol.dispose]() {
+        if (!ready) {
+          unsubscribe();
+        }
+      },
+    };
     await channel.presence.subscribe(refresh);
+    subscribed = true;
+    signal.throwIfAborted();
+    await read();
     signal.throwIfAborted();
     createRecoverableChannel(ably, channel).watchRecovery(refresh, signal);
-    await read();
+    ready = true;
   };
 }
 
@@ -790,7 +775,6 @@ function whenChannelAttached(
 interface ConnectedRealtimeClient {
   readonly identity: { userId: string; orgId: string };
   readonly ably: AblyRealtime;
-  readonly authorizePresence: (channelName: string) => Promise<void>;
   readonly channels: ConnectedRealtimeChannels;
   readonly foreground: RealtimeChannel;
   readonly serviceStatus: RealtimeChannel;
@@ -873,7 +857,6 @@ const fetchRealtimeToken$ = command(
   async (
     { get, set },
     identity: ConnectedRealtimeClient["identity"],
-    agentNodes: boolean,
     owner: AbortSignal,
   ) => {
     const signal = set(resetTokenRequest$, owner);
@@ -882,19 +865,14 @@ const fetchRealtimeToken$ = command(
     assertCurrent();
     const client = get(apiClient$)(platformRealtimeTokenContract, {
       acceptBootstrap: (body) => {
-        return !agentNodes && matchesRealtimePrefetch(body, identity);
+        return matchesRealtimePrefetch(body, identity);
       },
       getTokenGuard: () => {
         return assertCurrent;
       },
     });
     const res = await accept(
-      client.get({
-        extraHeaders: agentNodes
-          ? { [AGENT_NODE_PRESENCE_HEADER]: "1" }
-          : undefined,
-        fetchOptions: { signal },
-      }),
+      client.get({ fetchOptions: { signal } }),
       [200],
       signal,
     );
@@ -914,17 +892,10 @@ const connectRealtimeClient$ = command(
     const identity = await get(authenticatedIdentity$);
     signal.throwIfAborted();
     let issuedToken: string | undefined;
-    let agentNodes = false;
-    let authorizing: Promise<unknown> | undefined;
     const ably: AblyRealtime = createAblyRealtime({
       clientId: identity.userId,
       authCallback: createAblyAuthCallback(async () => {
-        const token = await set(
-          fetchRealtimeToken$,
-          identity,
-          agentNodes,
-          signal,
-        );
+        const token = await set(fetchRealtimeToken$, identity, signal);
         signal.throwIfAborted();
         issuedToken = token;
         return token;
@@ -969,32 +940,6 @@ const connectRealtimeClient$ = command(
     );
     const client = {
       ably,
-      // Desktop channels are covered by the member wildcard. Request the
-      // standalone grants only when needed, sharing one renewal per batch.
-      async authorizePresence(channelName: string) {
-        if (
-          !channelName.startsWith("computer-use-node:") ||
-          hasRealtimeSubscription(
-            { token: issuedToken },
-            identity.userId,
-            channelName,
-          )
-        ) {
-          return;
-        }
-        if (authorizing) {
-          await authorizing;
-          return;
-        }
-        agentNodes = true;
-        using _renewal = {
-          [Symbol.dispose]() {
-            authorizing = undefined;
-          },
-        };
-        authorizing = ably.auth.authorize();
-        await authorizing;
-      },
       channels,
       identity,
       foreground: ably.channels.get(

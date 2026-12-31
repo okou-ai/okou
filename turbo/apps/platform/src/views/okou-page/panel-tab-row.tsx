@@ -1,4 +1,4 @@
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
@@ -210,7 +210,7 @@ function Tab({
   const { t } = useTranslation();
   const close = useClosePanelTab();
   const closeOthers = useSet(closeOtherPanelTabs$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const reveal = useSet(revealViewTab$);
   const state = panelTabState(tab, useGet(agentStates$));
   const menu = useDropdownMenuAtPointer();

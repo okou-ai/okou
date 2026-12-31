@@ -1,3 +1,5 @@
+import { panelRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { MailConfirmation } from "./mail-confirmation.tsx";
 import { GmailBounceAccessCard } from "./gmail-bounce-access.tsx";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
@@ -62,7 +64,6 @@ import {
   type MailInlineImagePreview,
 } from "../../signals/chat-page/mail-draft.ts";
 import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { useOpenAttachmentPreview } from "./attachment-link.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -1329,7 +1330,8 @@ function GmailPreviewAttachments({
   readonly signals: MailDraftSignals["gmailAttachments"];
 }) {
   const { t } = useTranslation();
-  const page = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const page = panelRouter.useSignal() ?? pageSignal;
   const selection = useGet(signals.selection$);
   // The retained draft can still be visible while a new revision loads.
   const current = selection?.messageId === messageId ? selection : null;
@@ -1819,7 +1821,8 @@ export function GmailReadApproval({
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const signal = panelRouter.useSignal() ?? pageSignal;
   const approval = useGet(signals.approval$);
   const [read, request] = useLoadableSet(signals.readGmail$);
   if (approval) {

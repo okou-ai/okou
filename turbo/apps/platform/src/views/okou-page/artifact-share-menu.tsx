@@ -1,7 +1,4 @@
-import {
-  ViewLifetime,
-  useViewSignal,
-} from "@okouai/ui/components/ui/view-lifetime";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
 import type {
   ShareRecipientInput,
@@ -407,7 +404,7 @@ export function ShareLinkButton({
   url,
   ...props
 }: ShareButtonProps & { readonly url?: string }) {
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   return (
     <ShareIconButton
       {...props}
@@ -506,7 +503,7 @@ function useArtifactPeopleOperations(session: ArtifactShareSession) {
   const [sharing, mutateRecipient] = useLoadableSet(
     session.people.mutateRecipient$,
   );
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   return {
     busy: sharing.state === "loading",
     failed: sharing.state === "hasError",
@@ -537,7 +534,7 @@ function ShareSessionMenu({
   const people = useArtifactPeopleOperations(session);
   const isFile = details?.target.kind === "file";
   const requestedOpen = useGet(session.open$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const open = useSet(session.show$);
   const close = useSet(session.close$);
   const copy = useSet(session.copy$);
@@ -651,17 +648,16 @@ export function ArtifactShareMenu({
   return (
     <span className="inline-flex">
       {view?.source.url === url && view.source.copyUrl === copyUrl ? (
-        <ViewLifetime
-          value={view.signal}
+        <ShareSessionMenu
           key={JSON.stringify([
             url,
             copyUrl,
             view.source.artifactId,
             view.source.fileId,
           ])}
-        >
-          <ShareSessionMenu session={scope.session} {...buttonProps} />
-        </ViewLifetime>
+          session={scope.session}
+          {...buttonProps}
+        />
       ) : (
         <ShareIconButton {...buttonProps} />
       )}

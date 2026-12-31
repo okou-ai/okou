@@ -147,7 +147,6 @@ describe("createApp", () => {
         "x-client-request-id",
         "x-okou-api-route",
         "x-okou-device-fields",
-        "x-okou-agent-node-presence",
       ];
 
       const response = await request("/api/chat-threads", {

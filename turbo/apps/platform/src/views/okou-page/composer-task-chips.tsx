@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
 import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
 import { useGet, useSet } from "ccstate-react";
@@ -22,7 +23,6 @@ import type { UserTemplateCatalogEntry } from "@okouai/api-contracts/contracts/u
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import type { ComposerImagePreview } from "../../signals/okou-page/chat-composer.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { TemplateImportCard } from "./chat-composer.tsx";
 import { ComposerRail } from "./composer-rail.tsx";
@@ -198,7 +198,7 @@ function ComposerTemplateRail({
     templates.length + previews.length + (showImport ? 1 : 0);
   const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   return (
     <ComposerRail
       page
@@ -532,7 +532,7 @@ function ComposerDocumentTemplateRail({
 }) {
   const selectTemplate = useSet(signals.taskChips.selectTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const viewSignal = useViewSignal();
+  const viewSignal = useGet(pageSignal$);
   return (
     <ComposerRail
       page

@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -11,14 +12,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@okouai/ui";
-import { useLastLoadable } from "ccstate-react";
+import { useLastLoadable, useGet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
   computerReleases$,
   updateComputer$,
 } from "../../signals/computer-updates.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   RemoteCancelButton,
@@ -34,7 +34,7 @@ export function ComputerVersion({
 }) {
   const { t } = useTranslation();
   const releases = useLastLoadable(computerReleases$);
-  const signal = useViewSignal();
+  const signal = useGet(pageSignal$);
   const [request, update] = useLoadableSet(updateComputer$);
   const software = device.software;
   if (!software) {

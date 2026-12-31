@@ -1,3 +1,5 @@
+import { sidebarRouter } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronRight, History, Laptop, Plus } from "lucide-react";
@@ -13,13 +15,11 @@ import {
   DialogTitle,
   Skeleton,
 } from "@okouai/ui";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { agentLauncher } from "../../signals/agent-launcher.ts";
 import {
   agentSearch$,
   catalogHosts,
-  localAgents$,
-  pendingAgentHosts$,
+  hasSidebarAgentContent$,
   searchAgents$,
 } from "../../signals/agent-catalog.ts";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
@@ -39,10 +39,8 @@ import { ComputerPresenceBadge } from "./computer-identity.tsx";
 export function AgentShortcuts() {
   const { t } = useTranslation();
   const show = useSet(agentLauncher.show$);
-  const rows = useGet(localAgents$);
-  const pending = useGet(pendingAgentHosts$);
-  const term = useGet(agentSearch$);
-  if (!rows.length && !pending.length && !term.trim()) {
+  const visible = useGet(hasSidebarAgentContent$);
+  if (!visible) {
     return null;
   }
   return (
@@ -178,7 +176,8 @@ function ComputerRow({
   const host = useDeviceHost(target.connection);
   const offline = host?.status === "offline";
   const pick = useSet(agentLauncher.pick$);
-  const signal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const signal = sidebarRouter.useSignal() ?? pageSignal;
   return (
     <Button
       variant="quiet"
@@ -318,7 +317,8 @@ function Preparation() {
   const dialog = useGet(agentLauncher.draft$);
   const setup = useSet(agentLauncher.installOptions$);
   const pick = useSet(agentLauncher.pick$);
-  const signal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const signal = sidebarRouter.useSignal() ?? pageSignal;
   if (!target) {
     return <ComputerPicker />;
   }
