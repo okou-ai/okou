@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.3.0](https://github.com/okou-ai/okou/compare/api-v4.2.0...api-v4.3.0) (2026-12-31)
+
+
+### Features
+
+* connect personal grok accounts with oauth device code behind a feature switch ([#61793](https://github.com/okou-ai/okou/issues/61793)) ([58d06c4](https://github.com/okou-ai/okou/commit/58d06c4930808b5e17f67f1f769a9d280c829b93))
+
+
+### Bug Fixes
+
+* open chat links without retired approval routing rules ([#61873](https://github.com/okou-ai/okou/issues/61873)) ([3448363](https://github.com/okou-ai/okou/commit/344836325344fd9a236d563e6ef10ffb3f6d373c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.3.0
+    * @okouai/core bumped to 8.1081.0
+    * @okouai/db bumped to 3.66.9
+    * @okouai/pi-agent-runtime bumped to 1.59.127
+
 ## [4.2.0](https://github.com/okou-ai/okou/compare/api-v4.1.0...api-v4.2.0) (2026-12-31)
 
 

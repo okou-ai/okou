@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1081.0](https://github.com/okou-ai/okou/compare/core-v8.1080.0...core-v8.1081.0) (2026-12-31)
+
+
+### Features
+
+* connect personal grok accounts with oauth device code behind a feature switch ([#61793](https://github.com/okou-ai/okou/issues/61793)) ([58d06c4](https://github.com/okou-ai/okou/commit/58d06c4930808b5e17f67f1f769a9d280c829b93))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.3.0
+
 ## [8.1080.0](https://github.com/okou-ai/okou/compare/core-v8.1079.2...core-v8.1080.0) (2026-12-31)
 
 

@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.18.0](https://github.com/okou-ai/okou/compare/app-v1.17.0...app-v1.18.0) (2026-12-31)
+
+
+### Features
+
+* connect personal grok accounts with oauth device code behind a feature switch ([#61793](https://github.com/okou-ai/okou/issues/61793)) ([58d06c4](https://github.com/okou-ai/okou/commit/58d06c4930808b5e17f67f1f769a9d280c829b93))
+
+
+### Bug Fixes
+
+* **app:** explain why devices may stay offline for a few minutes during updates ([#61878](https://github.com/okou-ai/okou/issues/61878)) ([8bd2f97](https://github.com/okou-ai/okou/commit/8bd2f970e8e0e82dddf6038007c293e495154136))
+* clarify chat approval status and connector permissions across clients ([#61871](https://github.com/okou-ai/okou/issues/61871)) ([f60ccbf](https://github.com/okou-ai/okou/commit/f60ccbf1090771d357804a9c5a07c4094693f65c))
+* open chat links without retired approval routing rules ([#61873](https://github.com/okou-ai/okou/issues/61873)) ([3448363](https://github.com/okou-ai/okou/commit/344836325344fd9a236d563e6ef10ffb3f6d373c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.3.0
+    * @okouai/core bumped to 8.1081.0
+    * @okouai/ui bumped to 1.42.1
+
 ## [1.17.0](https://github.com/okou-ai/okou/compare/app-v1.16.0...app-v1.17.0) (2026-12-31)
 
 

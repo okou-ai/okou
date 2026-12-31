@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.244.0](https://github.com/okou-ai/okou/compare/android-v0.243.2...android-v0.244.0) (2026-12-31)
+
+
+### Features
+
+* **android:** render collapsible details in chat replies ([#61574](https://github.com/okou-ai/okou/issues/61574)) ([13f93f5](https://github.com/okou-ai/okou/commit/13f93f5354ada25825345efbc622fdb1347cfb71))
+* connect personal grok accounts with oauth device code behind a feature switch ([#61793](https://github.com/okou-ai/okou/issues/61793)) ([58d06c4](https://github.com/okou-ai/okou/commit/58d06c4930808b5e17f67f1f769a9d280c829b93))
+
+
+### Bug Fixes
+
+* **android:** preserve settings read deadlines across pauses and writes ([#61850](https://github.com/okou-ai/okou/issues/61850)) ([01c0a5b](https://github.com/okou-ai/okou/commit/01c0a5be175eb3255dcbaf28ab842db991a0c707))
+* **android:** route external approval reviews through conversation links ([#61849](https://github.com/okou-ai/okou/issues/61849)) ([9a0046b](https://github.com/okou-ai/okou/commit/9a0046bbb1532fc979ade67bebb19963a32dd7eb))
+* clarify chat approval status and connector permissions across clients ([#61871](https://github.com/okou-ai/okou/issues/61871)) ([f60ccbf](https://github.com/okou-ai/okou/commit/f60ccbf1090771d357804a9c5a07c4094693f65c))
+* open chat links without retired approval routing rules ([#61873](https://github.com/okou-ai/okou/issues/61873)) ([3448363](https://github.com/okou-ai/okou/commit/344836325344fd9a236d563e6ef10ffb3f6d373c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.243.2](https://github.com/okou-ai/okou/compare/android-v0.243.1...android-v0.243.2) (2026-12-31)
 
 
