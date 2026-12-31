@@ -14,7 +14,7 @@ enum Stage {
 }
 
 async fn sandbox_handshake_close(
-    cause: SandboxStop,
+    stops: &[SandboxStop],
     refresh: bool,
     stage: Stage,
 ) -> ConnectionError {
@@ -64,12 +64,13 @@ async fn sandbox_handshake_close(
             .await
             .unwrap();
         }
-        if cause == SandboxStop::RunExit {
-            services.stop(SandboxStop::RunExit);
-            run_exit.cancel();
+        // Apply the stops in order before the connection task handles shutdown.
+        for &cause in stops {
+            services.stop(cause);
+            if cause == SandboxStop::RunExit {
+                run_exit.cancel();
+            }
         }
-        // Host drain also runs after Guest exit. It must preserve the first cause.
-        services.stop(SandboxStop::HostFailure);
         ctx.shutdown();
         host.shutdown().await;
     };
@@ -117,12 +118,14 @@ async fn sandbox_handshake_close(
 
 #[tokio::test]
 async fn sandbox_shutdown_preserves_the_close_reason_during_handshake() {
+    // Host drain also runs after Guest exit.
+    let stops = [SandboxStop::RunExit, SandboxStop::HostFailure];
     for (refresh, stage) in [
         (false, Stage::Quic),
         (true, Stage::Quic),
         (true, Stage::Control),
     ] {
-        let reason = sandbox_handshake_close(SandboxStop::RunExit, refresh, stage).await;
+        let reason = sandbox_handshake_close(&stops, refresh, stage).await;
         assert!(
             matches!(&reason, ConnectionError::ApplicationClosed(close)
                 if close.error_code.into_inner() == 403 && close.reason.as_ref() == b"shutdown"),
@@ -131,21 +134,27 @@ async fn sandbox_shutdown_preserves_the_close_reason_during_handshake() {
     }
 }
 
-#[tokio::test]
-async fn retired_listener_aborts_a_pending_handshake_on_host_failure() {
-    let reason = sandbox_handshake_close(SandboxStop::HostFailure, true, Stage::Quic).await;
+async fn assert_host_failure(stops: &[SandboxStop]) {
+    let reason = sandbox_handshake_close(stops, true, Stage::Quic).await;
     assert!(
         matches!(reason, ConnectionError::ConnectionClosed(_)),
-        "{reason:?}"
+        "pending QUIC handshake: {reason:?}"
+    );
+
+    let reason = sandbox_handshake_close(stops, true, Stage::Control).await;
+    assert!(
+        matches!(&reason, ConnectionError::ApplicationClosed(close)
+            if close.error_code.into_inner() == 0 && close.reason.as_ref() == b"link closed"),
+        "opening control stream: {reason:?}"
     );
 }
 
 #[tokio::test]
-async fn host_failure_during_control_open_is_not_a_run_exit() {
-    let reason = sandbox_handshake_close(SandboxStop::HostFailure, true, Stage::Control).await;
-    assert!(
-        matches!(&reason, ConnectionError::ApplicationClosed(close)
-            if close.error_code.into_inner() == 0 && close.reason.as_ref() == b"link closed"),
-        "{reason:?}"
-    );
+async fn retired_listener_reports_host_failure_during_handshake() {
+    assert_host_failure(&[SandboxStop::HostFailure]).await;
+}
+
+#[tokio::test]
+async fn guest_exit_preserves_an_earlier_host_failure() {
+    assert_host_failure(&[SandboxStop::HostFailure, SandboxStop::RunExit]).await;
 }
