@@ -94,7 +94,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ArtifactUploadFormat, "internal"],
     [FeatureSwitchKey.ConnectorLocalSync, "released"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
-    [FeatureSwitchKey.RemoteDeviceLocalSync, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [

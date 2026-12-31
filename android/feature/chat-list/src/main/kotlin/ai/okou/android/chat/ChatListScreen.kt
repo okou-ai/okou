@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.ScrollUnderBar
 import ai.okou.android.WithButtonFocusOutline
@@ -620,7 +619,6 @@ fun ChatListScreen(
         barLeading = barLeading,
         barTrailing = barTrailing,
     ) { _, bottomSpace, inlineControls ->
-        val resumed = rememberDestinationResumed()
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
         }
@@ -688,7 +686,7 @@ fun ChatListScreen(
                 filterFocusPending = null
             }
         }
-        val undoFocus = undoReturnFocus.pending.takeIf { resumed }
+        val undoFocus = undoReturnFocus.pending?.takeIf { rememberDestinationResumed() }
         fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
             if (undoReturnFocus.isCurrent(request) && inputMode.inputMode == InputMode.Keyboard) {
                 val enabled =
@@ -1818,15 +1816,13 @@ private fun ProjectRow(
     val rowFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
-    val interactive = LocalDestinationInteractive.current
     if (focusAfterMove != null) {
         LaunchedWhenInteractive(focusAfterMove) {
             rowFocus.restoreFocusIfKeyboard(inputMode)
             onMoveFocusFinished(focusAfterMove)
         }
     }
-    if (interactive && renameFocus != null)
-        RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
+    if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
     val canOpenMenu = newChat != null || canRename || canDelete || organizationActions.isNotEmpty()
@@ -2153,8 +2149,7 @@ private fun ChatRow(
     val rowFocus = undoFocus ?: localFocus
     val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
-    val interactive = LocalDestinationInteractive.current
-    if (interactive && enabled && renameFocus != null)
+    if (enabled && renameFocus != null)
         RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }

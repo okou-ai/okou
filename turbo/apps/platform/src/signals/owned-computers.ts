@@ -6,7 +6,6 @@ import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-devic
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "./auth.ts";
-import { remoteDeviceLocalSyncEnabled$ } from "./external/feature-switch.ts";
 import {
   computerCache,
   type ComputerSnapshot,
@@ -98,10 +97,7 @@ export const syncedComputers$ = computed((get) => {
 const current$ = state<Owner | null>(null);
 const active$ = computed((get) => {
   const owner = get(current$);
-  return get(remoteDeviceLocalSyncEnabled$) &&
-    owner?.key === get(authenticatedSessionKey$)
-    ? owner
-    : null;
+  return owner?.key === get(authenticatedSessionKey$) ? owner : null;
 });
 export const savedComputers$ = computed((get) => {
   return get(active$)?.snapshot?.rows ?? [];
@@ -172,7 +168,7 @@ const refresh$ = command(async ({ get, set }, parent: AbortSignal) => {
       set(current$, { ...owner, snapshot: undefined });
       await cache.retire();
       signal.throwIfAborted();
-      // A switch rollback leaves the installed directory contract available.
+      // A rolled-back API can return 404 for sync while still serving the directory.
       return response.status === 404 ? undefined : [];
     }
     const page = response.body;
@@ -206,10 +202,6 @@ export const syncComputers$ = command(({ get, set }) => {
 
 export const startComputers$ = command(
   async ({ get, set }, root: AbortSignal) => {
-    if (!get(remoteDeviceLocalSyncEnabled$)) {
-      set(retireComputers$);
-      return;
-    }
     if (get(active$)) {
       return;
     }
