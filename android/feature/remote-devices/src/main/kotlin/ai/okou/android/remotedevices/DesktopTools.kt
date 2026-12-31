@@ -122,7 +122,6 @@ internal fun ViewerMenu(session: DesktopSession, onResolution: (CaptureLimit) ->
             SettingsSheet(
                 title = stringResource(tool.label),
                 onDismiss = dismiss,
-                secure = true,
                 actions = { MetricActions(dismiss) },
             ) {
                 SettingsGroup { StatisticsRows(display, stats) }
@@ -155,7 +154,6 @@ private fun DisplaySheet(target: DesktopTarget, targets: DesktopTargets, dismiss
     SettingsSheet(
         title = stringResource(R.string.computer_viewer_displays),
         onDismiss = dismiss,
-        secure = true,
         actions = { MetricActions(dismiss) },
     ) {
         SelectableRows(target.catalog?.displays.orEmpty()) { display ->
@@ -189,7 +187,6 @@ internal fun ResolutionSheet(
     SettingsSheet(
         title = stringResource(R.string.computer_resolution),
         onDismiss = dismiss,
-        secure = true,
         actions = { MetricActions(dismiss) },
     ) {
         SelectableRows(supported) { limit ->
@@ -262,7 +259,6 @@ private fun PrivacySheet(
     SettingsSheet(
         title = stringResource(R.string.computer_privacy),
         onDismiss = dismiss,
-        secure = true,
         actions = { MetricActions(dismiss) },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
@@ -370,7 +366,6 @@ private fun ClipboardSheet(
     SettingsSheet(
         title = stringResource(R.string.computer_clipboard),
         onDismiss = close,
-        secure = true,
         actions = { MetricActions(close, if (unavailable) retry else null) },
     ) {
         val view = LocalView.current

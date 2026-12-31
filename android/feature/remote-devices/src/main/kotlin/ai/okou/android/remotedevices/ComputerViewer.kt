@@ -179,7 +179,6 @@ fun ComputerSessionHost(model: RemoteDeviceDirectoryModel) {
             onDismiss = sessions::close,
             onBack = sessions::back,
             fullScreen = true,
-            secure = true,
             // iOS draws the remote session dark whatever the system appearance.
             forceDark = true,
             pageOwnsGround = true,
@@ -324,7 +323,6 @@ private fun ComputerViewer(
                         confirm = stringResource(R.string.computer_viewer_take_over),
                         onDismiss = { viewer.retire(attempt) },
                         onConfirm = { request.confirmed.complete(Unit) },
-                        secure = true,
                     ) {
                         Text(
                             stringResource(

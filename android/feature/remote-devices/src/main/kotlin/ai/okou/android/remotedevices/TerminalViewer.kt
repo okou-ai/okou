@@ -145,7 +145,6 @@ internal fun ColumnScope.TerminalViewer(
     if (panel) {
         SettingsSheet(
             title = stringResource(R.string.computer_viewer_sessions),
-            secure = true,
             onDismiss = { panel = false },
         ) {
             if (state.unavailable) {
@@ -229,7 +228,6 @@ internal fun ColumnScope.TerminalViewer(
                 session.end(screen.id)
             },
             destructive = true,
-            secure = true,
         ) {
             Text(stringResource(R.string.computer_viewer_end_body))
         }

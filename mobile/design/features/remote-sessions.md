@@ -5,7 +5,7 @@
 From [session entry](computers.md#session-entry), open one full-window viewer
 over the originating page even on tablets. Use dark chrome in either theme.
 Reverify the workspace when required. Show `Connecting…` until the selected
-session opens. Keep content private in system previews.
+session opens.
 
 The top bar shows Back or Close, computer name over `Connecting…`, `In control`
 or `View only`, and session tools. When both modes exist, offer `Desktop` /
@@ -17,9 +17,12 @@ appropriate.
 - **Android** uses the dark workspace palette and a small app bar with
   overflow. Use `16` side and `8` vertical padding around the full-width mode
   switch. Clear the subtitle on failure and show the reason above `Reconnect`.
+  Use standard Android behavior for screenshots, screen recordings and
+  Recents previews throughout the session, including tools and dialogs.
 - **iOS** uses `chevron-left` labeled `Close`, pointer mode, Picture in Picture
   and `Control Center` (`sliders-horizontal`), or a shell picker
   (`chevron-down`) in Terminal. On failure show `Disconnected` in the subtitle.
+  Keep session content private in system previews.
 
 ## Remote desktop
 
@@ -246,8 +249,10 @@ access, device removal or departure from detail.
 
 ## Verification
 
-- Check full-window privacy, mode switching and Back from both entry points
+- Check mode switching and Back from both entry points
   in short and narrow windows and at large text sizes in both themes.
+- Check screenshots, screen recording and Recents for both modes on Android,
+  including with a tool open. Check preview privacy on iOS.
 - Verify pointer gestures, zoom, display loss and control changes without
   unintended clicks.
 - Check shortcuts, committed text and paste errors across keyboard and
