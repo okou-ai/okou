@@ -117,12 +117,8 @@ function makeOption(
     ...overrides,
   };
 }
-function button(
-  name: string,
-  role: "button" | "tab" | "radio" = "button",
-  container: ParentNode = document.body,
-) {
-  const found = queryAllByRoleFast(role, container).find((element) => {
+function button(name: string, container: ParentNode = document.body) {
+  const found = queryAllByRoleFast("button", container).find((element) => {
     return (
       !element.closest('[inert], [aria-hidden="true"]') &&
       (element.textContent?.trim().startsWith(name) ||
@@ -131,8 +127,8 @@ function button(
   });
   if (!found) {
     throw new Error(
-      `Missing ${role}: ${name}; available: ${queryAllByRoleFast(
-        role,
+      `Missing button: ${name}; available: ${queryAllByRoleFast(
+        "button",
         container,
       )
         .map((element) => {
@@ -307,12 +303,6 @@ function mockPool(initial: SuggestionCard[] = [makeSuggestion()]) {
   return {
     consumed,
     selections,
-    publish: (item: SuggestionCard) => {
-      items = [...items, item];
-    },
-    withdrawAll: () => {
-      items = [];
-    },
   };
 }
 // Suggestions live independently of the workspace new-chat draft.
@@ -374,7 +364,7 @@ async function openCustomDirection(
   editor: HTMLElement;
   note: HTMLElement;
 }> {
-  const trigger = button(DIRECTION, "button", container);
+  const trigger = button(DIRECTION, container);
   const card = trigger.closest("article");
   if (!card) {
     throw new Error("Expected the direction trigger inside a suggestion card");
@@ -626,15 +616,15 @@ test("agent-suggestions-021 A custom follow-up retains its editor on failure and
   const { editor, note } = await openCustomDirection();
   await writeDirection(note, "Assess the budget risk first");
   await waitFor(() => {
-    return expect(button("Send", "button", editor)).not.toBeDisabled();
+    return expect(button("Send", editor)).not.toBeDisabled();
   });
-  click(button("Send", "button", editor));
+  click(button("Send", editor));
   await screen.findByText("Follow-up temporarily unavailable");
   expect(pathname()).toBe(suggestionPath);
   expect(composer(editor)).toHaveTextContent("Assess the budget risk first");
   expect(composer(editor)).toHaveTextContent(makeSuggestion().content.title);
   failing = false;
-  click(button("Send", "button", editor));
+  click(button("Send", editor));
   await retryRequested.promise;
   expect(composer(editor)).toHaveTextContent("Assess the budget risk first");
   expect(attempts[0].threadId).toBeTruthy();
@@ -728,7 +718,7 @@ test("Handling a For you card records an impression for the card that follows", 
   const initial = cardEvents("suggestion_card_shown");
   expect(initial).toHaveLength(1);
   expect(initial[0]?.suggestion_id).toBe(items[0].id);
-  click(button("Done", "button", first));
+  click(button("Done", first));
   await activeForYouCard(items[1].content.title);
   const afterNext = cardEvents("suggestion_card_shown");
   expect(afterNext).toHaveLength(2);
@@ -758,7 +748,7 @@ test("Later records a request to revisit the suggestion and Undo targets that fe
       return control.textContent;
     }),
   ).toStrictEqual(["Done", "Won't do", "Later", "Less like this"]);
-  click(button("Later", "button", feedback));
+  click(button("Later", feedback));
   await activeForYouCard(items[1].content.title);
   await screen.findByText("Noted for later");
   expect(writes[0]).toMatchObject({

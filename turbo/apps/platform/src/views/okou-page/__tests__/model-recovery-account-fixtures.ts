@@ -21,7 +21,6 @@ export async function recoveryPage(
     noReset?: boolean;
     live?: boolean;
     weekly?: boolean;
-    account?: string;
   } = {},
 ) {
   const thread = crypto.randomUUID(),
@@ -31,7 +30,7 @@ export async function recoveryPage(
   const provider = connectedPersonalCodexProvider({
     id: codex.id,
     isActive: true,
-    accountEmail: options.account ?? "current@example.com",
+    accountEmail: "current@example.com",
     needsReconnect: options.disconnected ?? false,
     subscriptionResetCredits: options.remaining ?? 1,
     subscriptionUsage: {

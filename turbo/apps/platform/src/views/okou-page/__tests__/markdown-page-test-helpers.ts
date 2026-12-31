@@ -12,18 +12,16 @@ import {
   type TestContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 
-export const CREATED_AT = "2026-08-10T12:00:00.000Z";
+const CREATED_AT = "2026-08-10T12:00:00.000Z";
 
 interface OutputRowOptions {
   readonly id?: string;
   readonly runEventId?: string;
   readonly runId?: string;
   readonly seqId: number;
-  readonly sequenceNumber?: number;
 }
 
 interface InstallMarkdownChatOptions {
-  readonly onRowsRequest?: (sinceSeqId: number) => void;
   readonly rows: () => readonly ChatEventRow[];
 }
 
@@ -36,10 +34,6 @@ interface MarkdownChatFixture {
     options: OutputRowOptions,
   ) => ChatEventRow;
   readonly install: (options: InstallMarkdownChatOptions) => void;
-  readonly outputError: (
-    error: string,
-    options: OutputRowOptions,
-  ) => ChatEventRow;
   readonly outputMessage: (
     content: string,
     options: OutputRowOptions,
@@ -56,7 +50,7 @@ function rowBase(threadId: string, options: OutputRowOptions) {
     revokesEventId: null,
     contextType: null,
     contextId: null,
-    runEventSequenceNumber: options.sequenceNumber ?? options.seqId,
+    runEventSequenceNumber: options.seqId,
     runEventId: options.runEventId ?? `${runId}-event-${options.seqId}`,
     seqId: options.seqId,
     createdAt: CREATED_AT,
@@ -89,13 +83,6 @@ export function createMarkdownChatFixture(
         payload: { content },
       };
     },
-    outputError: (error, options) => {
-      return {
-        ...rowBase(threadId, options),
-        eventType: "output.error",
-        payload: { error },
-      };
-    },
     runCompleted: (options) => {
       return {
         ...rowBase(threadId, options),
@@ -103,7 +90,7 @@ export function createMarkdownChatFixture(
         payload: null,
       };
     },
-    install: ({ rows, onRowsRequest }) => {
+    install: ({ rows }) => {
       context.mocks.api(chatThreadsContract.snapshot, ({ respond }) => {
         return respond(
           200,
@@ -152,7 +139,6 @@ export function createMarkdownChatFixture(
       context.mocks.api(
         chatThreadEventsContract.rows,
         ({ params, query, respond }) => {
-          onRowsRequest?.(query.sinceSeqId);
           const availableRows = rows().filter((row) => {
             return (
               row.chatThreadId === params.threadId &&

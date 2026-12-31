@@ -50,13 +50,12 @@ const HOME_FOLDERS: ReadonlyMap<string, readonly string[]> = new Map([
 function installDesktopDevice(options?: {
   readonly accessAllowed?: boolean;
   readonly sharedWithMe?: boolean;
-  readonly kind?: "desktop" | "standalone";
 }) {
   const fileAccess = {
     expiresAt:
       (options?.accessAllowed ?? true) ? "2099-01-01T00:00:00.000Z" : null,
   };
-  const kind = options?.kind ?? "desktop";
+  const kind = "desktop" as const;
   mockDeviceDirectory(context, () => {
     const { expiresAt } = fileAccess;
     return {

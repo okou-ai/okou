@@ -83,7 +83,6 @@ export function createElicitationActionCardHelpers(context: TestContext) {
     text: string,
     onSendRequest?: (body: CallbackReceipt) => void,
     chatForms = true,
-    remediation = false,
   ) {
     const runId = crypto.randomUUID();
     const events = [
@@ -101,7 +100,7 @@ export function createElicitationActionCardHelpers(context: TestContext) {
       host: "app.okou.ai",
       featureSwitches: {
         [FeatureSwitchKey.ChatForms]: chatForms,
-        [FeatureSwitchKey.GoogleOAuthRemediation]: remediation,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: false,
       },
     });
     return lifecycle;
@@ -144,5 +143,5 @@ export function toolReview(
       continued: true,
     });
   });
-  return { path, answers, view };
+  return { path, answers };
 }
