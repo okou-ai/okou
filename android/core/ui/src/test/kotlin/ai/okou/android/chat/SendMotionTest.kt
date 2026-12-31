@@ -197,6 +197,15 @@ internal class SendMotionTest : CoreUiContentFixture() {
 
     @Test
     fun farGlideAccountsForNewRowsBeforeTheLastFrame() {
+        checkGlideWithNewRows(replyHeight = 36.dp)
+    }
+
+    @Test
+    fun farGlideScrollsPastANewTallReplyBeforeTheFinalFrame() {
+        checkGlideWithNewRows(replyHeight = 320.dp)
+    }
+
+    private fun checkGlideWithNewRows(replyHeight: Dp) {
         var added by mutableIntStateOf(0)
         compose.setOkouContent {
             state = rememberLazyListState()
@@ -205,7 +214,13 @@ internal class SendMotionTest : CoreUiContentFixture() {
             LazyColumn(Modifier.size(320.dp, 480.dp), state = state, reverseLayout = true) {
                 item(key = "end") { Box(Modifier.fillMaxWidth().height(16.dp)) }
                 items(40 + extra, key = { it - extra }) {
-                    Box(Modifier.fillMaxWidth().height(if (it - extra == 12) 1300.dp else 36.dp))
+                    val height =
+                        when (it - extra) {
+                            -1 -> replyHeight
+                            12 -> 1300.dp
+                            else -> 36.dp
+                        }
+                    Box(Modifier.fillMaxWidth().height(height))
                 }
             }
         }
@@ -225,6 +240,10 @@ internal class SendMotionTest : CoreUiContentFixture() {
             assertEquals(44, state.layoutInfo.totalItemsCount)
             val first = state.firstVisibleItemIndex
             assertTrue("First visible row during deceleration: $first", first in 1..3)
+            // The first arriving reply should have scrolled past before the final frame.
+            compose.mainClock.advanceTimeBy(48)
+            val last = state.firstVisibleItemIndex
+            assertTrue("First visible row before the final frame: $last", last < 3)
         }
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)

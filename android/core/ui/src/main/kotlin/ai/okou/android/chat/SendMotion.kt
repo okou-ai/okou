@@ -719,6 +719,7 @@ suspend fun LazyListState.glideTo(
     }
     scroll {
         if (estimateScrollTo(index, itemHeight, jumpRemaining) == 0f) return@scroll
+        var hiddenStride: Float? = null
         var anchor = if (jumpRemaining < 0f) layoutInfo.visibleItemsInfo.firstOrNull() else null
         var previous = 0f
         var carry = 0f
@@ -727,18 +728,20 @@ suspend fun LazyListState.glideTo(
             if (prior != null && jumpRemaining < 0f) {
                 val first = layoutInfo.visibleItemsInfo.firstOrNull()
                 if (first?.index != prior.index && first?.key == prior.key) {
-                    val stride =
+                    // The one-screen distance is stale. Estimate only rows still hidden so a
+                    // newly visible reply contributes its actual offset as soon as it enters.
+                    hiddenStride =
                         prior.hiddenStride(
                             index,
                             itemHeight(index),
                             layoutInfo.mainAxisItemSpacing,
                             jumpRemaining,
                         )
-                    jumpRemaining -= (first.index - prior.index) * stride
+                    jumpRemaining = 0f
                 }
                 anchor = first
             }
-            val remaining = estimateScrollTo(index, itemHeight, jumpRemaining)
+            val remaining = estimateScrollTo(index, itemHeight, jumpRemaining, hiddenStride)
             val step = progressStep(remaining, previous, value)
             previous = value
             val desired = step + carry
@@ -769,7 +772,7 @@ suspend fun LazyListState.glideTo(
 private const val GlidingRows = 8
 
 // When messages arrive or disappear, the same visible row can move to another index between
-// frames. Estimate the change from the hidden rows, excluding the known end spacer.
+// frames. Estimate unseen rows from the old gap, excluding the known end spacer.
 private fun LazyListItemInfo.hiddenStride(
     target: Int,
     targetHeight: Int?,
@@ -794,6 +797,7 @@ internal fun LazyListState.estimateScrollTo(
     index: Int,
     itemHeight: (Int) -> Int? = { null },
     jumpRemaining: Float = 0f,
+    hiddenStride: Float? = null,
 ): Float {
     val info = layoutInfo
     val visible = info.visibleItemsInfo
@@ -808,7 +812,8 @@ internal fun LazyListState.estimateScrollTo(
         }
     }
     val spacing = info.mainAxisItemSpacing.toFloat()
-    val averageStride = visible.sumOf { it.size }.toFloat() / visible.size + spacing
+    val averageStride =
+        hiddenStride ?: (visible.sumOf { it.size }.toFloat() / visible.size + spacing)
     val first = visible.first()
     if (index < first.index) {
         if (!canScrollBackward) return 0f
