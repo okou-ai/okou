@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -430,25 +431,28 @@ test("connector-account-proxy-007 never follows redirects or retries a failed wr
   expect(attempts).toBe(2);
 });
 
+function chunkedJson(...parts: string[]) {
+  return new HttpResponse(
+    new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder();
+        for (const part of parts) {
+          controller.enqueue(encoder.encode(part));
+        }
+        controller.close();
+      },
+    }),
+    { headers: { "Content-Type": "application/json" } },
+  );
+}
+
 test("connector-account-proxy-008 stops a credential echoed across response chunks", async () => {
   const owner = actor();
   const { id } = await connect(owner, "github");
   await enable(owner);
   server.use(
     http.get("https://api.github.com/repos/owner/repo/pulls", () => {
-      return new HttpResponse(
-        new ReadableStream({
-          start(controller) {
-            const encoder = new TextEncoder();
-            controller.enqueue(
-              encoder.encode('{"reflected":"Bearer github-access-'),
-            );
-            controller.enqueue(encoder.encode('code-42"}'));
-            controller.close();
-          },
-        }),
-        { headers: { "Content-Type": "application/json" } },
-      );
+      return chunkedJson('{"reflected":"Bearer github-access-', 'code-42"}');
     }),
   );
   await expect(
@@ -648,7 +652,7 @@ async function connectSearch(key: string, prefix = searchBase + "/") {
       body: { customConnectorId: custom.id, method: "GET", path },
     });
   }
-  return { read, owner, custom };
+  return { read, owner, custom, connectionId: selected };
 }
 
 test("connector-account-proxy-013 restricts custom query injection to the owning account and declared prefix", async () => {
@@ -1203,3 +1207,52 @@ test.each([
     expect(calls).toBe(0);
   },
 );
+
+test("connector-account-proxy-025 delivers an event before the provider closes the stream", async () => {
+  const { owner, custom, connectionId } =
+    await connectSearch("search-stream-key");
+  const provider = new TransformStream<Uint8Array, Uint8Array>();
+  server.use(
+    http.get(searchBase + "/events", () => {
+      return new HttpResponse(provider.readable, {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }),
+  );
+
+  // The contract test client buffers the body. Read the HTTP stream directly.
+  const response = await createAppWithRoutes({
+    signal: context.signal,
+    routes: connectorAccountRoutes,
+  }).request(`/api/connector-accounts/${connectionId}/proxy`, {
+    method: "POST",
+    headers: { ...bdd.authenticate(owner), "content-type": "application/json" },
+    body: JSON.stringify({
+      customConnectorId: custom.id,
+      method: "GET",
+      path: "/events",
+    }),
+  });
+  expect(response.status).toBe(200);
+  const reader = response.body!.getReader();
+  const writer = provider.writable.getWriter();
+  const event = 'data: {"state":"ready"}\n\n';
+  await writer.write(new TextEncoder().encode(event));
+  const first = await reader.read();
+  await writer.close();
+  expect(new TextDecoder().decode(first.value)).toBe(event);
+  expect((await reader.read()).done).toBeTruthy();
+});
+
+test("connector-account-proxy-026 stops a credential starting inside an earlier partial match", async () => {
+  const { read } = await connectSearch("key-key-value");
+  server.use(
+    http.get(searchBase + "/details", () => {
+      // The second "key-" begins the credential. The first is a field prefix.
+      return chunkedJson('{"label":"key-key-', 'key-value"}');
+    }),
+  );
+  await expect(read("/details")).rejects.toThrow(
+    "Provider echoed protected credentials",
+  );
+});

@@ -110,7 +110,37 @@ export function awsRequestContext(
   };
 }
 
-// Keep just the suffix that could begin a reflected credential in the next chunk.
+// KMP keeps the longest credential prefix at the end of the stream without
+// rescanning earlier chunks or losing overlapping matches.
+function credentialMatcher(value: string) {
+  const secret = Buffer.from(value);
+  const prefix = new Uint32Array(secret.length);
+  function advance(length: number, byte: number) {
+    while (length > 0 && secret[length] !== byte) {
+      length = prefix[length - 1]!;
+    }
+    return secret[length] === byte ? length + 1 : 0;
+  }
+  for (let i = 1; i < secret.length; i++) {
+    prefix[i] = advance(prefix[i - 1]!, secret[i]!);
+  }
+
+  let matched = 0;
+  return (chunk: Uint8Array) => {
+    const start = matched === 0 ? chunk.indexOf(secret[0]!) : 0;
+    if (start === -1) {
+      return 0;
+    }
+    for (let i = start; i < chunk.length; i++) {
+      matched = advance(matched, chunk[i]!);
+      if (matched === secret.length) {
+        throw new Error("Provider echoed protected credentials");
+      }
+    }
+    return matched;
+  };
+}
+
 function protectCredentials(values: readonly string[]) {
   const protectedValues = new Set<string>();
   for (const value of values) {
@@ -124,28 +154,17 @@ function protectCredentials(values: readonly string[]) {
     protectedValues.add(new URLSearchParams({ "": value }).toString().slice(1));
     protectedValues.add(JSON.stringify(value).slice(1, -1));
   }
-  const secrets = [...protectedValues].map((value) => {
-    return Buffer.from(value);
-  });
-  const overlap =
-    Math.max(
-      1,
-      ...secrets.map((secret) => {
-        return secret.length;
-      }),
-    ) - 1;
+  const matchers = [...protectedValues].map(credentialMatcher);
   let tail = Buffer.alloc(0);
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      const bytes = Buffer.concat([tail, chunk]);
-      if (
-        secrets.some((secret) => {
-          return bytes.includes(secret);
-        })
-      ) {
-        throw new Error("Provider echoed protected credentials");
+      let overlap = 0;
+      for (const match of matchers) {
+        overlap = Math.max(overlap, match(chunk));
       }
-      const end = Math.max(0, bytes.length - overlap);
+      // Release complete events immediately, even if the provider stays idle.
+      const bytes = tail.length ? Buffer.concat([tail, chunk]) : chunk;
+      const end = bytes.length - overlap;
       if (end > 0) {
         controller.enqueue(bytes.subarray(0, end));
       }
