@@ -404,7 +404,12 @@ function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
           })}
           className="max-w-70"
         />
-        <div className={cn(CHOICE_ROW, "flex-wrap gap-1.5")}>
+        <div
+          className={cn(
+            CHOICE_ROW,
+            "-me-1.5 -mb-1.5 block text-balance *:me-1.5 *:mb-1.5 *:align-top",
+          )}
+        >
           {CREATE_TASKS.map(({ task }) => {
             const button = (
               <Button
