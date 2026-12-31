@@ -181,7 +181,7 @@ function CreditAdditionRow({
           <tr
             tabIndex={0}
             data-testid={`${testIdPrefix}-${grant.id}`}
-            className="cursor-default border-t border-t-divider/50 outline-none transition-colors duration-150 hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="cursor-default border-t border-t-border outline-none transition-colors duration-150 hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <td className="text-foreground">
               {dateFormat.format(new Date(grant.createdAt))}
@@ -255,9 +255,7 @@ export function CreditAdditionTable({
   return (
     <div
       data-testid={`${testIdPrefix}-section`}
-      className={
-        showHeading ? "mt-5 border-t border-t-divider/50 pt-4" : undefined
-      }
+      className={showHeading ? "mt-5 border-t border-t-border pt-4" : undefined}
     >
       {showHeading ? (
         <p className="text-sm font-medium text-foreground">{title}</p>

@@ -32,7 +32,7 @@ export function SourceChoices() {
     return (
       <div
         role="alert"
-        className="flex items-center justify-between gap-4 border-t border-t-divider/50 py-3.5"
+        className="flex items-center justify-between gap-4 border-t border-t-border py-3.5"
       >
         <span className="text-sm text-muted-foreground">
           {t(($) => {

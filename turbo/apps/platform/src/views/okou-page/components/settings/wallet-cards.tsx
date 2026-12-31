@@ -29,7 +29,7 @@ function WalletCardRow({ method }: { readonly method: WalletPaymentMethod }) {
   const card = method.cardSummary;
   const icon = card && CARD_BRAND_ICONS.get(card.brand.toLowerCase());
   return (
-    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 not-first:before:absolute not-first:before:inset-x-3 not-first:before:top-0 not-first:before:h-px not-first:before:bg-divider/50">
+    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 not-first:before:absolute not-first:before:inset-x-3 not-first:before:top-0 not-first:before:border-t not-first:before:border-t-border">
       <div className="relative flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-surface-border bg-gray-50 text-muted-foreground">
         <CreditCard size={20} aria-hidden="true" />
         {icon && (

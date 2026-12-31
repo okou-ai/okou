@@ -6453,6 +6453,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
+          "description": "Used across the app and the web terminal.",
           "options": {
             "berryBlush": "Berry blush",
             "blueHorizon": "Blue horizon",
@@ -6466,9 +6467,6 @@
           "title": "Color theme"
         },
         "sectionTitle": "Appearance",
-        "terminal": {
-          "description": "The web terminal follows your color theme."
-        },
         "theme": {
           "dark": "Dark",
           "description": "Your preferred color scheme",

@@ -6428,6 +6428,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
+          "description": "앱과 웹 터미널에 함께 적용됩니다.",
           "options": {
             "berryBlush": "베리 핑크",
             "blueHorizon": "푸른 지평선",
@@ -6441,9 +6442,6 @@
           "title": "컬러 테마"
         },
         "sectionTitle": "외관",
-        "terminal": {
-          "description": "웹 터미널은 컬러 테마를 따릅니다."
-        },
         "theme": {
           "dark": "다크",
           "description": "선호하는 색상 테마",

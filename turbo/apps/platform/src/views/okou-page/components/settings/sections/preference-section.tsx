@@ -1,9 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import {
-  ColorThemeSettings,
-  TerminalThemeSettings,
-} from "../color-theme-settings.tsx";
+import { ColorThemeSettings } from "../color-theme-settings.tsx";
 import { EmailSubscriptionSettings } from "../email-subscription-settings.tsx";
 import { LanguageSettings } from "../language-settings.tsx";
 import { SettingsGroup } from "../settings-list.tsx";
@@ -22,7 +19,6 @@ export function PreferenceSection() {
       >
         <ThemeModeSettings />
         <ColorThemeSettings />
-        <TerminalThemeSettings />
       </SettingsGroup>
 
       <SettingsGroup

@@ -6428,6 +6428,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
+          "description": "アプリと Web ターミナルの両方に使われます。",
           "options": {
             "berryBlush": "ベリーピンク",
             "blueHorizon": "青い地平線",
@@ -6441,9 +6442,6 @@
           "title": "カラーテーマ"
         },
         "sectionTitle": "外観",
-        "terminal": {
-          "description": "Web ターミナルの配色はカラーテーマに従います。"
-        },
         "theme": {
           "dark": "暗い",
           "description": "お好みの配色",

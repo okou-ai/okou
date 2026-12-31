@@ -6503,6 +6503,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
+          "description": "Se usa en la app y en la terminal web.",
           "options": {
             "berryBlush": "Rosa frambuesa",
             "blueHorizon": "Horizonte azul",
@@ -6516,9 +6517,6 @@
           "title": "Tema de color"
         },
         "sectionTitle": "Apariencia",
-        "terminal": {
-          "description": "La terminal web sigue tu tema de color."
-        },
         "theme": {
           "dark": "Oscuro",
           "description": "Tu esquema de colores preferido",

@@ -184,7 +184,7 @@ function applyWorkflowFilters(
 }
 
 function WorkflowRowDivider() {
-  return <div className="mx-3 h-px bg-divider/50" />;
+  return <div className="mx-3 border-t border-border" />;
 }
 
 function WorkflowRowList({

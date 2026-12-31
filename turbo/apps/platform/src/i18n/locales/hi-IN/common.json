@@ -6453,6 +6453,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
+          "description": "ऐप और वेब टर्मिनल दोनों में इस्तेमाल होती है।",
           "options": {
             "berryBlush": "बेरी गुलाबी",
             "blueHorizon": "नीला क्षितिज",
@@ -6466,9 +6467,6 @@
           "title": "कलर थीम"
         },
         "sectionTitle": "उपस्थिति",
-        "terminal": {
-          "description": "वेब टर्मिनल आपकी कलर थीम का पालन करता है।"
-        },
         "theme": {
           "dark": "डार्क",
           "description": "आपकी पसंदीदा रंग योजना",

@@ -6453,6 +6453,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
+          "description": "Gilt für die App und das Web-Terminal.",
           "options": {
             "berryBlush": "Beerenrosa",
             "blueHorizon": "Blauer Horizont",
@@ -6466,9 +6467,6 @@
           "title": "Farbthema"
         },
         "sectionTitle": "Aussehen",
-        "terminal": {
-          "description": "Das Web-Terminal folgt Ihrem Farbthema."
-        },
         "theme": {
           "dark": "Dunkel",
           "description": "Ihr bevorzugtes Farbschema",

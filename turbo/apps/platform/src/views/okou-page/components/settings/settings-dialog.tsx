@@ -559,7 +559,7 @@ function SettingsSectionPicker({
   });
 
   return (
-    <div className="sm:hidden shrink-0 px-4 pr-14 pt-4 pb-4 border-b border-border/50 bg-[hsl(var(--gray-0))]">
+    <div className="sm:hidden shrink-0 px-4 pr-14 pt-4 pb-4 border-b border-border/50 bg-gray-100 dark:bg-gray-0">
       <Select
         items={sectionItems}
         value={resolvedSection}
@@ -619,7 +619,7 @@ function SettingsDialogNavigation({
       />
       <nav
         data-slot="settings-navigation"
-        className="relative isolate hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-[hsl(var(--gray-0))] [anchor-scope:--settings-section]"
+        className="relative isolate hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-gray-100 dark:bg-gray-0 [anchor-scope:--settings-section]"
       >
         {/* One selection travels between the rows, as it does in Tabs. Without
             anchor positioning the current row keeps its own fill. */}

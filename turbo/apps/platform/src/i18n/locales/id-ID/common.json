@@ -6428,6 +6428,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
+          "description": "Digunakan di aplikasi dan terminal web.",
           "options": {
             "berryBlush": "Merah muda beri",
             "blueHorizon": "Cakrawala biru",
@@ -6441,9 +6442,6 @@
           "title": "Tema warna"
         },
         "sectionTitle": "Tampilan",
-        "terminal": {
-          "description": "Terminal web mengikuti tema warna Anda."
-        },
         "theme": {
           "dark": "Gelap",
           "description": "Skema warna pilihan Anda",
