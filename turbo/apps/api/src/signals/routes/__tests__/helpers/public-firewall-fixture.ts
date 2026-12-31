@@ -127,8 +127,6 @@ export function createPublicFirewallFixture(
 
   return {
     actor,
-    customerId,
-    subscriptionId,
     run: owner.run,
     async fund(fundingActor = actor, cashCredits?: 100_000) {
       if (fundingActor.orgId !== orgId) {

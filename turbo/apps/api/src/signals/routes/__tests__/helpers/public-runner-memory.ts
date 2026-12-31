@@ -115,12 +115,12 @@ export function createPublicRunnerMemory(
     }
     return group;
   }
-  async function enqueue(prompt: string, model = "claude-fable-5-1") {
+  async function enqueue(prompt: string) {
     const run = await chat.sendAndLaunch(fixture.actor, {
       prompt,
       // The Memory owner selects their own connected subscription;
       // the organization admin's personal credentials are never borrowed.
-      model,
+      model: "claude-fable-5-1",
     });
     fixture.registerRun(run.runId);
     return run;
@@ -139,8 +139,8 @@ export function createPublicRunnerMemory(
       headers: { authorization: `Bearer ${execution.sandboxToken}` },
     };
   }
-  async function startExecution(prompt: string, model = "claude-fable-5-1") {
-    return await readExecution(await enqueue(prompt, model));
+  async function startExecution(prompt: string) {
+    return await readExecution(await enqueue(prompt));
   }
   async function prepare(
     execution: Awaited<ReturnType<typeof startExecution>>,

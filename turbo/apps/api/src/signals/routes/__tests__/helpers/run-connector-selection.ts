@@ -214,16 +214,10 @@ export function createRunConnectorSelectionHelper(context: TestContext) {
       readonly orgRole?: ApiTestUser["orgRole"];
     },
     threadId: string,
-    options?: ThreadRunSelectionOptions,
   ) {
-    return await withThreadRun(
-      actor,
-      threadId,
-      async ({ headers, api }) => {
-        return (await accept(api.list({ headers, query: {} }), [200])).body;
-      },
-      options,
-    );
+    return await withThreadRun(actor, threadId, async ({ headers, api }) => {
+      return (await accept(api.list({ headers, query: {} }), [200])).body;
+    });
   }
 
   return {

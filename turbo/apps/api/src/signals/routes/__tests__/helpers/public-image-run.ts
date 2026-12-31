@@ -10,9 +10,7 @@ import { env, mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
 import { settleIncludingAbort } from "../../../utils";
 import { billingStatusRoutes } from "../../billing-status";
-import { builtInGenerationRoutes } from "../../built-in-generation";
 import { imageIoGenerateRoutes } from "../../image-io-generate";
-import { usageRecordRoutes } from "../../usage-record";
 import { userModelPreferenceRoutes } from "../../user-model-preference";
 import { webhooksBuiltInGenerationRoutes } from "../../webhooks-built-in-generations";
 import { createRouteMocks } from "./route-test";
@@ -24,7 +22,6 @@ import {
 import { captureConnectorExternalState } from "./public-connector-actor";
 import { publicRunOwner } from "./public-run-owner";
 import { purchaseToolCredits } from "./public-tool-actor";
-import { setPaidToolDisabled } from "./paid-tools";
 
 export const tokenRequest = Object.freeze({
   keyName: "test-key",
@@ -53,11 +50,9 @@ export function createImageIoTestApp(
   const app = createAppWithRoutes({
     signal: context.signal,
     routes: [
-      ...builtInGenerationRoutes,
       ...imageIoGenerateRoutes,
       ...webhooksBuiltInGenerationRoutes,
       ...billingStatusRoutes,
-      ...usageRecordRoutes,
     ],
   });
   return {
@@ -125,13 +120,11 @@ export async function createImageRun(
   imageModel: string | null,
   credits = 1000,
   {
-    imageGenerationDisabled = false,
     providerCleanupBody = {
       status: "ERROR",
       error: "Image provider request cancelled during cleanup",
     },
   }: {
-    readonly imageGenerationDisabled?: boolean;
     readonly providerCleanupBody?: Record<string, unknown>;
   } = {},
 ) {
@@ -374,10 +367,7 @@ export async function createImageRun(
       }),
     ).resolves.toBe(initialCredits);
   }
-  const sent = await run(async () => {
-    if (imageGenerationDisabled) {
-      await setPaidToolDisabled(context, actor, "image-generation", true);
-    }
+  const sent = await run(() => {
     return chat.sendChatRun(actor, {
       prompt: "Generate an image for this Run",
       model: "claude-fable-5-1",

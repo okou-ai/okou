@@ -1,4 +1,3 @@
-import { billingStatusRoutes } from "../../billing-status";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
 import { http, HttpResponse } from "msw";
@@ -18,13 +17,8 @@ import {
 import { mockEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
-import { projectRoutes } from "../../projects";
-import { chatEventsRoutes } from "../../chat-events";
-import { chatThreadRoutes } from "../../chat-threads";
 import { mcpServerRoutes } from "../../mcp-server";
 import { meThirdPartySubscriptionsListRoutes } from "../../me-model-providers-list";
-import { runModelsRoutes } from "../../run-models";
-import { runsCancelRoutes } from "../../runs-cancel";
 import type { ApiTestUser } from "./api-bdd";
 
 export const MCP_WEB_SCOPES =
@@ -168,29 +162,15 @@ export function createMcpWebApi(context: TestContext, baseUrl?: string) {
   }
   const raw = setupRawAppRequest({
     context,
-    routes: [
-      ...projectRoutes,
-      ...runModelsRoutes,
-      ...meThirdPartySubscriptionsListRoutes,
-      ...billingStatusRoutes,
-      ...chatThreadRoutes,
-      ...chatEventsRoutes,
-      ...runsCancelRoutes,
-    ],
+    routes: meThirdPartySubscriptionsListRoutes,
   });
-  async function web(
-    token: string,
-    path: string,
-    method = "GET",
-    body?: unknown,
-  ) {
+  async function web(token: string, path: string) {
     return await raw(path, {
-      method,
+      method: "GET",
       headers: {
         authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   }
   return { authorize, rpc, call, web };

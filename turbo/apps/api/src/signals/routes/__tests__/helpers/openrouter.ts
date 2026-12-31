@@ -90,7 +90,6 @@ export interface OpenRouterVoiceRequest {
     },
   ];
   readonly max_tokens: number;
-  readonly temperature: number;
   readonly response_format: {
     readonly json_schema: {
       readonly schema: { readonly required: readonly string[] };

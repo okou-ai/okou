@@ -59,7 +59,6 @@ export function providerHistoryMessage(
     readonly type?: string;
     readonly body?: object;
     readonly name?: string;
-    readonly sender?: string;
     readonly root?: string;
     readonly order?: number;
   } = {},
@@ -70,7 +69,7 @@ export function providerHistoryMessage(
     create_time: String(options.order ?? 1_710_000_000_000),
     root_id: options.root,
     sender: {
-      id: options.sender ?? "ou_earlier",
+      id: "ou_earlier",
       sender_type: "user",
       sender_name: options.name ?? "Previous User",
     },

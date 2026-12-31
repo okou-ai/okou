@@ -151,7 +151,7 @@ export function createRunExecutionCredentials(
     },
     async removeMember(
       identity: Parameters<typeof launchRun>[0],
-      survivingAdmin?: ApiTestUser,
+      survivingAdmin: ApiTestUser,
     ) {
       const actorOwners = owners.get(
         JSON.stringify([identity.userId, identity.orgId]),
@@ -162,9 +162,7 @@ export function createRunExecutionCredentials(
       // Release this actor's accepted work while its credentials still exist.
       const auth = createAuthOrgBddApi(context);
       const actor = auth.user(identity);
-      const admin =
-        survivingAdmin ??
-        auth.user({ orgId: actor.orgId, orgRole: "org:admin" });
+      const admin = survivingAdmin;
       const workspace = workspaces.get(identity.orgId);
       if (!workspace) {
         throw new Error("Expected an owned workspace");

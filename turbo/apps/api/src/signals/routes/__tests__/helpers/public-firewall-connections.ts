@@ -65,8 +65,6 @@ export function createPublicFirewallConnections(context: TestContext) {
     credential.token = execution.sandboxToken;
     return {
       actor,
-      runId: created.runId,
-      execution,
       headers: { authorization: `Bearer ${execution.firewallToken}` },
     };
   }

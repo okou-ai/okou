@@ -12,18 +12,14 @@ import { env, mockEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
 import { integrationsTelegramRoutes } from "../../integrations-telegram";
-import { createBddApi, type ApiTestUserOptions } from "./api-bdd";
+import { createBddApi } from "./api-bdd";
 import { publicRunOwner } from "./public-run-owner";
 import { createRouteMocks } from "./route-test";
 
 /** Own normal onboarding, Telegram linking and cleanup while the user exists. */
-export function createPublicTelegramActor(
-  context: TestContext,
-  options: ApiTestUserOptions = {},
-  lifecycle: { readonly restoreEnvironment?: () => void } = {},
-) {
+export function createPublicTelegramActor(context: TestContext) {
   const bdd = createBddApi(context);
-  const actor = bdd.user(options);
+  const actor = bdd.user();
   if (!actor.orgId) {
     throw new Error("Telegram tests require an owned workspace");
   }
@@ -83,7 +79,6 @@ export function createPublicTelegramActor(
     restoreEnvironment: () => {
       previousState ??= captureExternalState();
       acceptedState();
-      lifecycle.restoreEnvironment?.();
     },
     afterRuns: async () => {
       session();
@@ -131,9 +126,6 @@ export function createPublicTelegramActor(
   session();
   return {
     actor,
-    orgId: actor.orgId,
-    userId: actor.userId,
-    token: "clerk-session",
     run,
     session,
     rememberExecution: owner.rememberExecution,

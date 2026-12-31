@@ -22,10 +22,8 @@ export async function createPublicImageMember(
   context: TestContext,
   options: {
     readonly credits: number;
-    readonly tier?: "limited-free-1" | "pro";
   },
 ) {
-  const tier = options.tier ?? "limited-free-1";
   const actor = createBddApi(context).user({ orgRole: "org:admin" });
   if (!actor.orgId) {
     throw new Error("Image generation requires an owned organization");
@@ -131,26 +129,24 @@ export async function createPublicImageMember(
   }
   restorePurchase = undefined;
   await owner.run(async () => {
-    if (tier === "limited-free-1") {
-      await webhooks.postStripeEvent(
-        {
-          id: `evt_image_plan_deleted_${randomUUID()}`,
-          type: "customer.subscription.deleted",
-          created: Math.floor(now() / 1000),
-          data: {
-            object: {
-              id: owner.subscriptionId,
-              customer: owner.customerId,
-              status: "canceled",
-              metadata: {},
-              items: { data: [{ price: { id: "price_bdd_pro" } }] },
-            },
+    await webhooks.postStripeEvent(
+      {
+        id: `evt_image_plan_deleted_${randomUUID()}`,
+        type: "customer.subscription.deleted",
+        created: Math.floor(now() / 1000),
+        data: {
+          object: {
+            id: owner.subscriptionId,
+            customer: owner.customerId,
+            status: "canceled",
+            metadata: {},
+            items: { data: [{ price: { id: "price_bdd_pro" } }] },
           },
         },
-        [200],
-        owner.run,
-      );
-    }
+      },
+      [200],
+      owner.run,
+    );
     createRouteMocks(context).clerk.session(actor.userId, orgId, actor.orgRole);
     const status = await accept(
       setupApp({ context, routes: billingStatusRoutes })(
@@ -159,7 +155,7 @@ export async function createPublicImageMember(
       [200],
     );
     expect(status.body).toMatchObject({
-      tier,
+      tier: "limited-free-1",
       status: "active",
       credits: options.credits,
     });
@@ -170,6 +166,5 @@ export async function createPublicImageMember(
     ...actor,
     orgId,
     run: owner.run,
-    captureExternalState: owner.captureExternalState,
   };
 }
