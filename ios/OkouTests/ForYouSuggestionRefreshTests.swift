@@ -9,6 +9,12 @@ import XCTest
 @MainActor
 final class ForYouSuggestionRefreshTests: XCTestCase {
   private let sendError = ChatError.sendUncertain("Unknown delivery").localizedDescription
+  private let feedbackError = APIClientError.http(
+    status: 403, message: "Feedback failed", code: "FORBIDDEN"
+  ).localizedDescription
+  private let consumeError = APIClientError.http(
+    status: 403, message: "Consume failed", code: "FORBIDDEN"
+  ).localizedDescription
 
   private func open(
     _ api: SuggestionRefreshAPI, failSend: Bool = false,
@@ -125,7 +131,7 @@ final class ForYouSuggestionRefreshTests: XCTestCase {
       await feed.respond(card, reason: .later)
     }
     XCTAssertEqual(feed.current?.id, card.id)
-    XCTAssertEqual(feed.error, "Feedback failed")
+    XCTAssertEqual(feed.error, feedbackError)
     XCTAssertEqual(api.feedbacks.count, 1)
 
     api.failFeedback = false
@@ -164,7 +170,7 @@ final class ForYouSuggestionRefreshTests: XCTestCase {
       XCTAssertFalse(opened)
     }
     XCTAssertEqual(feed.current?.id, card.id)
-    XCTAssertEqual(feed.error, "Consume failed")
+    XCTAssertEqual(feed.error, consumeError)
     XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
     XCTAssertEqual(try service.sentEvents().count, 1)
     XCTAssertEqual(api.consumes.count, 1)
@@ -222,7 +228,7 @@ final class ForYouSuggestionRefreshTests: XCTestCase {
       await feed.respond(card, reason: nil)
     }
     XCTAssertEqual(feed.current?.id, card.id)
-    XCTAssertEqual(feed.error, "Feedback failed")
+    XCTAssertEqual(feed.error, feedbackError)
     XCTAssertEqual(api.feedbacks.count, 1)
   }
 
