@@ -9,6 +9,7 @@ import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,8 +82,10 @@ fun WorkflowRecapCard(
                     )
                 },
                 trailing = {
-                    if (open != null)
-                        ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_chevron_right)
+                    ConversationResourceCardTrailingIcon(
+                        UiR.drawable.okou_ic_chevron_right,
+                        visible = open != null,
+                    )
                 },
                 modifier = if (links != null) header else Modifier,
             ) {
@@ -155,7 +159,9 @@ fun WorkflowRecapCard(
 @Composable
 private fun RecapLabels(values: List<String>, compact: Boolean = false, outputs: Boolean = false) {
     val okou = LocalOkouColors.current
+    // Only connector labels change after the catalog arrives. Keep the entire row reachable.
     FlowRow(
+        modifier = if (outputs) Modifier else Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
         verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
     ) {
@@ -182,6 +188,7 @@ private fun RecapLabels(values: List<String>, compact: Boolean = false, outputs:
                     Text(
                         value,
                         style = MaterialTheme.typography.labelMedium,
+                        maxLines = if (outputs) Int.MAX_VALUE else 1,
                     )
                 }
             }

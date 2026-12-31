@@ -35,6 +35,44 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         conversationTurns(projectEvents(*events).messages, emptySet()).messages.single()
 
     @Test
+    fun resolvingLongConnectorNamesKeepsTheFollowingConfirmationInPlace() {
+        val row = reply(recapEvent(1), recapEvent(2, "Saved"))
+        var names by mutableStateOf(emptyMap<String, String>())
+        val catalog = WorkflowRecapConnectorNames { names }
+        setThemedContent(fontScale = 1.3f) {
+            CompositionLocalProvider(LocalWorkflowRecapConnectorNames provides catalog) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ConversationMessageRow(row)
+                }
+            }
+        }
+        val confirmation = text("Saved")
+        val before = confirmation.getUnclippedBoundsInRoot().top
+        val longName = "GitHub for a very long organization name"
+        compose.runOnIdle {
+            names = mapOf("github" to longName, "gmail" to "Google Workspace Mail")
+        }
+        compose.onAllNodesWithText(longName).assertCountEquals(2)
+        assertEquals(before, confirmation.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h780dp-448dpi")
+    fun resolvingWorkflowAccessPreservesTheTitleWidth() {
+        val row = reply(recapEvent(1))
+        var available by mutableStateOf(false)
+        val links = testLinkActions(canOpenTrigger = { available })
+        setThemedContent { ConversationMessageRow(row, links = links) }
+        val title = compose.onNodeWithText("Morning digest", useUnmergedTree = true)
+        val chevron = compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
+        chevron.assertDoesNotExist()
+        val before = title.textLayoutResult().layoutInput.constraints.maxWidth
+        compose.runOnIdle { available = true }
+        chevron.assertExists()
+        assertEquals(before, title.textLayoutResult().layoutInput.constraints.maxWidth)
+    }
+
+    @Test
     fun touchReturnKeepsTheWorkflowHeaderUnfocused() {
         returningHeader().assertIsNotFocused()
     }

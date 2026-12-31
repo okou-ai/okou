@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -129,19 +131,32 @@ fun ConversationActionCard(
 
 @Composable
 fun ConversationUnavailableActionCard(modifier: Modifier = Modifier) {
-    ConversationActionCard(
-        title = R.string.conversation_action_unavailable_title,
-        modifier = modifier,
-        description = R.string.conversation_action_unavailable_description,
-        testTag = "conversation_unavailable_action_card",
-        icon = UiR.drawable.okou_ic_circle_alert,
-    )
+    ChatCardSurface(
+        modifier
+            .fillMaxWidth()
+            .conversationFrame()
+            .height(ChatCardDefaults.summaryHeight())
+            .testTag("conversation_unavailable_action_card"),
+    ) {
+        ChatCardHeader(
+            title = stringResource(R.string.conversation_action_unavailable_title),
+            icon = UiR.drawable.okou_ic_circle_alert,
+            modifier =
+                Modifier.verticalScroll(rememberScrollState())
+                    .padding(ChatCardDefaults.contentPadding),
+        ) {
+            Text(stringResource(R.string.conversation_action_unavailable_description))
+        }
+    }
 }
 
 @Composable
 fun ConversationActionWithoutModel(modifier: Modifier) {
     if (LocalConversationCardModelsPending.current) {
-        ConversationActionCard(title = null, modifier = modifier) {
+        ConversationActionCard(
+            title = null,
+            modifier = modifier.height(ChatCardDefaults.summaryHeight()),
+        ) {
             ConversationActionSkeleton(Unit, "conversation-action-model-skeleton")
         }
     } else {

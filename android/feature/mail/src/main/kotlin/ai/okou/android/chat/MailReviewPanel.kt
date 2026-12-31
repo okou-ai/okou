@@ -45,6 +45,7 @@ import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -237,7 +239,7 @@ fun MailReviewCard(
     unavailable: @Composable () -> Unit,
 ) {
     if (model == null && !LocalConversationCardModelsPending.current) {
-        unavailable()
+        ConversationRequestFallback(modifier) { unavailable() }
         return
     }
     val batchLink = review as? MailReviewLink.Batch
@@ -260,7 +262,7 @@ fun MailReviewCard(
     val timeoutId =
         if (single != null && entry?.error == Error.GmailReadTimeout) single.id else null
     if (batchLink != null && model?.isBatchUnavailable(batchLink.id) == true) {
-        unavailable()
+        ConversationRequestFallback(modifier) { unavailable() }
         return
     }
     val batchEntry =
@@ -268,7 +270,7 @@ fun MailReviewCard(
             observeMailBatch(model, batchLink.id)
         } else null
     if (batchEntry?.unavailable == true) {
-        unavailable()
+        ConversationRequestFallback(modifier) { unavailable() }
         return
     }
     val batch = batchEntry?.batch
@@ -286,66 +288,73 @@ fun MailReviewCard(
         }
     }
     val colors = MaterialTheme.colorScheme
-    val provider = if (batchLink == null) entry?.draft?.provider else batch?.commonProvider
+    val draft =
+        entry?.draft?.takeUnless { entry.unavailable || it.status == MailDraftStatus.DELETED }
+    val provider = if (batchLink == null) draft?.provider else batch?.commonProvider
     val icon = model?.icons?.collectAsStateWithLifecycle()?.value?.get(provider)
     val title =
         if (batchLink != null) batch?.title ?: stringResource(MailR.string.mail_review_batch)
         else
-            entry?.draft?.subjectLabel()
+            draft?.subjectLabel()
                 ?: stringResource(
                     if (timeoutId != null) MailR.string.mail_review_load_failed
                     else MailR.string.mail_review_draft,
                 )
-    ConversationResourceCard(
-        modifier,
+    val loading = batchEntry == null && entry == null
+    val detail =
+        when {
+            loading -> ""
+            batch != null ->
+                pluralStringResource(
+                    MailR.plurals.mail_review_email_count,
+                    batch.drafts.size,
+                    batch.drafts.size,
+                )
+            batchLink != null -> stringResource(MailR.string.mail_review_batch_read_failed)
+            timeoutId != null ->
+                stringResource(
+                    if (retrying) MailR.string.mail_review_loading
+                    else MailR.string.mail_review_gmail_timeout,
+                )
+            else -> draft?.let { mailRecipientSummaryText(it) }.orEmpty()
+        }
+    ConversationRequestCard(
+        title = title,
+        icon = UiR.drawable.okou_ic_mail,
+        detail = detail,
+        modifier = modifier,
         contentModifier = Modifier.focusRequester(focus).testTag("mail-review-card"),
-        onClick = if (enabled) onOpen else null,
-        headerOnly = timeoutId != null,
-    ) { cardContent ->
-        val header: @Composable () -> Unit = {
-            ConversationResourceCardHeader(
-                modifier = cardContent,
-                leading = {
-                    if (batchLink != null) {
-                        // iOS `MailBatchHeader`: the provider logo on a 40 dp `OkouLogoTile`, a
-                        // quiet neutral tile whose corner is 27 % of its size.
-                        val shape = RoundedCornerShape(MailBatchTileSize * 0.27f)
-                        Box(
-                            Modifier.size(MailBatchTileSize)
-                                .background(LocalOkouColors.current.fieldFill, shape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (icon != null && renderProviderMark != null) {
-                                renderProviderMark(icon, OkouIconSize.partnerLogo)
-                            } else {
-                                Icon(
-                                    painterResource(UiR.drawable.okou_ic_mail),
-                                    null,
-                                    Modifier.size(OkouIconSize.standard),
-                                    tint = colors.onSurfaceVariant,
-                                )
-                            }
+        onOpen = if (enabled) onOpen else null,
+        separateActions = timeoutId != null,
+        leading =
+            if (batchLink == null) null
+            else {
+                {
+                    // iOS `MailBatchHeader`: the provider logo on a 40 dp `OkouLogoTile`, a
+                    // quiet neutral tile whose corner is 27 % of its size.
+                    val shape = RoundedCornerShape(MailBatchTileSize * 0.27f)
+                    Box(
+                        Modifier.size(MailBatchTileSize)
+                            .background(LocalOkouColors.current.fieldFill, shape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (icon != null && renderProviderMark != null) {
+                            renderProviderMark(icon, OkouIconSize.partnerLogo)
+                        } else {
+                            Icon(
+                                painterResource(UiR.drawable.okou_ic_mail),
+                                null,
+                                Modifier.size(OkouIconSize.standard),
+                                tint = colors.onSurfaceVariant,
+                            )
                         }
-                    } else {
-                        // iOS `ChatCardHeader`: a 16 dp glyph in supporting grey, no tile.
-                        Icon(
-                            painterResource(UiR.drawable.okou_ic_mail),
-                            null,
-                            Modifier.size(OkouIconSize.inline),
-                            tint = colors.onSurfaceVariant,
-                        )
                     }
-                },
-                trailing = {
-                    // iOS: a 16 dp chevron in supporting grey.
-                    if (enabled)
-                        ConversationResourceCardTrailingIcon(
-                            UiR.drawable.okou_ic_chevron_right,
-                            OkouIconSize.inline,
-                        )
-                },
-            ) {
-                if (batchEntry == null && entry == null) {
+                }
+            },
+        loading =
+            if (!loading) null
+            else {
+                {
                     ConversationActionSkeleton(
                         review,
                         "mail-review-skeleton",
@@ -353,89 +362,44 @@ fun MailReviewCard(
                         topPadding = 0.dp,
                         lineStyle = MaterialTheme.typography.bodyMedium,
                     )
-                } else if (batch != null) {
-                    MailBatchCardSummary(batch)
-                } else {
-                    ConversationResourceCardTitle(title)
-                    if (batchLink != null) {
-                        Text(
-                            stringResource(MailR.string.mail_review_batch_read_failed),
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    } else if (timeoutId != null) {
-                        entry?.draft?.let { draft -> MailRecipientSummary(draft) }
-                        Text(
-                            stringResource(
-                                if (retrying) MailR.string.mail_review_loading
-                                else MailR.string.mail_review_gmail_timeout,
-                            ),
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    } else {
-                        entry?.draft?.let { draft -> MailRecipientSummary(draft) }
-                        // As iOS `ChatCardHeader`, every detail line keeps the one supporting
-                        // style (Bounced too); the review panel carries the status colour.
-                        Text(
-                            stringResource(mailDraftStatusLabel(entry)),
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
                 }
-            }
-        }
-        if (timeoutId != null && model != null && entry != null) {
-            Column(Modifier.fillMaxWidth()) {
-                header()
-                Row(
-                    Modifier.fillMaxWidth()
-                        .padding(start = OkouSpace.md, end = OkouSpace.md, bottom = OkouSpace.sm),
-                    horizontalArrangement = Arrangement.Start,
-                ) {
-                    // As iOS: the timed-out card's Try again is the filled compact primary.
-                    OkouActionButton(
-                        label = stringResource(UiR.string.okou_retry),
-                        onClick = { model.retryTimedOutDraft(timeoutId) },
-                        enabled = !retrying && !entry.busy,
-                        pending = retrying || entry.busy,
-                        modifier = Modifier.testTag("mail-review-timeout-retry"),
-                    )
-                }
-            }
-        } else {
-            header()
+            },
+    ) {
+        when {
+            loading -> Unit
+            timeoutId != null && model != null && entry != null ->
+                OkouActionButton(
+                    label = stringResource(UiR.string.okou_retry),
+                    onClick = { model.retryTimedOutDraft(timeoutId) },
+                    enabled = !retrying && !entry.busy,
+                    pending = retrying || entry.busy,
+                    modifier = Modifier.testTag("mail-review-timeout-retry"),
+                )
+            batch != null -> MailBatchCardStatus(batch)
+            batchLink == null -> MailCardStatus(stringResource(mailDraftStatusLabel(entry)))
         }
     }
 }
 
 @Composable
-private fun MailBatchCardSummary(batch: MailDraftBatch) {
+private fun MailCardStatus(text: String) {
+    Text(
+        text,
+        modifier = Modifier.verticalScroll(key(text) { rememberScrollState() }),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun MailBatchCardStatus(batch: MailDraftBatch) {
     val count = batch.drafts.size
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.padding(end = 12.dp)) { ConversationResourceCardTitle(batch.title) }
-        val allDrafts =
-            count > 0 &&
-                batch.drafts.all {
-                    it.status == MailDraftStatus.DRAFT && it.bounced != true
-                }
-        if (allDrafts) {
-            Text(
-                pluralStringResource(MailR.plurals.mail_review_drafts_action, count, count),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
+    val allDrafts =
+        count > 0 && batch.drafts.all { it.status == MailDraftStatus.DRAFT && it.bounced != true }
+    if (allDrafts) {
+        MailCardStatus(pluralStringResource(MailR.plurals.mail_review_drafts_action, count, count))
+    } else {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
             MailBatchProgress(batch, MaterialTheme.typography.bodyMedium, onCard = true)
         }
     }
@@ -455,11 +419,6 @@ private fun MailBatchProgress(
     if (count == 1 && bounced == 1) {
         // In the panel the sole row already carries this status.
         if (onCard) {
-            Text(
-                pluralStringResource(MailR.plurals.mail_review_email_count, count, count),
-                style = style,
-                color = colors.onSurfaceVariant,
-            )
             Text(
                 stringResource(MailR.string.mail_review_bounced),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -557,16 +516,6 @@ private fun mailRecipientSummaryText(draft: MailReviewDraft): String? =
         draft.detailAvailable,
         draft.needsReconnect,
     )
-
-@Composable
-private fun MailRecipientSummary(draft: MailDraft) {
-    val summary = mailRecipientSummaryText(draft) ?: return
-    Text(
-        summary,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
 
 @Composable
 fun MailReviewPanel(

@@ -20,10 +20,11 @@ import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorVisual
 import ai.okou.android.connectors.ConnectorVisualMark
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.ChatCardDefaults
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
-import ai.okou.android.designsystem.components.content.OkouApprovalSheet
 import ai.okou.android.designsystem.components.content.OkouApprovalStatusRow
 import ai.okou.android.designsystem.components.content.OkouApprovalTone
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.connectors.R as ConnectorsR
@@ -32,11 +33,13 @@ import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,12 +60,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -126,7 +135,7 @@ private fun ApprovalCardContent(
             null -> null
         }
     if (view != null && !allowNativeApproval(view.request.actionType)) {
-        unavailable()
+        ConversationRequestFallback(modifier) { unavailable() }
         return
     }
     val status =
@@ -201,54 +210,79 @@ private fun ApprovalCardContent(
     fun decide(allow: Boolean) {
         scope.launch { if (model.decide(state, allow)) open = false }
     }
+    val decisionLabel =
+        if (pending?.request?.actionType == "subscription.reset")
+            stringResource(R.string.chat_approval_reset)
+        else allowLabel(state.duration)
     val allow: @Composable () -> Unit = {
         ApprovalAllow(
             state.durations,
             state.duration,
-            pending?.request?.actionType == "subscription.reset",
+            decisionLabel,
             busy,
             model::selectDuration,
             { decide(true) },
         )
     }
-    if (
+    val title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title)
+    val canQuickApprove =
         pending != null &&
             state.canApprove &&
             !pending.dialog.reviewRequired &&
             pending.dialog.groups.isNullOrEmpty() &&
             error == null
-    ) {
-        ConversationActionCard(
-            title = null,
-            titleText = pending.dialog.title,
-            icon = UiR.drawable.okou_ic_shield_check,
-            modifier = modifier,
-            testTag = "chat-action-card",
-            details = { Text(description, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = OkouSpace.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
-            ) {
-                OkouActionButton(
-                    label = stringResource(R.string.chat_approval_details),
-                    onClick = { open = true },
-                    enabled = !busy,
-                    treatment = OkouActionTreatment.Text,
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val details = stringResource(R.string.chat_approval_details)
+        val quick =
+            canQuickApprove &&
+                quickApprovalFits(
+                    constraints.maxWidth,
+                    title,
+                    description,
+                    details,
+                    decisionLabel,
+                    state.durations.size > 1,
                 )
-                allow()
+        ConversationRequestCard(
+            title = title,
+            icon = icon,
+            detail = description,
+            contentModifier = Modifier.testTag("chat-action-card"),
+            onOpen =
+                if (busy || (view == null && error == null)) null
+                else {
+                    { open = true }
+                },
+            separateActions = quick,
+        ) {
+            if (quick) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    OkouActionButton(
+                        label = details,
+                        onClick = { open = true },
+                        enabled = !busy,
+                        treatment = OkouActionTreatment.Text,
+                    )
+                    allow()
+                }
+            } else if (view != null || error != null) {
+                val action =
+                    when {
+                        error != null -> stringResource(R.string.chat_approval_check)
+                        pending != null -> stringResource(R.string.chat_approval_review)
+                        else -> details
+                    }
+                Text(
+                    action,
+                    style = ChatCardDefaults.detailStyle(),
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
-    } else {
-        ConversationApprovalCard(
-            title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title),
-            icon = icon,
-            status = description,
-            testTag = "chat-action-card",
-            modifier = modifier,
-            onOpen = { open = true },
-        )
     }
     if (!open) return
     val reviewHost =
@@ -267,10 +301,9 @@ private fun ApprovalCardContent(
             }
         }
     }
-    OkouApprovalSheet(
+    ConversationApprovalSheet(
         title = stringResource(R.string.chat_approval_title),
-        closeLabel = stringResource(UiR.string.updates_close),
-        onDismissRequest = { open = false },
+        onDismiss = { open = false },
         dismissible = !busy,
         feedback = reviewHost?.feedback?.takeIf { reviewHost.activeSheet === sheet },
         footer =
@@ -298,11 +331,7 @@ private fun ApprovalCardContent(
                             },
                         )
                     } else {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End,
-                        ) {
+                        ConversationApprovalActions {
                             if (state.canDeny)
                                 OkouActionButton(
                                     label = stringResource(R.string.chat_approval_deny),
@@ -369,6 +398,53 @@ private fun ApprovalCardContent(
     }
 }
 
+/** Never put a one-tap decision below an ellipsis or a clipped duration. */
+@Composable
+private fun quickApprovalFits(
+    widthPx: Int,
+    title: String,
+    description: String,
+    details: String,
+    allow: String,
+    durationMenu: Boolean,
+): Boolean {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // The header rounds each inset, icon and Row gap separately, including the chevron inset.
+    val available = widthPx - with(density) { OkouSpace.lg.roundToPx() * 2 }
+    val textWidth =
+        with(density) {
+            available -
+                OkouIconSize.inline.roundToPx() * 2 -
+                ChatCardDefaults.glyphGap.roundToPx() * 2 -
+                ChatCardDefaults.trailingIconInset.roundToPx()
+        }
+    val buttonStyle = ChatCardDefaults.detailStyle().copy(fontWeight = FontWeight.Medium)
+    fun fits(text: String, style: TextStyle, lines: Int): Boolean {
+        // Match the actual summary. A single ellipsized line can still fit its layout bounds.
+        val layout =
+            measurer.measure(
+                text,
+                style,
+                maxLines = lines,
+                overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = textWidth.coerceAtLeast(0)),
+            )
+        return !layout.hasVisualOverflow && !layout.isLineEllipsized(layout.lineCount - 1)
+    }
+    fun buttonWidth(text: String): Int =
+        with(density) {
+            maxOf(
+                ButtonDefaults.MinWidth.roundToPx(),
+                measurer.measure(text, buttonStyle).size.width + OkouSpace.md.roundToPx() * 2,
+            )
+        }
+    val menu = if (durationMenu) with(density) { OkouControl.minimumTarget.roundToPx() } else 0
+    return fits(title, ChatCardDefaults.titleStyle(), 1) &&
+        fits(description, ChatCardDefaults.detailStyle(), ChatCardDefaults.detailLines()) &&
+        buttonWidth(details) + buttonWidth(allow) + menu <= available
+}
+
 @Composable
 private fun allowLabel(value: String?): String =
     when (value) {
@@ -386,15 +462,14 @@ private fun allowLabel(value: String?): String =
 private fun ApprovalAllow(
     options: List<String>,
     duration: String?,
-    reset: Boolean,
+    decisionLabel: String,
     busy: Boolean,
     select: (String) -> Unit,
     submit: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         OkouActionButton(
-            label =
-                if (reset) stringResource(R.string.chat_approval_reset) else allowLabel(duration),
+            label = decisionLabel,
             onClick = submit,
             enabled = !busy,
             pending = busy,
@@ -587,23 +662,30 @@ internal fun ApprovalSummary(
             links.restored()
         }
     }
-    ConversationApprovalCard(
-        title =
-            stringResource(ConnectorsR.string.connector_connect) +
-                (connector?.let { " · $it" } ?: ""),
+    ConversationRequestCard(
+        title = stringResource(ConnectorsR.string.connector_connect),
         icon = UiR.drawable.okou_ic_link,
-        leadingIcon =
+        detail = connector.orEmpty(),
+        leading =
             if (visual == null) null
             else {
                 { ConnectorConfirmationLogo(visual) }
             },
-        status = status ?: stringResource(ConnectorsR.string.connector_connect_button),
-        testTag = "chat-action-card",
         modifier = modifier,
-        focusRequester = focus,
-        enabled = enabled,
-        onOpen = { links?.open(link, focusKey) },
-    )
+        contentModifier = Modifier.testTag("chat-action-card").focusRequester(focus),
+        onOpen =
+            if (enabled) {
+                { links.open(link, focusKey) }
+            } else null,
+    ) {
+        Text(
+            status ?: stringResource(ConnectorsR.string.connector_connect_button),
+            style = ChatCardDefaults.detailStyle(),
+            color =
+                if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

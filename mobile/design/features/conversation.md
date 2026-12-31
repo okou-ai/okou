@@ -293,7 +293,12 @@ first line on Android) with a
 [delayed skeleton](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
 (`Loading recovery options…`) on first read, refreshing in place. Order tonal
 actions as model switch, retry or continuation, then reset (`12dp` horizontal or
-`8dp` stacked gaps on Android).
+`8dp` stacked gaps on Android). Keep the reason visible on Android. Reserve
+the space for recovery from the saved failure before checking eligibility.
+Use one row for a single action, two for a model switch plus retry or billing
+information, and three for usage limits or legacy errors that may offer reset.
+Keep longer notices and account details scrollable inside that area. Preserve
+the separate confirmation before using a reset credit.
 
 ## Reply actions
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.input.then
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -68,6 +69,7 @@ internal fun ElicitationActionField(
     toggleOption: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
+    reserveWriteIn: Boolean = false,
 ) {
     val title = field.title ?: key
     val label =
@@ -76,7 +78,7 @@ internal fun ElicitationActionField(
     val kind = field.kind
     val outlinedChoice =
         kind is ElicitationFieldKind.SingleChoice && kind.options.size > ElicitationRadioLimit
-    val inlineSupport = text == null && !outlinedChoice && writeIn == null
+    val inlineSupport = text == null && !outlinedChoice && writeIn == null && !reserveWriteIn
     val inlineIssue = issueText.takeIf { inlineSupport }
     val focusModifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
     val hasInnerFocusTarget =
@@ -164,16 +166,17 @@ internal fun ElicitationActionField(
                 }
             }
         }
-        if (writeIn != null) {
+        if (writeIn != null || reserveWriteIn) {
             val writeInLabel =
                 stringResource(
                     if (kind is ElicitationFieldKind.MultipleChoice) R.string.elicitation_add_answer
                     else R.string.elicitation_write_in,
                 )
             OkouOutlinedTextField(
-                state = writeIn,
+                state = writeIn ?: remember { TextFieldState() },
+                modifier = Modifier.measureOnlyIf(writeIn == null),
                 label = writeInLabel,
-                enabled = enabled,
+                enabled = enabled && writeIn != null,
                 inputTransformation =
                     writeInInput(kind is ElicitationFieldKind.SingleChoice && value != null) {
                         change(null)

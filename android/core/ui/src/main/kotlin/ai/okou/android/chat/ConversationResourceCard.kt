@@ -14,6 +14,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -129,14 +130,15 @@ fun ConversationResourceCardTitle(text: String) {
 /**
  * The trailing disclosure glyph, the shared [OkouRowChevron] (or [icon] for a card that leaves the
  * app), 12 dp from the text as iOS `ChatCardSummary`'s chevron (the header's 10 dp gap plus 2 dp
- * here).
+ * here). Keep the same space when the destination is unavailable.
  */
 @Composable
-fun ConversationResourceCardTrailingIcon(@DrawableRes icon: Int, size: Dp = OkouIconSize.inline) {
-    OkouRowChevron(
-        Modifier.padding(start = ChatCardDefaults.trailingGap - ChatCardDefaults.glyphGap)
-            .size(size)
-            .testTag("resource-card-trailing-icon"),
-        icon = icon,
-    )
+fun ConversationResourceCardTrailingIcon(
+    @DrawableRes icon: Int,
+    size: Dp = OkouIconSize.inline,
+    visible: Boolean = true,
+) {
+    val slot = Modifier.padding(start = ChatCardDefaults.trailingIconInset).size(size)
+    if (visible) OkouRowChevron(slot.testTag("resource-card-trailing-icon"), icon = icon)
+    else Spacer(slot)
 }

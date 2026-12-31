@@ -47,8 +47,9 @@ as ordinary links, including in tables. On Android leave unsupported bare
 relative paths as plain text.
 
 Keep malformed, wrong-chat and wrong-member requests read-only. On Android
-show `Action unavailable` for standalone unavailable cards. Omit empty
-wrappers and quote rules around cards.
+show `Action unavailable` for standalone unavailable cards. Let the full
+explanation scroll inside the reserved space when it does not fit, without
+opening a review. Omit empty wrappers and quote rules around cards.
 Distinguish `Permission request unavailable` (`shield-alert`) from `Action
 unavailable` for connectors (`link`) and forms (`circle-alert`). A Cloud
 Browser validation failure offers `Check request status`.
@@ -123,8 +124,11 @@ other workflows, unidentified recaps and prior runs.
   Show a workflow symbol, saved title and distinct short name in monospace.
   Hide the action and chevron when unavailable, unidentified or sharing.
   Restore reading position and, for keyboard or D-pad, header focus on Back.
-- Show each connector once in wrapping read-only labels. Use the same public
-  catalog name or readable alternative throughout steps and share previews.
+- Show each connector once in read-only labels. On Android keep each group
+  on a horizontally scrollable line so resolving catalog names cannot move
+  later steps. Reserve the chevron width when the header cannot open. On iOS
+  let labels wrap. Use the same public catalog name or readable alternative
+  throughout steps and share previews.
   Number steps in muted `bodyMedium`, use `bodyMedium` Medium (`500`) `OnSurface`
   step titles and muted descriptions, and use `labelMedium` for summary,
   connector, and output labels (`OnSurfaceVariant` on `state-hover` for
@@ -151,6 +155,22 @@ to choose inline approval, a sheet, a dedicated feature or web review.
 [Interactive forms and Options](conversation-interactive-cards.md) and
 [reply recovery](conversation.md#failed-replies-and-recovery) have their own
 inline controls.
+
+On Android keep the next message at the same position when a card loads,
+refreshes, submits, settles or loses access. Size each card for the current
+width, text scale, language and original request. Recalculate on a display
+change. Reserve one title line and one detail line, with two detail lines at
+130% font scale and above. Forms that open in a sheet, browser input requests
+and plan handoffs only need this summary.
+
+A standalone action link can resolve to an approval, a connection or a
+mail review. Reserve the same additional action row from the first frame
+through any original-link fallback. Reserve one button line, or two at 130%
+font scale and above so translated retry labels can wrap. Add `8dp` padding
+above and below the label, keep the target at least `48dp` tall and leave an
+`8dp` bottom inset. Reuse the row for status or retry. Keep the entire link
+reachable when it overflows. Hide unavailable data and remove inactive actions
+from focus and accessibility when their replacement is shown.
 
 ### Approval sheet
 

@@ -48,9 +48,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -1329,8 +1331,34 @@ private fun RunPausedCard() {
 
 @Composable
 fun ConversationFailureCard(message: HistoryMessage, content: @Composable () -> Unit = {}) {
-    if (message.status == "output.error") LegacyFailureCard(message, content)
-    else AssistantFailureCard(message.failureReason, content)
+    // A recovery read can add controls or account facts long after this reason was rendered.
+    // Derive the space from the saved failure, including when it is already historical.
+    val legacy = message.status == "output.error"
+    val rows =
+        remember(legacy, message.failureReason) {
+            val failure = classifyRunFailure(message.failureReason)
+            when {
+                legacy || failure.kind == FailureKind.Usage -> 3
+                failure.canChangeModel || failure.kind == FailureKind.Billing -> 2
+                failure.canContinue ||
+                    failure.kind == FailureKind.NewChat ||
+                    failure.kind == FailureKind.Settings ||
+                    failure.kind == FailureKind.Terms -> 1
+                else -> 0
+            }
+        }
+    val recovery: @Composable () -> Unit = {
+        if (rows == 0) content()
+        else {
+            val row = ChatCardDefaults.actionRowHeight()
+            val height = OkouSpace.md + row * rows + OkouSpace.sm * (rows - 1)
+            Column(Modifier.fillMaxWidth().height(height).verticalScroll(rememberScrollState())) {
+                content()
+            }
+        }
+    }
+    if (legacy) LegacyFailureCard(message, recovery)
+    else AssistantFailureCard(message.failureReason, recovery)
 }
 
 @Composable

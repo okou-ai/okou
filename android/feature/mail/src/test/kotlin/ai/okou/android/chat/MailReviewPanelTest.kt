@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import org.junit.Assert.*
@@ -17,6 +18,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     fun batchCardOffersOneReviewActionUntilSendingStarts() =
         withMailFixture(configure = { it.includeUnavailable = false }) { fixture ->
             waitDisplayed(campaignCard and hasText("Review 2 drafts"))
+            val size = node(campaignCard).getUnclippedBoundsInRoot()
             node(campaignCard and hasText("0 of 2 sent")).assertDoesNotExist()
             onIdle {
                 assertTrue(fixture.batchReviewStreams.isEmpty())
@@ -24,6 +26,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 fixture.resync()
             }
             waitDisplayed(campaignCard and hasText("1 of 2 sent"))
+            assertEquals(size, node(campaignCard).getUnclippedBoundsInRoot())
             node(campaignCard and hasText("Review 2 drafts")).assertDoesNotExist()
             node(campaignCard).performClick()
             waitText("Quarterly follow-up")
@@ -139,6 +142,71 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
     }
 
     @Test
+    // A 320 dp chat leaves 280 dp for the card after its two page insets.
+    @Config(qualifiers = "pt-rBR-w280dp-h700dp-xhdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wrappedGmailReadRetryKeepsItsFrameAndDoesNotSend() {
+        withMailFixture(
+            standalone = true,
+            readFailure =
+                httpError(
+                    409,
+                    "GMAIL_DRAFT_READ_TIMEOUT",
+                    message = "Gmail took too long to respond.",
+                ),
+        ) { fixture ->
+            val retry = hasTestTag("mail-review-timeout-retry")
+            waitDisplayed(retry)
+            val label =
+                compose
+                    .onNodeWithText("Tentar novamente", useUnmergedTree = true)
+                    .textLayoutResult()
+            assertTrue(label.lineCount > 1)
+            assertFalse(label.hasVisualOverflow)
+            val frame = compose.onNodeWithTag("single-review-frame")
+            val size = frame.getUnclippedBoundsInRoot()
+            onIdle { fixture.readFailure = null }
+            node(retry).performClick()
+            waitDisplayed(mailCard and hasText(mailDraft().subject))
+            node(retry).assertDoesNotExist()
+            assertEquals(size, frame.getUnclippedBoundsInRoot())
+            assertPanelClosed()
+            onIdle {
+                assertTrue(fixture.sends.isEmpty())
+                assertEquals(0, fixture.deletes)
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theEntireGmailTrashWarningIsReachableWithoutOpeningReview() {
+        val draft =
+            mailDraft().copy(gmailReview = GmailReviewState.TRASHING, detailAvailable = false)
+        withMailFixture(standalone = true, draft = draft) { fixture ->
+            val warning = "Check Gmail to see whether this draft moved to Trash. Do not retry."
+            waitText(warning)
+            val frame = compose.onNodeWithTag("single-review-frame")
+            val size = frame.getUnclippedBoundsInRoot()
+            val scroller = compose.onNode(hasScrollAction(), useUnmergedTree = true)
+            val range =
+                scroller.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue(range.maxValue() > 0f)
+            scroller.performSemanticsAction(SemanticsActions.ScrollBy) {
+                assertTrue(it(0f, range.maxValue()))
+            }
+            onIdle {
+                assertEquals(range.maxValue(), range.value(), 1f)
+                assertEquals(0, fixture.deletes)
+                assertTrue(fixture.sends.isEmpty())
+            }
+            assertPanelClosed()
+            assertEquals(size, frame.getUnclippedBoundsInRoot())
+        }
+    }
+
+    @Test
     fun unavailableSingleDraftCardHasNoActionAndCcBccDraftShowsBothRecipients() {
         val draft =
             mailDraft()
@@ -151,9 +219,12 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             waitText("Cc cc@example.com · Bcc bcc@example.com +1")
             val card = compose.onNodeWithTag("mail-review-card")
             card.assertHasClickAction()
+            val size = card.getUnclippedBoundsInRoot()
             onIdle { fixture.makeFirstBatchMemberUnavailable() }
             waitText("Email draft unavailable")
             card.assertHasNoClickAction()
+            assertEquals(size, card.getUnclippedBoundsInRoot())
+            assertTextNotShown("Cc cc@example.com · Bcc bcc@example.com +1")
             assertPanelClosed()
         }
     }

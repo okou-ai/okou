@@ -4,6 +4,9 @@ import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.R
 import ai.okou.android.api.generated.OrganizationRole
+import ai.okou.android.chat.ConversationApprovalSheetTag
+import ai.okou.android.chat.onApprovalText
+import ai.okou.android.chat.openApproval
 import androidx.compose.ui.test.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -99,12 +102,16 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
         waitExists(hasText("Review recurring Gmail automation"))
     }
 
+    private fun openApprovalReview(): SemanticsNodeInteraction {
+        compose.openApproval("chat-action-card")
+        return compose.onApprovalText("Review")
+    }
+
     @Test
     fun unavailableBrowserKeepsApprovalOpenWithOneConversationErrorAndAllowsRetry() {
         app.inAppAuthWebSupported = false
         openApprovalChat()
-        tag("chat-action-card").performClick()
-        val review = awaitLabel("Review")
+        val review = openApprovalReview()
         val error = conversationFeedback("Couldn’t open a browser.")
         withCheckedActivities(app) {
             review.performClick()
@@ -122,15 +129,14 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
     @Test
     fun workspaceSwitchFailureAppearsOverReviewAndKeepsItsDeadlineAfterClose() {
         openApprovalChat()
-        tag("chat-action-card").performClick()
-        val review = awaitLabel("Review")
+        val review = openApprovalReview()
         val failure = conversationFeedback(str(R.string.auth_switch_workspace_failed))
         tapUnavailableWorkspaceNotification()
         awaitMatch(failure).assertIsDisplayed().assert(hasAnyAncestor(isPopup()))
         review.assertIsEnabled()
         advance(2_000)
         desc("Close").performClick()
-        waitGone(hasText("Review"))
+        waitGone(hasTestTag(ConversationApprovalSheetTag))
         node(failure).assertIsDisplayed().assert(!hasAnyAncestor(isPopup()))
         advanceAndSettle(3_500)
         node(failure).assertDoesNotExist()
@@ -145,13 +151,12 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
         }
         val failure = conversationFeedback("Unable to update chats")
         awaitMatch(failure).assertIsDisplayed()
-        tag("chat-action-card").performClick()
-        awaitLabel("Review").assertIsEnabled()
+        openApprovalReview().assertIsEnabled()
         awaitMatch(failure and hasAnyAncestor(isPopup())).assertIsDisplayed()
         node(hasContentDescription("Dismiss") and inTag("conversation_feedback")).performClick()
         waitGone(failure)
         desc("Close").performClick()
-        waitGone(hasText("Review"))
+        waitGone(hasTestTag(ConversationApprovalSheetTag))
         node(failure).assertDoesNotExist()
     }
 

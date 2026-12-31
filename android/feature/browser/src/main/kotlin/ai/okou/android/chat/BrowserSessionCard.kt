@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.asImageBitmap
@@ -30,6 +33,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -116,19 +120,28 @@ fun BrowserSessionCard(
                         unavailable?.invoke()
                 }
             },
-        media = screenshot?.let { { BrowserSessionScreenshot(it) } },
+        media = { BrowserSessionScreenshot(screenshot) },
     )
 }
 
-/** The live page under the heading. A session without a picture is the heading alone. */
+/** Reserve the viewport before the first read and discard its pixels as soon as access is lost. */
 @Composable
-private fun BrowserSessionScreenshot(screenshot: LoadedBrowserScreenshot) {
+private fun BrowserSessionScreenshot(screenshot: LoadedBrowserScreenshot?) {
     Box(
         Modifier.fillMaxWidth()
             .aspectRatio(16f / 10)
             // The neutral state-hover ground iOS puts behind a picture that has not loaded.
             .background(LocalOkouColors.current.fillHover),
     ) {
+        if (screenshot == null) {
+            Icon(
+                painterResource(UiR.drawable.okou_ic_language),
+                contentDescription = null,
+                modifier = Modifier.align(Alignment.Center),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@Box
+        }
         val bitmap = screenshot.bitmap
         val fadesIn = screenshot.newlyLoaded && !rememberReducedMotion()
         val opacity = remember(bitmap) { Animatable(if (fadesIn) 0f else 1f) }
