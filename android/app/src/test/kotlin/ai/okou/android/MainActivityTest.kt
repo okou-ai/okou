@@ -4,6 +4,7 @@ import ai.okou.android.auth.*
 import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import kotlinx.coroutines.CompletableDeferred
@@ -49,6 +50,24 @@ internal class MainActivityTest : MainActivityComposeFixture {
         signOut.clickAndExpect { text("Sign out of Okou?").assertIsDisplayed() }
         text("Cancel").clickAndExpect { signOut.assertIsFocused() }
         onIdle { assertTrue(auth.state.value.session?.active == true) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
+    fun signOutConfirmationSurvivesRecreationWithItsRowBelowTheViewport() {
+        compose.openChatListSettings()
+        val row = compose.settingsRow("Sign out")
+        row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        text("Sign out of Okou?").assertIsDisplayed()
+
+        // Restore the dialog before touching the list, even if the Account group is offscreen.
+        withQualifiers("en-rUS-w411dp-h280dp-land-notnight", recreate = ::recreate) {
+            text("Sign out of Okou?").assertIsDisplayed()
+            text("Cancel").performClick()
+            row.assertDisplayedAndFocused()
+            recreate()
+            text("Sign out of Okou?").assertDoesNotExist()
+        }
     }
 
     @Test
