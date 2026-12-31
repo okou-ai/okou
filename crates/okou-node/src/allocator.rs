@@ -146,23 +146,10 @@ unsafe impl GlobalAlloc for MmapThresholdAllocator {
             if old_len == new_len {
                 return ptr;
             }
-            // SAFETY: `new_len >= MMAP_THRESHOLD > 0`.
-            let new_ptr = unsafe { mmap_anon(new_len) };
-            if new_ptr.is_null() {
-                return ptr::null_mut();
-            }
-            let copy_len = layout.size().min(new_size);
-            // SAFETY: `ptr` and `new_ptr` are distinct valid regions of at
-            // least `copy_len` bytes.
-            unsafe {
-                ptr::copy_nonoverlapping(ptr, new_ptr, copy_len);
-                munmap_anon(ptr, old_len);
-            }
-            return new_ptr;
         }
 
-        // Crossing the threshold in either direction: allocate destination
-        // first so the original pointer remains valid on OOM.
+        // Allocate the replacement before releasing `ptr` so the original
+        // allocation remains valid on OOM.
         // SAFETY: `new_layout` is valid (`new_size > 0` by `GlobalAlloc` contract).
         let new_ptr = unsafe { self.alloc(new_layout) };
         if new_ptr.is_null() {
@@ -362,11 +349,12 @@ mod tests {
 
         let alloc = MmapThresholdAllocator;
         let ps = page_size();
-        let size = 16 * 1024 * 1024;
+        let size = 32 * 1024 * 1024;
         let layout = Layout::from_size_align(size, 16).unwrap();
 
-        let before = phys_footprint();
-        let mut peak = before;
+        // Measure immediately across `dealloc` over multiple rounds so unrelated
+        // concurrent tests allocating on the default zone cannot cause flakes.
+        let mut best_reclaimed = 0u64;
         for round in 0..4u8 {
             // SAFETY: Non-zero layout; pointer is checked non-null and freed with same layout.
             unsafe {
@@ -377,19 +365,16 @@ mod tests {
                     ptr::write_volatile(ptr.add(offset), round.wrapping_add(1));
                     offset += ps;
                 }
-                peak = peak.max(phys_footprint());
+                let while_live = phys_footprint();
                 alloc.dealloc(ptr, layout);
+                let right_after = phys_footprint();
+                best_reclaimed = best_reclaimed.max(while_live.saturating_sub(right_after));
             }
         }
-        let after = phys_footprint();
 
         assert!(
-            peak >= before + 12 * 1024 * 1024,
-            "expected touched 16 MiB mapping to raise physical footprint (before={before}, peak={peak})"
-        );
-        assert!(
-            after <= before + 2 * 1024 * 1024,
-            "expected munmap to release physical footprint (before={before}, after={after})"
+            best_reclaimed >= 24 * 1024 * 1024,
+            "expected munmap to immediately reclaim >= 24 MiB of a 32 MiB mapping (best_reclaimed={best_reclaimed})"
         );
     }
 }

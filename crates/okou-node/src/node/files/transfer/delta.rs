@@ -341,7 +341,10 @@ pub(super) async fn write_signature_frame(
                 None => encoder.insert(zstd::bulk::Compressor::new(-1)?),
             };
             let mut scratch = Vec::new();
-            let encoded = block::compress_into(enc, &owned, &mut scratch)?;
+            let encoded = block::compress_to_scratch(enc, &owned, &mut scratch)?.map(|written| {
+                scratch.truncate(written);
+                scratch
+            });
             Ok::<_, io::Error>((encoded, encoder))
         })
         .await
