@@ -2033,7 +2033,7 @@
     },
     "forward": {
       "composerPlaceholder": "메시지 추가",
-      "title": "전달 대상"
+      "title": "새 채팅"
     },
     "gmailAttachment": {
       "approve": "이번만 허용하고 계속",
