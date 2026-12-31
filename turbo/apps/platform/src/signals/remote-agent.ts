@@ -554,7 +554,9 @@ function createAgentReader({
             case "detached":
             case "stopped":
             case "unavailable": {
-              if (frame.type === "detached" && !controlledId()) {
+              // A final catalog can disarm input before this viewer detaches.
+              // Ignore the previous viewer only once a switch is underway.
+              if (frame.type === "detached" && get(phase$) !== "ready") {
                 break;
               }
               viewer = undefined;

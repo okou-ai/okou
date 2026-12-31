@@ -207,7 +207,7 @@ interface TerminalPeer {
   listBeforeDetach?: boolean;
   onList?: () => void;
 }
-function agentCatalog(secondState: "idle" | "ended") {
+function agentCatalog(secondState: "idle" | "ended", instanceId?: string) {
   return {
     type: "agents",
     agents: ["codex", "claude"],
@@ -221,6 +221,7 @@ function agentCatalog(secondState: "idle" | "ended") {
       },
       {
         name: "two",
+        instanceId,
         agent: "claude",
         cwd: "~/other",
         state: secondState,
@@ -3349,10 +3350,17 @@ test.each([
   },
 );
 
-test.each(["catalog", "detach"])(
-  "exiting an agent offers a new session when %s arrives first",
-  async (first) => {
+test.each([
+  ["catalog", "pnl_agentSession"],
+  ["detach", "pnl_agentSession"],
+  ["catalog", "pnl_agentRef"],
+  ["detach", "pnl_agentRef"],
+] as const)(
+  "exiting an agent offers a new session when %s arrives first for %s",
+  async (first, selector) => {
     const connectionId = crypto.randomUUID();
+    const instanceId =
+      selector === "pnl_agentRef" ? crypto.randomUUID() : undefined;
     mockDevice(connectionId, false, true);
     context.mocks.browser.secureContext();
     context.mocks.browser.visibilityState("visible");
@@ -3362,10 +3370,17 @@ test.each(["catalog", "detach"])(
       requests: [],
       agent: true,
       onStream: stream.resolve,
+      async agentReply(request, publish) {
+        if (request.type === "list") {
+          await publish(agentCatalog("idle", instanceId));
+          return;
+        }
+        await replyToAgent(request, publish);
+      },
     });
     await setupPage({
       context,
-      path: `/computers?pnl_type=node&pnl_tool=agent&pnl_connectionId=${connectionId}&pnl_agentSession=two`,
+      path: `/computers?pnl_type=node&pnl_tool=agent&pnl_connectionId=${connectionId}&${selector}=${instanceId ?? "two"}`,
       featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     await findFastControl("button", /two/);
@@ -3374,6 +3389,7 @@ test.each(["catalog", "detach"])(
     const detach = { type: "detached" };
     await publish(first === "catalog" ? catalog : detach);
     await publish(first === "catalog" ? detach : catalog);
+    await findFastControl("button", /one.*Needs input/);
     await chooseDeviceTool("Local agents", "New session");
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/Session name/), {
