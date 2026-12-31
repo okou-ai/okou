@@ -1,4 +1,5 @@
 import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
+import { prepareWorkflowDetail$ } from "../../signals/workflows-page/workflow-detail-actions.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { selectGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
 import { GmailEnableCard } from "./gmail-trigger.tsx";
@@ -204,6 +205,7 @@ function ConnectorPopoverList({
   readonly entries: readonly WorkflowAutomationEntry[];
 }) {
   const ruleLabelFormat = useAutomationRuleLabelFormat();
+  const prepareDetail = useSet(prepareWorkflowDetail$);
   return (
     <div className="flex flex-col">
       <div className="flex items-center gap-1.5 px-2 pb-1.5 pt-1 text-xs font-semibold text-muted-foreground">
@@ -258,6 +260,7 @@ function ConnectorPopoverList({
             {actionRequired ? (
               <Link
                 pathname={ROUTES.workflowDetailAutomations}
+                beforeNavigate={prepareDetail}
                 options={{
                   pathParams: { workflowId: entry.workflow.id },
                   searchParams: new URLSearchParams({

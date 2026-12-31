@@ -161,6 +161,7 @@
         "newProject": "Nuevo proyecto",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir en una pestaña nueva",
+        "searchAgents": "Buscar agentes",
         "searchChats": "Buscar chats",
         "searchConnectors": "Buscar conectores",
         "skills": "Habilidades",
@@ -1660,7 +1661,7 @@
       },
       "capabilities": "¿Qué puede hacer Okou?",
       "create": {
-        "challengeTemplates": "Plantillas de concursos",
+        "campaign": "Campaña",
         "description": "Convierte tu idea en algo que puedas compartir.",
         "documentFormats": "Documento · PDF · Hoja de cálculo",
         "title": "Crear"

@@ -160,6 +160,7 @@
         "newProject": "新建项目",
         "open": "展开侧边栏",
         "openInNewTab": "在新标签页打开",
+        "searchAgents": "搜索 Agent",
         "searchChats": "搜索聊天",
         "searchConnectors": "搜索连接器",
         "skills": "技能",
@@ -1647,7 +1648,7 @@
       },
       "capabilities": "Okou 能做什么",
       "create": {
-        "challengeTemplates": "比赛模板",
+        "campaign": "营销活动",
         "description": "把想法变成可分享的作品",
         "documentFormats": "文档 · PDF · 表格",
         "title": "创作"

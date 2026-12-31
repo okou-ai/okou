@@ -5416,8 +5416,15 @@
     {
       "idx": 1852,
       "version": "7",
-      "when": 1798694113864,
-      "tag": "1852_user_artifact_events",
+      "when": 1798693956982,
+      "tag": "1852_local_agent_presence",
+      "breakpoints": true
+    },
+    {
+      "idx": 1853,
+      "version": "7",
+      "when": 1798698908194,
+      "tag": "1853_user_artifact_events",
       "breakpoints": true
     }
   ]

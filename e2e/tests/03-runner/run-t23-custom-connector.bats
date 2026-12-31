@@ -284,10 +284,11 @@ connection_id=$(jq -er --arg connectorId '__CUSTOM_CONNECTOR_ID__' '
     | select(type == "string" and length > 0)
 ' <<<"$diagnostic")
 printf 'CUSTOM_CONNECTOR_CONNECTION_ID=%s\n' "$connection_id"
+# The firewall log verifies credential resolution even if the transfer fails.
 # Leave room for connection setup around the proxy's 10-second auth deadline.
 curl --silent --show-error --max-time 15 \
     --output /dev/null \
-    '__REQUEST_URL__'
+    '__REQUEST_URL__' || true
 EOF
 )
     account_probe_template="${account_probe_template//__CUSTOM_CONNECTOR_ID__/$CUSTOM_CONNECTOR_ID}"

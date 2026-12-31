@@ -11,18 +11,21 @@ use tokio_util::sync::CancellationToken;
 use super::{TransferError, Upload, block, frame, native, stream::Receipt};
 use crate::node::files::{self, Error};
 
-/// Files smaller than 4 KiB are already cheaper to stream directly in a packed
-/// batch than to hash, exchange signatures, and reconstruct from a local basis.
+/// Files smaller than 4 KiB use whole-file SHA-256 reuse when `source_size == basis_size`;
+/// files at least 4 KiB use rolling block signatures (plus whole-file SHA-256 on same size).
 pub(super) const MIN_DELTA_BYTES: u64 = 4096;
 const MIN_BLOCK_SIZE: usize = 1024;
 const MAX_NORMAL_BLOCK_SIZE: usize = 128 * 1024;
 const MAX_BLOCK_SIZE: usize = 4 * 1024 * 1024;
 const MAX_BLOCKS: usize = 65_536;
 const ENTRY_BYTES: usize = 12; // u32 weak + [u8; 8] truncated SHA-256
+const SIG_TAG_BYTES: usize = 1;
 const SIG_HEADER_BYTES: usize = 16; // u64 basis_size + u32 block_size + u32 block_count
-/// Upper bound for a single signature frame (one file <= 768 KiB + 16 B, or one
-/// <= 8 MiB packed tree batch whose eligible signatures sum to < 8 MiB / 4 = 2 MiB).
-pub(super) const MAX_SIG_FRAME: usize = 2 * 1024 * 1024;
+/// Upper bound for a single signature frame: fits `MAX_WINDOW` (2048) `WholeHash`
+/// entries (~70 KiB) plus `< 2 MiB` of `Blocks`/`BlocksWithDigest` entries for a
+/// `<= 8 MiB` packed batch. `0x0022_0000` keeps the first big-endian byte `0x00`,
+/// disjoint from `Receipt::Failure` JSON frames (`b'{'`).
+pub(super) const MAX_SIG_FRAME: usize = 2 * 1024 * 1024 + 128 * 1024;
 /// Upper bound for the uncompressed payload of a packed `<= 8 MiB` reuse batch.
 pub(super) const MAX_PACKED_REUSE_RAW: usize = (block::MAX_BYTES as usize) + 1024 * 1024;
 const TARGET_DELTA_CHUNK: usize = 1024 * 1024;
@@ -31,6 +34,20 @@ const MAX_LITERAL_OP: usize = TARGET_DELTA_CHUNK;
 const COPY_BUFFER: usize = 256 * 1024;
 const STRONG_LEN: usize = 8;
 pub(super) const DIGEST_LEN: usize = 32;
+
+const SIG_MISSING: u8 = 0x00;
+const SIG_WHOLE_HASH: u8 = 0x01;
+const SIG_BLOCKS: u8 = 0x02;
+const SIG_BLOCKS_WITH_DIGEST: u8 = 0x03;
+
+pub(super) const PACKED_UNCHANGED: u8 = 0x00;
+pub(super) const PACKED_DELTA: u8 = 0x01;
+pub(super) const PACKED_LITERAL: u8 = 0x02;
+
+const EMPTY_SHA256: [u8; DIGEST_LEN] = [
+    0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
+    0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52, 0xb8, 0x55,
+];
 
 const OP_COPY_BLOCKS: u8 = 0x01;
 const OP_LITERAL: u8 = 0x02;
@@ -55,23 +72,28 @@ pub(super) fn block_size(basis_size: u64) -> Option<usize> {
     usize::try_from(bs).ok()
 }
 
-fn sig_raw_size(basis_size: u64) -> Option<u64> {
+fn blocks_sig_raw_size(basis_size: u64, with_digest: bool) -> Option<u64> {
     let bs = block_size(basis_size)? as u64;
     if bs == 0 {
-        return Some(SIG_HEADER_BYTES as u64);
+        return None;
     }
     let count = basis_size.div_ceil(bs);
-    SIG_HEADER_BYTES
+    let fixed = SIG_TAG_BYTES + SIG_HEADER_BYTES + if with_digest { DIGEST_LEN } else { 0 };
+    fixed
         .checked_add(usize::try_from(count).ok()?.checked_mul(ENTRY_BYTES)?)
         .map(|n| n as u64)
 }
 
-/// Adaptive cost gate: choose block reuse only when both files are at least
-/// `MIN_DELTA_BYTES` and signature overhead stays below 25% of the offered file.
+/// Adaptive cost gate:
+/// - `< MIN_DELTA_BYTES`: allow whole-file hash reuse when `source_size == basis_size` (including `0 B`).
+/// - `>= MIN_DELTA_BYTES`: require `basis_size >= MIN_DELTA_BYTES` and signature overhead below 25% of source.
 pub(super) fn eligible(source_size: u64, basis_size: u64) -> bool {
-    source_size >= MIN_DELTA_BYTES
-        && basis_size >= MIN_DELTA_BYTES
-        && sig_raw_size(basis_size).is_some_and(|sig| sig.saturating_mul(4) < source_size)
+    if source_size < MIN_DELTA_BYTES {
+        return source_size == basis_size;
+    }
+    basis_size >= MIN_DELTA_BYTES
+        && blocks_sig_raw_size(basis_size, source_size == basis_size)
+            .is_some_and(|sig| sig.saturating_mul(4) < source_size)
 }
 
 #[derive(Clone, Copy)]
@@ -128,6 +150,18 @@ fn strong_hash(block: &[u8]) -> [u8; STRONG_LEN] {
     out
 }
 
+pub(super) fn sha256_bytes(data: &[u8]) -> [u8; DIGEST_LEN] {
+    if data.is_empty() {
+        return EMPTY_SHA256;
+    }
+    let digest = sha256_digest(&SHA256, data);
+    let mut out = [0u8; DIGEST_LEN];
+    if let Some(bytes) = digest.as_ref().get(..DIGEST_LEN) {
+        out.copy_from_slice(bytes);
+    }
+    out
+}
+
 fn finish_digest(ctx: Context) -> [u8; DIGEST_LEN] {
     let digest = ctx.finish();
     let mut out = [0u8; DIGEST_LEN];
@@ -144,127 +178,16 @@ struct BlockSig {
 }
 
 #[derive(Clone)]
-pub(super) struct Signature {
+pub(super) struct BlockTable {
     basis_size: u64,
     block_size: usize,
     full_blocks: usize,
     tail_len: usize,
     blocks: Vec<BlockSig>,
+    whole_digest: Option<[u8; DIGEST_LEN]>,
 }
 
-impl Signature {
-    pub(super) fn empty() -> Self {
-        Self {
-            basis_size: 0,
-            block_size: 0,
-            full_blocks: 0,
-            tail_len: 0,
-            blocks: Vec::new(),
-        }
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        self.blocks.is_empty()
-    }
-
-    pub(super) fn basis_size(&self) -> u64 {
-        self.basis_size
-    }
-
-    pub(super) fn from_reader(
-        reader: &mut impl Read,
-        basis_size: u64,
-        cancelled: &CancellationToken,
-    ) -> files::Result<Self> {
-        if basis_size == 0 {
-            return Ok(Self::empty());
-        }
-        let bs = block_size(basis_size)
-            .ok_or(Error::BadRequest("Basis file too large for block reuse"))?;
-        let full_blocks = usize::try_from(basis_size / bs as u64)
-            .map_err(|_| Error::BadRequest("Basis block count overflow"))?;
-        let tail_len = (basis_size % bs as u64) as usize;
-        let total = full_blocks + usize::from(tail_len > 0);
-        let mut blocks = Vec::with_capacity(total);
-        let mut buf = vec![0u8; bs];
-        for _ in 0..full_blocks {
-            native::check_active(cancelled)?;
-            reader.read_exact(&mut buf)?;
-            blocks.push(BlockSig {
-                weak: RollingHash::compute(&buf).value(),
-                strong: strong_hash(&buf),
-            });
-        }
-        if tail_len > 0 {
-            native::check_active(cancelled)?;
-            let tail = buf
-                .get_mut(..tail_len)
-                .ok_or_else(|| Error::Internal("Tail signature buffer unavailable".into()))?;
-            reader.read_exact(tail)?;
-            blocks.push(BlockSig {
-                weak: RollingHash::compute(tail).value(),
-                strong: strong_hash(tail),
-            });
-        }
-        Ok(Self {
-            basis_size,
-            block_size: bs,
-            full_blocks,
-            tail_len,
-            blocks,
-        })
-    }
-
-    pub(super) fn encode_into(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.basis_size.to_be_bytes());
-        out.extend_from_slice(&(self.block_size as u32).to_be_bytes());
-        out.extend_from_slice(&(self.blocks.len() as u32).to_be_bytes());
-        for sig in &self.blocks {
-            out.extend_from_slice(&sig.weak.to_be_bytes());
-            out.extend_from_slice(&sig.strong);
-        }
-    }
-
-    pub(super) fn decode_from(input: &mut &[u8]) -> files::Result<Self> {
-        let header = take_bytes(input, SIG_HEADER_BYTES)?;
-        let basis_size = read_u64_be(header, 0)?;
-        let bs = read_u32_be(header, 8)? as usize;
-        let count = read_u32_be(header, 12)? as usize;
-        if basis_size == 0 {
-            if bs != 0 || count != 0 {
-                return Err(Error::BadRequest("Invalid empty block signature"));
-            }
-            return Ok(Self::empty());
-        }
-        let expected_bs =
-            block_size(basis_size).ok_or(Error::BadRequest("Unsupported basis size"))?;
-        let expected_count = basis_size.div_ceil(expected_bs as u64);
-        if bs != expected_bs || count > MAX_BLOCKS || count as u64 != expected_count {
-            return Err(Error::BadRequest("Invalid block signature geometry"));
-        }
-        let full_blocks = usize::try_from(basis_size / bs as u64)
-            .map_err(|_| Error::BadRequest("Invalid block signature geometry"))?;
-        let tail_len = (basis_size % bs as u64) as usize;
-        let body = take_bytes(input, count * ENTRY_BYTES)?;
-        let mut blocks = Vec::with_capacity(count);
-        for chunk in body.as_chunks::<ENTRY_BYTES>().0 {
-            let weak = read_u32_be(chunk, 0)?;
-            let mut strong = [0u8; STRONG_LEN];
-            let strong_slice = chunk
-                .get(4..ENTRY_BYTES)
-                .ok_or(Error::BadRequest("Truncated block signature"))?;
-            strong.copy_from_slice(strong_slice);
-            blocks.push(BlockSig { weak, strong });
-        }
-        Ok(Self {
-            basis_size,
-            block_size: bs,
-            full_blocks,
-            tail_len,
-            blocks,
-        })
-    }
-
+impl BlockTable {
     fn block_range(&self, start: u32, count: u32) -> files::Result<(u64, u64)> {
         if count == 0 || self.block_size == 0 {
             return Err(Error::BadRequest("Invalid delta block reference"));
@@ -290,6 +213,264 @@ impl Signature {
                 .ok_or(Error::BadRequest("Delta block length overflow"))?
         };
         Ok((offset, len))
+    }
+}
+
+#[derive(Clone)]
+pub(super) enum Signature {
+    Missing,
+    WholeHash {
+        basis_size: u16,
+        whole_digest: [u8; DIGEST_LEN],
+    },
+    Blocks(BlockTable),
+}
+
+impl Signature {
+    pub(super) fn missing() -> Self {
+        Self::Missing
+    }
+
+    pub(super) fn is_blocks(&self) -> bool {
+        matches!(self, Self::Blocks(_))
+    }
+
+    pub(super) fn basis_size(&self) -> u64 {
+        match self {
+            Self::Missing => 0,
+            Self::WholeHash { basis_size, .. } => u64::from(*basis_size),
+            Self::Blocks(table) => table.basis_size,
+        }
+    }
+
+    pub(super) fn whole_digest(&self) -> Option<&[u8; DIGEST_LEN]> {
+        match self {
+            Self::Missing => None,
+            Self::WholeHash { whole_digest, .. } => Some(whole_digest),
+            Self::Blocks(table) => table.whole_digest.as_ref(),
+        }
+    }
+
+    pub(super) fn matches_whole(&self, source_size: u64, source_digest: &[u8; DIGEST_LEN]) -> bool {
+        match self {
+            Self::Missing => false,
+            Self::WholeHash {
+                basis_size,
+                whole_digest,
+            } => u64::from(*basis_size) == source_size && whole_digest == source_digest,
+            Self::Blocks(table) => {
+                table.basis_size == source_size
+                    && table.whole_digest.as_ref() == Some(source_digest)
+            }
+        }
+    }
+
+    pub(super) fn is_eligible_for(&self, source_size: u64) -> bool {
+        match self {
+            Self::Missing => true,
+            Self::WholeHash { basis_size, .. } => {
+                source_size < MIN_DELTA_BYTES && u64::from(*basis_size) == source_size
+            }
+            Self::Blocks(table) => {
+                table.whole_digest.is_some() == (source_size == table.basis_size)
+                    && eligible(source_size, table.basis_size)
+            }
+        }
+    }
+
+    pub(super) fn from_reader(
+        reader: &mut impl Read,
+        basis_size: u64,
+        include_whole_digest: bool,
+        cancelled: &CancellationToken,
+    ) -> files::Result<Self> {
+        if basis_size == 0 {
+            return Ok(Self::WholeHash {
+                basis_size: 0,
+                whole_digest: EMPTY_SHA256,
+            });
+        }
+        if basis_size < MIN_DELTA_BYTES {
+            native::check_active(cancelled)?;
+            let size = u16::try_from(basis_size)
+                .map_err(|_| Error::Internal("Whole-hash signature size overflow".into()))?;
+            let mut buf = [0u8; MIN_DELTA_BYTES as usize];
+            let slice = buf
+                .get_mut(..usize::from(size))
+                .ok_or_else(|| Error::Internal("Whole-hash signature buffer unavailable".into()))?;
+            reader.read_exact(slice)?;
+            return Ok(Self::WholeHash {
+                basis_size: size,
+                whole_digest: sha256_bytes(slice),
+            });
+        }
+        let bs = block_size(basis_size)
+            .ok_or(Error::BadRequest("Basis file too large for block reuse"))?;
+        let full_blocks = usize::try_from(basis_size / bs as u64)
+            .map_err(|_| Error::BadRequest("Basis block count overflow"))?;
+        let tail_len = (basis_size % bs as u64) as usize;
+        let total = full_blocks + usize::from(tail_len > 0);
+        let mut blocks = Vec::with_capacity(total);
+        let mut buf = vec![0u8; bs];
+        let mut whole_ctx = include_whole_digest.then(|| Context::new(&SHA256));
+        for _ in 0..full_blocks {
+            native::check_active(cancelled)?;
+            reader.read_exact(&mut buf)?;
+            if let Some(ctx) = &mut whole_ctx {
+                ctx.update(&buf);
+            }
+            blocks.push(BlockSig {
+                weak: RollingHash::compute(&buf).value(),
+                strong: strong_hash(&buf),
+            });
+        }
+        if tail_len > 0 {
+            native::check_active(cancelled)?;
+            let tail = buf
+                .get_mut(..tail_len)
+                .ok_or_else(|| Error::Internal("Tail signature buffer unavailable".into()))?;
+            reader.read_exact(tail)?;
+            if let Some(ctx) = &mut whole_ctx {
+                ctx.update(tail);
+            }
+            blocks.push(BlockSig {
+                weak: RollingHash::compute(tail).value(),
+                strong: strong_hash(tail),
+            });
+        }
+        Ok(Self::Blocks(BlockTable {
+            basis_size,
+            block_size: bs,
+            full_blocks,
+            tail_len,
+            blocks,
+            whole_digest: whole_ctx.map(finish_digest),
+        }))
+    }
+
+    pub(super) fn encode_into(&self, out: &mut Vec<u8>) {
+        match self {
+            Self::Missing => {
+                out.push(SIG_MISSING);
+            }
+            Self::WholeHash {
+                basis_size,
+                whole_digest,
+            } => {
+                out.push(SIG_WHOLE_HASH);
+                out.extend_from_slice(&basis_size.to_be_bytes());
+                out.extend_from_slice(whole_digest);
+            }
+            Self::Blocks(table) => {
+                let tag = if table.whole_digest.is_some() {
+                    SIG_BLOCKS_WITH_DIGEST
+                } else {
+                    SIG_BLOCKS
+                };
+                out.push(tag);
+                out.extend_from_slice(&table.basis_size.to_be_bytes());
+                out.extend_from_slice(&(table.block_size as u32).to_be_bytes());
+                out.extend_from_slice(&(table.blocks.len() as u32).to_be_bytes());
+                if let Some(digest) = &table.whole_digest {
+                    out.extend_from_slice(digest);
+                }
+                for sig in &table.blocks {
+                    out.extend_from_slice(&sig.weak.to_be_bytes());
+                    out.extend_from_slice(&sig.strong);
+                }
+            }
+        }
+    }
+
+    pub(super) fn decode_from(input: &mut &[u8]) -> files::Result<Self> {
+        let tag = take_bytes(input, SIG_TAG_BYTES)?
+            .first()
+            .copied()
+            .ok_or(Error::BadRequest("Truncated signature tag"))?;
+        match tag {
+            SIG_MISSING => Ok(Self::Missing),
+            SIG_WHOLE_HASH => {
+                let size_bytes = take_bytes(input, 2)?;
+                let basis_size = u16::from_be_bytes([
+                    *size_bytes
+                        .first()
+                        .ok_or(Error::BadRequest("Truncated whole-hash size"))?,
+                    *size_bytes
+                        .get(1)
+                        .ok_or(Error::BadRequest("Truncated whole-hash size"))?,
+                ]);
+                if u64::from(basis_size) >= MIN_DELTA_BYTES {
+                    return Err(Error::BadRequest("Invalid whole-hash signature size"));
+                }
+                let digest_slice = take_bytes(input, DIGEST_LEN)?;
+                let whole_digest: [u8; DIGEST_LEN] = digest_slice
+                    .try_into()
+                    .map_err(|_| Error::BadRequest("Truncated whole-hash digest"))?;
+                if basis_size == 0 && whole_digest != EMPTY_SHA256 {
+                    return Err(Error::BadRequest("Invalid empty whole-hash digest"));
+                }
+                Ok(Self::WholeHash {
+                    basis_size,
+                    whole_digest,
+                })
+            }
+            SIG_BLOCKS | SIG_BLOCKS_WITH_DIGEST => {
+                let header = take_bytes(input, SIG_HEADER_BYTES)?;
+                let basis_size = read_u64_be(header, 0)?;
+                let bs = read_u32_be(header, 8)? as usize;
+                let count = read_u32_be(header, 12)? as usize;
+                if basis_size < MIN_DELTA_BYTES {
+                    return Err(Error::BadRequest("Invalid block signature basis size"));
+                }
+                let expected_bs =
+                    block_size(basis_size).ok_or(Error::BadRequest("Unsupported basis size"))?;
+                let expected_count = basis_size.div_ceil(expected_bs as u64);
+                if bs != expected_bs || count > MAX_BLOCKS || count as u64 != expected_count {
+                    return Err(Error::BadRequest("Invalid block signature geometry"));
+                }
+                let whole_digest = if tag == SIG_BLOCKS_WITH_DIGEST {
+                    let digest_slice = take_bytes(input, DIGEST_LEN)?;
+                    let arr: [u8; DIGEST_LEN] = digest_slice
+                        .try_into()
+                        .map_err(|_| Error::BadRequest("Truncated block signature digest"))?;
+                    Some(arr)
+                } else {
+                    None
+                };
+                let full_blocks = usize::try_from(basis_size / bs as u64)
+                    .map_err(|_| Error::BadRequest("Invalid block signature geometry"))?;
+                let tail_len = (basis_size % bs as u64) as usize;
+                let body = take_bytes(input, count * ENTRY_BYTES)?;
+                let mut blocks = Vec::with_capacity(count);
+                for chunk in body.as_chunks::<ENTRY_BYTES>().0 {
+                    let weak = read_u32_be(chunk, 0)?;
+                    let mut strong = [0u8; STRONG_LEN];
+                    let strong_slice = chunk
+                        .get(4..ENTRY_BYTES)
+                        .ok_or(Error::BadRequest("Truncated block signature"))?;
+                    strong.copy_from_slice(strong_slice);
+                    blocks.push(BlockSig { weak, strong });
+                }
+                Ok(Self::Blocks(BlockTable {
+                    basis_size,
+                    block_size: bs,
+                    full_blocks,
+                    tail_len,
+                    blocks,
+                    whole_digest,
+                }))
+            }
+            _ => Err(Error::BadRequest("Unknown delta signature tag")),
+        }
+    }
+
+    fn block_range(&self, start: u32, count: u32) -> files::Result<(u64, u64)> {
+        match self {
+            Self::Blocks(table) => table.block_range(start, count),
+            Self::Missing | Self::WholeHash { .. } => {
+                Err(Error::BadRequest("Invalid delta block reference"))
+            }
+        }
     }
 }
 
@@ -322,7 +503,7 @@ fn read_u64_be(slice: &[u8], offset: usize) -> files::Result<u64> {
 }
 
 /// Write one length-prefixed signature frame (`[frame_len: u32][raw_len: u32][wire]`).
-/// Because `raw_len <= MAX_SIG_FRAME (0x0020_0000)`, the body's first byte is
+/// Because `raw_len <= MAX_SIG_FRAME (0x0022_0000)`, the body's first byte is
 /// always `0x00`, keeping it disjoint from `Receipt::Failure` JSON frames (`b'{'`).
 pub(super) async fn write_signature_frame(
     writer: &mut (impl AsyncWrite + Unpin),
@@ -418,7 +599,7 @@ pub(super) async fn read_signature_frame(
 }
 
 struct DeltaIndex {
-    sig: Signature,
+    sig: BlockTable,
     bitset: Vec<u64>,
     bit_mask: usize,
     buckets: Vec<u32>,
@@ -427,7 +608,7 @@ struct DeltaIndex {
 }
 
 impl DeltaIndex {
-    fn new(sig: Signature) -> Self {
+    fn new(sig: BlockTable) -> Self {
         let full = sig.full_blocks;
         if full == 0 {
             return Self {
@@ -633,28 +814,20 @@ impl OpWriter {
     }
 }
 
-/// Append delta ops for an in-memory source slice directly into `out` and
-/// return the 32-byte end-to-end SHA-256 of `source`.
-pub(super) fn encode_slice_into(
-    source: &[u8],
-    sig: Signature,
-    out: &mut Vec<u8>,
-) -> [u8; DIGEST_LEN] {
-    let mut digest = Context::new(&SHA256);
-    digest.update(source);
-    let final_digest = finish_digest(digest);
-
+/// Append delta ops for an in-memory source slice directly into `out` without
+/// re-hashing the whole source when the caller has already computed its SHA-256 digest.
+pub(super) fn encode_slice_ops_into(source: &[u8], sig: Signature, out: &mut Vec<u8>) {
     let mut ops = OpWriter {
         buf: std::mem::take(out),
         pending_copy: None,
     };
-    if sig.is_empty() {
+    let Signature::Blocks(table) = sig else {
         ops.push_literal(source);
         *out = ops.finish();
-        return final_digest;
-    }
+        return;
+    };
 
-    let index = DeltaIndex::new(sig);
+    let index = DeltaIndex::new(table);
     let bs = index.sig.block_size;
     let mut pos = 0usize;
     let mut lit_start = 0usize;
@@ -709,6 +882,18 @@ pub(super) fn encode_slice_into(
         }
     }
     *out = ops.finish();
+}
+
+/// Append delta ops for an in-memory source slice directly into `out` and
+/// return the 32-byte end-to-end SHA-256 of `source` (convenience wrapper for unit tests).
+#[cfg(test)]
+pub(super) fn encode_slice_into(
+    source: &[u8],
+    sig: Signature,
+    out: &mut Vec<u8>,
+) -> [u8; DIGEST_LEN] {
+    let final_digest = sha256_bytes(source);
+    encode_slice_ops_into(source, sig, out);
     final_digest
 }
 
@@ -732,7 +917,7 @@ pub(super) async fn send_stream(
     struct State {
         file: fs::File,
         remaining: u64,
-        index: DeltaIndex,
+        index: Option<DeltaIndex>,
         digest: Context,
         encoder: zstd::bulk::Compressor<'static>,
         compressed: Vec<u8>,
@@ -799,7 +984,7 @@ pub(super) async fn send_stream(
                 return Ok(None);
             }
             self.check_active()?;
-            if self.index.sig.is_empty() {
+            let Some(index) = self.index.as_ref() else {
                 if self.remaining == 0 {
                     self.done = true;
                     return Ok(None);
@@ -818,9 +1003,9 @@ pub(super) async fn send_stream(
                     self.done = true;
                 }
                 return Ok(Some((wire.unwrap_or(raw), raw_len)));
-            }
+            };
 
-            let bs = self.index.sig.block_size;
+            let bs = index.sig.block_size;
             loop {
                 if self.eof_tail {
                     if self.lit_start < self.valid {
@@ -853,12 +1038,15 @@ pub(super) async fn send_stream(
                         return Ok(Some(self.flush_chunk()?));
                     }
                 }
+                let Some(index) = self.index.as_ref() else {
+                    return Ok(None);
+                };
                 let valid_buf = self.buf.get(..self.valid).unwrap_or(&[]);
                 if let Some(window) = valid_buf.get(self.pos..self.pos + bs) {
                     let r = self
                         .rolling
                         .get_or_insert_with(|| RollingHash::compute(window));
-                    if let Some(blk) = self.index.find_full(r.value(), window, self.expected_next) {
+                    if let Some(blk) = index.find_full(r.value(), window, self.expected_next) {
                         if self.pos > self.lit_start
                             && let Some(lit) = valid_buf.get(self.lit_start..self.pos)
                         {
@@ -870,7 +1058,7 @@ pub(super) async fn send_stream(
                         self.rolling = None;
                         self.expected_next = blk
                             .checked_add(1)
-                            .filter(|&n| (n as usize) < self.index.sig.full_blocks);
+                            .filter(|&n| (n as usize) < index.sig.full_blocks);
                         if self.ops.should_flush_chunk() {
                             return Ok(Some(self.flush_chunk()?));
                         }
@@ -887,7 +1075,7 @@ pub(super) async fn send_stream(
                                 valid_buf.get(self.pos + bs..self.pos + bs + max_steps),
                             )
                         {
-                            if let Some(step) = self.index.scan_bitset(r, out_bytes, in_bytes) {
+                            if let Some(step) = index.scan_bitset(r, out_bytes, in_bytes) {
                                 self.pos += step;
                             } else {
                                 self.pos += max_steps;
@@ -914,7 +1102,7 @@ pub(super) async fn send_stream(
                 // remaining literal bytes in bounded <= TARGET_DELTA_CHUNK pieces.
                 if self.remaining == 0 {
                     if let Some(tail) = valid_buf.get(self.pos..self.valid)
-                        && let Some(tail_blk) = self.index.find_tail(tail)
+                        && let Some(tail_blk) = index.find_tail(tail)
                     {
                         if self.pos > self.lit_start
                             && let Some(lit) = valid_buf.get(self.lit_start..self.pos)
@@ -931,18 +1119,19 @@ pub(super) async fn send_stream(
         }
     }
 
-    let bs = sig.block_size;
-    let buf_cap = if sig.is_empty() {
-        0
-    } else {
-        bs.saturating_mul(4).max(COPY_BUFFER)
+    let (buf_cap, index) = match sig {
+        Signature::Blocks(table) => {
+            let cap = table.block_size.saturating_mul(4).max(COPY_BUFFER);
+            (cap, Some(DeltaIndex::new(table)))
+        }
+        Signature::Missing | Signature::WholeHash { .. } => (0, None),
     };
     let cancelled = CancellationToken::new();
     let _stop = cancelled.clone().drop_guard();
     let mut state = State {
         file,
         remaining: source_size,
-        index: DeltaIndex::new(sig),
+        index,
         digest: Context::new(&SHA256),
         encoder: zstd::bulk::Compressor::new(1)?,
         compressed: Vec::new(),
@@ -1099,21 +1288,142 @@ pub(super) fn apply_buffered(
     Ok((out, basis))
 }
 
-/// Stream-apply chunked delta frames from `io` directly into `stage`, verifying
-/// block bounds, exact output length, and streaming 32-byte SHA-256.
-pub(super) async fn apply_stream(
+pub(super) enum StreamOutcome {
+    Unchanged,
+    Written(Box<Upload>),
+}
+
+struct StreamBasis {
+    file: Option<fs::File>,
+    pos: Option<u64>,
+    buf: Vec<u8>,
+}
+
+impl StreamBasis {
+    async fn copy_range(
+        &mut self,
+        stage: &mut Upload,
+        mut digest: Context,
+        offset: u64,
+        mut left: u64,
+    ) -> files::Result<Context> {
+        let mut basis_file = self
+            .file
+            .take()
+            .ok_or(Error::BadRequest("Delta referenced missing basis"))?;
+        let mut cur_off = offset;
+        let mut cur_pos = self.pos;
+        while left > 0 {
+            let step = left.min(TARGET_DELTA_CHUNK as u64) as usize;
+            let mut buf = std::mem::take(&mut self.buf);
+            let (returned_file, returned_buf, returned_digest) =
+                tokio::task::spawn_blocking(move || {
+                    if cur_pos != Some(cur_off) {
+                        basis_file.seek(SeekFrom::Start(cur_off))?;
+                    }
+                    if buf.len() < step {
+                        buf.resize(step, 0);
+                    }
+                    let dst = buf
+                        .get_mut(..step)
+                        .ok_or_else(|| io::Error::other("Delta copy buffer unavailable"))?;
+                    basis_file.read_exact(dst)?;
+                    digest.update(dst);
+                    Ok::<_, io::Error>((basis_file, buf, digest))
+                })
+                .await
+                .map_err(io::Error::other)??;
+            basis_file = returned_file;
+            self.buf = returned_buf;
+            digest = returned_digest;
+            let chunk = self
+                .buf
+                .get(..step)
+                .ok_or_else(|| Error::Internal("Delta copy buffer unavailable".into()))?;
+            stage.write(chunk).await?;
+            cur_off += step as u64;
+            cur_pos = Some(cur_off);
+            left -= step as u64;
+        }
+        self.file = Some(basis_file);
+        self.pos = cur_pos;
+        Ok(digest)
+    }
+}
+
+async fn ensure_stage<'a, F, Fut>(
+    stage: &'a mut Option<Upload>,
+    open_stage: &mut Option<F>,
+) -> files::Result<&'a mut Upload>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = files::Result<Upload>>,
+{
+    match stage {
+        Some(upload) => Ok(upload),
+        None => {
+            let opener = open_stage
+                .take()
+                .ok_or_else(|| Error::Internal("Streaming stage opener exhausted".into()))?;
+            Ok(stage.insert(opener().await?))
+        }
+    }
+}
+
+async fn materialize_stage<'a, F, Fut>(
+    stage: &'a mut Option<Upload>,
+    open_stage: &mut Option<F>,
+    basis: &mut StreamBasis,
+    deferred_identity: &mut u64,
+    mut digest: Context,
+) -> files::Result<(&'a mut Upload, Context)>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = files::Result<Upload>>,
+{
+    let target = ensure_stage(stage, open_stage).await?;
+    if *deferred_identity > 0 {
+        digest = basis
+            .copy_range(target, digest, 0, *deferred_identity)
+            .await?;
+        *deferred_identity = 0;
+    }
+    Ok((target, digest))
+}
+
+/// Stream-apply chunked delta frames from `io` into a lazily opened stage,
+/// verifying block bounds, exact output length, and 32-byte SHA-256.
+/// When `allow_in_place` is true and the stream is an exact contiguous identity
+/// copy of `basis` whose `whole_digest` matches the sender's final digest,
+/// returns `StreamOutcome::Unchanged` without ever opening a staging temp file.
+pub(super) async fn apply_stream<F, Fut>(
     io: &mut (impl AsyncRead + Unpin),
-    stage: &mut Upload,
+    open_stage: F,
     sig: &Signature,
-    mut basis: Option<fs::File>,
+    basis: Option<fs::File>,
     expected_size: u64,
-) -> files::Result<(u64, Option<fs::File>)> {
+    allow_in_place: bool,
+) -> files::Result<(u64, Option<fs::File>, StreamOutcome)>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = files::Result<Upload>>,
+{
+    let mut open_stage = Some(open_stage);
+    let mut stage: Option<Upload> = None;
     let mut decompressor: Option<zstd::bulk::Decompressor<'static>> = None;
-    let mut copy_buf: Vec<u8> = Vec::new();
     let mut digest = Context::new(&SHA256);
     let mut written = 0u64;
+    let mut deferred_identity = 0u64;
+    let mut identity_mode = allow_in_place
+        && basis.is_some()
+        && sig.whole_digest().is_some()
+        && sig.basis_size() == expected_size;
+    let mut basis = StreamBasis {
+        file: basis,
+        pos: None,
+        buf: Vec::new(),
+    };
     let mut payload_bytes = 0u64;
-    let mut basis_pos: Option<u64> = None;
 
     loop {
         let raw_len = io.read_u32().await? as usize;
@@ -1163,52 +1473,30 @@ pub(super) async fn apply_stream(
                     let args = take_bytes(&mut ops, 8)?;
                     let start = read_u32_be(args, 0)?;
                     let count = read_u32_be(args, 4)?;
-                    let (offset, mut left) = sig.block_range(start, count)?;
+                    let (offset, len) = sig.block_range(start, count)?;
                     let new_written = written
-                        .checked_add(left)
+                        .checked_add(len)
                         .ok_or(Error::BadRequest("Reconstructed file overflow"))?;
                     if new_written > expected_size {
                         return Err(Error::BadRequest("Reconstructed file exceeds offered size"));
                     }
-                    let mut basis_file = basis
-                        .take()
-                        .ok_or(Error::BadRequest("Delta referenced missing basis"))?;
-                    let mut cur_off = offset;
-                    let mut cur_pos = basis_pos;
-                    while left > 0 {
-                        let step = left.min(TARGET_DELTA_CHUNK as u64) as usize;
-                        let mut buf = std::mem::take(&mut copy_buf);
-                        let (returned_file, returned_buf, returned_digest) =
-                            tokio::task::spawn_blocking(move || {
-                                if cur_pos != Some(cur_off) {
-                                    basis_file.seek(SeekFrom::Start(cur_off))?;
-                                }
-                                if buf.len() < step {
-                                    buf.resize(step, 0);
-                                }
-                                let dst = buf.get_mut(..step).ok_or_else(|| {
-                                    io::Error::other("Delta copy buffer unavailable")
-                                })?;
-                                basis_file.read_exact(dst)?;
-                                digest.update(dst);
-                                Ok::<_, io::Error>((basis_file, buf, digest))
-                            })
-                            .await
-                            .map_err(io::Error::other)??;
-                        basis_file = returned_file;
-                        copy_buf = returned_buf;
-                        digest = returned_digest;
-                        let chunk = copy_buf.get(..step).ok_or_else(|| {
-                            Error::Internal("Delta copy buffer unavailable".into())
-                        })?;
-                        stage.write(chunk).await?;
-                        cur_off += step as u64;
-                        cur_pos = Some(cur_off);
-                        written += step as u64;
-                        left -= step as u64;
+                    if identity_mode && offset == written {
+                        written = new_written;
+                        deferred_identity = written;
+                        continue;
                     }
-                    basis = Some(basis_file);
-                    basis_pos = cur_pos;
+                    identity_mode = false;
+                    let target;
+                    (target, digest) = materialize_stage(
+                        &mut stage,
+                        &mut open_stage,
+                        &mut basis,
+                        &mut deferred_identity,
+                        digest,
+                    )
+                    .await?;
+                    digest = basis.copy_range(target, digest, offset, len).await?;
+                    written = new_written;
                 }
                 OP_LITERAL => {
                     let len = read_u32_be(take_bytes(&mut ops, 4)?, 0)? as usize;
@@ -1222,9 +1510,19 @@ pub(super) async fn apply_stream(
                         return Err(Error::BadRequest("Reconstructed file exceeds offered size"));
                     }
                     let lit = take_bytes(&mut ops, len)?;
+                    identity_mode = false;
+                    let target;
+                    (target, digest) = materialize_stage(
+                        &mut stage,
+                        &mut open_stage,
+                        &mut basis,
+                        &mut deferred_identity,
+                        digest,
+                    )
+                    .await?;
                     digest.update(lit);
-                    stage.write(lit).await?;
-                    written += len as u64;
+                    target.write(lit).await?;
+                    written = new_written;
                 }
                 _ => return Err(Error::BadRequest("Unknown delta opcode")),
             }
@@ -1236,10 +1534,24 @@ pub(super) async fn apply_stream(
     if written != expected_size {
         return Err(Error::BadRequest("Reconstructed file length mismatch"));
     }
+    if identity_mode {
+        if sig.whole_digest() != Some(&expected_digest) {
+            return Err(Error::BadRequest("Reconstructed file digest mismatch"));
+        }
+        return Ok((payload_bytes, basis.file, StreamOutcome::Unchanged));
+    }
     if finish_digest(digest) != expected_digest {
         return Err(Error::BadRequest("Reconstructed file digest mismatch"));
     }
-    Ok((payload_bytes, basis))
+    let _ = ensure_stage(&mut stage, &mut open_stage).await?;
+    let upload = stage
+        .take()
+        .ok_or_else(|| Error::Internal("Streaming stage unavailable".into()))?;
+    Ok((
+        payload_bytes,
+        basis.file,
+        StreamOutcome::Written(Box::new(upload)),
+    ))
 }
 
 #[cfg(test)]
@@ -1265,14 +1577,19 @@ mod tests {
 
     #[test]
     fn adaptive_eligibility_and_block_sizing_stay_bounded() {
+        assert!(eligible(0, 0));
         assert!(!eligible(0, 4096));
         assert!(!eligible(4096, 0));
-        assert!(!eligible(4095, 4095));
+        assert!(eligible(1, 1));
+        assert!(!eligible(1, 2));
+        assert!(eligible(4095, 4095));
+        assert!(!eligible(4095, 4096));
+        assert!(!eligible(4096, 4095));
         assert!(eligible(4096, 4096));
         // Huge basis with tiny target rejects reuse (signature exceeds cost gate).
         assert!(!eligible(16 * 1024, 100 * 1024 * 1024));
         assert!(block_size(u64::MAX).is_none());
-        // Multi-GiB files stay strictly capped at MAX_BLOCKS entries (<= 768 KiB).
+        // Multi-GiB files stay strictly capped at MAX_BLOCKS entries (<= 768 KiB + header).
         for size in [
             4096u64,
             1024 * 1024,
@@ -1282,8 +1599,74 @@ mod tests {
         ] {
             let bs = block_size(size).unwrap() as u64;
             assert!(size.div_ceil(bs) <= MAX_BLOCKS as u64);
-            assert!(sig_raw_size(size).unwrap() as usize <= MAX_SIG_FRAME);
+            assert!(blocks_sig_raw_size(size, true).unwrap() as usize <= MAX_SIG_FRAME);
         }
+    }
+
+    #[test]
+    fn signature_variants_round_trip_and_reject_invalid_encodings() {
+        let cancel = CancellationToken::new();
+
+        // Missing
+        let mut raw = Vec::new();
+        Signature::missing().encode_into(&mut raw);
+        assert_eq!(raw, [SIG_MISSING]);
+        let mut slice = raw.as_slice();
+        let decoded = Signature::decode_from(&mut slice).unwrap();
+        assert!(slice.is_empty());
+        assert!(matches!(decoded, Signature::Missing));
+        assert!(decoded.is_eligible_for(0));
+        assert!(decoded.is_eligible_for(8192));
+
+        // 0 B WholeHash
+        let mut raw = Vec::new();
+        let sig0 = Signature::from_reader(&mut Cursor::new(&[][..]), 0, true, &cancel).unwrap();
+        sig0.encode_into(&mut raw);
+        let mut slice = raw.as_slice();
+        let decoded = Signature::decode_from(&mut slice).unwrap();
+        assert!(slice.is_empty());
+        assert!(decoded.matches_whole(0, &EMPTY_SHA256));
+        assert!(decoded.is_eligible_for(0));
+        assert!(!decoded.is_eligible_for(1));
+
+        // < 4 KiB WholeHash
+        let small = deterministic_bytes(1234, 6);
+        let mut raw = Vec::new();
+        let sig_small =
+            Signature::from_reader(&mut Cursor::new(small.as_slice()), 1234, true, &cancel)
+                .unwrap();
+        sig_small.encode_into(&mut raw);
+        let mut slice = raw.as_slice();
+        let decoded = Signature::decode_from(&mut slice).unwrap();
+        assert!(slice.is_empty());
+        assert!(decoded.matches_whole(1234, &sha256_bytes(&small)));
+        assert!(decoded.is_eligible_for(1234));
+        assert!(!decoded.is_eligible_for(4096));
+
+        // Blocks without whole digest (different size) vs BlocksWithDigest (same size)
+        let medium = deterministic_bytes(8192, 8);
+        let sig_no_digest =
+            Signature::from_reader(&mut Cursor::new(medium.as_slice()), 8192, false, &cancel)
+                .unwrap();
+        let sig_with_digest =
+            Signature::from_reader(&mut Cursor::new(medium.as_slice()), 8192, true, &cancel)
+                .unwrap();
+        assert!(sig_no_digest.whole_digest().is_none());
+        assert!(sig_no_digest.is_eligible_for(16384));
+        assert!(!sig_no_digest.is_eligible_for(8192));
+        assert!(sig_with_digest.matches_whole(8192, &sha256_bytes(&medium)));
+        assert!(sig_with_digest.is_eligible_for(8192));
+        assert!(!sig_with_digest.is_eligible_for(16384));
+
+        // Reject invalid tags, out-of-range whole-hash size, and wrong empty digest.
+        assert!(Signature::decode_from(&mut [0x7f_u8].as_slice()).is_err());
+        let mut bad_whole = vec![SIG_WHOLE_HASH];
+        bad_whole.extend_from_slice(&(MIN_DELTA_BYTES as u16).to_be_bytes());
+        bad_whole.extend_from_slice(&[0u8; DIGEST_LEN]);
+        assert!(Signature::decode_from(&mut bad_whole.as_slice()).is_err());
+        let mut bad_empty = vec![SIG_WHOLE_HASH, 0, 0];
+        bad_empty.extend_from_slice(&[0u8; DIGEST_LEN]);
+        assert!(Signature::decode_from(&mut bad_empty.as_slice()).is_err());
     }
 
     fn deterministic_bytes(len: usize, seed: u8) -> Vec<u8> {
@@ -1342,6 +1725,7 @@ mod tests {
             let sig = Signature::from_reader(
                 &mut cursor,
                 basis_data.len() as u64,
+                basis_data.len() == target_data.len(),
                 &CancellationToken::new(),
             )
             .unwrap();
@@ -1380,13 +1764,13 @@ mod tests {
     }
 
     #[test]
-    fn empty_signature_falls_back_to_literals_and_rejects_copy_ops() {
+    fn missing_signature_falls_back_to_literals_and_rejects_copy_ops() {
         let target = deterministic_bytes(16 * 1024, 3);
-        let (ops, digest) = encode_slice(&target, Signature::empty());
+        let (ops, digest) = encode_slice(&target, Signature::missing());
         let no_basis = || Err(Error::BadRequest("Unexpected basis open"));
         let (rebuilt, basis) = apply_buffered(
             &ops,
-            &Signature::empty(),
+            &Signature::missing(),
             no_basis,
             target.len() as u64,
             &digest,
@@ -1395,7 +1779,7 @@ mod tests {
         assert_eq!(rebuilt, target);
         assert!(basis.is_none());
 
-        // Forged CopyBlocks against an empty signature must fail closed before opening basis.
+        // Forged CopyBlocks against a Missing signature must fail closed before opening basis.
         let mut forged = vec![OP_COPY_BLOCKS];
         forged.extend_from_slice(&0u32.to_be_bytes());
         forged.extend_from_slice(&1u32.to_be_bytes());
@@ -1403,7 +1787,7 @@ mod tests {
         assert!(
             apply_buffered(
                 &forged,
-                &Signature::empty(),
+                &Signature::missing(),
                 || {
                     opened = true;
                     Err(Error::BadRequest("Unexpected basis open"))
@@ -1425,9 +1809,14 @@ mod tests {
         let sig = Signature::from_reader(
             &mut Cursor::new(base.as_slice()),
             base.len() as u64,
+            true,
             &CancellationToken::new(),
         )
         .unwrap();
+        let block_count = match &sig {
+            Signature::Blocks(table) => table.blocks.len() as u32,
+            _ => panic!("expected block signature"),
+        };
         let (ops, mut digest) = encode_slice(&base, sig.clone());
         let open = || Ok(fs::File::open(&basis_path)?);
 
@@ -1441,7 +1830,7 @@ mod tests {
 
         // 3. Out-of-bounds block index (rejected without opening basis)
         let mut oob = vec![OP_COPY_BLOCKS];
-        oob.extend_from_slice(&(sig.blocks.len() as u32).to_be_bytes());
+        oob.extend_from_slice(&block_count.to_be_bytes());
         oob.extend_from_slice(&1u32.to_be_bytes());
         let mut opened = false;
         assert!(
@@ -1503,7 +1892,7 @@ mod tests {
             reads: 0,
             cancel: cancel.clone(),
         };
-        let err = Signature::from_reader(&mut reader, 1024 * 1024, &cancel);
+        let err = Signature::from_reader(&mut reader, 1024 * 1024, true, &cancel);
         assert!(err.is_err());
         assert_eq!(reader.reads, 2);
     }
@@ -1529,6 +1918,7 @@ mod tests {
         let sig = Signature::from_reader(
             &mut basis_file,
             base.len() as u64,
+            false,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -1543,25 +1933,28 @@ mod tests {
         let dest = crate::node::files::native::Destination::inspect(dest_path.clone())
             .await
             .unwrap();
-        let mut stage = dest.stage(None).await.unwrap();
 
         let (sent_bytes, applied) = tokio::join!(
             send_stream(src_file, target_len, peer_sig, &mut sender_io),
             apply_stream(
                 &mut receiver_io,
-                &mut stage,
+                || dest.stage(None),
                 &sig,
                 Some(basis_file),
-                target_len
+                target_len,
+                true,
             ),
         );
         let sent_bytes = sent_bytes.unwrap();
-        let (recv_bytes, _) = applied.unwrap();
+        let (recv_bytes, _, outcome) = applied.unwrap();
         assert_eq!(sent_bytes, recv_bytes);
         assert!(
             sent_bytes < 64 * 1024,
             "expected compact streaming delta, sent {sent_bytes} bytes"
         );
+        let StreamOutcome::Written(stage) = outcome else {
+            panic!("expected staged write on modified file");
+        };
         stage.finish(None).await.unwrap();
         assert_eq!(fs::read(&dest_path).unwrap(), edited);
     }
@@ -1584,6 +1977,7 @@ mod tests {
         let sig = Signature::from_reader(
             &mut basis_file,
             base.len() as u64,
+            false,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -1598,23 +1992,198 @@ mod tests {
         let dest = crate::node::files::native::Destination::inspect(dest_path.clone())
             .await
             .unwrap();
-        let mut stage = dest.stage(None).await.unwrap();
 
         let (sent_bytes, applied) = tokio::join!(
             send_stream(src_file, target_len, peer_sig, &mut sender_io),
             apply_stream(
                 &mut receiver_io,
-                &mut stage,
+                || dest.stage(None),
                 &sig,
                 Some(basis_file),
-                target_len
+                target_len,
+                true,
             ),
         );
         let sent_bytes = sent_bytes.unwrap();
-        let (recv_bytes, _) = applied.unwrap();
+        let (recv_bytes, _, outcome) = applied.unwrap();
         assert_eq!(sent_bytes, recv_bytes);
+        let StreamOutcome::Written(stage) = outcome else {
+            panic!("expected staged write on replacement");
+        };
         stage.finish(None).await.unwrap();
         assert_eq!(fs::read(&dest_path).unwrap(), replacement);
+    }
+
+    #[tokio::test]
+    async fn streaming_lazy_stage_skips_staging_on_identity_and_materializes_on_tail_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let basis_path = dir.path().join("basis");
+        let source_path = dir.path().join("source");
+        let dest_path = dir.path().join("dest");
+
+        let base = deterministic_bytes(2 * 1024 * 1024 + 333, 17);
+        fs::write(&basis_path, &base).unwrap();
+        fs::write(&source_path, &base).unwrap();
+        fs::write(&dest_path, &base).unwrap();
+
+        // Case 1: Identical content with allow_in_place = true skips staging completely.
+        let mut basis_file = fs::File::open(&basis_path).unwrap();
+        let sig = Signature::from_reader(
+            &mut basis_file,
+            base.len() as u64,
+            true,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let (mut sender_io, mut receiver_io) = tokio::io::duplex(64 * 1024);
+        let src_file = fs::File::open(&source_path).unwrap();
+        let (sent, applied) = tokio::join!(
+            send_stream(src_file, base.len() as u64, sig.clone(), &mut sender_io),
+            apply_stream(
+                &mut receiver_io,
+                || async { Err(Error::Internal("Stage must not be opened".into())) },
+                &sig,
+                Some(basis_file),
+                base.len() as u64,
+                true,
+            ),
+        );
+        sent.unwrap();
+        let (_, _, outcome) = applied.unwrap();
+        assert!(matches!(outcome, StreamOutcome::Unchanged));
+
+        // Case 2: Identical content with allow_in_place = false (hardlink) opens stage.
+        let basis_file = fs::File::open(&basis_path).unwrap();
+        let dest = crate::node::files::native::Destination::inspect(dest_path.clone())
+            .await
+            .unwrap();
+        let (mut sender_io, mut receiver_io) = tokio::io::duplex(64 * 1024);
+        let src_file = fs::File::open(&source_path).unwrap();
+        let (sent, applied) = tokio::join!(
+            send_stream(src_file, base.len() as u64, sig.clone(), &mut sender_io),
+            apply_stream(
+                &mut receiver_io,
+                || dest.stage(None),
+                &sig,
+                Some(basis_file),
+                base.len() as u64,
+                false,
+            ),
+        );
+        sent.unwrap();
+        let (_, _, outcome) = applied.unwrap();
+        let StreamOutcome::Written(stage) = outcome else {
+            panic!("expected staged write when allow_in_place is false");
+        };
+        stage.finish(None).await.unwrap();
+        assert_eq!(fs::read(&dest_path).unwrap(), base);
+
+        // Case 3: Matching prefix followed by a tail edit lazily materializes prefix into stage.
+        let mut tail_edited = base.clone();
+        let tail_start = tail_edited.len() - 1024;
+        for b in &mut tail_edited[tail_start..] {
+            *b ^= 0x5a;
+        }
+        fs::write(&source_path, &tail_edited).unwrap();
+        let basis_file = fs::File::open(&basis_path).unwrap();
+        let dest = crate::node::files::native::Destination::inspect(dest_path.clone())
+            .await
+            .unwrap();
+        let (mut sender_io, mut receiver_io) = tokio::io::duplex(64 * 1024);
+        let src_file = fs::File::open(&source_path).unwrap();
+        let (sent, applied) = tokio::join!(
+            send_stream(
+                src_file,
+                tail_edited.len() as u64,
+                sig.clone(),
+                &mut sender_io
+            ),
+            apply_stream(
+                &mut receiver_io,
+                || dest.stage(None),
+                &sig,
+                Some(basis_file),
+                tail_edited.len() as u64,
+                true,
+            ),
+        );
+        sent.unwrap();
+        let (_, _, outcome) = applied.unwrap();
+        let StreamOutcome::Written(stage) = outcome else {
+            panic!("expected staged write on tail edit");
+        };
+        stage.finish(None).await.unwrap();
+        assert_eq!(fs::read(&dest_path).unwrap(), tail_edited);
+
+        // Case 4: Matching prefix followed by reordered full blocks exits identity mode
+        // via OP_COPY_BLOCKS, materializing the deferred prefix before copying the moved block.
+        let bs = block_size(base.len() as u64).unwrap();
+        let full_blocks = base.len() / bs;
+        assert!(full_blocks >= 3);
+        let mut reordered = base.clone();
+        let a_start = (full_blocks - 2) * bs;
+        let b_start = (full_blocks - 1) * bs;
+        reordered[a_start..b_start].copy_from_slice(&base[b_start..b_start + bs]);
+        reordered[b_start..b_start + bs].copy_from_slice(&base[a_start..b_start]);
+        fs::write(&source_path, &reordered).unwrap();
+        let basis_file = fs::File::open(&basis_path).unwrap();
+        let dest = crate::node::files::native::Destination::inspect(dest_path.clone())
+            .await
+            .unwrap();
+        let (mut sender_io, mut receiver_io) = tokio::io::duplex(64 * 1024);
+        let src_file = fs::File::open(&source_path).unwrap();
+        let (sent, applied) = tokio::join!(
+            send_stream(
+                src_file,
+                reordered.len() as u64,
+                sig.clone(),
+                &mut sender_io
+            ),
+            apply_stream(
+                &mut receiver_io,
+                || dest.stage(None),
+                &sig,
+                Some(basis_file),
+                reordered.len() as u64,
+                true,
+            ),
+        );
+        sent.unwrap();
+        let (_, _, outcome) = applied.unwrap();
+        let StreamOutcome::Written(stage) = outcome else {
+            panic!("expected staged write on block reorder");
+        };
+        stage.finish(None).await.unwrap();
+        assert_eq!(fs::read(&dest_path).unwrap(), reordered);
+
+        // Case 5: Identity block stream with a mismatched final digest fails closed
+        // without opening the lazy stage.
+        let basis_file = fs::File::open(&basis_path).unwrap();
+        let (ops, mut bad_digest) = encode_slice(&base, sig.clone());
+        bad_digest[0] ^= 0xff;
+        let (mut sender_io, mut receiver_io) = tokio::io::duplex(64 * 1024);
+        let send_bad = async {
+            sender_io.write_u32(ops.len() as u32).await.unwrap();
+            sender_io.write_u32(ops.len() as u32).await.unwrap();
+            sender_io.write_all(&ops).await.unwrap();
+            sender_io.write_u32(0).await.unwrap();
+            sender_io.write_all(&bad_digest).await.unwrap();
+        };
+        let ((), applied) = tokio::join!(
+            send_bad,
+            apply_stream(
+                &mut receiver_io,
+                || async { Err(Error::Internal("Stage must not be opened".into())) },
+                &sig,
+                Some(basis_file),
+                base.len() as u64,
+                true,
+            ),
+        );
+        assert!(
+            matches!(applied, Err(Error::BadRequest(msg)) if msg.contains("digest mismatch")),
+            "expected digest mismatch on identity stream"
+        );
     }
 
     #[tokio::test]
@@ -1623,6 +2192,7 @@ mod tests {
         let sig = Signature::from_reader(
             &mut Cursor::new(data.as_slice()),
             data.len() as u64,
+            true,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -1636,6 +2206,7 @@ mod tests {
         let rep_sig = Signature::from_reader(
             &mut Cursor::new(repeated.as_slice()),
             repeated.len() as u64,
+            true,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -1697,6 +2268,7 @@ mod tests {
         let sig = Signature::from_reader(
             &mut Cursor::new(basis.as_slice()),
             basis.len() as u64,
+            true,
             &CancellationToken::new(),
         )
         .unwrap();

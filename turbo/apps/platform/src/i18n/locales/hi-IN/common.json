@@ -160,6 +160,7 @@
         "newProject": "नया प्रोजेक्ट",
         "open": "साइडबार दिखाएँ",
         "openInNewTab": "नए टैब में खोलें",
+        "searchAgents": "एजेंट खोजें",
         "searchChats": "चैट खोजें",
         "searchConnectors": "कनेक्टर खोजें",
         "skills": "स्किल",
@@ -1649,7 +1650,7 @@
       },
       "capabilities": "Okou क्या कर सकता है?",
       "create": {
-        "challengeTemplates": "प्रतियोगिता टेम्पलेट",
+        "campaign": "अभियान",
         "description": "अपने आइडिया को ऐसा रूप दें जिसे आप शेयर कर सकें।",
         "documentFormats": "दस्तावेज़ · PDF · स्प्रेडशीट",
         "title": "बनाएँ"

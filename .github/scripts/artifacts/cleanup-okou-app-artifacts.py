@@ -18,27 +18,6 @@ WEB_FILES = METADATA | {"dist.tar.gz"}
 DESKTOP_FILES = METADATA | {"app.tar.gz", "okou-app.tar.gz", "okou-dsyms.tar.gz"}
 BUILD_KEY = re.compile(r"((?:okou-app|okou-desktop)/[0-9a-f]{40})/(.*)", re.DOTALL)
 
-# The per-file Web App publisher was retired in #23991. Bound this backfill
-# to the original July objects even if a future publisher reuses their names.
-LEGACY_START = datetime(2026, 7, 1, tzinfo=UTC)
-LEGACY_END = datetime(2026, 7, 30, 8, 40, 1, tzinfo=UTC)
-LEGACY_FILES = METADATA | {
-    ".gitkeep",
-    "index.html",
-    "manifest.webmanifest",
-    "mockServiceWorker.js",
-    "robots.txt",
-    "sw.js",
-    "icons/icon-192.png",
-    "icons/icon-512.png",
-    "icons/icon-512-maskable.png",
-    "onboarding/zero-avatar-face.svg",
-    "onboarding/zero-avatar-hair.svg",
-    "onboarding/zero-avatar-head.svg",
-}
-LEGACY_ASSET = re.compile(
-    r"assets/[\w.-]+-[\w-]{8,}\.(?:js(?:\.map)?|css|ttf|woff2?)", re.ASCII
-)
 ASSETS = "okou-app/assets/"
 # Match the hashed source maps published by publish-okou-app-assets.sh.
 SOURCE_MAP = re.compile(r"[\w.-]+-[\w-]{8,}\.\w+\.map", re.ASCII)
@@ -161,19 +140,7 @@ def eligible(path, files, cutoff):
         return False
     if path.startswith("okou-desktop/"):
         return files.keys() <= DESKTOP_FILES
-    if files.keys() <= WEB_FILES:
-        return True
-    # Require the retired layout. Mixed archive/tree builds and unknown
-    # paths stay intact. A previous sweep may already have withdrawn ready.json.
-    return (
-        {"index.html", "manifest.json"} <= files.keys()
-        and any(name.startswith("assets/") for name in files)
-        and all(
-            LEGACY_START <= modified < LEGACY_END
-            and (name in LEGACY_FILES or LEGACY_ASSET.fullmatch(name))
-            for name, (modified, _, _) in files.items()
-        )
-    )
+    return files.keys() <= WEB_FILES
 
 
 def delete(keys):
@@ -258,8 +225,7 @@ def remove_batch(prefix, batch):
                 raise RuntimeError(
                     "Build changed after marker removal, stopping cleanup"
                 )
-    # Keep each tree together when it fits, so a stopped sweep leaves the
-    # next tree's identifying files intact for the next inventory.
+    # Keep each build together within the 1,000-key request limit.
     pending = []
     for path, files in stable.items():
         keys = [f"{path}/{name}" for name in files if name != "ready.json"]
@@ -298,7 +264,7 @@ def cleanup(apply):
     print(
         f"Cutoff {cutoff.isoformat()}, {len(protected)} protected commits", flush=True
     )
-    selected = {"Web App": [], "July Web App": [], "Desktop": []}
+    selected = {"Web App": [], "Desktop": []}
     changed = 0
     for prefix, builds in inventory.items():
         candidates = sorted(p for p in builds if p.split("/")[1] not in protected)
@@ -317,8 +283,6 @@ def cleanup(apply):
             for path, files in batch.items():
                 if path.startswith("okou-desktop/"):
                     selected["Desktop"].append(files)
-                elif "index.html" in files:
-                    selected["July Web App"].append(files)
                 else:
                     selected["Web App"].append(files)
     for kind, groups in selected.items():

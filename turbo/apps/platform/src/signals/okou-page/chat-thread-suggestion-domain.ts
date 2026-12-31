@@ -15,6 +15,16 @@ export type ComposerChatThreadSuggestion =
       readonly sourceProject?: Project;
     }
   | {
+      readonly kind: "local_agent";
+      readonly id: string;
+      readonly title: string;
+      readonly connectionId: string;
+      readonly instanceId: string;
+      readonly computer: string;
+      readonly provider: string;
+      readonly searchText: string;
+    }
+  | {
       readonly kind: "remote_device";
       readonly id: string;
       readonly title: string;
@@ -39,12 +49,12 @@ export type ComposerChatThreadSuggestion =
     };
 
 /**
- * Matches kept from each suggestion source: @ mention chats, computers and
+ * Matches kept from each suggestion source: @ mention chats, agents, computers and
  * artifacts, and slash search workflows.
  */
 export const SUGGESTIONS_PER_SOURCE = 3;
 
-/** Rows shown after the per-source matches are merged. */
+/** Existing row budget for files, chats, devices and artifacts. */
 export const MAX_MENTION_SUGGESTIONS = 9;
 
 /**
@@ -52,16 +62,16 @@ export const MAX_MENTION_SUGGESTIONS = 9;
  * Titles that start with the query rank above titles that contain it later;
  * items of the same rank keep their input order.
  */
-export function rankMentionMatches<T extends { readonly title: string }>(
-  items: Iterable<T>,
-  query: string,
-  limit: number,
-): T[] {
+export function rankMentionMatches<
+  T extends { readonly title: string; readonly searchText?: string },
+>(items: Iterable<T>, query: string, limit: number): T[] {
   const needle = query.toLowerCase();
   const prefixMatches: T[] = [];
   const innerMatches: T[] = [];
   for (const item of items) {
-    const position = item.title.toLowerCase().indexOf(needle);
+    const position = (item.searchText ?? item.title.toLowerCase()).indexOf(
+      needle,
+    );
     if (position === 0) {
       prefixMatches.push(item);
       if (prefixMatches.length === limit) {

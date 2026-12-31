@@ -160,6 +160,7 @@
         "newProject": "新增專案",
         "open": "展開側邊欄",
         "openInNewTab": "在新分頁開啟",
+        "searchAgents": "搜尋 Agent",
         "searchChats": "搜尋聊天",
         "searchConnectors": "搜尋連接器",
         "skills": "技能",
@@ -1647,7 +1648,7 @@
       },
       "capabilities": "Okou 能做什麼",
       "create": {
-        "challengeTemplates": "競賽範本",
+        "campaign": "行銷活動",
         "description": "把想法變成可以分享的作品",
         "documentFormats": "文件 · PDF · 試算表",
         "title": "創作"

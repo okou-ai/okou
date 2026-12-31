@@ -160,6 +160,7 @@
         "newProject": "New project",
         "open": "Show sidebar",
         "openInNewTab": "Open in a new tab",
+        "searchAgents": "Search agents",
         "searchChats": "Search chats",
         "searchConnectors": "Search connectors",
         "skills": "Skills",
@@ -1649,7 +1650,7 @@
       },
       "capabilities": "Explore Okou capabilities",
       "create": {
-        "challengeTemplates": "Challenge templates",
+        "campaign": "Campaign",
         "description": "From your first idea to something ready to share.",
         "documentFormats": "Doc · PDF · Sheet",
         "title": "Create"

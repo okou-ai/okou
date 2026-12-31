@@ -11,20 +11,16 @@ import {
 
 const context = testContext();
 
-async function start(enabled: boolean) {
+test("with Campaign off, Create still offers regular websites", async () => {
   await setupPage({
     context,
     path: "/",
     featureSwitches: {
-      [FeatureSwitchKey.ChallengeTemplates]: enabled,
+      [FeatureSwitchKey.ChallengeTemplates]: false,
     },
   });
-  return screen.findByRole("region", { name: "Create" });
-}
-
-test("with challenge templates off, Create still offers regular websites", async () => {
-  const card = await start(false);
-  expect(queryAction("button", "Challenge templates", card)).toBeNull();
+  const card = await screen.findByRole("region", { name: "Create" });
+  expect(queryAction("button", "Campaign", card)).toBeNull();
   click(await findAction("button", "Website", card));
   const gallery = await screen.findByRole("region", {
     name: "Website examples",
@@ -39,17 +35,16 @@ test("with challenge templates off, Create still offers regular websites", async
   await expectInlineTemplate("Blueprint Grid");
 });
 
-test("the challenge collection opens on demand without replacing a chat draft", async () => {
-  const card = await start(true);
+test("Create offers Campaign by default and opening it preserves the chat draft", async () => {
+  await setupPage({ context, path: "/" });
+  const card = await screen.findByRole("region", { name: "Create" });
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Invite our local founders.");
-  const entry = await findAction("button", "Challenge templates", card);
-  expect(screen.queryByTitle("Challenge templates")).toBeNull();
+  const entry = await findAction("button", "Campaign", card);
+  expect(screen.queryByTitle("Campaign")).toBeNull();
   click(entry);
-  const dialog = await screen.findByRole("dialog", {
-    name: "Challenge templates",
-  });
-  const studio = within(dialog).getByTitle("Challenge templates");
+  const dialog = await screen.findByRole("dialog", { name: "Campaign" });
+  const studio = within(dialog).getByTitle("Campaign");
   expect(studio).toHaveAttribute(
     "src",
     expect.stringMatching(

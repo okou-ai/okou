@@ -36,7 +36,12 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
     ) : WorkspaceSession {
         var closed = false
         private val canonical =
-            CanonicalWorkspaceSession(identity, tokens, ::testImageContext, TEST_APP_VERSION)
+            CanonicalWorkspaceSession(
+                identity,
+                offlineWorkspaceTokens,
+                ::testImageContext,
+                TEST_APP_VERSION,
+            )
         override val search: WorkspaceSearchService = EmptyWorkspaceSearchService
         override val chatList: ChatListService = chats
         override val conversation: RunControlService = chats

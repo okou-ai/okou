@@ -141,26 +141,29 @@ test("worker-lifecycle-011 keeps database checkout failures private on reads and
   }
 });
 
-test("admits only the owner's capable computers to the Agent directory with the home list off", async () => {
+test("admits only the owner's computers with live sessions to the Agent directory with the home list off", async () => {
   const { user: member } = createBddApi(context);
   const owner = { ...member(), orgId: `org_${randomUUID()}` };
   const headers = { authorization: "Bearer clerk-session" };
   const hosts = createComputerUseBddApi(context);
   const register = async (
     user: ReturnType<typeof member>,
-    catalog: boolean,
+    hasLocalAgentSession: boolean,
     installationId = randomUUID(),
   ) => {
     const { connection } = await hosts.startComputerUseHost(user, {
       installationId,
+      hasLocalAgentSession,
       supportedCapabilities: [
         NODE_TUNNEL_V3_CAPABILITY,
         "node.v3.presence.v1",
         "node.service.v1",
         "node.resources.v1",
         "node.terminal.v1",
-        "node.agent.v1",
-        ...(catalog ? ["node.agent.catalog.v1"] : []),
+        // Legacy hints must not grant admission to an idle computer.
+        ...(hasLocalAgentSession
+          ? []
+          : ["node.agent.v1", "node.agent.catalog.v1"]),
       ],
       irohTransport: makeIrohTransport(installationId).transport,
     });
@@ -168,8 +171,8 @@ test("admits only the owner's capable computers to the Agent directory with the 
   };
   await publicPlanLifecycle(context, owner).update("active");
   const installation = randomUUID();
-  const { hostId: capable } = await register(owner, true, installation);
-  const { hostId: legacy } = await register(owner, false);
+  const { hostId: active } = await register(owner, true, installation);
+  const { hostId: idle } = await register(owner, false);
   const { hostId: other } = await register(member(), true);
   await updateFeatureSwitchesForUser(context, owner, {
     [FeatureSwitchKey.LocalCodingAgents]: false,
@@ -206,12 +209,12 @@ test("admits only the owner's capable computers to the Agent directory with the 
       body: JSON.stringify({ connections }),
     });
   };
-  const unavailable = await subscribe([capable], workerHost());
+  const unavailable = await subscribe([active], workerHost());
   expect(unavailable.status).toBe(503);
-  const result = await subscribe([legacy, capable, other]);
+  const result = await subscribe([idle, active, other]);
   expect(result.status).toBe(200);
   const body = route.responses[200].parse(await result.json());
-  expect(body.connections).toStrictEqual([capable]);
+  expect(body.connections).toStrictEqual([active]);
   // Miniflare upgrades sockets through its local platform proxy.
   server.use(
     http.get(
@@ -245,19 +248,19 @@ test("admits only the owner's capable computers to the Agent directory with the 
     return { socket, messages };
   }
   const { socket, messages } = await connect(body.key);
-  const offline = { from: capable, online: false };
+  const offline = { from: active, online: false };
   expect((await messages.read()).value).toMatchObject(offline);
   // A manual retry must settle even when there is no host to reply.
-  socket.send(JSON.stringify({ to: capable, box: "subscription" }));
+  socket.send(JSON.stringify({ to: active, box: "subscription" }));
   expect((await messages.read()).value).toMatchObject(offline);
-  const rejected = await subscribe([legacy, other]);
+  const rejected = await subscribe([idle, other]);
   expect(rejected.status).toBe(400);
 
   // The already-open Home page must receive the new registration without
   // requesting another viewer ticket or refreshing the device list.
   const access = computerUseSessionHostsContract.v3Access;
   const requestCatalog = (endpointId: string) => {
-    return host.request(access.path.replace(":hostId", capable), {
+    return host.request(access.path.replace(":hostId", active), {
       method: access.method,
       headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify({ endpointId, catalog: true }),
@@ -290,10 +293,10 @@ test("admits only the owner's capable computers to the Agent directory with the 
     });
   expect(late.status).toBe(409);
   expect((await messages.read()).value).toMatchObject({
-    from: capable,
+    from: active,
     online: true,
   });
-  socket.send(JSON.stringify({ to: capable, box: "subscribe" }));
+  socket.send(JSON.stringify({ to: active, box: "subscribe" }));
   const request = (await computer.messages.read()).value;
   if (!request || typeof request !== "object" || !("from" in request)) {
     throw new Error("Expected a viewer subscription");
@@ -302,7 +305,7 @@ test("admits only the owner's capable computers to the Agent directory with the 
     JSON.stringify({ to: request.from, box: "new snapshot" }),
   );
   expect((await messages.read()).value).toMatchObject({
-    from: capable,
+    from: active,
     box: "new snapshot",
   });
   computer.socket.close(1000);

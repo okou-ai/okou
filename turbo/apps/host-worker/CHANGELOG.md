@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.13.42](https://github.com/okou-ai/okou/compare/host-worker-v1.13.41...host-worker-v1.13.42) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** align the chat and panel headers ([#61711](https://github.com/okou-ai/okou/issues/61711)) ([2753340](https://github.com/okou-ai/okou/commit/27533402e4aed99330d34a185be331c595fba152))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.134.1
+    * @okouai/core bumped to 8.1074.0
+    * @okouai/ui bumped to 1.40.10
+
 ## [1.13.41](https://github.com/okou-ai/okou/compare/host-worker-v1.13.40...host-worker-v1.13.41) (2026-12-31)
 
 

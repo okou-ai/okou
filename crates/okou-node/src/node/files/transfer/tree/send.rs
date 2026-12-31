@@ -878,8 +878,7 @@ async fn compare(
     for ((item, stamp), decision) in files.clone().zip(&decisions) {
         let plan = stamp.on_match();
         match decision {
-            Plan::Copy => {}
-            Plan::Reuse if stamp.size >= delta::MIN_DELTA_BYTES => {}
+            Plan::Copy | Plan::Reuse => {}
             Plan::Skip if plan == Plan::Skip => {}
             Plan::Compare if plan == Plan::Compare => {
                 let path = resolve_target_path(&manifest.dirs, &manifest.leaves, &item.target)?;
@@ -904,12 +903,7 @@ async fn compare(
     if checked
         .iter()
         .zip(&decisions)
-        .zip(files)
-        .any(|((new, old), (_, stamp))| {
-            *new == Plan::Compare
-                || (*old != Plan::Compare && *new != *old)
-                || (*new == Plan::Reuse && stamp.size < delta::MIN_DELTA_BYTES)
-        })
+        .any(|(new, old)| *new == Plan::Compare || (*old != Plan::Compare && *new != *old))
     {
         return Err(Error::BadRequest("Invalid tree comparison response").into());
     }
@@ -959,7 +953,7 @@ impl Block {
         let mut sigs = Vec::with_capacity(reuse_count);
         for entry in batch.iter().filter(|f| f.reuse) {
             let sig = delta::Signature::decode_from(&mut sig_slice)?;
-            if !sig.is_empty() && !delta::eligible(entry.item.version.size, sig.basis_size()) {
+            if !sig.is_eligible_for(entry.item.version.size) {
                 return Err(Error::BadRequest("Ineligible delta signature").into());
             }
             sigs.push(sig);
@@ -1075,28 +1069,57 @@ impl Block {
                         TransferError::Io(io::Error::other("Raw delta buffer unavailable"))
                     })?;
                     std::io::Read::read_exact(&mut file, src)?;
-                    // Worst-case literal framing for `len <= 8 MiB` adds at most
-                    // 4 (op_len) + 5 * ceil(len / 1 MiB) + 32 (digest) <= 76 bytes.
-                    block::reserve_bounded(
-                        &mut scratch.reuse_raw,
-                        len.saturating_add(128),
-                        delta::MAX_PACKED_REUSE_RAW,
-                    );
-                    let len_offset = scratch.reuse_raw.len();
-                    scratch.reuse_raw.extend_from_slice(&0u32.to_be_bytes());
-                    let ops_start = scratch.reuse_raw.len();
-                    let digest = delta::encode_slice_into(src, sig, &mut scratch.reuse_raw);
-                    let ops_len = (scratch.reuse_raw.len() - ops_start) as u32;
-                    let len_slot = scratch
-                        .reuse_raw
-                        .get_mut(len_offset..ops_start)
-                        .ok_or_else(|| {
-                            TransferError::Io(io::Error::other(
-                                "Packed reuse batch header unavailable",
-                            ))
-                        })?;
-                    len_slot.copy_from_slice(&ops_len.to_be_bytes());
-                    scratch.reuse_raw.extend_from_slice(&digest);
+                    if matches!(sig, delta::Signature::Missing) {
+                        block::reserve_bounded(
+                            &mut scratch.reuse_raw,
+                            1 + len,
+                            delta::MAX_PACKED_REUSE_RAW,
+                        );
+                        scratch.reuse_raw.push(delta::PACKED_LITERAL);
+                        scratch.reuse_raw.extend_from_slice(src);
+                    } else {
+                        let digest = delta::sha256_bytes(src);
+                        if sig.matches_whole(entry.item.version.size, &digest) {
+                            block::reserve_bounded(
+                                &mut scratch.reuse_raw,
+                                1,
+                                delta::MAX_PACKED_REUSE_RAW,
+                            );
+                            scratch.reuse_raw.push(delta::PACKED_UNCHANGED);
+                        } else if sig.is_blocks() {
+                            // Worst-case literal framing for `len <= 8 MiB` adds at most
+                            // 1 (tag) + 4 (op_len) + 5 * ceil(len / 1 MiB) + 32 (digest) <= 77 bytes.
+                            block::reserve_bounded(
+                                &mut scratch.reuse_raw,
+                                len.saturating_add(128),
+                                delta::MAX_PACKED_REUSE_RAW,
+                            );
+                            scratch.reuse_raw.push(delta::PACKED_DELTA);
+                            let len_offset = scratch.reuse_raw.len();
+                            scratch.reuse_raw.extend_from_slice(&0u32.to_be_bytes());
+                            let ops_start = scratch.reuse_raw.len();
+                            delta::encode_slice_ops_into(src, sig, &mut scratch.reuse_raw);
+                            let ops_len = (scratch.reuse_raw.len() - ops_start) as u32;
+                            let len_slot = scratch
+                                .reuse_raw
+                                .get_mut(len_offset..ops_start)
+                                .ok_or_else(|| {
+                                    TransferError::Io(io::Error::other(
+                                        "Packed reuse batch header unavailable",
+                                    ))
+                                })?;
+                            len_slot.copy_from_slice(&ops_len.to_be_bytes());
+                            scratch.reuse_raw.extend_from_slice(&digest);
+                        } else {
+                            block::reserve_bounded(
+                                &mut scratch.reuse_raw,
+                                1 + len,
+                                delta::MAX_PACKED_REUSE_RAW,
+                            );
+                            scratch.reuse_raw.push(delta::PACKED_LITERAL);
+                            scratch.reuse_raw.extend_from_slice(src);
+                        }
+                    }
                 } else {
                     block::reserve_bounded(
                         &mut scratch.reuse_raw,

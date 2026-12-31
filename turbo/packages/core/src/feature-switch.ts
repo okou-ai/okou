@@ -123,8 +123,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChallengeTemplates]: {
     maintainer: "scarlettx@okou.ai",
     description:
-      "Open challenge templates in Create to customize and download event sites, judge cards and invitations.",
-    enabled: false,
+      "Open Campaign in Create to customize and download event sites, judge cards and invitations.",
+    enabled: true,
   },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",

@@ -18,6 +18,8 @@ import {
 import { useDeviceHost } from "./remote-device-directory.tsx";
 import { useTogglePanelFullscreen } from "./use-panel-actions.ts";
 import { openDirectoryResource$ } from "../../signals/okou-page/workspace-directory.ts";
+import { WorkflowDetailPanel } from "../workflows-page/workflow-detail-page.tsx";
+import { workflowPanelId$ } from "../../signals/workflows-page/workflows-signals.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 
 function Unavailable({ loading }: { readonly loading: boolean }) {
@@ -135,13 +137,17 @@ export function DirectoryPanel({
   type,
   onClose,
 }: {
-  readonly type: "device" | "sharedThread";
+  readonly type: "device" | "sharedThread" | "skill";
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
   const fullscreen = useGet(directoryFullscreen$);
   const toggleFullscreen = useTogglePanelFullscreen(toggleDirectoryFullscreen$);
+  const workflowId = useGet(workflowPanelId$);
   const label = t(($) => {
+    if (type === "skill") {
+      return $.workflows.common.workflow;
+    }
     return type === "device"
       ? $.computers.devices
       : $.appShell.sidebar.navigation.artifacts;
@@ -161,11 +167,15 @@ export function DirectoryPanel({
           return $.actions.close;
         })}
       />
-      <PanelBody>
-        <div className="mx-auto grid max-w-xl gap-4 px-6 py-7">
-          {type === "device" ? <DeviceDetail /> : <SharedThreadDetail />}
-        </div>
-      </PanelBody>
+      {type === "skill" ? (
+        <WorkflowDetailPanel key={workflowId} />
+      ) : (
+        <PanelBody>
+          <div className="mx-auto grid max-w-xl gap-4 px-6 py-7">
+            {type === "device" ? <DeviceDetail /> : <SharedThreadDetail />}
+          </div>
+        </PanelBody>
+      )}
     </FullscreenPanel>
   );
 }

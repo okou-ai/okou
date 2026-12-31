@@ -1,3 +1,4 @@
+import { EditorLocalAgentReferences } from "./local-agent-reference.tsx";
 import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
@@ -1163,6 +1164,7 @@ function ComposerSuggestionMenu({
   const onKeyDown = useComposerKeyboard(composer, actions);
   return (
     <>
+      <EditorLocalAgentReferences composer={composer} />
       <EditorDeviceReferences composer={composer} />
       <EditorSocialImages composer={composer} />
       <div
