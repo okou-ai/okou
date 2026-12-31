@@ -10,10 +10,7 @@ import { timeout } from "signal-timers";
 import { now } from "../../lib/time.ts";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import {
-  artifactLocalSyncEnabled$,
-  workspaceModeEnabled$,
-} from "../external/feature-switch.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import {
   createArtifactDirectory,
@@ -225,8 +222,7 @@ const artifactKeyword$ = computed((get) => {
 const remoteKeyword$ = artifactSearch.debouncedFor(artifactKeyword$);
 export const sidebarCatalog = createArtifactDirectory(
   computed(async (get) => {
-    return get(artifactLocalSyncEnabled$) &&
-      get(directoryFilter$) !== "favorites"
+    return get(directoryFilter$) !== "favorites"
       ? get(artifactKeyword$)
       : await get(remoteKeyword$);
   }),
@@ -254,11 +250,7 @@ export const searchDirectory$ = command(
       params.delete("sb_search");
     }
     if (get(sidebarSection$) === "artifacts") {
-      if (
-        search.trim() &&
-        (!get(artifactLocalSyncEnabled$) ||
-          get(directoryFilter$) === "favorites")
-      ) {
+      if (search.trim() && get(directoryFilter$) === "favorites") {
         set(artifactSearch.scheduleKeyword$, search.trim(), signal);
       } else {
         set(artifactSearch.cancel$);

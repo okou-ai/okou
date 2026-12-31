@@ -24,8 +24,6 @@ import org.junit.Assert.*
 import org.robolectric.*
 import org.robolectric.annotation.*
 
-internal const val REFRESH_FAILURE = "Couldn’t refresh. Showing the last loaded artifacts."
-
 internal const val EMPTY_ITEMS_JSON = """{"items":[]}"""
 
 internal val ArtifactCatalogRootTestFixture.realtime

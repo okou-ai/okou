@@ -178,7 +178,6 @@ class ArtifactActionsTest {
     fun chatDenialWithdrawsDirectoryFavoritesAndRejectsLateResolution() =
         withArtifactCatalogModel { api, chat, owners ->
             api.serveFavorites(relation)
-            api.onPath("/api/artifacts/catalog") { MockResponse().setResponseCode(403) }
             val directory = chat.directory().also { owners.put("directory", it) }
             directory.setActive(true, favorites)
             val savedPage = directory.observeCatalog(favorites)
@@ -195,7 +194,7 @@ class ArtifactActionsTest {
                     id,
                     { runCatching { directory.actions.resolve(item, siteRoot) } },
                 ) {
-                    chat.setActive(true, query)
+                    chat.evictDeniedCatalogs()
                     chatPage.first { it.failedRead == ArtifactCatalogFailure.Denied }
                     assertEquals(ArtifactCatalogFailure.Denied, savedPage.value.failedRead)
                     assertNull(savedPage.value.page)
@@ -278,9 +277,7 @@ class ArtifactActionsTest {
             }
             api.onPath("/api/artifact-references/$reference") { grant(inCatalog = true) }
             api.onPath("/bytes/notes.txt") { MockResponse().setBody("My notes") }
-            api.onPath("/api/artifacts/catalog") {
-                """{"artifacts":[$summary],"nextCursor":null}""".toJsonResponse()
-            }
+            api.installDirectory(TEST_CHAT_PERSONAL to summary)
             api.onPath("/api/artifacts/catalog/$id") {
                 """{"deleted":true}""".toJsonResponse()
             }
@@ -463,9 +460,7 @@ class ArtifactActionsTest {
     fun confirmedDeleteRedactsRetainedFavoritesAndPreservesTheOtherPreview() =
         withArtifactCatalogModel { api, model, _ ->
             api.serveFavorites(relation)
-            api.onPath("/api/artifacts/catalog") {
-                """{"artifacts":[$summary],"nextCursor":null}""".toJsonResponse()
-            }
+            api.installDirectory(TEST_CHAT_PERSONAL to summary)
             api.onPath("/api/artifacts/catalog/$id") { request ->
                 assertEquals("DELETE", request.method)
                 """{"deleted":true}""".toJsonResponse()

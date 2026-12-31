@@ -2,8 +2,7 @@ import CCState
 import ChatData
 import Foundation
 
-/// One directory for workspace search and every composer. Only a confirmed disabled
-/// switch selects the remote catalog. A cold read waits for sync, even on failure.
+/// Workspace search and all composers share one checkpoint and in-flight sync.
 @MainActor
 final class WorkspaceArtifactDirectory: Equatable {
   nonisolated static func == (lhs: WorkspaceArtifactDirectory, rhs: WorkspaceArtifactDirectory)
@@ -14,39 +13,23 @@ final class WorkspaceArtifactDirectory: Equatable {
 
   private let store: CCState.Store
   private let sync: ChatSync
-  private let features: WorkspaceFeatureSwitches
-  private let featureSwitches: Computed<Task<SidebarFeatureSwitches, Error>>
   private let lifecycleTasks: LifecycleTasks
   private let revision = CCState.State(0)
   private let local = CCState.State<ArtifactIndex?>(nil)
-  private var task: Task<ArtifactIndex?, Error>?
+  private var task: Task<ArtifactIndex, Error>?
   private var closed = false
 
   init(
-    store: CCState.Store, sync: ChatSync, features: WorkspaceFeatureSwitches,
-    featureSwitches: Computed<Task<SidebarFeatureSwitches, Error>>, lifecycleTasks: LifecycleTasks
+    store: CCState.Store, sync: ChatSync, lifecycleTasks: LifecycleTasks
   ) {
     self.store = store
     self.sync = sync
-    self.features = features
-    self.featureSwitches = featureSwitches
     self.lifecycleTasks = lifecycleTasks
   }
 
-  /// The feature read and checkpoint publication can both rerender the UI.
-  /// Neither should restart a sync or let a pending switch select the remote catalog.
-  lazy var value: Computed<Task<ArtifactIndex?, Error>> = computedTask { [weak self] get, options in
+  lazy var value: Computed<Task<ArtifactIndex, Error>> = computedTask { [weak self] get, options in
     guard let self, !closed else { throw CancellationError() }
     let signal = options.signal
-    let switches: SidebarFeatureSwitches
-    if let current = try get(features.confirmedValue).switches {
-      switches = current
-    } else {
-      let loading = try get(featureSwitches)
-      switches = try await features.available(whileRefreshing: loading)
-      try signal.checkCancellation()
-    }
-    guard switches.isEnabled("artifactLocalSync") else { return nil }
     let pending = try get(fetch)
     if let saved = try get(local) { return saved }
     let index = try await pending.value
@@ -54,11 +37,11 @@ final class WorkspaceArtifactDirectory: Equatable {
     return index
   }
 
-  private lazy var fetch = Computed<Task<ArtifactIndex?, Error>> { [weak self] get, options in
+  private lazy var fetch = Computed<Task<ArtifactIndex, Error>> { [weak self] get, options in
     guard let self, !closed else { throw CancellationError() }
     _ = try get(revision)
     let signal = options.signal
-    let task = Task<ArtifactIndex?, Error> { @MainActor [weak self] in
+    let task = Task<ArtifactIndex, Error> { @MainActor [weak self] in
       guard let self else { throw CancellationError() }
       try Task.checkCancellation()
       return try await load()

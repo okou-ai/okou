@@ -1,3 +1,5 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import { createHash } from "node:crypto";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import {
@@ -265,11 +267,8 @@ function serveOwnedArtifact(kind: "file" | "thread") {
     },
   );
   const catalog = { deleted: false };
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: catalog.deleted ? [] : [detail],
-      nextCursor: null,
-    });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(200, artifactSnapshot(catalog.deleted ? [] : [detail]));
   });
   return catalog;
 }

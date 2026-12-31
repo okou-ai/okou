@@ -92,39 +92,6 @@ function workspaceEditorAudience(orgId: string) {
   );
 }
 
-/** Start a library search from indexed grants before checking each original's current access. */
-export function artifactEditorLibraryCandidates(identity: {
-  userId: string;
-  orgId: string;
-}) {
-  const db = new QueryBuilder();
-  const invited = db
-    .select({ id: artifactShares.artifactId })
-    .from(artifactShares)
-    .where(
-      and(
-        eq(artifactShares.userId, identity.userId),
-        eq(artifactShares.role, "editor"),
-      ),
-    );
-  const visited = db
-    .select({ id: artifactEditorVisits.artifactId })
-    .from(artifactEditorVisits)
-    .where(
-      and(
-        eq(artifactEditorVisits.userId, identity.userId),
-        eq(artifactEditorVisits.orgId, identity.orgId),
-      ),
-    );
-  const workspace = db
-    .select({ id: artifacts.id })
-    .from(artifacts)
-    .where(
-      and(isNull(artifacts.deletedAt), workspaceEditorAudience(identity.orgId)),
-    );
-  return invited.unionAll(visited).unionAll(workspace);
-}
-
 /** Use the same audience rule at discovery, listing and the final conditional write. */
 export function artifactEditorAccess(
   identity: ArtifactEditorIdentity | null,

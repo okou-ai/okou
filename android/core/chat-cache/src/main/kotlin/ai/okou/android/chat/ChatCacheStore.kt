@@ -47,25 +47,6 @@ private const val HISTORY_RECORD_BATCH_SIZE = 128
 private const val HISTORY_SCOPE_BATCH_SIZE = 998
 private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 
-data class CachedArtifactItem(
-    val id: String,
-    val title: String,
-    val kind: String,
-    val createdAt: Long,
-)
-
-data class CachedArtifactCatalog<T>(
-    val items: List<T>,
-    val nextCursor: String?,
-    val confirmedAt: Long,
-)
-
-data class ArtifactCatalogPrefix(
-    val confirmedAt: Long,
-    val nextCursor: String?,
-    val size: Int,
-)
-
 /** One application-owned Room database. Leases fence consumers, not database lifetime. */
 class ChatCacheStore
 internal constructor(
@@ -102,7 +83,6 @@ internal constructor(
     private val readingLock = Mutex()
     private val removalDirectory = directory.resolve("history-removals")
     @Volatile private var removals = HistoryRemovals(removalDirectory)
-    @Volatile private var catalogRemovals = ChatResourceRemovals(directory, "catalog")
     @Volatile private var relatedRemovals = ChatResourceRemovals(directory, "related")
     private val active = AtomicReference<Lease?>()
     private var database: ChatCacheDatabase? = null
@@ -253,7 +233,6 @@ internal constructor(
                 // Files may be restored while the store is closed. Rebuild the removal
                 // index lazily from the same files that the next user will open.
                 removals = HistoryRemovals(removalDirectory)
-                catalogRemovals = ChatResourceRemovals(directory, "catalog")
                 relatedRemovals = ChatResourceRemovals(directory, "related")
             }
         }
@@ -375,104 +354,6 @@ internal constructor(
         private fun historyRevision(threadId: String, previous: HistoryCacheRevision? = null) =
             previous?.takeIf { isCurrentHistoryRevision(threadId, it) }
                 ?: HistoryCacheRevision(threadId, databaseEpoch).also { historyRevisions.add(it) }
-
-        suspend fun <T> readArtifactCatalog(
-            threadId: String,
-            decode: (CachedArtifactItem) -> T,
-        ): CachedArtifactCatalog<T>? =
-            withContext(dispatcher) {
-                val pending = catalogRemovals.snapshot(key)
-                readSnapshot(this@Lease) { dao ->
-                    if (pending.covers(threadId)) return@readSnapshot null
-                    val catalog = dao.artifactCatalog(key, threadId)
-                    if (catalog?.authorization != authorization) return@readSnapshot null
-                    val items = dao.artifactItems(key, threadId)
-                    if (pending.artifacts.isNotEmpty() && items.any { it.id in pending.artifacts })
-                        return@readSnapshot null
-                    CachedArtifactCatalog(
-                        items.map {
-                            decode(CachedArtifactItem(it.id, it.title, it.kind, it.createdAt))
-                        },
-                        catalog.nextCursor,
-                        catalog.confirmedAt,
-                    )
-                }
-            }
-
-        suspend fun <T> writeArtifactCatalog(
-            threadId: String,
-            catalog: CachedArtifactCatalog<T>,
-            appendedTo: ArtifactCatalogPrefix?,
-            encode: (T) -> CachedArtifactItem,
-        ) {
-            withContext(dispatcher) {
-                catalogRemovals.save(key, threadId) { pending ->
-                    persist(
-                        clear = { it.deleteArtifactCatalog(key, threadId) },
-                        saved = {},
-                    ) { dao ->
-                        if (pending.all) dao.deleteArtifactCatalogs(key)
-                        else if (pending.artifacts.isNotEmpty())
-                            dao.invalidatePages(pending.artifacts)
-                        val stored =
-                            if (appendedTo != null && !pending.covers(threadId))
-                                dao.artifactCatalog(key, threadId)
-                            else null
-                        val previousSize =
-                            if (
-                                appendedTo != null &&
-                                    stored?.authorization == authorization &&
-                                    stored.confirmedAt == appendedTo.confirmedAt &&
-                                    stored.nextCursor == appendedTo.nextCursor
-                            )
-                                appendedTo.size
-                            else {
-                                dao.deleteArtifactCatalog(key, threadId)
-                                0
-                            }
-                        dao.putArtifactCatalog(
-                            ChatArtifactCatalogRecord(
-                                key,
-                                threadId,
-                                authorization,
-                                catalog.confirmedAt,
-                                catalog.nextCursor,
-                            ),
-                        )
-                        val rows =
-                            (previousSize until catalog.items.size).map { position ->
-                                val item = encode(catalog.items[position])
-                                ChatArtifactItemRecord(
-                                    key,
-                                    threadId,
-                                    position,
-                                    item.id,
-                                    item.title,
-                                    item.kind,
-                                    item.createdAt,
-                                )
-                            }
-                        dao.putArtifactItems(rows)
-                        true
-                    }
-                }
-            }
-        }
-
-        private suspend fun ChatCacheDao.invalidatePages(ids: Set<String>) {
-            ids.chunked(500).forEach { invalidateArtifactCatalogs(key, it) }
-        }
-
-        suspend fun invalidateArtifactCatalogs(ids: Set<String>) =
-            removeResources(catalogRemovals, ResourceRemovals(artifacts = ids)) {
-                it.invalidatePages(ids)
-            }
-
-        suspend fun deleteArtifactCatalog(threadId: String?) =
-            removeResources(catalogRemovals, ResourceRemovals(threads = setOf(threadId))) {
-                if (threadId == null) it.deleteArtifactCatalogs(key)
-                else it.deleteArtifactCatalog(key, threadId)
-            }
 
         suspend fun <T> readRelatedResources(
             threadId: String,

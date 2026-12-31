@@ -1115,7 +1115,7 @@ async function publishedFiles(
     authorization,
     prepared.deploymentId,
   );
-  const catalog = await fixture.chat.listArtifactCatalog(session.actor, {
+  const catalog = await fixture.chat.listPersonalArtifacts(session.actor, {
     chatThreadId: session.run.threadId,
   });
   expect(catalog.artifacts).toHaveLength(1);
@@ -1713,9 +1713,12 @@ const artifactDetails = setupApp({ context, routes: artifactCatalogRoutes })(
 );
 
 async function driveArtifactDetail(session: DriveRun, uploadedFileId: string) {
-  const { artifacts } = await fixture.chat.listArtifactCatalog(session.actor, {
-    chatThreadId: session.run.threadId,
-  });
+  const { artifacts } = await fixture.chat.listPersonalArtifacts(
+    session.actor,
+    {
+      chatThreadId: session.run.threadId,
+    },
+  );
   const [artifact] = artifacts;
   if (artifacts.length !== 1 || !artifact) {
     throw new Error(`Expected one artifact for upload ${uploadedFileId}`);

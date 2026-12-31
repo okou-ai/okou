@@ -1,3 +1,4 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { test, expect } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
@@ -50,9 +51,7 @@ test("artifact-action-telemetry-001 catalog archive downloads report their disti
     contentType: zip.contentType,
   });
   const ownerUrl = "https://app.okou.ai/artifacts/otherown01.zip";
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [item], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [item]);
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
     return params.artifactId === item.id
       ? respond(200, detail)
