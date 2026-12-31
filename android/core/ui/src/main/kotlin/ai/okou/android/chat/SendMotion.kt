@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -718,16 +719,35 @@ suspend fun LazyListState.glideTo(
     }
     scroll {
         if (estimateScrollTo(index, itemHeight, jumpRemaining) == 0f) return@scroll
+        var anchor = if (jumpRemaining < 0f) layoutInfo.visibleItemsInfo.firstOrNull() else null
         var previous = 0f
         var carry = 0f
         animate(0f, 1f, animationSpec = OkouMotion.transition()) { value, _ ->
+            val prior = anchor
+            if (prior != null && jumpRemaining < 0f) {
+                val first = layoutInfo.visibleItemsInfo.firstOrNull()
+                if (first?.index != prior.index && first?.key == prior.key) {
+                    val stride =
+                        prior.hiddenStride(
+                            index,
+                            itemHeight(index),
+                            layoutInfo.mainAxisItemSpacing,
+                            jumpRemaining,
+                        )
+                    jumpRemaining -= (first.index - prior.index) * stride
+                }
+                anchor = first
+            }
             val remaining = estimateScrollTo(index, itemHeight, jumpRemaining)
             val step = progressStep(remaining, previous, value)
             previous = value
             val desired = step + carry
             if (desired == 0f) return@animate
             val moved = scrollBy(desired)
-            if (jumpRemaining < 0f) jumpRemaining -= moved
+            if (jumpRemaining < 0f) {
+                jumpRemaining -= moved
+                anchor = layoutInfo.visibleItemsInfo.firstOrNull()
+            }
             val after = estimateScrollTo(index, itemHeight)
             carry =
                 if (after == 0f || after * desired < 0f || (moved == 0f && abs(desired) >= 1f)) {
@@ -747,6 +767,23 @@ suspend fun LazyListState.glideTo(
 }
 
 private const val GlidingRows = 8
+
+// When messages arrive or disappear, the same visible row can move to another index between
+// frames. Estimate the change from the hidden rows, excluding the known end spacer.
+private fun LazyListItemInfo.hiddenStride(
+    target: Int,
+    targetHeight: Int?,
+    spacing: Int,
+    remaining: Float,
+): Float {
+    val rows = index - target
+    val pixels = offset - remaining.roundToInt()
+    return when {
+        rows <= 0 -> 0f
+        targetHeight != null && rows > 1 -> (pixels - targetHeight - spacing).toFloat() / (rows - 1)
+        else -> pixels.toFloat() / rows
+    }
+}
 
 /**
  * Estimates the signed pixel distance to bring the row at [index] to the lower viewport edge

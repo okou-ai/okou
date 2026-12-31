@@ -196,6 +196,42 @@ internal class SendMotionTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun farGlideAccountsForNewRowsBeforeTheLastFrame() {
+        var added by mutableIntStateOf(0)
+        compose.setOkouContent {
+            state = rememberLazyListState()
+            scope = rememberCoroutineScope()
+            val extra = added
+            LazyColumn(Modifier.size(320.dp, 480.dp), state = state, reverseLayout = true) {
+                item(key = "end") { Box(Modifier.fillMaxWidth().height(16.dp)) }
+                items(40 + extra, key = { it - extra }) {
+                    Box(Modifier.fillMaxWidth().height(if (it - extra == 12) 1300.dp else 36.dp))
+                }
+            }
+        }
+        val end = compose.runOnIdle { state.layoutInfo.visibleItemsInfo.first().size }
+        compose.updateAndSettle { scope.launch { state.scrollToItem(30) } }
+        compose.withManualClock {
+            compose.runOnIdle {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    state.glideTo(0, itemHeight = { if (it == 0) end else null })
+                }
+            }
+            compose.mainClock.advanceTimeBy(80)
+            compose.runOnIdle { added = 3 }
+            // The new rows should enter during deceleration, without rushing past the long reply
+            // or leaving all three rows to traverse on the final frame.
+            compose.mainClock.advanceTimeBy(128)
+            assertEquals(44, state.layoutInfo.totalItemsCount)
+            val first = state.firstVisibleItemIndex
+            assertTrue("First visible row during deceleration: $first", first in 1..3)
+        }
+        compose.waitForIdle()
+        assertEquals(0, state.firstVisibleItemIndex)
+        assertEquals(0, state.firstVisibleItemScrollOffset)
+    }
+
+    @Test
     fun farGlideUsesTheRemeasuredCardHeightForMotionBesideATallReply() {
         showReverseList(count = 40) { if (it == 2) 4000.dp else 40.dp }
         compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
