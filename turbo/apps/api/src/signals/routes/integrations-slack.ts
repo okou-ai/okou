@@ -333,8 +333,6 @@ function slackFileFetchErrorResponse(error: unknown): Response | null {
       );
     }
   }
-
-  return null;
 }
 
 const slackDownloadInstallation$ = command(
@@ -447,14 +445,6 @@ const getSlackDownloadFileInner$ = command(
     const fileResponse = fileResponseResult.value;
 
     const responseContentType = fileResponse.headers.get("content-type") ?? "";
-    if (responseContentType.includes("text/html")) {
-      return jsonErrorResponse(
-        502,
-        "Slack returned an unexpected response (likely expired token)",
-        "BAD_GATEWAY",
-      );
-    }
-
     const contentType =
       fileInfo.mimetype || responseContentType || "application/octet-stream";
     return new Response(fileResponse.body, {

@@ -143,18 +143,12 @@ function requestedScopeSnapshot(
 }
 
 function connectorAccountMutationFailureResponse(
-  kind:
-    | "missing"
-    | "ambiguous"
-    | "sibling-disabled"
-    | "accountNotFound"
-    | "accountAmbiguous"
-    | "siblingDisabled",
+  kind: "accountNotFound" | "accountAmbiguous" | "siblingDisabled",
 ) {
-  if (kind === "missing" || kind === "accountNotFound") {
+  if (kind === "accountNotFound") {
     return notFound("Connector account not found");
   }
-  if (kind === "ambiguous" || kind === "accountAmbiguous") {
+  if (kind === "accountAmbiguous") {
     return conflict("Multiple connector accounts require an exact choice");
   }
   return conflict("This connector does not support additional accounts");
@@ -293,12 +287,11 @@ const connectManualGrantBuiltinConnectorInner$ = command(
     }
     const resolver = await set(readConnectorResolver$, [params.connectorSlug]);
     signal.throwIfAborted();
-    const resolved = await resolver.resolveNewActionMethod({
+    const resolved = resolver.resolveNewActionMethod({
       connectorSlug: params.connectorSlug,
       authMethodId: bodyResult.data.authMethod,
       expectedGrantKind: "manual",
     });
-    signal.throwIfAborted();
     if (!resolved.ok) {
       return connectorMethodResolutionError(resolved, {
         connectorSlug: params.connectorSlug,
@@ -370,12 +363,11 @@ const connectNoAuthBuiltinConnectorInner$ = command(
     }
     const resolver = await set(readConnectorResolver$, [params.connectorSlug]);
     signal.throwIfAborted();
-    const resolved = await resolver.resolveNewActionMethod({
+    const resolved = resolver.resolveNewActionMethod({
       connectorSlug: params.connectorSlug,
       authMethodId: bodyResult.data.authMethod,
       expectedGrantKind: "none",
     });
-    signal.throwIfAborted();
     if (!resolved.ok) {
       return connectorMethodResolutionError(resolved, {
         connectorSlug: params.connectorSlug,
@@ -644,8 +636,7 @@ function startBuiltinConnectorAuthorization(
       authMethodId: authMethod,
       expectedGrantKind,
     };
-    const resolved = await resolver.resolveNewActionMethod(selection);
-    signal.throwIfAborted();
+    const resolved = resolver.resolveNewActionMethod(selection);
     if (!resolved.ok) {
       return connectorMethodResolutionError(resolved, {
         ...selection,
@@ -701,7 +692,7 @@ function startBuiltinConnectorAuthorization(
     );
     signal.throwIfAborted();
     if (!available) {
-      return connectorAccountMutationFailureResponse("missing");
+      return connectorAccountMutationFailureResponse("accountNotFound");
     }
     const completionBinding = binding.binding;
     const { url, stored } = attempt;

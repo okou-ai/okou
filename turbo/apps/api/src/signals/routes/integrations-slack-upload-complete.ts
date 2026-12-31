@@ -11,8 +11,7 @@ import { resolveSlackWriteTarget$ } from "../services/slack-write-access.service
 
 const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const runId =
-    "runId" in auth && typeof auth.runId === "string" ? auth.runId : undefined;
+  const runId = "runId" in auth ? auth.runId : undefined;
 
   const bodyResult = await get(
     bodyResultOf(integrationsSlackUploadCompleteContract.complete),

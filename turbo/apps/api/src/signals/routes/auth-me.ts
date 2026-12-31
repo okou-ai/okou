@@ -19,11 +19,9 @@ interface ClerkEmailAddress {
 }
 
 interface ClerkEmailProfile {
-  readonly id: string;
   readonly emailAddresses: readonly ClerkEmailAddress[];
   readonly firstName?: string | null;
   readonly lastName?: string | null;
-  readonly imageUrl?: string | null;
   readonly primaryEmailAddressId: string | null;
 }
 

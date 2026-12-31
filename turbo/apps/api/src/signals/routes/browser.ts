@@ -38,9 +38,9 @@ const runBrowserInput$ = computed((get) => {
 });
 const runBrowser = createBrowserGraph(runBrowserInput$);
 const threadParams$ = pathParamsOf(browserContract.get);
-const threadBrowserInput$ = computed(async (get) => {
+const threadBrowserInput$ = computed((get) => {
   return {
-    ...(await get(runBrowserInput$)),
+    ...get(runBrowserInput$),
     chatThreadId: get(threadParams$).threadId,
   };
 });
@@ -50,7 +50,7 @@ const resizeBrowserInput$ = computed(async (get) => {
   const body = await get(resizeByThreadBody$);
   return body.ok
     ? {
-        ...(await get(threadBrowserInput$)),
+        ...get(threadBrowserInput$),
         aspectRatio: body.data.aspectRatio,
       }
     : null;
@@ -129,7 +129,7 @@ const openBrowserInput$ = computed(async (get) => {
     throw new Error("Validated Browser display cannot fit the raster budget");
   }
   return {
-    ...(await get(threadBrowserInput$)),
+    ...get(threadBrowserInput$),
     initialDisplay,
     viewer: get(openQuery$)?.viewer === "native",
     operationId: body.data.operationId,
